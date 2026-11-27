@@ -17,6 +17,7 @@ const englishMessages: Record<string, string> = {
   "ChatGPT 套餐": "ChatGPT plan",
   "正在使用 ChatGPT 套餐": "Using ChatGPT plan",
   "需要启用 ChatGPT 套餐": "ChatGPT plan needs authorization",
+  "ChatGPT 需授权": "Authorize ChatGPT",
   "管理 ChatGPT 用量": "Manage ChatGPT usage",
   "已退出 ChatGPT": "Signed out of ChatGPT",
   "已登录 ChatGPT，尚未授权使用套餐":
@@ -325,6 +326,9 @@ const englishMessages: Record<string, string> = {
     "Editing this content package. Wait for the reply to finish before creating a world.",
   放弃控制修改: "Discard control changes",
   选择编辑文件: "Choose a file to edit",
+  文件编辑方式: "File editing mode",
+  编辑文档元数据: "Edit document metadata",
+  "从当前草稿删除 {path}？": "Delete {path} from the current draft?",
   当前文件: "Current file",
   工作区导航: "Workspace navigation",
   "此页有未保存的修改。要放弃修改并离开吗？":
@@ -337,6 +341,7 @@ const englishMessages: Record<string, string> = {
   我的世界: "My worlds",
   内容库: "Content library",
   模型设置: "Model settings",
+  "当前连接：{name}": "Current connection: {name}",
   创作工具: "Creation tools",
   切换页面: "Switch page",
   内容包读取失败: "Could not load content package",
@@ -410,8 +415,8 @@ const englishMessages: Record<string, string> = {
   "导入 SillyTavern 角色卡或世界书":
     "Import SillyTavern character card or world book",
   "SillyTavern 内容导入向导": "SillyTavern content import wizard",
-  "选择目标用途。来源规则不会作为 SillyTavern 触发机制执行；未绑定的宏需要手动完善。":
-    "Choose a destination for each item. SillyTavern trigger rules are not executed; unbound macros need manual completion.",
+  "选择目标用途。SillyTavern 触发规则在 Narraeon 中仅供参考；未绑定的宏需要手动完善。":
+    "Choose a destination for each item. SillyTavern trigger rules are for reference only in Narraeon. Unbound macros need manual completion.",
   完整来源字段: "Complete source fields",
   角色卡目标用途: "Character card destinations",
   角色文档: "Character document",
@@ -515,7 +520,8 @@ const englishMessages: Record<string, string> = {
     "Editing order, priority, and insertion position are distinct source rules. Actual injection also depends on chat and global settings.",
   来源启用: "Enabled in source",
   来源禁用: "Disabled in source",
-  来源规则: "Source rules",
+  完整来源规则: "All source rules",
+  "来源规则 JSON": "Source rules JSON",
   目标用途: "Destination",
   仅迁移附件: "Migration attachment only",
   纳入世界资料: "Include as world material",
@@ -913,7 +919,10 @@ const englishMessages: Record<string, string> = {
   无: "None",
   玩家视图面板诊断: "Player-view panel diagnostics",
   玩家视图面板: "Player-view panels",
-  "已提交玩家视图投影 · head：": "Committed player-view projection · head:",
+  "已提交玩家视图投影 · head：{head}":
+    "Committed player-view projection · head: {head}",
+  "玩家视图 ID：{view} · 当前编排方案：{preset}":
+    "Player view ID: {view} · Active orchestration: {preset}",
   "bridge 事件（": "Bridge events (",
   来源: "Source",
   世界端点: "World endpoint",
@@ -1139,7 +1148,6 @@ const englishMessages: Record<string, string> = {
   "选好题材，读开场再创建世界。你也可以新建或导入自己的内容包。":
     "Pick a genre and read the opening before creating a world. You can also create or import your own content package.",
   待修复: "Needs repair",
-  "可编辑、预览并创建新世界": "Ready to edit, preview, and create a world",
   打开并修复内容包中的问题: "Open and fix issues in this content package",
   从一个故事开始: "Start with a story",
   "内容包由 opening.md、world 与 control 组成，可以从空白新建，也可以上传一份内容包 ZIP。":
@@ -1182,9 +1190,8 @@ const englishMessages: Record<string, string> = {
   "保存后会移除这份配置原有的 API Key。":
     "Saving removes the API key stored for this configuration.",
   "请输入 API Key": "Enter an API key",
-  已填入: "Using",
-  "的内置端点；手动修改后按自定义端点保存。":
-    "'s built-in endpoint. After a manual edit it will be saved as a custom endpoint.",
+  "已填入 {name} 的内置端点，手动修改后按自定义端点保存。":
+    "Using the built-in endpoint for {name}. Editing the URL saves it as a custom endpoint.",
   新配置必填: "Required for a new configuration",
   更换服务来源时必填: "Required when changing the service origin",
   留空以沿用本机保存的现有凭据:
@@ -1193,6 +1200,7 @@ const englishMessages: Record<string, string> = {
     "Leave the API Key blank to reuse the saved credential when the address uses the same scheme, host, and port. Enter the API Key for the new service origin when changing any of these.",
   "模型 ID": "Model ID",
   "模型提示词（可选）": "Model prompt (optional)",
+  已填写: "Filled in",
   "正在拉取…": "Fetching…",
   已拉取的模型: "Fetched models",
   选择模型: "Select a model",
@@ -1241,6 +1249,7 @@ const englishMessages: Record<string, string> = {
   重置新配置: "Reset new configuration",
   已保存模型配置: "Saved model configurations",
   已保存配置: "Saved configurations",
+  返回配置表单: "Back to configuration form",
   "尚未保存模型配置。": "No model configurations saved yet.",
   当前使用: "In use",
   模型: "Model",
@@ -1288,6 +1297,7 @@ const playPresetEnglishMessages: Record<string, string> = {
   编排方案列表: "Orchestration list",
   本地编排方案: "Local orchestrations",
   当前编排方案: "Current orchestration",
+  非当前方案: "Not current",
   结构有效: "Structure valid",
   已停用: "Disabled",
   新建与导入编排方案: "Create and import orchestrations",
@@ -1301,6 +1311,12 @@ const playPresetEnglishMessages: Record<string, string> = {
     "· Changes affect only new contexts started later",
   未保存修改: "Unsaved changes",
   已保存: "Saved",
+  "草稿已保存，待应用": "Saved draft awaiting application",
+  "保存会更新草稿。应用后，修改在下一次正常发送时生效。":
+    "Saving updates the draft. Applying it makes the changes effective on the next normal send.",
+  "请在编排方案操作中启用此方案，再应用。":
+    "Enable this orchestration in Orchestration actions before applying it.",
+  "关闭 AI 编辑": "Close AI editing",
   "JavaScript 已启用": "JavaScript enabled",
   "JavaScript 已停用": "JavaScript disabled",
   编排方案名称: "Orchestration name",
@@ -1315,6 +1331,7 @@ const playPresetEnglishMessages: Record<string, string> = {
   添加: "Add",
   切换编排方案: "Switch orchestration",
   保留的资源: "Retained assets",
+  删除未引用资源: "Delete unused resource",
   "未绑定资源仍随编排方案保存；可在模板编辑器重新引用。":
     "Unbound assets are still saved with the orchestration. Reference them again from the template editor.",
   "导入内容无法解析；原文完整保留，可导出或打开原文修复。":
@@ -1529,6 +1546,7 @@ const playPresetEnglishMessages: Record<string, string> = {
   删除面板: "Delete panel",
   面板标题: "Panel title",
   读取哪个玩家视图: "Player view to read",
+  "玩家视图 ID：{id} · {mount}": "Player view ID: {id} · {mount}",
   排列方式: "Layout",
   纵向排列: "Vertical",
   网格排列: "Grid",
@@ -1740,8 +1758,13 @@ const promptPreviewEnglishMessages: Record<string, string> = {
   "全新上下文发送这份稳定前缀；玩家原文随后作为普通消息追加。Runtime 不再插入裁决、叙事或结算 delta。":
     "A new context sends this stable prefix, then appends the player's original text as a regular message. Runtime no longer inserts adjudication, narrative, or settlement deltas.",
   条逻辑消息: "logical message(s)",
-  "调用链可用工具：": "Call-chain tools:",
-  "· 后置请求：": "· Follow-up requests:",
+  "调用链可用工具：{tools} · 后置请求：{followups}":
+    "Call-chain tools: {tools} · Follow-up requests: {followups}",
+  "令牌数 · 模型绑定": "Tokens · Model binding",
+  系统块: "System blocks",
+  "块数：{count}": "Blocks: {count}",
+  "历史维护诊断暂时不可用：{reason}":
+    "Historical maintenance diagnostics unavailable: {reason}",
   "这次编译没有逻辑消息。": "This compilation has no logical messages.",
   "逻辑消息与最终 Markdown": "Logical messages and final Markdown",
   "这里先保留产品逻辑 role；Provider 如何映射在下一分区单独展示。":
@@ -1955,8 +1978,16 @@ const settingImprovementEnglishMessages: Record<string, string> = {
     "Leave empty to keep this entry out of the turn guide",
   加入独立尾部行: "Add standalone tail line",
   " + 1 条回合提示": " + 1 round marker",
-  "这里没有隔离草稿或应用步骤：每个已完成工具响应的绿色新增和红色删除都已经生效。":
-    "There is no isolated draft or Apply step. Green additions and red removals from every completed tool response are already effective.",
+  "成功的 AI 改动直接写入内容包。每轮记录保留当时的差异。":
+    "Successful AI edits write directly to the content package. Each turn keeps a diff from the time of the edit.",
+  "创建世界前请选择书名。": "Choose a title before creating the world.",
+  "内容包已准备好。先选择书名，再创建世界。":
+    "Your content package is ready. Choose a title, then create the world.",
+  "创建世界前请保存书名草稿或保留当前书名。":
+    "Save the title draft or keep the current title before creating the world.",
+  处理建议书名: "Review suggested title",
+  "保存修改后的书名或保留当前书名后，即可继续聊天。":
+    "Save the edited title or keep the current title to continue chatting.",
   "开始后，对话、Provider 返回内容和已生效差异会保留在这里。":
     "Conversations, Provider-returned content, and effective diffs remain here after you begin.",
   当前所选: "Selected",
@@ -1981,6 +2012,8 @@ const settingImprovementEnglishMessages: Record<string, string> = {
     "You can discuss, ask it to inspect part of the setting, or tell it to edit the content package directly.",
   "当时生效 · {count} 个文件": "Effective at the time · {count} files",
   当时已生效差异: "Changes applied at the time",
+  本轮已改文件: "Files changed this turn",
+  历史改动: "Past change",
   "正在回滚…": "Rolling back…",
   回滚这个文件: "Roll back this file",
   当前文件已是修改前版本: "This file is already at its pre-edit version",
@@ -2017,18 +2050,21 @@ const worldFrameEnglishMessages: Record<string, string> = {
   可视化已同步: "Visual editor synchronized",
   "仅可编辑 YAML": "YAML editing only",
   "当前 YAML 暂时无法可视化": "Current YAML cannot be visualized yet",
-  "下面的源码视图会原样保留草稿。修复后可视化页面会自动恢复。":
-    "The source view below preserves the draft exactly. The visual editor returns automatically after repair.",
+  "修复源码后可切回表单。": "Repair the source, then switch back to the form.",
+  编译角色与排序: "Compilation roles and ordering",
+  "Markdown 提示块按列表顺序进入世界指令位置。在独立文件中编辑正文。":
+    "Markdown prompt blocks enter the world-instruction position in list order. Edit their text in the individual files.",
+  "Runtime 按列表顺序读取精确选定的材料。":
+    "Runtime reads the selected materials in list order.",
+  "上移或下移条目可更改注入顺序。尾部提示按指令列表顺序进入本轮提示。":
+    "Move an entry up or down to change its position in the compiled prompt. Tail lines enter the turn guide in instruction-list order.",
+  "建议体积（UTF-8 字节，可留空）": "Advisory size (UTF-8 bytes, optional)",
+  "建议体积 · {bytes} 字节": "Advisory size · {bytes} bytes",
+  设置建议体积: "Set advisory size",
   "format 不是当前世界框架版本":
     "format is not the current world-frame version",
-  "Runtime 只接受": "Runtime accepts only",
+  "Runtime 只接受 {format}。": "Runtime accepts only {format}.",
   "修复为 V1 格式": "Repair as V1 format",
-  世界提示框架流程: "World prompt-frame flow",
-  "Markdown 提示块": "Markdown prompt blocks",
-  份世界指令: "world instruction(s)",
-  "进入逻辑 role": "Enter logical role",
-  精确文档与目录: "Exact documents and directories",
-  个材料插槽: "material slot(s)",
   当前场景与常驻视图: "Current scene and pinned views",
   当前情境绑定: "Current-situation binding",
   未解析: "Unresolved",
@@ -2039,9 +2075,8 @@ const worldFrameEnglishMessages: Record<string, string> = {
   当前情境文档: "Current-situation document",
   选择一份世界文档: "Choose a world document",
   "（当前未解析）": "(currently unresolved)",
-  "02 · 世界专属指令": "02 · world-specific instructions",
   提示块顺序: "Prompt-block order",
-  个块: "blocks",
+  "提示块：{count} 个": "Prompt blocks: {count}",
   "这些 Markdown 块按顺序进入编排方案预留的世界指令位置；正文仍在独立文件中编辑。":
     "These Markdown blocks enter the orchestration's world-instruction position in order. Their bodies remain editable in separate files.",
   世界指令顺序: "World-instruction order",
@@ -2052,25 +2087,16 @@ const worldFrameEnglishMessages: Record<string, string> = {
   "要加入的 Markdown 块": "Markdown block to add",
   没有可加入的未引用块: "No unreferenced blocks are available",
   加入指令顺序: "Add to instruction order",
-  "03 · 确定性材料": "03 · deterministic material",
   上下文材料顺序: "Context-material order",
-  个插槽: "slots",
-  "Runtime 只按这些精确位置取材。顺序会进入真实 prompt，但不会推断“相关人物”或“重要历史”。":
-    "Runtime reads material only from these exact locations. The order enters the real prompt, but Runtime never infers related characters or important history.",
-  从上到下就是实际注入顺序: "Top to bottom is the real injection order",
-  "每张卡片右上角都有“上移 / 下移”；移动后序号会立即更新。":
-    "Use Move up or Move down on each card. Sequence numbers update immediately.",
+  "插槽：{count} 个": "Slots: {count}",
   必需插槽还未成对: "Required slots are not paired yet",
   当前情境: "Current situation",
-  "个 · 附加材料": " · additional material",
+  "当前情境插槽 {current} 个，附加材料插槽 {additional} 个。":
+    "Required slots: current situation ({current}), additional materials ({additional}).",
   补上当前情境: "Add current situation",
   补上附加材料: "Add additional material",
   新增材料类型: "Add material type",
   新增材料插槽: "Add material slot",
-  "源码视图（frame.yaml）": "Source view (frame.yaml)",
-  "表单修改保留 YAML 注释和未编辑的节点。也可在这里直接编辑源码。":
-    "Form edits keep YAML comments and unedited nodes. You can also edit the source directly here.",
-  "直接编辑 control/frame.yaml": "Edit control/frame.yaml directly",
   调整注入顺序: "Change injection order",
   "YAML 路径": "YAML path",
   "Markdown 标题路径": "Markdown heading path",
@@ -2086,7 +2112,7 @@ const worldFrameEnglishMessages: Record<string, string> = {
   "高级：手动填写节点路径": "Advanced: enter the node path manually",
   每行填写一个标题层级: "Enter one heading level per line",
   "选择实际 YAML 文件": "Choose an actual YAML file",
-  历史消息句柄: "History-message handle",
+  "历史消息句柄（插槽 {index}）": "History-message handle (slot {index})",
   选择实际文档文件: "Choose an actual document file",
   "只列出当前草稿中可读取的世界文档。":
     "Only readable world documents in the current draft are listed.",
@@ -2114,11 +2140,11 @@ const worldFrameEnglishMessages: Record<string, string> = {
   缺失时阻止请求: "Block request when missing",
   "关闭后，目标暂时不存在时会明确略过。":
     "When disabled, a temporarily missing target is explicitly skipped.",
-  不是可视化编辑器支持的列表形状:
-    "The list shape is not supported by the visual editor",
+  "{name} 需要是可视化编辑器支持的列表。":
+    "{name} needs a list supported by the visual editor.",
   "可在高级 YAML 中修复，或明确重置为空列表后重新编排。":
     "Repair it in advanced YAML, or explicitly reset it to an empty list and arrange it again.",
-  重置: "Reset",
+  "重置 {name}": "Reset {name}",
   "frame.yaml 顶层必须是 YAML map。":
     "The top level of frame.yaml must be a YAML map.",
   "YAML 无法解析。": "YAML could not be parsed.",
@@ -2308,6 +2334,8 @@ const worldPageEnglishMessages: Record<string, string> = {
     "Copy current state and committed narrative through this point into a completely independent world.",
   "正在创建…": "Creating…",
   创建分叉: "Create fork",
+  玩家消息操作: "Player message actions",
+  主持消息操作: "Narrator message actions",
   重新生成: "Regenerate",
   只重写这段正文: "Rewrite just this reply",
   "保留本轮已生效的结果和状态变化。":
@@ -2410,7 +2438,7 @@ const worldPageEnglishMessages: Record<string, string> = {
   返回: "Result",
   成功: "Success",
   "拒绝／失败": "Rejected / failed",
-  "后置请求 ·": "Follow-up request ·",
+  "后置请求 · {name}": "Follow-up request · {name}",
   "请求编码：已收到完整响应": "Request encoding: complete response received",
   "请求编码：派发后取消": "Request encoding: cancelled after dispatch",
   "请求编码：已尝试派发，响应未确认":
@@ -2603,6 +2631,9 @@ const playWorkspaceEnglishMessages: Record<string, string> = {
   次成功记录: "successful reads",
   "正在检查 AI 读过的世界文档…": "Checking which world files the AI read…",
   正文宽度: "Text width",
+  较窄: "Narrow",
+  适中: "Medium",
+  较宽: "Wide",
   此刻: "Now",
   最近一次请求的材料未列出这份文档:
     "This document is absent from the latest request materials",
@@ -2644,6 +2675,10 @@ const playWorkspaceEnglishMessages: Record<string, string> = {
     "Resuming this turn uses the request saved before the pause.",
   更多: "More",
   选择文档: "Choose document",
+  "正文为空。": "The document body is empty.",
+  原始源码: "Original source",
+  "文档 ID": "Document ID",
+  文档身份: "Document identity",
   "配置模型后可查看下次发送的预览。":
     "Configure a model to preview the next send.",
   阅读设置: "Reading settings",
@@ -2663,6 +2698,7 @@ const worldRevisionEnglishMessages: Record<string, string> = {
   世界修订工具: "World-revision tools",
   世界修订对话: "World-revision conversation",
   世界修订工作树: "World-revision worktree",
+  世界当前文件: "Current world files",
   世界修订文件: "World-revision files",
   世界修订文件树: "World-revision file tree",
   世界修订文件编辑: "Edit world-revision files",
@@ -2679,15 +2715,14 @@ const worldRevisionEnglishMessages: Record<string, string> = {
   "手动编辑和 AI 共用一份修订": "Manual edits and the model share one revision",
   "保存到修订后还可以回滚。应用修订后，改动才会进入当前世界。":
     "You can roll back saved revision edits. Applying the revision puts the changes into this world.",
-  "state 和 control 已锁定到这份工作树；可逐次回滚，应用或放弃后才会解锁游玩。":
-    "State and control are locked to this worktree. Changes can be rolled back individually; play unlocks only after Apply or Discard.",
   "先配置并启用模型，才能让 AI 参与或应用世界修订；手动编辑和放弃仍然可用。":
     "Configure and enable a model to involve it in or apply the revision. Manual editing and Discard remain available.",
-  "所有绿色新增和红色删除都只在锁定工作树中；“应用并解锁”才会提交世界，关闭页面不会丢失修订。":
-    "Every green addition and red deletion remains in the locked worktree. Apply and unlock commits the world; closing this page does not lose the revision.",
+  "先配置并启用模型，才能让 AI 参与修订。也可以先手动编辑。":
+    "Configure and enable a model to use AI for revisions. You can start with manual edits.",
   世界游玩已锁定: "World play is locked",
-  "当前累计改动 {count} 个文件。可以继续聊天、手动编辑或按文件回滚。":
-    "The revision currently changes {count} file(s). You can keep chatting, edit manually, or roll back individual files.",
+  世界游玩未锁定: "World play is unlocked",
+  "当前累计改动 {count} 个文件。应用会提交改动，应用或放弃都会解锁游玩。":
+    "This revision changes {count} file(s). Applying commits the changes. Apply or discard to unlock world play.",
   修订记录: "Revision history",
   "{count} 次修改": "{count} change(s)",
   已封存修订: "Sealed revisions",
@@ -2700,6 +2735,12 @@ const worldRevisionEnglishMessages: Record<string, string> = {
   这次修改的完整差异: "Complete diff for this change",
   "新对话会从当前修订工作树开始；原有对话仍保留在历史中。":
     "The new conversation starts from the current revision worktree. Earlier conversations remain in history.",
+  "发送时会根据世界当前文件创建修订；原有对话仍保留在历史中。":
+    "Sending starts a revision from the current world files. Earlier conversations remain in history.",
+  "对话和已保存的修订改动可以继续查看。":
+    "You can still review the conversation and the saved revision changes.",
+  "可以继续查看历史对话和已封存修订。":
+    "You can still review past conversations and sealed revisions.",
   "下一条消息会追加到原 Provider 上下文；若修订 epoch 已变化，Runtime 会要求 AI 重新读取。":
     "The next message continues the original provider context. If the revision epoch changed, Runtime requires the model to read again.",
   "正在恢复世界修订…": "Restoring the world revision…",
@@ -2712,7 +2753,11 @@ const worldRevisionEnglishMessages: Record<string, string> = {
   "开始后，对话、Provider 返回内容和修订差异会保留在这里。":
     "Conversations, provider responses, and revision diffs are retained here.",
   正在预览已保存的修订工作树: "Previewing the saved revision worktree",
+  正在浏览当前世界的已保存文件: "Browsing the world's saved files",
   "当前修订工作树还没有文件。": "The revision worktree has no files yet.",
+  "当前世界还没有文件。": "The current world has no files yet.",
+  "首次编辑会锁定世界并创建修订工作树。":
+    "The first edit locks the world and creates a revision worktree.",
   "从左侧新建状态或控制文件。": "Create a state or control file from the left.",
   "Ctrl / ⌘ + S 保存到修订工作树":
     "Ctrl / ⌘ + S saves to the revision worktree",
@@ -2831,6 +2876,7 @@ const dynamicEnglishMessages: Record<string, string> = {
   "启用顺序 {index}": "Enabled order {index}",
   "停用 {path}": "Disable {path}",
   "启用 {path}": "Enable {path}",
+  "启用 {name}": "Enable {name}",
   "上移 {path}": "Move {path} up",
   "下移 {path}": "Move {path} down",
   "编辑提示块内容 {path}": "Edit prompt-block content {path}",

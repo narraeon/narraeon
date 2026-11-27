@@ -1485,6 +1485,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           () => setNotice(""),
         )}
         notice={notice || authoring.notice}
+        savedFiles={authoring.serverFiles}
         contentEditor={{
           scriptPermission: (
             <PackageScriptPermissionControl
@@ -1673,7 +1674,6 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             }}
             model={{
               modelConfigured: workspace.model.configured,
-              activeModelName: activeModel?.name ?? null,
               onConfigureModel: () => navigate("model"),
             }}
             currentPresetName={currentPresetName}

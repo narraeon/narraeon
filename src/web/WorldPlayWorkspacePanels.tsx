@@ -2,12 +2,14 @@ import { WorldControlFilesEditor } from "./WorldControlFilesEditor.tsx";
 import { WorldPromptDiagnosticsPanel } from "./WorldPromptDiagnosticsPanel.tsx";
 import { WorldMaintenancePanel } from "./WorldMaintenancePanel.tsx";
 import {
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type MouseEventHandler,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import {
@@ -19,7 +21,11 @@ import type {
   V1PlayContextReadingView,
 } from "../protocol/v1.ts";
 import { useAndroidBack } from "./androidBridge.ts";
-import { worldDocumentPresentation } from "./worldDocumentPresentation.ts";
+import { StoryMarkdown } from "./StoryMarkdown.tsx";
+import {
+  readWorldDocumentBody,
+  worldDocumentPresentation,
+} from "./worldDocumentPresentation.ts";
 import { uiText } from "./i18n.ts";
 
 export function WorldDocumentRail({
@@ -37,7 +43,12 @@ export function WorldDocumentRail({
 }): React.JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
-  useAndroidBack(menuOpen, () => setMenuOpen(false));
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  function closeMenu(): void {
+    setMenuOpen(false);
+    menuTrigger.current?.focus({ preventScroll: true });
+  }
+  useAndroidBack(menuOpen, closeMenu);
   const selected =
     documents.find(({ path }) => path === selectedPath) ?? documents[0];
   const normalizedQuery = query.trim().toLocaleLowerCase("zh-CN");
@@ -47,7 +58,7 @@ export function WorldDocumentRail({
         ? documents
         : documents.filter((document) => {
             const metadata = worldDocumentPresentation(document);
-            return `${metadata.title}\n${metadata.summary}\n${metadata.ref}\n${document.path}`
+            return `${metadata.title}\n${metadata.summary ?? ""}\n${metadata.ref === null ? "" : `@${metadata.ref}`}\n${document.path}`
               .toLocaleLowerCase("zh-CN")
               .includes(normalizedQuery);
           }),
@@ -56,8 +67,18 @@ export function WorldDocumentRail({
 
   return (
     <div className="world-document-rail">
-      <div className="world-document-switcher">
+      <div
+        className="world-document-switcher"
+        onKeyDown={(event) => {
+          if (!menuOpen || event.key !== "Escape" || event.defaultPrevented)
+            return;
+          event.preventDefault();
+          event.stopPropagation();
+          closeMenu();
+        }}
+      >
         <button
+          ref={menuTrigger}
           type="button"
           className="world-document-switcher-trigger"
           aria-expanded={menuOpen}
@@ -104,7 +125,7 @@ export function WorldDocumentRail({
                       }
                       onClick={() => {
                         onSelect(document.path);
-                        setMenuOpen(false);
+                        closeMenu();
                         setQuery("");
                       }}
                     >
@@ -132,24 +153,90 @@ export function WorldDocumentRail({
           {uiText("当前世界没有状态文档。")}
         </p>
       ) : (
-        <article className="world-document-card">
-          <header>
-            <div>
-              <strong>{worldDocumentPresentation(selected).title}</strong>
-              <small>{worldDocumentPresentation(selected).summary}</small>
-            </div>
-            <button
-              type="button"
-              disabled={revisionDisabled}
-              onClick={() => onRevise(selected.path)}
-            >
-              {uiText("修订")}
-            </button>
-          </header>
-          <pre>{selected.contents}</pre>
-        </article>
+        <WorldDocumentCard
+          key={selected.path}
+          file={selected}
+          onRevise={onRevise}
+          revisionDisabled={revisionDisabled}
+        />
       )}
     </div>
+  );
+}
+
+function WorldDocumentCard({
+  file,
+  onRevise,
+  revisionDisabled,
+}: {
+  file: ContentTreeFile;
+  onRevise: (path: string) => void;
+  revisionDisabled: boolean;
+}): React.JSX.Element {
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const reading = useMemo(() => readWorldDocumentBody(file), [file]);
+  const { identity } = reading;
+  return (
+    <article className="world-document-card">
+      <header>
+        <div className="world-document-details">
+          <details>
+            <summary>{uiText("文档身份")}</summary>
+            <dl>
+              <dt>{uiText("文件路径")}</dt>
+              <dd>
+                <code>{file.path}</code>
+              </dd>
+              {identity !== undefined && (
+                <>
+                  <dt>{uiText("公开短引用")}</dt>
+                  <dd>
+                    <code>@{identity.shortRef}</code>
+                  </dd>
+                  <dt>{uiText("文档 ID")}</dt>
+                  <dd>
+                    <code>{identity.documentId}</code>
+                  </dd>
+                  <dt>{uiText("文档摘要")}</dt>
+                  <dd>{identity.summary}</dd>
+                  {identity.aliases.length > 0 && (
+                    <>
+                      <dt>{uiText("文档别名")}</dt>
+                      <dd>{identity.aliases.join(" · ")}</dd>
+                    </>
+                  )}
+                </>
+              )}
+            </dl>
+          </details>
+          {reading.kind !== "source" && (
+            <details
+              onToggle={(event) => setSourceOpen(event.currentTarget.open)}
+            >
+              <summary>{uiText("原始源码")}</summary>
+              {sourceOpen && <pre>{file.contents}</pre>}
+            </details>
+          )}
+        </div>
+        <button
+          type="button"
+          disabled={revisionDisabled}
+          onClick={() => onRevise(file.path)}
+        >
+          {uiText("修订")}
+        </button>
+      </header>
+      {reading.kind === "markdown" ? (
+        <StoryMarkdown
+          className="world-document-markdown"
+          text={reading.text}
+        />
+      ) : reading.kind === "yaml" && reading.text === "" ? (
+        <p className="world-document-empty">{uiText("正文为空。")}</p>
+      ) : (
+        <pre>{reading.text}</pre>
+      )}
+    </article>
   );
 }
 
@@ -336,56 +423,71 @@ function WorldPlayDialog({
 }
 
 export function ReadingPreferencesPopover({
+  id,
+  triggerRef,
   value,
   saving,
+  syncNotice,
   onChange,
   onClose,
 }: {
+  id: string;
+  triggerRef: RefObject<HTMLButtonElement | null>;
   value: AppReadingPreferences;
   saving: boolean;
+  syncNotice: ReactNode;
   onChange: (value: AppReadingPreferences) => void;
   onClose: () => void;
 }): React.JSX.Element {
   useAndroidBack(true, onClose);
+  const close = useEffectEvent(onClose);
+  const panelRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    closeRef.current?.focus({ preventScroll: true });
+    function dismissOutside(event: MouseEvent): void {
+      if (
+        event.target instanceof Node &&
+        !panelRef.current?.contains(event.target) &&
+        !triggerRef.current?.contains(event.target)
+      )
+        close();
+    }
+    function dismissEscape(event: KeyboardEvent): void {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      close();
+    }
+    document.addEventListener("click", dismissOutside, true);
+    document.addEventListener("keydown", dismissEscape);
+    return () => {
+      document.removeEventListener("click", dismissOutside, true);
+      document.removeEventListener("keydown", dismissEscape);
+    };
+  }, [triggerRef]);
+
+  const widthDescription = uiText(
+    value.measure <= 40 ? "较窄" : value.measure >= 58 ? "较宽" : "适中",
+  );
   return (
-    <aside className="world-reading-popover" aria-label={uiText("阅读设置")}>
+    <aside
+      id={id}
+      ref={panelRef}
+      className="world-reading-popover"
+      aria-label={uiText("阅读设置")}
+    >
       <header>
         <strong>{uiText("阅读设置")}</strong>
-        <button type="button" onClick={onClose} aria-label={uiText("关闭")}>
+        <button
+          ref={closeRef}
+          type="button"
+          onClick={onClose}
+          aria-label={uiText("关闭")}
+        >
           ×
         </button>
       </header>
-      <label className="world-reading-technical-toggle">
-        <input
-          type="checkbox"
-          checked={value.showTechnicalInfo}
-          onChange={(event) =>
-            onChange({ ...value, showTechnicalInfo: event.target.checked })
-          }
-        />
-        <span>{uiText("显示技术信息")}</span>
-      </label>
-      <div className="world-density-picker">
-        <span>{uiText("排版密度")}</span>
-        <div>
-          {(
-            [
-              ["compact", uiText("紧凑")],
-              ["standard", uiText("标准")],
-              ["relaxed", uiText("舒展")],
-            ] as const
-          ).map(([density, label]) => (
-            <button
-              key={density}
-              type="button"
-              className={value.density === density ? "is-current" : ""}
-              onClick={() => onChange({ ...value, density })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+      {syncNotice}
       <ReadingRange
         label={uiText("字号")}
         value={value.fontSize}
@@ -416,12 +518,45 @@ export function ReadingPreferencesPopover({
       <ReadingRange
         label={uiText("正文宽度")}
         value={value.measure}
-        output={value.measure + "rem"}
+        output={widthDescription}
+        valueText={widthDescription}
         min={32}
         max={72}
         step={2}
         onChange={(measure) => onChange({ ...value, measure })}
       />
+      <div className="world-density-picker">
+        <span>{uiText("排版密度")}</span>
+        <div role="group" aria-label={uiText("排版密度")}>
+          {(
+            [
+              ["compact", uiText("紧凑")],
+              ["standard", uiText("标准")],
+              ["relaxed", uiText("舒展")],
+            ] as const
+          ).map(([density, label]) => (
+            <button
+              key={density}
+              type="button"
+              className={value.density === density ? "is-current" : ""}
+              aria-pressed={value.density === density}
+              onClick={() => onChange({ ...value, density })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="world-reading-technical-toggle">
+        <input
+          type="checkbox"
+          checked={value.showTechnicalInfo}
+          onChange={(event) =>
+            onChange({ ...value, showTechnicalInfo: event.target.checked })
+          }
+        />
+        <span>{uiText("显示技术信息")}</span>
+      </label>
       <button
         type="button"
         className="secondary-button world-reading-reset"
@@ -440,6 +575,7 @@ function ReadingRange({
   label,
   value,
   output,
+  valueText,
   min,
   max,
   step,
@@ -448,6 +584,7 @@ function ReadingRange({
   label: string;
   value: number;
   output: string;
+  valueText?: string;
   min: number;
   max: number;
   step: number;
@@ -460,6 +597,7 @@ function ReadingRange({
       <input
         type="range"
         aria-label={label}
+        aria-valuetext={valueText}
         value={value}
         min={min}
         max={max}
@@ -727,8 +865,9 @@ function documentEvidence(
               : uiText("列在下次发送的预览材料中"),
         tone: direct.complete ? "good" : "warning",
       };
-    const catalog = coverage?.find(({ catalogEntries }) =>
-      catalogEntries?.includes(metadata.ref),
+    const catalog = coverage?.find(
+      ({ catalogEntries }) =>
+        metadata.ref !== null && catalogEntries?.includes(metadata.ref),
     );
     if (catalog !== undefined)
       return {

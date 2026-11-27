@@ -37,6 +37,20 @@ async function expectStableBackdrop(
   await expect(panel).toHaveCSS("opacity", "0");
 }
 
+async function expectEscapeClosesRail(
+  page: Page,
+  opener: Locator,
+  panel: Locator,
+  closeLabel: string,
+): Promise<void> {
+  await opener.press("Enter");
+  await expect(panel).toHaveAttribute("aria-hidden", "false");
+  await expect(panel.getByRole("button", { name: closeLabel })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveAttribute("aria-hidden", "true");
+  await expect(opener).toBeFocused();
+}
+
 test("手机工作区从明确的内容包快捷创建世界，并保护编辑草稿", async ({
   page,
 }) => {
@@ -122,17 +136,39 @@ test("手机工作区从明确的内容包快捷创建世界，并保护编辑�
       page.locator(".setting-overlay-rail-right"),
       "right",
     );
+    await expectEscapeClosesRail(
+      page,
+      page.getByRole("button", { name: "历史", exact: true }),
+      page.locator(".setting-overlay-rail-left"),
+      "收起对话历史",
+    );
+    await expectEscapeClosesRail(
+      page,
+      page.getByRole("button", { name: "文件", exact: true }),
+      page.locator(".setting-overlay-rail-right"),
+      "收起文件面板",
+    );
   }
   const tools = page.getByRole("navigation", { name: "设定完善工具" });
   await expect(
     tools.getByRole("button", { name: "创建世界", exact: true }),
   ).toBeEnabled();
-  await tools.getByRole("button", { name: "编辑", exact: true }).click();
+  const edit = tools.getByRole("button", { name: "编辑", exact: true });
+  await edit.click();
   await page.getByLabel("选择编辑文件").selectOption("opening.md");
-  await page.getByLabel("编辑 opening.md").fill("尚未保存的开场");
+  const openingDraft = page.getByLabel("编辑 opening.md");
+  await openingDraft.fill("尚未保存的开场");
   await expect(
     tools.getByRole("button", { name: "创建世界", exact: true }),
   ).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".setting-overlay-rail-right")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  await expect(edit).toBeFocused();
+  await edit.press("Enter");
+  await expect(openingDraft).toHaveValue("尚未保存的开场");
   await expect(
     page.getByRole("button", { name: "返回工作区", exact: true }),
   ).toBeEnabled();
@@ -171,6 +207,36 @@ test("手机工作区从明确的内容包快捷创建世界，并保护编辑�
     page.locator(".world-overlay-rail-right"),
     "right",
   );
+  await page.getByRole("button", { name: "世界", exact: true }).click();
+  const worldRail = page.locator(".world-overlay-rail-right");
+  const documentChooser = worldRail.getByRole("button", {
+    name: /^选择文档/u,
+  });
+  await documentChooser.press("Enter");
+  const filter = worldRail.getByRole("searchbox", { name: "查找当前文档" });
+  await expect(filter).toBeFocused();
+  await filter.fill("current-situation");
+  await page.keyboard.press("Escape");
+  await expect(documentChooser).toHaveAttribute("aria-expanded", "false");
+  await expect(documentChooser).toBeFocused();
+  await expect(filter).toHaveCount(0);
+  await expect(worldRail).toHaveAttribute("aria-hidden", "false");
+  await page.getByRole("button", { name: "修订当前世界", exact: true }).click();
+  await expectEscapeClosesRail(
+    page,
+    page.getByRole("button", { name: "历史", exact: true }),
+    page.locator(".setting-overlay-rail-left"),
+    "收起对话历史",
+  );
+  await expectEscapeClosesRail(
+    page,
+    page
+      .getByRole("navigation", { name: "世界修订工具" })
+      .getByRole("button", { name: "编辑", exact: true }),
+    page.locator(".setting-overlay-rail-right"),
+    "收起文件面板",
+  );
+  await page.getByRole("button", { name: "返回游玩", exact: true }).click();
   await page.getByRole("button", { name: "世界管理", exact: true }).click();
   const management = page.getByRole("dialog", { name: "世界管理" });
   await management.getByText("世界控制 · 高级编辑", { exact: true }).click();

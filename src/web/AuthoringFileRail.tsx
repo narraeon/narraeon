@@ -8,6 +8,7 @@ import {
   type AuthoringFileView,
 } from "./authoring-file-list.ts";
 import { uiText } from "./i18n.ts";
+import type { Ref } from "react";
 
 export function AuthoringFileRail({
   target,
@@ -15,6 +16,7 @@ export function AuthoringFileRail({
   open,
   onModeChange,
   onClose,
+  closeButtonRef,
   contentEditor,
   editDisabled,
 }: {
@@ -23,6 +25,7 @@ export function AuthoringFileRail({
   open: boolean;
   onModeChange: (mode: "preview" | "edit") => void;
   onClose: () => void;
+  closeButtonRef: Ref<HTMLButtonElement>;
   contentEditor: ContentTreeEditorProps;
   editDisabled: boolean;
 }): React.JSX.Element {
@@ -51,6 +54,7 @@ export function AuthoringFileRail({
           </strong>
         </div>
         <button
+          ref={closeButtonRef}
           type="button"
           aria-label={uiText("收起文件面板")}
           onClick={onClose}
@@ -85,6 +89,7 @@ export function AuthoringFileRail({
             target={target}
             fileView={fileView}
             dirty={contentEditor.dirty}
+            revisionLocked={contentEditor.revisionLocked === true}
             onEdit={() => onModeChange("edit")}
             editDisabled={editDisabled}
           />
@@ -106,33 +111,45 @@ function SettingContentPreview({
   target,
   fileView,
   dirty,
+  revisionLocked,
   onEdit,
   editDisabled,
 }: {
   target: "content-package" | "world-revision";
   fileView: AuthoringFileView;
   dirty: boolean;
+  revisionLocked: boolean;
   onEdit: () => void;
   editDisabled: boolean;
 }): React.JSX.Element {
   const revisingWorld = target === "world-revision";
-  const { ordered, visible, selected, query, onQueryChange, onSelect } =
+  const { ordered, visible, selected, query, titles, onQueryChange, onSelect } =
     fileView;
+  const selectedTitle =
+    selected === undefined ? undefined : titles.get(selected.path);
 
   return (
     <div className="setting-content-preview">
       <header>
         <div>
           <strong>
-            {uiText(revisingWorld ? "世界修订工作树" : "内容包当前树")}
+            {uiText(
+              !revisingWorld
+                ? "内容包当前树"
+                : revisionLocked
+                  ? "世界修订工作树"
+                  : "世界当前文件",
+            )}
           </strong>
           <small>
             {dirty
               ? uiText("正在预览未保存的文件草稿")
               : uiText(
-                  revisingWorld
-                    ? "正在预览已保存的修订工作树"
-                    : "正在预览已保存的当前树",
+                  !revisingWorld
+                    ? "正在预览已保存的当前树"
+                    : revisionLocked
+                      ? "正在预览已保存的修订工作树"
+                      : "正在浏览当前世界的已保存文件",
                 )}
           </small>
         </div>
@@ -159,8 +176,13 @@ function SettingContentPreview({
               key={file.path}
               className={file.path === selected?.path ? "is-current" : ""}
               aria-pressed={file.path === selected?.path}
+              aria-label={file.path}
+              aria-description={titles.get(file.path)}
               onClick={() => onSelect(file.path)}
             >
+              {titles.has(file.path) && (
+                <strong>{titles.get(file.path)}</strong>
+              )}
               <code>{file.path}</code>
             </button>
           ))
@@ -170,9 +192,11 @@ function SettingContentPreview({
         <div className="setting-content-preview-empty">
           <p>
             {uiText(
-              revisingWorld
-                ? "当前修订工作树还没有文件。"
-                : "当前内容包还没有文件。",
+              !revisingWorld
+                ? "当前内容包还没有文件。"
+                : revisionLocked
+                  ? "当前修订工作树还没有文件。"
+                  : "当前世界还没有文件。",
             )}
           </p>
           <button type="button" disabled={editDisabled} onClick={onEdit}>
@@ -182,7 +206,10 @@ function SettingContentPreview({
       ) : (
         <article>
           <header>
-            <code>{selected.path}</code>
+            <div>
+              {selectedTitle !== undefined && <strong>{selectedTitle}</strong>}
+              <code>{selected.path}</code>
+            </div>
             <button type="button" disabled={editDisabled} onClick={onEdit}>
               {uiText("编辑这份文件")}
             </button>

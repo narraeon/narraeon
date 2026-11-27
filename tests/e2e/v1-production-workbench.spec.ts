@@ -14,6 +14,7 @@ let providerUrl = "";
 const disconnectProviderResponse = Symbol("disconnect-provider-response");
 const responses: (object | typeof disconnectProviderResponse)[] = [];
 const providerRequests: string[] = [];
+const streamCompletionGates = new WeakMap<object, Promise<void>>();
 /** Delay Provider SSE frames so the browser's real increments remain observable. */
 let providerDelayMs = 0;
 
@@ -70,6 +71,13 @@ test.beforeAll(async () => {
       if (payload !== undefined && body.includes('"stream":true')) {
         response.writeHead(200, { "content-type": "text/event-stream" });
         const frames = sseFrames(payload);
+        const completionGate = streamCompletionGates.get(payload);
+        if (completionGate !== undefined) {
+          const done = frames.pop();
+          response.write(frames.join(""));
+          void completionGate.then(() => response.end(done));
+          return;
+        }
         if (providerDelayMs === 0) {
           response.end(frames.join(""));
           return;
@@ -141,6 +149,18 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     }
   });
   const damagedPath = "world/characters/damaged.yaml";
+  const openingLead =
+    "The dormitory door closes behind you. Alex, wearing a dark blue athletic tank top, waits to discuss tonight's training.";
+  // Already committed when the world opens, so the reader can scroll before
+  // receiving any text or tool steps from the first play request.
+  const publishedOpening = [
+    openingLead,
+    ...Array.from(
+      { length: 24 },
+      (_, index) =>
+        `Training log, day ${index + 1}. Alex leaves the dormitory before warm-up.`,
+    ),
+  ].join("\n\n");
   await page.goto("/");
   await page.locator(".workspace-locale-picker select").selectOption("zh-CN");
   await expect(page.getByRole("heading", { name: "世界工作区" })).toBeVisible();
@@ -256,20 +276,27 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   });
   await mechanics.click();
   await expect(page.getByLabel("启用", { exact: true })).toBeDisabled();
-  const promptCount = await page
-    .getByRole("list", { name: "提示词顺序" })
-    .getByRole("button")
-    .count();
-  for (let i = 0; i < promptCount; i++) await mechanics.press("Alt+ArrowDown");
   const promptOrder = page.getByRole("list", { name: "提示词顺序" });
+  const promptButtons = promptOrder.getByRole("button");
+  const promptCount = await promptButtons.count();
+  for (let i = 0; i < promptCount; i++) await mechanics.press("Alt+ArrowDown");
   await mechanics.press("Alt+ArrowUp");
-  const keyboardOrder = await promptOrder.getByRole("button").allTextContents();
+  await expect(promptButtons.nth(-2)).toHaveAccessibleName(
+    "工具与响应结算（必选）",
+  );
+  const keyboardOrder = await promptButtons.evaluateAll((buttons) =>
+    buttons.map((button) => button.getAttribute("aria-label") ?? ""),
+  );
+  expect(keyboardOrder).not.toContain("");
   await mechanics.press("Alt+ArrowDown");
   await promptOrder
     .getByRole("listitem")
     .last()
     .dragTo(promptOrder.getByRole("listitem").nth(promptCount - 2));
-  await expect(promptOrder.getByRole("button")).toHaveText(keyboardOrder);
+  await expect(promptButtons).toHaveCount(promptCount);
+  for (const [index, title] of keyboardOrder.entries()) {
+    await expect(promptButtons.nth(index)).toHaveAccessibleName(title);
+  }
   await mechanics.press("Alt+ArrowDown");
   await page.getByRole("tab", { name: /设定完善/u }).click();
   await expect(page.getByLabel("设定完善提示词编排")).toBeVisible();
@@ -332,15 +359,13 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     } else {
       await fileButton.click();
     }
-    if (file.path === "control/frame.yaml") {
-      await page.getByText("源码视图（frame.yaml）", { exact: true }).click();
-      await page.getByLabel("直接编辑 control/frame.yaml").fill(file.contents);
-    } else {
-      if (file.path === "control/player-views.yaml") {
-        await page.getByRole("button", { name: "源码", exact: true }).click();
-      }
-      await page.getByLabel(`编辑 ${file.path}`).fill(file.contents);
+    if (
+      file.path === "control/frame.yaml" ||
+      file.path === "control/player-views.yaml"
+    ) {
+      await page.getByRole("button", { name: "源码", exact: true }).click();
     }
+    await page.getByLabel(`编辑 ${file.path}`).fill(file.contents);
   }
   await expect(page.getByRole("button", { name: "返回工作区" })).toBeEnabled();
   await page.getByRole("button", { name: "整批保存" }).click();
@@ -452,7 +477,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     }),
   ).toBeVisible();
   await expect(page.locator(".setting-current-tree-notice")).toContainText(
-    "已经生效",
+    "成功的 AI 改动直接写入内容包",
   );
   await page.getByRole("button", { name: "全部收起" }).click();
   await expect(repairedTrace).not.toHaveAttribute("open", "");
@@ -507,8 +532,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
       }),
       tool("setting_write_file", {
         path: "opening.md",
-        contents:
-          "The dormitory door closes behind you. Alex, wearing a dark blue athletic tank top, waits to discuss tonight's training.\n",
+        contents: publishedOpening + "\n",
       }),
       tool("setting_write_file", {
         path: "control/blocks/world.md",
@@ -577,7 +601,9 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   ).toContainText("pass the automatic review");
   const authoredTurn = page.locator(".setting-conversation-turn").last();
   await authoredTurn.locator(".model-call-details > summary").click();
-  const acceptedChanges = page.locator(".setting-accepted-changes");
+  const acceptedChanges = authoredTurn.locator(
+    ".setting-exchange-tool .setting-accepted-changes",
+  );
   await expect(
     acceptedChanges.filter({ hasText: "world/events/training.yaml" }),
   ).toHaveCount(1);
@@ -593,7 +619,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
       .filter({ hasText: /当前树自动检查通过|Current-tree review passed/u }),
   ).toHaveCount(1);
   await expect(page.locator(".setting-current-tree-notice")).toContainText(
-    "已经生效",
+    "成功的 AI 改动直接写入内容包",
   );
 
   const worldRuleWrite = authoredTurn
@@ -784,9 +810,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   await page
     .getByRole("button", { name: "打开世界：Dormitory World", exact: true })
     .click();
-  await expect(page.getByLabel("故事时间线")).toContainText(
-    "The dormitory door closes behind you. Alex, wearing a dark blue athletic tank top, waits to discuss tonight's training.",
-  );
+  await expect(page.getByLabel("故事时间线")).toContainText(openingLead);
   await expect(page.getByLabel("你的行动")).toBeVisible();
   // This workbench scenario inspects the technical trace throughout.
   await page.getByRole("button", { name: "阅读设置" }).click();
@@ -802,9 +826,9 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     "composer_below",
     "debug",
   ])
-    await expect(
-      page.locator(`[data-extension-mount="${mount}"]`),
-    ).toBeAttached();
+    await expect(page.locator(`[data-extension-mount="${mount}"]`)).toHaveCount(
+      0,
+    );
   await expect(
     page.getByRole("button", { name: "浮层", exact: true }),
   ).toHaveCount(0);
@@ -835,42 +859,51 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
       },
     ],
   });
+  const narrationText = "Alex nods and continues folding the jersey.";
+  const narration = chatText(
+    narrationText,
+    "First verify the character's current location and the player's action.",
+  );
+  const finishNarration = Promise.withResolvers<void>();
+  streamCompletionGates.set(narration, finishNarration.promise);
   responses.push(
     chatTools(
       [worldPatch],
       "I will update the record before narrating the result.",
     ),
-    chatText(
-      "Alex nods and continues folding the jersey.",
-      "First verify the character's current location and the player's action.",
-    ),
+    narration,
   );
-  providerDelayMs = 200;
-  await page
-    .getByLabel("你的行动")
-    .fill("I ask Alex whether we are training tonight.");
-  await page.getByLabel("你的行动").press("Shift+Enter");
-  await expect(page.getByLabel("你的行动")).toHaveValue(
+  const transcript = page.getByLabel("世界游玩", { exact: true });
+  const callChain = page.getByLabel("模型调用链");
+  const action = page.getByLabel("你的行动");
+  await action.fill("I ask Alex whether we are training tonight.");
+  await action.press("Shift+Enter");
+  await expect(action).toHaveValue(
     "I ask Alex whether we are training tonight.\n",
   );
-  await page.getByLabel("你的行动").press("Enter");
-  const callChain = page.getByLabel("模型调用链");
-  await expect(callChain).toContainText("模型响应中");
-  const transcript = page.getByLabel("世界游玩");
-  const scrollRange = await transcript.evaluate((element) => {
-    element.scrollTop = 0;
-    return element.scrollHeight - element.clientHeight;
-  });
-  expect(scrollRange).toBeGreaterThan(0);
+  await expectCanScrollVertically(transcript);
+  await transcript.evaluate((element) => (element.scrollTop = 0));
+  try {
+    await action.press("Enter");
+    await expect(callChain).toContainText("模型响应中");
+    await expect(
+      callChain.locator(".call-chain-assistant.is-streaming", {
+        hasText: "Alex nods",
+      }),
+    ).toBeVisible();
+    const reader = await transcript.evaluate((element) => ({
+      scrollTop: element.scrollTop,
+      scrollRange: element.scrollHeight - element.clientHeight,
+    }));
+    expect(reader.scrollRange).toBeGreaterThan(0);
+    expect(reader.scrollTop).toBe(0);
+  } finally {
+    finishNarration.resolve();
+  }
   await expect(
-    callChain.locator(".call-chain-assistant.is-streaming", {
-      hasText: "Alex nods",
+    callChain.locator(".call-chain-assistant.is-completed", {
+      hasText: narrationText,
     }),
-  ).toBeVisible();
-  expect(await transcript.evaluate((element) => element.scrollTop)).toBe(0);
-  providerDelayMs = 0;
-  await expect(
-    page.getByText("Alex nods and continues folding the jersey."),
   ).toBeVisible();
   const orderedPlayRequest = providerRequests.find(
     (body) =>
@@ -909,11 +942,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   await expect(
     toolStep.getByText("I will update the record before narrating the result."),
   ).toBeVisible();
-  await expect(
-    page.getByText(
-      "The dormitory door closes behind you. Alex, wearing a dark blue athletic tank top, waits to discuss tonight's training.",
-    ),
-  ).toBeVisible();
+  await expect(page.getByText(openingLead, { exact: true })).toBeVisible();
   await expect(
     page.getByRole("separator", { name: "全新上下文从这里开始" }),
   ).toBeVisible();
@@ -947,9 +976,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     tool_call_id: worldPatch.id,
     content: writeReceipt,
   });
-  expect(JSON.stringify(firstPlayRequest)).toContain(
-    "The dormitory door closes behind you. Alex, wearing a dark blue athletic tank top, waits to discuss tonight's training.",
-  );
+  expect(JSON.stringify(firstPlayRequest)).toContain(openingLead);
   expect(JSON.stringify(firstPlayRequest)).toContain("玩家已经读过的开场白");
   expect(JSON.stringify(firstPlayRequest)).not.toContain(
     "本次没有可注入的非开场白原文",
@@ -1272,6 +1299,9 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   const playerBranchPoint = page
     .locator(".call-chain-player")
     .filter({ hasText: "Where should we meet beforehand?" });
+  await playerBranchPoint
+    .getByRole("button", { name: "玩家消息操作", exact: true })
+    .click();
   await playerBranchPoint.getByRole("button", { name: "创建分叉" }).click();
   await expect(
     page.getByRole("heading", { name: "Dormitory World · 分叉", exact: true }),
@@ -1416,6 +1446,10 @@ test("新建世界文档时文件头是可编辑的草稿内容", async ({ page 
   const opening = await reopenFile(packageEditor, "opening.md");
   const originalOpening = await opening.inputValue();
   await packageEditor.getByRole("button", { name: "删除文件" }).click();
+  await page
+    .getByRole("dialog", { name: "从当前草稿删除 opening.md？" })
+    .getByRole("button", { name: "删除文件" })
+    .click();
   const newOpening = await addWorkbenchFile(packageEditor, "opening.md");
   await expect(newOpening).toHaveValue("");
   await newOpening.fill(originalOpening);

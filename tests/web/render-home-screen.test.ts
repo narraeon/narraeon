@@ -79,7 +79,6 @@ describe("世界工作区主页", () => {
         },
         model: {
           modelConfigured: true,
-          activeModelName: "本地主持模型",
           onConfigureModel: vi.fn(),
         },
       }),
@@ -89,7 +88,7 @@ describe("世界工作区主页", () => {
     expect(screen.queryByRole("heading", { name: "创作工作台" })).toBeNull();
     expect(screen.getByRole("button", { name: "新建世界" })).toBeTruthy();
     expect(screen.getByText(/1 份待修复/u)).toBeTruthy();
-    expect(screen.getByText(/本地主持模型/u)).toBeTruthy();
+    expect(screen.getByText(/可用内容包 · 1/u)).toBeTruthy();
     expect(screen.getByText("刚刚")).toBeTruthy();
     expect(screen.getByText("6 回合")).toBeTruthy();
     expect(screen.getByText("船长把灯挂在舱门前。")).toBeTruthy();
@@ -150,7 +149,6 @@ describe("世界工作区主页", () => {
         },
         model: {
           modelConfigured: false,
-          activeModelName: null,
           onConfigureModel,
         },
       }),
@@ -158,7 +156,6 @@ describe("世界工作区主页", () => {
 
     expect(screen.getByText("还没有正在游玩的世界")).toBeTruthy();
     expect(screen.getByText("从一个故事开始")).toBeTruthy();
-    expect(screen.getAllByText(/尚未配置/u).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "挑一个故事开玩" }));
     expect(screen.getByRole("dialog", { name: "选择一个故事" })).toBeTruthy();
     expect(onCreateSamplePackage).not.toHaveBeenCalled();
@@ -219,12 +216,14 @@ describe("世界工作区主页", () => {
         },
         model: {
           modelConfigured: true,
-          activeModelName: "本地主持模型",
           onConfigureModel: vi.fn(),
         },
       }),
     );
 
+    fireEvent.click(
+      screen.getByRole("button", { name: "世界操作：雾港第一夜" }),
+    );
     fireEvent.click(
       screen.getByRole("button", { name: "重命名世界：雾港第一夜" }),
     );
@@ -320,6 +319,9 @@ describe("世界工作区主页", () => {
 
     await screen.findByRole("button", { name: "打开世界：雾港第一夜" });
     fireEvent.click(
+      screen.getByRole("button", { name: "世界操作：雾港第一夜" }),
+    );
+    fireEvent.click(
       screen.getByRole("button", { name: "重命名世界：雾港第一夜" }),
     );
     fireEvent.change(screen.getByLabelText("世界名称"), {
@@ -397,6 +399,7 @@ describe("世界工作区主页", () => {
       createElement(App, { client: { request } as unknown as RuntimeClient }),
     );
     await screen.findByRole("button", { name: "打开内容包：待改名" });
+    fireEvent.click(screen.getByRole("button", { name: "内容包操作：待改名" }));
     fireEvent.click(
       screen.getByRole("button", { name: "重命名内容包：待改名" }),
     );
@@ -412,6 +415,7 @@ describe("世界工作区主页", () => {
       packageId: "package-target",
       name: "新标题",
     });
+    fireEvent.click(screen.getByRole("button", { name: "内容包操作：新标题" }));
     const opener = screen.getByRole("button", { name: "删除内容包：新标题" });
     const confirmation = () =>
       within(screen.getByRole("dialog", { name: /删除内容包“新标题”/ }));
@@ -522,7 +526,6 @@ describe("世界工作区主页", () => {
         },
         model: {
           modelConfigured: true,
-          activeModelName: "本地主持模型",
           onConfigureModel: vi.fn(),
         },
       }),

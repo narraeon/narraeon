@@ -4,6 +4,7 @@ import { gameplayLabel, type Gameplay } from "../protocol/gameplay.ts";
 import { getWebLocale, uiText } from "./i18n.ts";
 import { useState, type ReactNode } from "react";
 import { relativeActivityTime } from "./worldActivityPresentation.ts";
+import { HomeCardActions } from "./HomeCardActions.tsx";
 import {
   ConfirmationDialog,
   type ConfirmationRequest,
@@ -61,7 +62,7 @@ export function HomeScreen({
     onImportArchiveChange,
     onImportPackage,
   },
-  model: { modelConfigured, activeModelName, onConfigureModel },
+  model: { modelConfigured, onConfigureModel },
   currentPresetName,
   onOpenPlayPresets = () => undefined,
 }: {
@@ -100,7 +101,6 @@ export function HomeScreen({
   };
   model: {
     modelConfigured: boolean;
-    activeModelName: string | null;
     onConfigureModel: () => void;
   };
   currentPresetName: string | null;
@@ -119,11 +119,18 @@ export function HomeScreen({
   const [sampleOpener, setSampleOpener] = useState<HTMLButtonElement | null>(
     null,
   );
+  const [openCardActions, setOpenCardActions] = useState<string | null>(null);
   const pending = importPending || samplePending;
   const usablePackageCount = contentPackages.filter(
     ({ status }) => status === "usable",
   ).length;
   const repairPackageCount = contentPackages.length - usablePackageCount;
+
+  function toggleCardActions(id: string, open: boolean): void {
+    setOpenCardActions((current) =>
+      open ? id : current === id ? null : current,
+    );
+  }
 
   function requestDeletion(
     action: HomeDeletion,
@@ -132,7 +139,10 @@ export function HomeScreen({
     setConfirmation({
       action,
       opener,
-      fallback: opener.closest("details")?.querySelector("summary") ?? null,
+      fallback:
+        opener
+          .closest(".home-world-card-actions")
+          ?.querySelector<HTMLButtonElement>("button[aria-expanded]") ?? null,
       message: uiText(
         action.kind === "world"
           ? "删除世界“{title}”？它的全部提交、历史和存档都会从本机移除，且无法撤销。"
@@ -253,53 +263,54 @@ export function HomeScreen({
                       <span aria-hidden="true">→</span>
                     </span>
                   </button>
-                  <details className="home-world-card-actions">
-                    <summary
-                      aria-label={uiText("世界操作：{title}", {
+                  <HomeCardActions
+                    label={uiText("世界操作：{title}", { title: world.title })}
+                    open={
+                      !libraryOnly &&
+                      openCardActions === `world:${world.worldId}`
+                    }
+                    onToggle={(open) =>
+                      toggleCardActions(`world:${world.worldId}`, open)
+                    }
+                  >
+                    {renderWorldBackupExport?.(world)}
+                    <button
+                      className="home-world-rename"
+                      type="button"
+                      aria-label={uiText("重命名世界：{title}", {
                         title: world.title,
                       })}
+                      disabled={pending}
+                      onClick={() => {
+                        setOpenCardActions(null);
+                        setRenameFailure("");
+                        setRenamingWorldId(world.worldId);
+                        setWorldNameDraft(world.title);
+                      }}
                     >
-                      •••
-                    </summary>
-                    <div>
-                      {renderWorldBackupExport?.(world)}
-                      <button
-                        className="home-world-rename"
-                        type="button"
-                        aria-label={uiText("重命名世界：{title}", {
-                          title: world.title,
-                        })}
-                        disabled={pending}
-                        onClick={() => {
-                          setRenameFailure("");
-                          setRenamingWorldId(world.worldId);
-                          setWorldNameDraft(world.title);
-                        }}
-                      >
-                        {uiText("重命名")}
-                      </button>
-                      <button
-                        className="home-world-delete"
-                        type="button"
-                        aria-label={uiText("删除世界：{title}", {
-                          title: world.title,
-                        })}
-                        disabled={pending}
-                        onClick={(event) =>
-                          requestDeletion(
-                            {
-                              kind: "world",
-                              id: world.worldId,
-                              title: world.title,
-                            },
-                            event.currentTarget,
-                          )
-                        }
-                      >
-                        {uiText("删除")}
-                      </button>
-                    </div>
-                  </details>
+                      {uiText("重命名")}
+                    </button>
+                    <button
+                      className="home-world-delete"
+                      type="button"
+                      aria-label={uiText("删除世界：{title}", {
+                        title: world.title,
+                      })}
+                      disabled={pending}
+                      onClick={(event) =>
+                        requestDeletion(
+                          {
+                            kind: "world",
+                            id: world.worldId,
+                            title: world.title,
+                          },
+                          event.currentTarget,
+                        )
+                      }
+                    >
+                      {uiText("删除")}
+                    </button>
+                  </HomeCardActions>
                   {renamingWorldId === world.worldId ? (
                     <form
                       className="home-world-rename-form"
@@ -421,73 +432,84 @@ export function HomeScreen({
                         aria-label={uiText("打开内容包：{name}", {
                           name: item.title,
                         })}
+                        aria-describedby={
+                          item.status === "needs_repair"
+                            ? `home-package-gameplay-${item.localId} home-package-repair-${item.localId}`
+                            : `home-package-gameplay-${item.localId}`
+                        }
                         aria-pressed={item.localId === selectedPackageId}
                         disabled={pending}
                         onClick={() => onOpenPackage(item.localId)}
                       >
                         <span className="home-package-card-heading">
                           <strong>{item.title}</strong>
-                          <span className={`home-package-state ${item.status}`}>
-                            {item.status === "usable"
-                              ? uiText("可用")
-                              : uiText("待修复")}
-                          </span>
+                          {item.status === "needs_repair" && (
+                            <span className="home-package-state">
+                              {uiText("待修复")}
+                            </span>
+                          )}
                         </span>
-                        <span className="home-package-card-gameplay">
+                        <span
+                          className="home-package-card-gameplay"
+                          id={`home-package-gameplay-${item.localId}`}
+                        >
                           {gameplayLabel(item.gameplay, getWebLocale())}
                         </span>
-                        <span className="home-package-card-copy">
-                          {item.status === "usable"
-                            ? uiText("可编辑、预览并创建新世界")
-                            : uiText("打开并修复内容包中的问题")}
-                        </span>
+                        {item.status === "needs_repair" && (
+                          <span
+                            className="home-package-card-copy"
+                            id={`home-package-repair-${item.localId}`}
+                          >
+                            {uiText("打开并修复内容包中的问题")}
+                          </span>
+                        )}
                       </button>
-                      <details className="home-world-card-actions">
-                        <summary
-                          aria-label={uiText("内容包操作：{title}", {
+                      <HomeCardActions
+                        label={uiText("内容包操作：{title}", {
+                          title: item.title,
+                        })}
+                        open={openCardActions === `package:${item.localId}`}
+                        onToggle={(open) =>
+                          toggleCardActions(`package:${item.localId}`, open)
+                        }
+                      >
+                        <button
+                          className="home-world-rename"
+                          type="button"
+                          aria-label={uiText("重命名内容包：{title}", {
                             title: item.title,
                           })}
+                          disabled={pending}
+                          onClick={() => {
+                            setOpenCardActions(null);
+                            setRenameFailure("");
+                            setRenamingPackageId(item.localId);
+                            setPackageNameDraft(item.title);
+                          }}
                         >
-                          •••
-                        </summary>
-                        <div>
-                          <button
-                            className="home-world-rename"
-                            type="button"
-                            aria-label={uiText("重命名内容包：{title}", {
-                              title: item.title,
-                            })}
-                            disabled={pending}
-                            onClick={() => {
-                              setRenameFailure("");
-                              setRenamingPackageId(item.localId);
-                              setPackageNameDraft(item.title);
-                            }}
-                          >
-                            {uiText("重命名")}
-                          </button>
-                          <button
-                            className="home-world-delete"
-                            type="button"
-                            aria-label={uiText("删除内容包：{title}", {
-                              title: item.title,
-                            })}
-                            disabled={pending}
-                            onClick={(event) =>
-                              requestDeletion(
-                                {
-                                  kind: "package",
-                                  id: item.localId,
-                                  title: item.title,
-                                },
-                                event.currentTarget,
-                              )
-                            }
-                          >
-                            {uiText("删除")}
-                          </button>
-                        </div>
-                      </details>
+                          {uiText("重命名")}
+                        </button>
+                        <button
+                          className="home-world-delete"
+                          type="button"
+                          aria-label={uiText("删除内容包：{title}", {
+                            title: item.title,
+                          })}
+                          disabled={pending}
+                          onClick={(event) =>
+                            requestDeletion(
+                              {
+                                kind: "package",
+                                id: item.localId,
+                                title: item.title,
+                              },
+                              event.currentTarget,
+                            )
+                          }
+                        >
+                          {uiText("删除")}
+                        </button>
+                      </HomeCardActions>
                       {renamingPackageId === item.localId ? (
                         <form
                           className="home-world-rename-form"
@@ -632,10 +654,6 @@ export function HomeScreen({
         </section>
       </div>
       <footer className="home-status-line" aria-label={uiText("工作区状态")}>
-        <span>
-          {uiText("模型连接")} ·{" "}
-          {modelConfigured ? activeModelName : uiText("尚未配置")}
-        </span>
         <button type="button" disabled={pending} onClick={onOpenPlayPresets}>
           {uiText("当前编排方案")} · {currentPresetName ?? uiText("尚未选择")}
         </button>
