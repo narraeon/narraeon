@@ -288,9 +288,7 @@ export async function createServer(input: {
         runtimeRequestType = envelope.request.type;
         // checkWebAccess already matched any supplied Origin to its allowed Host.
         // Plan access requires that browser origin even for otherwise valid native requests.
-        const chatGptAccess =
-          mobileStartupKey === undefined &&
-          request.headers.origin !== undefined;
+        const chatGptAccess = request.headers.origin !== undefined;
         if (
           acceptsPlayCallChainStream(request) &&
           (envelope.request.type === "play.chain.start" ||

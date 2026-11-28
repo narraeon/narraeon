@@ -47,6 +47,10 @@ On first launch, and whenever `bundle-version.txt` changes, `NodeService` copies
 `<version>+<commit>.<content hash>`, so a rebuild with uncommitted changes is also
 recopied.
 
+## ChatGPT sign-in
+
+The verified main WebView asks the Android shell to open a one-time loopback URL in the system browser. The embedded Runtime redirects the browser to OpenAI and receives the OAuth callback on that same `127.0.0.1` listener. After consent, return to model settings to select the account’s model. ChatGPT credentials stay in the app’s private files and are excluded from system backups and device transfers.
+
 ## Background running
 
 The foreground service keeps the process alive when the app leaves the screen. When the

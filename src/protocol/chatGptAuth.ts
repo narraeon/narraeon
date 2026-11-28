@@ -28,6 +28,11 @@ export interface ChatGptModel {
   displayName: string;
 }
 
+export interface ChatGptSignInAttempt {
+  attemptId: string;
+  androidBrowserPort?: number;
+}
+
 export interface ChatGptSignInResult {
   status: "pending" | "completed" | "denied" | "failed" | "expired";
   account?: ChatGptAccount;

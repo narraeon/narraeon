@@ -138,6 +138,8 @@ Open **World extensions → Action choices** to get suggestions after your next 
 
 Choose **Continue with ChatGPT** in model settings to use your plan on your own Narraeon instance. If the Runtime runs on a computer with a desktop, complete sign-in and grant plan access in **that computer's system browser**. The browser returns to `127.0.0.1` on that computer. You can then open Narraeon from your other devices, select the account and model, and save and enable the connection. Use `NARRAEON_TRUSTED_ORIGINS` for your LAN or reverse-proxy address as described under **Quick start**. Restrict access to yourself since requests use your allowance.
 
+**Android app.** In model settings, choose **Continue with ChatGPT** and authorize Narraeon in your phone’s system browser. When sign-in finishes, return to the app, select a model, and save the connection. If you close the browser early, return to the app and choose **Cancel sign-in** to retry.
+
 **Headless server or Docker.** Complete the first sign-in on a computer you control and transfer that registration over SSH. Use the same Narraeon version on both machines. On your computer, start a temporary workspace in a macOS or Linux shell.
 
 ```bash

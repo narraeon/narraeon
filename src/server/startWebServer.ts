@@ -33,22 +33,20 @@ export async function startWebServer(
 ): Promise<FastifyInstance> {
   await prepareDataRoot(input.paths.dataRoot);
   const dataRootFingerprint = await fingerprintDataRoot(input.paths.dataRoot);
-  const chatGptAuth =
-    input.mobileStartupKey === undefined
-      ? new ChatGptAuth({
-          workspaceDirectory: chatGptCredentialDirectory(
-            input.paths.configRoot,
-            dataRootFingerprint,
-          ),
-          localEnabled: true,
-        })
-      : undefined;
+  const chatGptAuth = new ChatGptAuth({
+    workspaceDirectory: chatGptCredentialDirectory(
+      input.paths.configRoot,
+      dataRootFingerprint,
+    ),
+    localEnabled: true,
+    ...(input.mobileStartupKey === undefined ? {} : { openBrowser: "android" }),
+  });
   let server: FastifyInstance | undefined;
   try {
     const runtime = await createRuntime(
       {
         ...input.paths,
-        ...(chatGptAuth === undefined ? {} : { chatGptAuth }),
+        chatGptAuth,
       },
       generationActivity,
     );
@@ -66,14 +64,14 @@ export async function startWebServer(
       ...(input.logger === undefined ? {} : { logger: input.logger }),
     });
     server.addHook("onClose", (_server, done) => {
-      chatGptAuth?.close();
+      chatGptAuth.close();
       done();
     });
     await server.listen({ host: input.host, port: input.port });
     return server;
   } catch (error: unknown) {
     if (server !== undefined) await server.close().catch(() => undefined);
-    else chatGptAuth?.close();
+    else chatGptAuth.close();
     throw error;
   }
 }

@@ -18,6 +18,8 @@ export function handleModelCommand(
           : { accountId: request.accountId }),
         requestPlanConsent: request.requestPlanConsent,
       });
+    case "model.chatgpt.sign-in-cancel":
+      return models.requireChatGpt().cancelSignIn(request.attemptId);
     case "model.chatgpt.sign-in-status": {
       const result = models.requireChatGpt().signInStatus(request.attemptId);
       return result.error === undefined
