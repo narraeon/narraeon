@@ -2,7 +2,7 @@ import type { SampleContentPackageId } from "../protocol/sampleContentPackages.t
 import { SampleStoryDialog } from "./SampleStoryDialog.tsx";
 import { gameplayLabel, type Gameplay } from "../protocol/gameplay.ts";
 import { getWebLocale, uiText } from "./i18n.ts";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { relativeActivityTime } from "./worldActivityPresentation.ts";
 import { HomeCardActions } from "./HomeCardActions.tsx";
 import {
@@ -46,7 +46,6 @@ export function HomeScreen({
   },
   contentLibrary: {
     contentPackages,
-    selectedPackageId,
     samplePending = false,
     onCreatePackage,
     onCreateSamplePackage,
@@ -80,9 +79,8 @@ export function HomeScreen({
   };
   contentLibrary: {
     contentPackages: HomeContentPackage[];
-    selectedPackageId: string;
     samplePending?: boolean;
-    onCreatePackage: () => void;
+    onCreatePackage: (opener: HTMLButtonElement) => void;
     onCreateSamplePackage: (id: SampleContentPackageId) => Promise<void>;
     onOpenPackage: (packageId: string) => void;
     onRenamePackage: (
@@ -116,15 +114,20 @@ export function HomeScreen({
   const [renameFailure, setRenameFailure] = useState("");
   const [confirmation, setConfirmation] =
     useState<ConfirmationRequest<HomeDeletion> | null>(null);
-  const [sampleOpener, setSampleOpener] = useState<HTMLButtonElement | null>(
-    null,
-  );
+  const sampleOpener = useRef<HTMLButtonElement>(null);
+  const [sampleOpen, setSampleOpen] = useState(false);
   const [openCardActions, setOpenCardActions] = useState<string | null>(null);
+  const zipInput = useRef<HTMLInputElement>(null);
   const pending = importPending || samplePending;
   const usablePackageCount = contentPackages.filter(
     ({ status }) => status === "usable",
   ).length;
   const repairPackageCount = contentPackages.length - usablePackageCount;
+
+  function openSamples(opener: HTMLButtonElement): void {
+    sampleOpener.current = opener;
+    setSampleOpen(true);
+  }
 
   function toggleCardActions(id: string, open: boolean): void {
     setOpenCardActions((current) =>
@@ -357,6 +360,7 @@ export function HomeScreen({
                       <div className="button-row">
                         <button
                           type="submit"
+                          className="primary-button"
                           aria-label={uiText("保存世界名称")}
                           disabled={
                             renamePending ||
@@ -401,14 +405,19 @@ export function HomeScreen({
             <div>
               <h2 id="home-content-title">{uiText("内容包")}</h2>
             </div>
-            <button type="button" disabled={pending} onClick={onCreatePackage}>
+            <button
+              type="button"
+              disabled={pending}
+              aria-haspopup="dialog"
+              onClick={(event) => onCreatePackage(event.currentTarget)}
+            >
               {uiText("新建内容包")}
             </button>
             <button
               type="button"
               disabled={pending}
               aria-haspopup="dialog"
-              onClick={(event) => setSampleOpener(event.currentTarget)}
+              onClick={(event) => openSamples(event.currentTarget)}
             >
               {uiText("从内置故事新建")}
             </button>
@@ -437,7 +446,6 @@ export function HomeScreen({
                             ? `home-package-gameplay-${item.localId} home-package-repair-${item.localId}`
                             : `home-package-gameplay-${item.localId}`
                         }
-                        aria-pressed={item.localId === selectedPackageId}
                         disabled={pending}
                         onClick={() => onOpenPackage(item.localId)}
                       >
@@ -556,6 +564,7 @@ export function HomeScreen({
                           <div className="button-row">
                             <button
                               type="submit"
+                              className="primary-button"
                               aria-label={uiText("保存内容包标题")}
                               disabled={
                                 renamePending ||
@@ -591,7 +600,7 @@ export function HomeScreen({
                     className="primary-button"
                     disabled={pending}
                     aria-haspopup="dialog"
-                    onClick={(event) => setSampleOpener(event.currentTarget)}
+                    onClick={(event) => openSamples(event.currentTarget)}
                   >
                     {uiText("挑一个故事开玩")}
                   </button>
@@ -617,31 +626,34 @@ export function HomeScreen({
                     )}
                   </p>
                 </div>
-                <label className="home-zip-picker">
-                  <span>{uiText("内容包 ZIP")}</span>
+                <div className="home-import-picker">
                   <input
-                    className="home-zip-picker-input"
-                    key={
-                      importArchive === null
-                        ? "empty"
-                        : `${importArchive.name}:${importArchive.size}:${importArchive.lastModified}`
-                    }
+                    ref={zipInput}
                     type="file"
+                    hidden
                     accept=".zip,application/zip,application/x-zip-compressed"
                     aria-label={uiText("内容包 ZIP 文件")}
                     disabled={pending}
-                    onChange={(event) =>
-                      onImportArchiveChange(event.target.files?.[0] ?? null)
-                    }
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = "";
+                      if (file) onImportArchiveChange(file);
+                    }}
                   />
-                  <span className="home-zip-picker-control">
-                    <span aria-live="polite">
-                      {importArchive === null
-                        ? uiText("尚未选择")
-                        : `${importArchive.name} · ${formatFileSize(importArchive.size)}`}
-                    </span>
+                  <button
+                    type="button"
+                    aria-describedby="home-zip-picker-status"
+                    disabled={pending}
+                    onClick={() => zipInput.current?.click()}
+                  >
+                    {uiText("选择内容包 ZIP")}
+                  </button>
+                  <span id="home-zip-picker-status" role="status">
+                    {importArchive === null
+                      ? uiText("尚未选择")
+                      : `${importArchive.name} · ${formatFileSize(importArchive.size)}`}
                   </span>
-                </label>
+                </div>
                 <button
                   type="submit"
                   disabled={importArchive === null || pending}
@@ -660,14 +672,16 @@ export function HomeScreen({
         <span>
           {uiText("可用内容包")} · {usablePackageCount}
           {repairPackageCount > 0 &&
-            uiText(" · {count} 份待修复", { count: repairPackageCount })}
+            (repairPackageCount === 1
+              ? uiText(" · 1 份待修复")
+              : uiText(" · {count} 份待修复", { count: repairPackageCount }))}
         </span>
       </footer>
-      {sampleOpener !== null && (
+      {sampleOpen && (
         <SampleStoryDialog
           pending={samplePending}
           opener={sampleOpener}
-          onCancel={() => setSampleOpener(null)}
+          onCancel={() => setSampleOpen(false)}
           onChoose={onCreateSamplePackage}
         />
       )}

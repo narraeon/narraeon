@@ -1,4 +1,5 @@
 import { ChatGptUsageLink } from "./ChatGptConnectionFields.tsx";
+import { ConfirmationDialog } from "./ConfirmationDialog.tsx";
 import { DismissibleNotice } from "./DismissibleNotice.tsx";
 import styles from "./PlayTimeline.module.css";
 import {
@@ -243,6 +244,10 @@ export function WorldPage({
   const [rightRailOpen, setRightRailOpen] = useState(false);
   const [rightRailTab, setRightRailTab] =
     useState<WorldReadingRail>("documents");
+  const rightRailId = useId();
+  const documentsButtonRef = useRef<HTMLButtonElement>(null);
+  const aiReadingButtonRef = useRef<HTMLButtonElement>(null);
+  const rightRailCloseRef = useRef<HTMLButtonElement>(null);
   const [readingOpen, setReadingOpen] = useState(false);
   const readingButtonRef = useRef<HTMLButtonElement>(null);
   const readingPanelId = useId();
@@ -254,9 +259,19 @@ export function WorldPage({
     nowButtonRef.current?.focus({ preventScroll: true });
     setLeftRailOpen(false);
   }
+  function closeRightRail(): void {
+    const trigger =
+      rightRailTab === "documents" ? documentsButtonRef : aiReadingButtonRef;
+    trigger.current?.focus({ preventScroll: true });
+    setRightRailOpen(false);
+  }
   useLayoutEffect(() => {
     if (leftRailOpen) leftRailCloseRef.current?.focus({ preventScroll: true });
   }, [leftRailOpen]);
+  useLayoutEffect(() => {
+    if (rightRailOpen)
+      rightRailCloseRef.current?.focus({ preventScroll: true });
+  }, [rightRailOpen]);
   useLayoutEffect(() => {
     const rail = leftRailRef.current;
     if (!leftRailOpen || rail === null || typeof ResizeObserver === "undefined")
@@ -270,10 +285,8 @@ export function WorldPage({
     observer.observe(rail);
     return () => observer.disconnect();
   }, [leftRailOpen]);
-  useAndroidBack(leftRailOpen || rightRailOpen, () => {
-    if (leftRailOpen) closeLeftRail();
-    setRightRailOpen(false);
-  });
+  useAndroidBack(leftRailOpen, closeLeftRail);
+  useAndroidBack(rightRailOpen, closeRightRail);
   const [dialog, setDialog] = useState<WorldDialog>(null);
   const [protagonistCustomization, setProtagonistCustomization] = useState(
     () =>
@@ -312,11 +325,15 @@ export function WorldPage({
     eventId: number;
   } | null>(null);
   const [retryRejection, setRetryRejection] = useState<string | null>(null);
+  const regenerationTriggerRef = useRef<HTMLButtonElement>(null);
+  const restoreRegenerationFocus = useRef(false);
   const [regenerationFallback, setRegenerationFallback] = useState<{
     worldId: string;
     chainId: string;
     eventId: number;
     originalText: string;
+    opener: HTMLButtonElement | null;
+    fallback: HTMLTextAreaElement | null;
   } | null>(null);
   const cancelledExchangeRef = useRef<string | null>(null);
   const playSubmissionInFlight = useRef(false);
@@ -898,6 +915,13 @@ export function WorldPage({
   const hasPlayerText = playerText.trim().length > 0;
   const playIdle =
     pending === null && activeStatus !== "running" && !worldRevisionLocked;
+  useLayoutEffect(() => {
+    if (!playIdle || !restoreRegenerationFocus.current) return;
+    restoreRegenerationFocus.current = false;
+    // Regeneration can replace the reply that owned the original focus.
+    if (document.activeElement === document.body)
+      regenerationTriggerRef.current?.focus({ preventScroll: true });
+  }, [playIdle]);
   const canStartFresh = hasPlayerText && playIdle;
   const currentRecovery =
     activeStatus === "interrupted" && activeCanRetry
@@ -1606,6 +1630,8 @@ export function WorldPage({
       chainId,
       eventId,
       originalText: editedText,
+      opener: regenerationTriggerRef.current,
+      fallback: composerTextareaRef.current,
     };
     const replacementExchangeId = createClientId("play-exchange");
     setPending("revise");
@@ -2051,6 +2077,9 @@ export function WorldPage({
             leftRailOpen={leftRailOpen}
             nowButtonRef={nowButtonRef}
             rightRail={rightRailOpen ? rightRailTab : null}
+            rightRailId={rightRailId}
+            documentsButtonRef={documentsButtonRef}
+            aiReadingButtonRef={aiReadingButtonRef}
             readingOpen={readingOpen}
             readingButtonRef={readingButtonRef}
             readingPanelId={readingPanelId}
@@ -2059,7 +2088,13 @@ export function WorldPage({
               if (leftRailOpen) closeLeftRail();
               else setLeftRailOpen(true);
             }}
-            onOpenRail={(tab) => {
+            onToggleRail={(tab) => {
+              if (rightRailOpen && rightRailTab === tab) {
+                closeRightRail();
+                return;
+              }
+              if (rightRailOpen)
+                rightRailCloseRef.current?.focus({ preventScroll: true });
               setRightRailTab(tab);
               setRightRailOpen(true);
               setReadingOpen(false);
@@ -2131,6 +2166,7 @@ export function WorldPage({
                   }
                   freshContextDisabled={!modelConfigured}
                   showTechnicalInfo={readingPreferences.showTechnicalInfo}
+                  regenerationTriggerRef={regenerationTriggerRef}
                   onRestartFrom={(head) => void deriveWorld(head)}
                   onEditPlayer={(chainId, eventId, editedText, continuation) =>
                     void reviseEditedPlayer(
@@ -2161,6 +2197,8 @@ export function WorldPage({
                         chainId,
                         eventId,
                         originalText,
+                        opener: regenerationTriggerRef.current,
+                        fallback: composerTextareaRef.current,
                       });
                       return;
                     }
@@ -2454,38 +2492,34 @@ export function WorldPage({
                 </button>
               </div>
             ) : null}
-            {regenerationFallback?.worldId === worldId ? (
-              <div className="play-retry-note" role="status">
-                <p>
-                  {uiText(
-                    "原上下文无法用于这次重新生成。可使用当前模型和编排方案，从同一条玩家输入开启全新上下文。",
-                  )}
-                </p>
-                <button
-                  type="button"
-                  disabled={!playIdle || !modelConfigured}
-                  onClick={() =>
-                    void reviseEditedPlayer(
-                      regenerationFallback.chainId,
-                      regenerationFallback.eventId,
-                      regenerationFallback.originalText,
-                      "fresh_context",
-                      true,
-                    )
-                  }
-                >
-                  {uiText("用全新上下文重新生成")}
-                </button>
-                <button
-                  type="button"
-                  disabled={!playIdle}
-                  onClick={() => setRegenerationFallback(null)}
-                >
-                  {uiText("取消")}
-                </button>
-              </div>
-            ) : null}
           </PlayComposer>
+
+          {regenerationFallback?.worldId === worldId ? (
+            <ConfirmationDialog
+              request={{
+                action: regenerationFallback,
+                message: uiText(
+                  "原上下文无法用于这次重新生成。可使用当前模型和编排方案，从同一条玩家输入开启全新上下文。",
+                ),
+                confirmLabel: uiText("用全新上下文重新生成"),
+                opener: regenerationFallback.opener,
+                fallback: regenerationFallback.fallback,
+              }}
+              confirmDisabled={!playIdle || !modelConfigured}
+              onDecision={(confirmed) => {
+                setRegenerationFallback(null);
+                if (!confirmed) return;
+                restoreRegenerationFocus.current = true;
+                void reviseEditedPlayer(
+                  regenerationFallback.chainId,
+                  regenerationFallback.eventId,
+                  regenerationFallback.originalText,
+                  "fresh_context",
+                  true,
+                );
+              }}
+            />
+          ) : null}
 
           <button
             type="button"
@@ -2498,7 +2532,7 @@ export function WorldPage({
             tabIndex={-1}
             onClick={() => {
               if (leftRailOpen) closeLeftRail();
-              setRightRailOpen(false);
+              if (rightRailOpen) closeRightRail();
             }}
           />
 
@@ -2633,6 +2667,7 @@ export function WorldPage({
           </aside>
 
           <aside
+            id={rightRailId}
             className={
               rightRailOpen
                 ? "world-overlay-rail world-overlay-rail-right is-open"
@@ -2645,6 +2680,11 @@ export function WorldPage({
                 ? uiText("当前世界")
                 : uiText("AI 如何读取")
             }
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              event.preventDefault();
+              closeRightRail();
+            }}
           >
             <header>
               <div>
@@ -2655,9 +2695,10 @@ export function WorldPage({
                 </strong>
               </div>
               <button
+                ref={rightRailCloseRef}
                 type="button"
                 aria-label={uiText("收起世界栏")}
-                onClick={() => setRightRailOpen(false)}
+                onClick={closeRightRail}
               >
                 ×
               </button>
@@ -2666,6 +2707,7 @@ export function WorldPage({
               <button
                 type="button"
                 className={rightRailTab === "documents" ? "is-current" : ""}
+                aria-pressed={rightRailTab === "documents"}
                 onClick={() => setRightRailTab("documents")}
               >
                 {uiText("世界")}
@@ -2673,6 +2715,7 @@ export function WorldPage({
               <button
                 type="button"
                 className={rightRailTab === "ai-reading" ? "is-current" : ""}
+                aria-pressed={rightRailTab === "ai-reading"}
                 onClick={() => setRightRailTab("ai-reading")}
               >
                 {uiText("AI 读取")}
@@ -2745,6 +2788,7 @@ export function WorldPage({
               }
               onChange={(next) => void saveReadingPreferences(next)}
               onClose={closeReadingPreferences}
+              onDismissOutside={() => setReadingOpen(false)}
             />
           ) : null}
 

@@ -17,7 +17,7 @@
   --border: #deded8;
   --field-border: #c9cbc5;
   --field-surface: #ffffff;
-  --muted: #6d756f;
+  --muted: #606862;
   --panel: var(--surface);
   color-scheme: light;
   font-size: 14px;
@@ -145,7 +145,7 @@ summary {
   font-size: 18px;
   line-height: 24px;
 }
-.primary-button {
+.primary-button:where(:enabled) {
   background: #343832;
   color: #fff;
 }
@@ -625,15 +625,6 @@ summary {
   margin: 0;
 }
 
-.play-preset-section-kicker {
-  margin: 0 0 0.2rem;
-  color: var(--accent);
-  font-size: 0.75rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
 .play-preset-list {
   display: grid;
   gap: 0.55rem;
@@ -1066,7 +1057,6 @@ summary {
   cursor: pointer;
 }
 
-.play-preset-operations[open] > summary,
 .play-preset-advanced-card[open] > summary {
   margin-bottom: 0.8rem;
 }
@@ -1335,10 +1325,6 @@ summary {
   font-size: 0.78rem;
 }
 
-.play-preset-file-jump {
-  display: none;
-}
-
 .play-preset-file-browser,
 .play-preset-block-browser {
   display: grid;
@@ -1582,23 +1568,16 @@ summary {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .play-preset-file-jump {
-    display: grid;
-  }
-
-  .play-preset-file-browser,
   .play-preset-block-browser {
     grid-template-columns: minmax(0, 1fr);
     min-height: 0;
   }
 
-  .play-preset-file-browser > aside,
   .play-preset-block-browser > aside {
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
 
-  .play-preset-file-browser > aside ul,
   .play-preset-block-browser > aside ol {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1606,13 +1585,11 @@ summary {
   .play-preset-prompt-card > header,
   .play-preset-artifact-definition > header,
   .play-preset-player-panel-card > header,
-  .play-preset-file-editor-pane > header,
   .play-preset-block-editor > header,
   .prompt-preview-embedded-header {
     display: grid;
   }
 
-  .play-preset-file-editor-pane > header > p,
   .prompt-preview-embedded-header p {
     max-width: none;
     text-align: left;
@@ -1625,10 +1602,6 @@ summary {
 
   .play-preset-inline-editor > * {
     width: 100%;
-  }
-
-  .play-preset-source-editor textarea {
-    min-height: 24rem;
   }
 
   .play-preset-editor-actions {
@@ -4558,7 +4531,7 @@ summary {
   width: auto;
   height: 1.9rem;
   padding: 0 0.45rem;
-  font-size: 0.72rem;
+  font-size: 0.85rem;
 }
 
 @media (pointer: coarse) {
@@ -5230,14 +5203,6 @@ summary {
   font-size: 1.35rem;
 }
 
-.prompt-preview-kicker {
-  margin: 0 0 0.18rem;
-  color: var(--accent);
-  font-size: 0.75rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-}
-
 .prompt-preview-mode,
 .prompt-preview-pass-badges span,
 .coverage-status {
@@ -5253,10 +5218,6 @@ summary {
 .prompt-preview-input-card textarea {
   min-height: 8rem;
   line-height: 1.65;
-}
-
-.prompt-preview-input-card > button {
-  justify-self: start;
 }
 
 .prompt-preview-input-card > [role="status"],
@@ -6171,7 +6132,10 @@ summary {
 }
 
 .artifact-overlay {
-  --overlay-top: min(calc(var(--workspace-header-height) + 3.25rem), 35dvh);
+  --overlay-top: var(
+    --world-reader-header-bottom,
+    min(calc(var(--workspace-header-height) + 3.25rem), 35dvh)
+  );
   position: fixed;
   inset: var(--overlay-top) 0.75rem auto auto;
   width: min(32rem, calc(100vw - 1.5rem));
@@ -6296,7 +6260,7 @@ summary {
   padding: 0.9rem 1rem;
   border: 1px solid var(--warning);
   border-radius: 3px;
-  background: var(--danger-surface);
+  background: var(--warning-surface);
 }
 
 .setting-improvement-blocker {
@@ -6319,6 +6283,11 @@ summary {
   gap: 0.5rem;
   padding: 0.55rem 0.75rem;
   font-size: 0.84rem;
+}
+
+.setting-improvement-warning.is-error {
+  border-color: var(--danger);
+  background: var(--danger-surface);
 }
 
 .setting-improvement-warning .button-row {
@@ -7648,7 +7617,8 @@ summary {
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  overflow: hidden;
+  /* Rails move offscreen. Only the story and panels can scroll. */
+  overflow: clip;
 }
 
 .world-reader-scroll {
@@ -7827,7 +7797,7 @@ summary {
   border-radius: 3px;
   color: var(--accent);
   background: var(--surface);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 
 .world-panel-scrim {
@@ -7870,12 +7840,12 @@ summary {
 
 .world-document-switcher-trigger small {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.85rem;
 }
 
 .world-document-switcher-trigger strong {
   margin-top: 0.1rem;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 
 .world-document-switcher-trigger > span:last-child {
@@ -7907,7 +7877,7 @@ summary {
 
 .world-document-menu input {
   padding: 0.52rem 0.6rem;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 
 .world-document-menu > div {
@@ -7945,7 +7915,7 @@ summary {
 }
 
 .world-document-menu > div strong {
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 
 .world-document-menu > div small,
@@ -7987,7 +7957,7 @@ summary {
   display: grid;
   min-width: 0;
   gap: 0.3rem;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 
 .world-document-details summary {
@@ -8021,7 +7991,7 @@ summary {
 .world-document-card > header button {
   padding: 0.35rem 0.55rem;
   border-radius: 3px;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 
 .world-document-card pre {
@@ -8030,7 +8000,7 @@ summary {
   padding: 0.8rem;
   overflow: auto;
   color: var(--text);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -8061,20 +8031,20 @@ summary {
 
 .ai-reading-context-card span {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.85rem;
 }
 
 .ai-reading-context-card strong {
   margin-top: 0.15rem;
   overflow-wrap: anywhere;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 
 .ai-reading-context-card p,
 .ai-reading-caveat {
   margin: 0.3rem 0 0;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.85rem;
   line-height: 1.55;
 }
 
@@ -8088,11 +8058,12 @@ summary {
 
 .ai-reading-document-list li {
   display: grid;
-  grid-template-columns: 3.2rem minmax(0, 1fr);
+  grid-template-columns: minmax(3.75rem, 1fr) minmax(0, 3fr);
   gap: 0.5rem;
   padding: 0.58rem;
   border: 1px solid var(--border);
   border-radius: 3px;
+  overflow-wrap: anywhere;
 }
 
 .ai-reading-document-list li > span {
@@ -8100,7 +8071,7 @@ summary {
   border-radius: 3px;
   color: var(--muted);
   background: var(--surface);
-  font-size: 0.75rem;
+  font-size: 0.85rem;
   text-align: center;
 }
 
@@ -8111,7 +8082,7 @@ summary {
 
 .ai-reading-document-list li.is-warning > span {
   color: var(--warning);
-  background: var(--danger-surface);
+  background: var(--warning-surface);
 }
 
 .ai-reading-document-list strong,
@@ -8120,13 +8091,13 @@ summary {
 }
 
 .ai-reading-document-list strong {
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 
 .ai-reading-document-list small {
   margin-top: 0.15rem;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.85rem;
   line-height: 1.4;
 }
 
@@ -8165,7 +8136,7 @@ summary {
 .world-reading-range {
   display: grid;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 
 .world-density-picker {
@@ -8186,7 +8157,7 @@ summary {
   border-radius: 3px;
   color: var(--muted);
   background: transparent;
-  font-size: 0.75rem;
+  font-size: 0.85rem;
 }
 
 .world-density-picker button.is-current {
@@ -8211,7 +8182,7 @@ summary {
 
 .world-reading-reset {
   padding: 0.5rem;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
 }
 
 .world-reading-popover > small {
@@ -8661,7 +8632,7 @@ dialog.world-dialog-scrim::backdrop {
 .maintenance-table-scroll td {
   padding: 0.5rem;
   text-align: start;
-  border-bottom: 1px solid var(--border-subtle, #8884);
+  border-bottom: 1px solid var(--border);
 }
 
 /* Preset selection stays above the content-first prompt workbench. */
@@ -8803,6 +8774,14 @@ dialog.world-dialog-scrim::backdrop {
   max-height: calc(100dvh - 2rem);
   margin: auto;
   padding: 0;
+}
+
+.create-package-dialog,
+.sample-story-dialog,
+.confirmation-dialog,
+.protagonist-template-manager,
+.sillytavern-content-import,
+.sillytavern-import {
   border: 1px solid var(--border);
   border-radius: 3px;
   color: var(--text);
@@ -8812,7 +8791,10 @@ dialog.world-dialog-scrim::backdrop {
 
 .create-package-dialog::backdrop,
 .sample-story-dialog::backdrop,
-.confirmation-dialog::backdrop {
+.confirmation-dialog::backdrop,
+.protagonist-template-manager::backdrop,
+.sillytavern-content-import::backdrop,
+.sillytavern-import::backdrop {
   background: rgb(37 49 59 / 18%);
 }
 
@@ -9080,15 +9062,7 @@ dialog.world-dialog-scrim::backdrop {
   max-width: none;
   max-height: calc(100dvh - 2rem);
   padding: clamp(1rem, 3vw, 2rem);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  color: var(--text);
-  background: var(--surface-inset);
   overflow-y: auto;
-}
-
-.sillytavern-import::backdrop {
-  background: rgb(0 0 0 / 65%);
 }
 
 .sillytavern-import > * + * {
@@ -9309,12 +9283,6 @@ dialog.world-dialog-scrim::backdrop {
   box-shadow: 0 0.3rem 1rem #0006;
 }
 @media (max-width: 650px) {
-  .sillytavern-import .import-browser {
-    flex-direction: column;
-  }
-  .sillytavern-import .import-browser-list {
-    flex: 0 0 32%;
-  }
   .st-import-fields {
     gap: 0.5rem;
   }
@@ -9355,9 +9323,23 @@ dialog.world-dialog-scrim::backdrop {
   font: inherit;
 }
 @media (max-width: 850px) {
+  .sillytavern-import[open] {
+    overflow-y: auto;
+  }
   .sillytavern-import .import-browser {
     display: flex;
     flex-direction: column;
+    min-height: 12rem;
+  }
+  .sillytavern-import .import-browser-list {
+    flex: 0 0 32%;
+    min-height: 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .sillytavern-import .import-browser-detail {
+    flex: 1;
+    min-height: 0;
   }
   .sillytavern-import .st-variables {
     flex: 0 1 auto;
