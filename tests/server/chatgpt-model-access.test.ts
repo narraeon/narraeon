@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
+import openBrowser from "open";
 
 import {
   chatGptPlanBaseUrl,
@@ -10,9 +11,10 @@ import {
 import type { SaveModelConnectionInput } from "../../src/protocol/modelConnections.ts";
 import { v1Protocol, type V1Request } from "../../src/protocol/v1.ts";
 import { ChatGptAuth } from "../../src/runtime/model/ChatGptAuth.ts";
-import { V1Runtime } from "../../src/runtime/V1Runtime.ts";
-import { createServer } from "../../src/server/createServer.ts";
+import { startWebServer } from "../../src/server/startWebServer.ts";
 import { availableRuntimePort } from "../support/runtimeServer.ts";
+
+vi.mock("open", () => ({ default: vi.fn() }));
 
 const accountId = "opaque-local-account";
 const bearer = "the-fixture-subscription-token";
@@ -28,33 +30,68 @@ const plan: SaveModelConnectionInput = {
   maxOutputTokens: 16_000,
 };
 
-test("only the direct desktop Runtime can use a saved ChatGPT plan, including after restart", async () => {
+async function start(
+  workspace: string,
+  host: "127.0.0.1" | "0.0.0.0",
+  trustedOrigins?: string[],
+) {
+  const port = await availableRuntimePort();
+  const server = await startWebServer({
+    host,
+    port,
+    paths: {
+      dataRoot: join(workspace, "data"),
+      configRoot: join(workspace, "config"),
+      logRoot: join(workspace, "logs"),
+    },
+    staticRoot: workspace,
+    logger: false,
+    ...(trustedOrigins === undefined ? {} : { trustedOrigins }),
+  });
+  const origin = trustedOrigins?.[0] ?? `http://127.0.0.1:${port}`;
+  return {
+    close: () => server.close(),
+    async rpc(
+      request: V1Request,
+      headers: Record<string, string> = { origin },
+    ) {
+      const response = await server.inject({
+        method: "POST",
+        url: "/api/runtime/v1",
+        headers: { host: new URL(origin).host, ...headers },
+        payload: { protocol: v1Protocol, request },
+      });
+      expect(response.body).not.toContain(bearer);
+      return response.json<unknown>();
+    },
+  };
+}
+
+test("self-hosted Web origins can use a saved ChatGPT plan, including after restart", async () => {
   const workspace = await mkdtemp(join(tmpdir(), "narraeon-chatgpt-access-"));
   const configRoot = join(workspace, "config");
-  const auth = new ChatGptAuth({
-    workspaceDirectory: configRoot,
-    localEnabled: true,
-  });
   const identity: ChatGptAccount = {
     id: accountId,
     label: "Fixture",
     status: "plan_authorized",
   };
-  const accountReads = vi
-    .spyOn(auth, "listAccounts")
-    .mockImplementation(() => Promise.resolve([{ ...identity }]));
+  vi.spyOn(ChatGptAuth.prototype, "listAccounts").mockImplementation(() =>
+    Promise.resolve([{ ...identity }]),
+  );
   const listModels = vi
-    .spyOn(auth, "listModels")
+    .spyOn(ChatGptAuth.prototype, "listModels")
     .mockResolvedValue([{ id: plan.modelId, displayName: "Fixture model" }]);
-  const readToken = vi.spyOn(auth, "getAccessToken").mockResolvedValue(bearer);
-  vi.spyOn(auth, "disconnect").mockImplementation(() => {
+  const readToken = vi
+    .spyOn(ChatGptAuth.prototype, "getAccessToken")
+    .mockResolvedValue(bearer);
+  vi.spyOn(ChatGptAuth.prototype, "disconnect").mockImplementation(() => {
     identity.status = "signed_out";
     return Promise.resolve({
       account: { ...identity },
       remoteRevocationConfirmed: true,
     });
   });
-  const modelFetch = vi.fn<typeof fetch>().mockImplementation(() => {
+  const modelFetch = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
     const event = {
       type: "response.completed",
       response: {
@@ -78,80 +115,29 @@ test("only the direct desktop Runtime can use a saved ChatGPT plan, including af
     );
   });
 
-  async function start(
-    host: "127.0.0.1" | "0.0.0.0",
-    trustedOrigins?: string[],
-  ) {
-    const runtime = new V1Runtime({
-      dataRoot: join(workspace, "data"),
-      configRoot,
-      chatGptAuth: auth,
-      modelFetch,
-    });
-    await runtime.initialize();
-    const port = await availableRuntimePort();
-    const server = await createServer({
-      runtime,
-      port,
-      staticRoot: workspace,
-      logger: false,
-      ...(trustedOrigins === undefined ? {} : { trustedOrigins }),
-    });
-    await server.listen({ port, host });
-    const origin = `http://127.0.0.1:${port}`;
-    return {
-      close: () => server.close(),
-      async rpc(
-        request: V1Request,
-        headers: Record<string, string> = { origin },
-      ) {
-        const response = await fetch(`${origin}/api/runtime/v1`, {
-          method: "POST",
-          headers: { "content-type": "application/json", ...headers },
-          body: JSON.stringify({ protocol: v1Protocol, request }),
-        });
-        const payload: unknown = await response.json();
-        expect(JSON.stringify(payload)).not.toContain(bearer);
-        return payload;
-      },
-      origin,
-    };
-  }
-
   try {
     await writeFile(join(workspace, "index.html"), "<main>Narraeon</main>");
-    const local = await start("127.0.0.1");
+    const lan = await start(workspace, "0.0.0.0", ["http://192.168.1.8:4317"]);
     try {
       await expect(
-        local.rpc({ type: "model.chatgpt.accounts" }),
+        lan.rpc({ type: "model.chatgpt.accounts" }),
       ).resolves.toMatchObject({
         result: [{ id: accountId, status: "plan_authorized" }],
       });
       await expect(
-        local.rpc({ type: "model.chatgpt.accounts" }, {}),
+        lan.rpc({ type: "model.chatgpt.accounts" }, {}),
       ).resolves.toMatchObject({
         error: { details: { chatGptAuthError: "local_only" } },
       });
       await expect(
-        local.rpc(
-          { type: "model.chatgpt.accounts" },
-          {
-            origin: local.origin,
-            forwarded: "for=203.0.113.1",
-          },
-        ),
-      ).resolves.toMatchObject({
-        error: { details: { chatGptAuthError: "local_only" } },
-      });
-      await expect(
-        local.rpc({
+        lan.rpc({
           type: "model.save",
           connection: { ...plan, baseUrl: "https://not-openai.example/v1" },
         }),
       ).resolves.toMatchObject({ error: { code: "invalid_request" } });
       expect(listModels).not.toHaveBeenCalled();
       await expect(
-        local.rpc({ type: "model.save", connection: plan }),
+        lan.rpc({ type: "model.save", connection: plan }),
       ).resolves.toMatchObject({
         result: {
           chatGptAvailable: true,
@@ -172,7 +158,7 @@ test("only the direct desktop Runtime can use a saved ChatGPT plan, including af
         /apiKey|accessToken|refreshToken|chatGptAllowFollowups/u,
       );
       await expect(
-        local.rpc({ type: "model.test", connection: plan }),
+        lan.rpc({ type: "model.test", connection: plan }),
       ).resolves.toMatchObject({
         result: { outcome: "success" },
       });
@@ -186,37 +172,81 @@ test("only the direct desktop Runtime can use a saved ChatGPT plan, including af
         `Bearer ${bearer}`,
       );
     } finally {
-      await local.close();
+      await lan.close();
     }
-    const readsBeforeRestart = accountReads.mock.calls.length;
-    for (const config of [
-      { host: "0.0.0.0", trustedOrigins: undefined },
-      { host: "127.0.0.1", trustedOrigins: ["https://proxy.example"] },
+    for (const deployment of [
+      {
+        host: "0.0.0.0",
+        origin: "http://192.168.1.8:4317",
+        headers: {},
+      },
+      {
+        host: "127.0.0.1",
+        origin: "https://proxy.example",
+        headers: { forwarded: "for=192.168.1.42;proto=https" },
+      },
     ] as const) {
-      const remote = await start(config.host, config.trustedOrigins?.slice());
+      const remote = await start(workspace, deployment.host, [
+        deployment.origin,
+      ]);
       try {
-        await expect(remote.rpc({ type: "model.read" })).resolves.toMatchObject(
-          {
-            result: {
-              configured: false,
-              connections: [{ chatGptAccountId: accountId }],
-            },
-          },
-        );
+        const headers = {
+          ...deployment.headers,
+          host: new URL(deployment.origin).host,
+          origin: deployment.origin,
+        };
         await expect(
-          remote.rpc({ type: "model.test", connection: plan }),
+          remote.rpc({ type: "model.read" }, headers),
         ).resolves.toMatchObject({
-          error: { details: { chatGptAuthError: "local_only" } },
+          result: {
+            chatGptAvailable: true,
+            configured: true,
+            connections: [{ chatGptAccountId: accountId }],
+          },
         });
+        await expect(
+          remote.rpc({ type: "model.chatgpt.accounts" }, headers),
+        ).resolves.toMatchObject({
+          result: [{ id: accountId, status: "plan_authorized" }],
+        });
+        await expect(
+          remote.rpc({ type: "model.chatgpt.models", accountId }, headers),
+        ).resolves.toMatchObject({
+          result: [{ id: plan.modelId }],
+        });
+        await expect(
+          remote.rpc({ type: "model.test", connection: plan }, headers),
+        ).resolves.toMatchObject({
+          result: { outcome: "success" },
+        });
+        await expect(
+          remote.rpc(
+            { type: "model.test", connection: plan },
+            {
+              ...headers,
+              origin: "https://untrusted.example",
+              "x-forwarded-host": headers.host,
+            },
+          ),
+        ).resolves.toMatchObject({ error: "Untrusted Runtime origin" });
+        await expect(
+          remote.rpc(
+            { type: "model.test", connection: plan },
+            {
+              ...headers,
+              host: "untrusted.example",
+              "x-forwarded-host": headers.host,
+            },
+          ),
+        ).resolves.toMatchObject({ error: "Untrusted Runtime host" });
       } finally {
         await remote.close();
       }
     }
-    expect(accountReads).toHaveBeenCalledTimes(readsBeforeRestart);
-    expect(readToken).toHaveBeenCalledTimes(1);
-    expect(modelFetch).toHaveBeenCalledTimes(1);
+    expect(readToken).toHaveBeenCalledTimes(3);
+    expect(modelFetch).toHaveBeenCalledTimes(3);
 
-    const reopened = await start("127.0.0.1");
+    const reopened = await start(workspace, "127.0.0.1");
     try {
       await expect(reopened.rpc({ type: "model.read" })).resolves.toMatchObject(
         {
@@ -237,12 +267,53 @@ test("only the direct desktop Runtime can use a saved ChatGPT plan, including af
       ).resolves.toMatchObject({
         error: { details: { chatGptAuthError: "sign_in_required" } },
       });
-      expect(modelFetch).toHaveBeenCalledTimes(1);
+      expect(modelFetch).toHaveBeenCalledTimes(3);
     } finally {
       await reopened.close();
     }
   } finally {
-    auth.close();
+    vi.restoreAllMocks();
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("sign-in from a trusted proxy still returns through the Runtime host's loopback browser callback", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "narraeon-chatgpt-sign-in-"));
+  try {
+    await writeFile(join(workspace, "index.html"), "<main>Narraeon</main>");
+    const proxy = await start(workspace, "127.0.0.1", [
+      "https://proxy.example",
+    ]);
+    try {
+      const response = await proxy.rpc({
+        type: "model.chatgpt.sign-in",
+        requestPlanConsent: false,
+      });
+      const { result } = response as { result: { attemptId: string } };
+      expect(result.attemptId).toBeTypeOf("string");
+      expect(Object.keys(result)).toEqual(["attemptId"]);
+      expect(openBrowser).toHaveBeenCalledOnce();
+      const [authorization] = vi.mocked(openBrowser).mock.calls[0]!;
+      const parameters = new URL(authorization).searchParams;
+      const callback = new URL(parameters.get("redirect_uri")!);
+      expect(callback.protocol).toBe("http:");
+      expect(callback.hostname).toBe("127.0.0.1");
+      expect(callback.pathname).toBe("/auth/callback");
+      callback.searchParams.set("state", parameters.get("state")!);
+      callback.searchParams.set("error", "access_denied");
+      expect((await fetch(callback)).status).toBe(200);
+      await expect(
+        proxy.rpc({
+          type: "model.chatgpt.sign-in-status",
+          attemptId: result.attemptId,
+        }),
+      ).resolves.toMatchObject({
+        result: { status: "denied" },
+      });
+    } finally {
+      await proxy.close();
+    }
+  } finally {
     await rm(workspace, { recursive: true, force: true });
   }
 });

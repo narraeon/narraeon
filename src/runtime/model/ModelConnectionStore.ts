@@ -109,18 +109,18 @@ export class ModelConnectionStore {
   readonly #configRoot: string;
   readonly #path: string;
   readonly #fetch: typeof fetch;
-  readonly #localChatGpt: (() => ChatGptAuth | undefined) | undefined;
+  readonly #chatGptAuth: (() => ChatGptAuth | undefined) | undefined;
   #mutationTail: Promise<void> = Promise.resolve();
 
   constructor(
     configRoot: string,
     fetchImplementation: typeof fetch = fetch,
-    localChatGpt?: () => ChatGptAuth | undefined,
+    chatGptAuth?: () => ChatGptAuth | undefined,
   ) {
     this.#configRoot = configRoot;
     this.#path = join(configRoot, libraryFileName);
     this.#fetch = fetchImplementation;
-    this.#localChatGpt = localChatGpt;
+    this.#chatGptAuth = chatGptAuth;
   }
 
   async view(): Promise<ModelConnectionLibraryView> {
@@ -413,7 +413,7 @@ export class ModelConnectionStore {
   async #viewDocument(
     document: ModelConnectionDocument,
   ): Promise<ModelConnectionLibraryView> {
-    const auth = this.#localChatGpt?.();
+    const auth = this.#chatGptAuth?.();
     const active = document.connections.find(
       ({ id }) => id === document.activeConnectionId,
     );
@@ -431,13 +431,13 @@ export class ModelConnectionStore {
   }
 
   requireChatGpt(): ChatGptAuth {
-    const auth = this.#localChatGpt?.();
+    const auth = this.#chatGptAuth?.();
     if (auth === undefined) throw new ChatGptAuthError("local_only");
     return auth;
   }
 
   async #planAccountAvailable(accountId: string): Promise<boolean> {
-    const auth = this.#localChatGpt?.();
+    const auth = this.#chatGptAuth?.();
     if (auth === undefined) return false;
     const accounts = await auth.listAccounts().catch(() => []);
     return accounts.some(

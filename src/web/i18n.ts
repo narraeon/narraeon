@@ -30,6 +30,9 @@ const englishMessages: Record<string, string> = {
   "ChatGPT 账号": "ChatGPT account",
   "选择 ChatGPT 账号": "Choose a ChatGPT account",
   "正在读取 ChatGPT 账号…": "Loading ChatGPT accounts…",
+  "登录将在运行 Narraeon 的电脑上打开浏览器。":
+    "Sign-in opens a browser on the computer running Narraeon.",
+  无桌面服务器设置说明: "Headless server setup",
   "尚未选择 ChatGPT 账号": "No ChatGPT account selected",
   "授权使用 ChatGPT 套餐": "Enable ChatGPT plan usage",
   "登录另一个 ChatGPT 账号": "Sign in to another ChatGPT account",
@@ -40,9 +43,10 @@ const englishMessages: Record<string, string> = {
     "The ChatGPT account was disconnected from this workspace.",
   "已从本机移除 ChatGPT 凭据。请在 ChatGPT 设置中确认授权已撤销。":
     "ChatGPT credentials were removed locally. In ChatGPT settings, confirm that access was revoked.",
-  "请在系统浏览器完成 ChatGPT 登录。":
-    "Finish signing in to ChatGPT in your system browser.",
-  "正在打开系统浏览器…": "Opening your system browser…",
+  "请在运行 Narraeon 的电脑上打开的浏览器中完成 ChatGPT 登录。":
+    "Finish signing in to ChatGPT in the browser on the computer running Narraeon.",
+  "正在运行 Narraeon 的电脑上打开浏览器…":
+    "Opening the browser on the computer running Narraeon…",
   "正在刷新 ChatGPT 授权…": "Refreshing ChatGPT authorization…",
   "正在断开 ChatGPT 账号…": "Disconnecting the ChatGPT account…",
   "ChatGPT 登录已取消。": "ChatGPT sign-in was canceled.",
@@ -58,8 +62,8 @@ const englishMessages: Record<string, string> = {
     "When you enable this connection, eligible requests will use your ChatGPT plan or credits.",
   知道了: "Got it",
   "ChatGPT 账号操作失败。": "The ChatGPT account action failed.",
-  "请在运行 Narraeon 的同一台电脑上直接打开本地工作区，再使用 ChatGPT 套餐。":
-    "Open the local workspace directly on the computer running Narraeon to use a ChatGPT plan.",
+  "请用浏览器通过此 Narraeon 实例的本机或受信任地址打开工作区，以使用 ChatGPT 套餐。":
+    "To use a ChatGPT plan, open the workspace in a browser at a local or trusted address for this Narraeon instance.",
   "试发会发送一条短消息，使用你的 ChatGPT 套餐或额度。输出上限由 ChatGPT 决定。":
     "The test sends one short message using your ChatGPT plan or credits. ChatGPT sets the output limit.",
   "ChatGPT 套餐或此应用的使用已达到上限。":

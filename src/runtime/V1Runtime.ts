@@ -72,7 +72,7 @@ export class V1Runtime {
   readonly #worlds: FileNativeWorldStore;
   readonly #artifacts: FileNativeArtifactStore;
   readonly #models: ModelConnectionStore;
-  readonly #localChatGptAccess = new AsyncLocalStorage<boolean>();
+  readonly #chatGptAccess = new AsyncLocalStorage<boolean>();
   readonly #modelFetch: typeof fetch;
   readonly #playCallChains: PlayCallChain;
   readonly #failureLog: FileNativeAiFailureLog | undefined;
@@ -138,9 +138,7 @@ export class V1Runtime {
       input.configRoot,
       input.modelFetch,
       () =>
-        this.#localChatGptAccess.getStore() === true
-          ? input.chatGptAuth
-          : undefined,
+        this.#chatGptAccess.getStore() === true ? input.chatGptAuth : undefined,
     );
     const generation =
       input.generationActivity === undefined
@@ -304,9 +302,9 @@ export class V1Runtime {
   handle(
     request: V1Request,
     playCallChainObserver?: PlayCallChainObserver,
-    localChatGptAccess = false,
+    chatGptAccess = false,
   ): Promise<V1Response> {
-    return this.#localChatGptAccess.run(localChatGptAccess, () =>
+    return this.#chatGptAccess.run(chatGptAccess, () =>
       this.#handle(request, playCallChainObserver),
     );
   }

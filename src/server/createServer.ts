@@ -1,9 +1,5 @@
 import { registerConversationStream } from "./ConversationStream.ts";
-import {
-  checkMobileRuntimeAccess,
-  checkWebAccess,
-  isLocalChatGptRequest,
-} from "./WebAccess.ts";
+import { checkMobileRuntimeAccess, checkWebAccess } from "./WebAccess.ts";
 import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Socket } from "node:net";
@@ -290,10 +286,11 @@ export async function createServer(input: {
       try {
         const envelope = parseV1Envelope(request.body);
         runtimeRequestType = envelope.request.type;
-        const localChatGptAccess =
-          trustedOrigins.length === 0 &&
+        // checkWebAccess already matched any supplied Origin to its allowed Host.
+        // Plan access requires that browser origin even for otherwise valid native requests.
+        const chatGptAccess =
           mobileStartupKey === undefined &&
-          isLocalChatGptRequest(request);
+          request.headers.origin !== undefined;
         if (
           acceptsPlayCallChainStream(request) &&
           (envelope.request.type === "play.chain.start" ||
@@ -304,12 +301,12 @@ export async function createServer(input: {
             envelope.request,
             request,
             reply,
-            localChatGptAccess,
+            chatGptAccess,
           );
         const response = await input.runtime.handle(
           envelope.request,
           undefined,
-          localChatGptAccess,
+          chatGptAccess,
         );
         const playCallFailure =
           runtimeRequestType === "play.chain.start" ||
@@ -414,7 +411,7 @@ function sendPlayCallChainStream(
   >,
   request: FastifyRequest,
   reply: FastifyReply,
-  localChatGptAccess: boolean,
+  chatGptAccess: boolean,
 ): FastifyReply {
   const stream = new PassThrough();
   const send = (frame: V1PlayCallChainStreamFrame): void => {
@@ -436,7 +433,7 @@ function sendPlayCallChainStream(
     },
   };
   void runtime
-    .handle(runtimeRequest, observer, localChatGptAccess)
+    .handle(runtimeRequest, observer, chatGptAccess)
     .then((response) => {
       if (!isPlayCallChainView(response.result))
         throw new Error(
