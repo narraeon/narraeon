@@ -11,8 +11,10 @@ import {
   type ChatGptAccount,
   type ChatGptDisconnectResult,
   type ChatGptModel,
+  type ChatGptSignInAttempt,
   type ChatGptSignInResult,
 } from "../protocol/chatGptAuth.ts";
+import { isAndroidApp, openAndroidChatGptBrowser } from "./androidBridge.ts";
 import { ConfirmationDialog } from "./ConfirmationDialog.tsx";
 import { getWebLocale, uiText } from "./i18n.ts";
 import type { RuntimeClient } from "./runtimeClient.ts";
@@ -57,6 +59,7 @@ export function ChatGptConnectionFields({
   onCatalog: (catalog: ChatGptCatalog | null) => void;
   onAuthChanged: () => Promise<unknown>;
 }): React.JSX.Element {
+  const android = isAndroidApp();
   const [accounts, setAccounts] = useState<ChatGptAccount[] | null>(null);
   const [action, setAction] = useState<
     "sign-in" | "refresh" | "disconnect" | null
@@ -174,6 +177,18 @@ export function ChatGptConnectionFields({
     };
   }, [attemptId, client]);
 
+  async function cancelSignIn(id: string): Promise<void> {
+    try {
+      // Polling consumes the terminal state, including a callback already in progress.
+      await client.request({
+        type: "model.chatgpt.sign-in-cancel",
+        attemptId: id,
+      });
+    } catch (error: unknown) {
+      setNotice(errorText(error));
+    }
+  }
+
   function replaceAccount(account: ChatGptAccount): void {
     setAccounts((previous) => [
       ...(previous ?? []).filter(({ id }) => id !== account.id),
@@ -190,12 +205,30 @@ export function ChatGptConnectionFields({
     setNotice("");
     setAction("sign-in");
     try {
-      const result = await client.request<{ attemptId: string }>({
+      const result = await client.request<ChatGptSignInAttempt>({
         type: "model.chatgpt.sign-in",
         requestPlanConsent:
           forAccountId !== undefined && account?.status === "signed_in",
         ...(forAccountId === undefined ? {} : { accountId: forAccountId }),
       });
+      if (
+        result.androidBrowserPort !== undefined &&
+        (await openAndroidChatGptBrowser(
+          result.androidBrowserPort,
+          result.attemptId,
+        )) === "failed"
+      ) {
+        const outcome = await client.request<ChatGptSignInResult>({
+          type: "model.chatgpt.sign-in-cancel",
+          attemptId: result.attemptId,
+        });
+        if (outcome.status === "denied") {
+          setNotice(
+            uiText("无法打开系统浏览器。请确认手机上已安装浏览器，然后重试。"),
+          );
+          return;
+        }
+      }
       setAttemptId(result.attemptId);
     } catch (error: unknown) {
       setNotice(errorText(error));
@@ -275,11 +308,13 @@ export function ChatGptConnectionFields({
                 accounts === null
                   ? "正在读取 ChatGPT 账号…"
                   : accounts.length === 0
-                    ? "登录将在运行 Narraeon 的电脑上打开浏览器。"
+                    ? android
+                      ? "登录时会打开手机的系统浏览器。完成后请返回 Narraeon。"
+                      : "登录将在运行 Narraeon 的电脑上打开浏览器。"
                     : "尚未选择 ChatGPT 账号",
               )
             : uiText(accountStatus[account.status])}
-          {accounts?.length === 0 && (
+          {!android && accounts?.length === 0 && (
             <>
               {" "}
               <a
@@ -297,6 +332,15 @@ export function ChatGptConnectionFields({
           )}
         </p>
         <div className="form-actions">
+          {android && attemptId !== null && (
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={() => void cancelSignIn(attemptId)}
+            >
+              {uiText("取消登录")}
+            </button>
+          )}
           {!authorized && (
             <button
               className="secondary-button"
@@ -348,10 +392,16 @@ export function ChatGptConnectionFields({
         <div className="field-note" role="status">
           {attemptId !== null
             ? uiText(
-                "请在运行 Narraeon 的电脑上打开的浏览器中完成 ChatGPT 登录。",
+                android
+                  ? "请在手机系统浏览器中完成登录，然后返回 Narraeon。"
+                  : "请在运行 Narraeon 的电脑上打开的浏览器中完成 ChatGPT 登录。",
               )
             : action === "sign-in"
-              ? uiText("正在运行 Narraeon 的电脑上打开浏览器…")
+              ? uiText(
+                  android
+                    ? "正在打开手机系统浏览器…"
+                    : "正在运行 Narraeon 的电脑上打开浏览器…",
+                )
               : action === "refresh"
                 ? uiText("正在刷新 ChatGPT 授权…")
                 : action === "disconnect"

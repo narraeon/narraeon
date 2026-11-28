@@ -114,6 +114,7 @@ export type V1Request =
       requestPlanConsent: boolean;
     }
   | { type: "model.chatgpt.sign-in-status"; attemptId: string }
+  | { type: "model.chatgpt.sign-in-cancel"; attemptId: string }
   | { type: "model.chatgpt.models"; accountId: string }
   | { type: "model.chatgpt.refresh"; accountId: string }
   | { type: "model.chatgpt.disconnect"; accountId: string }

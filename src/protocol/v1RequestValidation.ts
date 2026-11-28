@@ -34,6 +34,7 @@ const requiredFields = {
   "model.read": {},
   "model.chatgpt.accounts": {},
   "model.chatgpt.sign-in": { requestPlanConsent: boolean },
+  "model.chatgpt.sign-in-cancel": { attemptId: text },
   "model.chatgpt.sign-in-status": { attemptId: text },
   "model.chatgpt.models": { accountId: text },
   "model.chatgpt.refresh": { accountId: text },

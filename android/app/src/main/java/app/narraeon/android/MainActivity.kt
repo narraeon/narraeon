@@ -195,6 +195,21 @@ class MainActivity : AppCompatActivity() {
                     data == CheckpointPreferences.READ -> reply.postMessage(checkpointPreferences.snapshotMessage())
                     data.startsWith(CheckpointPreferences.REMEMBER) ->
                         checkpointPreferences.remember(data.removePrefix(CheckpointPreferences.REMEMBER))
+                    data.startsWith("open-chatgpt-browser:") -> {
+                        val match = CHATGPT_BROWSER_MESSAGE.matchEntire(data) ?: return@addWebMessageListener
+                        val (port, id) = match.destructured
+                        if (port.toInt() !in 1..65535) return@addWebMessageListener
+                        val uri = Uri.parse("http://127.0.0.1:$port/auth/start/$id")
+                        val opened = try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                            true
+                        } catch (_: ActivityNotFoundException) {
+                            false
+                        } catch (_: SecurityException) {
+                            false
+                        }
+                        reply.postMessage(if (opened) "chatgpt-browser-opened:$id" else "chatgpt-browser-failed:$id")
+                    }
                     data.startsWith(OPEN_STORY_LINK_MESSAGE_PREFIX) ->
                         openStoryLink(Uri.parse(data.removePrefix(OPEN_STORY_LINK_MESSAGE_PREFIX)))
                     else -> fileSaver.handle(data, reply, endpoint)
@@ -415,6 +430,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private val CHATGPT_BROWSER_MESSAGE = Regex(
+            "open-chatgpt-browser:([1-9][0-9]{0,4}):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})",
+        )
         private const val BRIDGE_NAME = "NarraeonAndroid"
         private const val EXPORT_LOGS_MESSAGE = "export-logs"
         private const val OPEN_STORY_LINK_MESSAGE_PREFIX = "open-story-link:"

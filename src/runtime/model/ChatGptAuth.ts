@@ -13,6 +13,7 @@ import type {
   ChatGptAuthErrorCode,
   ChatGptDisconnectResult,
   ChatGptModel,
+  ChatGptSignInAttempt,
   ChatGptSignInResult,
 } from "../../protocol/chatGptAuth.ts";
 import {
@@ -54,13 +55,14 @@ interface PendingSignIn {
   server: Server;
   timer: ReturnType<typeof setTimeout>;
   consuming: boolean;
+  androidAuthorizationUrl?: string;
 }
 
 export class ChatGptAuth {
   readonly #store: ChatGptCredentialStore;
   readonly #oauth: ChatGptOAuth;
   readonly #localEnabled: boolean;
-  readonly #openBrowser: (url: string) => Promise<unknown>;
+  readonly #openBrowser: "android" | ((url: string) => Promise<unknown>);
   readonly #signInResults = new Map<string, ChatGptSignInResult>();
   readonly #renewals = new Map<string, Promise<StoredChatGptAccount>>();
   #pending: PendingSignIn | undefined;
@@ -72,7 +74,7 @@ export class ChatGptAuth {
     workspaceDirectory: string;
     localEnabled: boolean;
     fetch?: typeof fetch;
-    openBrowser?: (url: string) => Promise<unknown>;
+    openBrowser?: "android" | ((url: string) => Promise<unknown>);
   }) {
     this.#store = new ChatGptCredentialStore(input.workspaceDirectory);
     this.#localEnabled = input.localEnabled;
@@ -89,7 +91,7 @@ export class ChatGptAuth {
 
   async startSignIn(
     input: { accountId?: string; requestPlanConsent?: boolean } = {},
-  ): Promise<{ attemptId: string }> {
+  ): Promise<ChatGptSignInAttempt> {
     this.#assertLocal();
     const start = await this.#mutate(async () => {
       if (this.#pending !== undefined) throw new ChatGptAuthError("busy");
@@ -155,15 +157,17 @@ export class ChatGptAuth {
         const oldest = this.#signInResults.keys().next().value;
         if (oldest !== undefined) this.#signInResults.delete(oldest);
       }
-      return {
-        attemptId: id,
-        url: authorizationUrl(
-          attempt,
-          document.hostId,
-          input.requestPlanConsent,
-        ),
-      };
+      const url = authorizationUrl(
+        attempt,
+        document.hostId,
+        input.requestPlanConsent,
+      );
+      if (this.#openBrowser === "android")
+        attempt.androidAuthorizationUrl = url;
+      return { attemptId: id, port, url };
     });
+    if (this.#openBrowser === "android")
+      return { attemptId: start.attemptId, androidBrowserPort: start.port };
     try {
       await this.#openBrowser(start.url);
     } catch {
@@ -174,6 +178,13 @@ export class ChatGptAuth {
       throw new ChatGptAuthError("authorization_failed");
     }
     return { attemptId: start.attemptId };
+  }
+
+  cancelSignIn(attemptId: string): ChatGptSignInResult {
+    this.#assertLocal();
+    if (this.#pending?.id === attemptId && !this.#pending.consuming)
+      this.#finishAttempt(attemptId, { status: "denied" });
+    return this.signInStatus(attemptId);
   }
 
   signInStatus(attemptId: string): ChatGptSignInResult {
@@ -368,6 +379,26 @@ export class ChatGptAuth {
     const attempt = this.#pending;
     if (attempt?.server !== server) {
       replyToBrowser(response, 410, "failed");
+      return;
+    }
+    // Android opens this single-use URL in the external browser so OAuth
+    // parameters (including a returning account's ID token) stay off the bridge.
+    if (
+      attempt.androidAuthorizationUrl !== undefined &&
+      request.method === "GET" &&
+      request.headersDistinct.host?.length === 1 &&
+      request.headers.host === attempt.redirectUri.host &&
+      request.url === `/auth/start/${attempt.id}`
+    ) {
+      const location = attempt.androidAuthorizationUrl;
+      delete attempt.androidAuthorizationUrl;
+      response.writeHead(302, {
+        Location: location,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        Connection: "close",
+      });
+      response.end();
       return;
     }
     const params = callbackParams(request, attempt.redirectUri);

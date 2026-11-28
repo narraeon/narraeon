@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import openBrowser from "open";
 import {
   chatGptPlanBaseUrl,
   type ChatGptAccount,
+  type ChatGptSignInAttempt,
 } from "../../src/protocol/chatGptAuth.ts";
 import type { SaveModelConnectionInput } from "../../src/protocol/modelConnections.ts";
 import { v1Protocol, type V1Request } from "../../src/protocol/v1.ts";
@@ -34,6 +36,7 @@ async function start(
   workspace: string,
   host: "127.0.0.1" | "0.0.0.0",
   trustedOrigins?: string[],
+  mobileStartupKey?: Buffer,
 ) {
   const port = await availableRuntimePort();
   const server = await startWebServer({
@@ -47,9 +50,11 @@ async function start(
     staticRoot: workspace,
     logger: false,
     ...(trustedOrigins === undefined ? {} : { trustedOrigins }),
+    ...(mobileStartupKey === undefined ? {} : { mobileStartupKey }),
   });
   const origin = trustedOrigins?.[0] ?? `http://127.0.0.1:${port}`;
   return {
+    origin,
     close: () => server.close(),
     async rpc(
       request: V1Request,
@@ -312,6 +317,96 @@ test("sign-in from a trusted proxy still returns through the Runtime host's loop
       });
     } finally {
       await proxy.close();
+    }
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("Android opens a single-use browser handoff on its callback listener and can retry after cancelling", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "narraeon-android-sign-in-"));
+  const key = randomBytes(32);
+  const cookie =
+    "narraeon_mobile_runtime=" +
+    createHmac("sha256", key)
+      .update("narraeon-mobile-runtime/v1")
+      .digest("hex");
+  try {
+    await writeFile(join(workspace, "index.html"), "<main>Narraeon</main>");
+    const mobile = await start(workspace, "127.0.0.1", undefined, key);
+    const headers = { origin: mobile.origin, cookie };
+    const signIn = {
+      type: "model.chatgpt.sign-in",
+      requestPlanConsent: false,
+    } as const;
+    try {
+      await expect(
+        mobile.rpc(signIn, { origin: mobile.origin }),
+      ).resolves.toMatchObject({ error: "Untrusted Android Runtime caller" });
+      await expect(mobile.rpc(signIn, { cookie })).resolves.toMatchObject({
+        error: { details: { chatGptAuthError: "local_only" } },
+      });
+      const begin = async () => {
+        const { result } = (await mobile.rpc(signIn, headers)) as {
+          result: ChatGptSignInAttempt;
+        };
+        expect(Object.keys(result).sort()).toEqual([
+          "androidBrowserPort",
+          "attemptId",
+        ]);
+        return {
+          id: result.attemptId,
+          start: new URL(
+            `http://127.0.0.1:${result.androidBrowserPort}/auth/start/${result.attemptId}`,
+          ),
+        };
+      };
+      const first = await begin();
+      const redirect = await fetch(first.start, { redirect: "manual" });
+      expect(redirect.status).toBe(302);
+      expect(redirect.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(redirect.headers.get("cache-control")).toBe("no-store");
+      const auth = new URL(redirect.headers.get("location")!);
+      expect(auth.origin + auth.pathname).toBe(
+        "https://auth.openai.com/api/accounts/authorize",
+      );
+      expect(auth.searchParams.get("redirect_uri")).toBe(
+        first.start.origin + "/auth/callback",
+      );
+      expect(auth.searchParams.get("code_challenge_method")).toBe("S256");
+      expect((await fetch(first.start, { redirect: "manual" })).status).toBe(
+        400,
+      );
+      const cancel = {
+        type: "model.chatgpt.sign-in-cancel",
+        attemptId: first.id,
+      } as const;
+      await expect(mobile.rpc(cancel, headers)).resolves.toMatchObject({
+        result: { status: "denied" },
+      });
+      const next = await begin();
+      expect(next.id).not.toBe(first.id);
+      await mobile.rpc(cancel, headers);
+      await expect(
+        mobile.rpc(
+          { type: "model.chatgpt.sign-in-status", attemptId: next.id },
+          headers,
+        ),
+      ).resolves.toMatchObject({ result: { status: "pending" } });
+      const response = await fetch(next.start, { redirect: "manual" });
+      const params = new URL(response.headers.get("location")!).searchParams;
+      const callback = new URL(params.get("redirect_uri")!);
+      callback.searchParams.set("state", params.get("state")!);
+      callback.searchParams.set("error", "access_denied");
+      expect((await fetch(callback)).status).toBe(200);
+      await expect(
+        mobile.rpc(
+          { type: "model.chatgpt.sign-in-status", attemptId: next.id },
+          headers,
+        ),
+      ).resolves.toMatchObject({ result: { status: "denied" } });
+    } finally {
+      await mobile.close();
     }
   } finally {
     await rm(workspace, { recursive: true, force: true });

@@ -7,11 +7,11 @@ const messages: Record<ChatGptAuthErrorCode, readonly [string, string]> = {
     "To use a ChatGPT plan, open the workspace in a browser at a local or trusted address for this Narraeon instance.",
   ],
   busy: [
-    "ChatGPT 登录仍在进行。请在运行 Narraeon 的电脑上打开的浏览器中完成操作。",
-    "A ChatGPT sign-in is in progress. Finish it in the browser on the computer running Narraeon.",
+    "ChatGPT 登录仍在进行。请在运行 Narraeon 的设备上打开的浏览器中完成操作。",
+    "A ChatGPT sign-in is in progress. Finish it in the browser on the device running Narraeon.",
   ],
   account_not_found: [
-    "这台电脑的当前工作区找不到该 ChatGPT 账号。请重新登录。",
+    "当前工作区找不到该 ChatGPT 账号。请重新登录。",
     "This ChatGPT account was not found in the local workspace. Sign in again.",
   ],
   sign_in_required: [

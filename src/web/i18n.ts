@@ -49,6 +49,14 @@ const englishMessages: Record<string, string> = {
     "Opening the browser on the computer running Narraeon…",
   "正在刷新 ChatGPT 授权…": "Refreshing ChatGPT authorization…",
   "正在断开 ChatGPT 账号…": "Disconnecting the ChatGPT account…",
+  "登录时会打开手机的系统浏览器。完成后请返回 Narraeon。":
+    "Sign in using your phone’s system browser, then return to Narraeon.",
+  "请在手机系统浏览器中完成登录，然后返回 Narraeon。":
+    "Finish signing in in your phone’s browser, then return to Narraeon.",
+  "正在打开手机系统浏览器…": "Opening your phone’s system browser…",
+  "无法打开系统浏览器。请确认手机上已安装浏览器，然后重试。":
+    "Could not open the system browser. Check that a browser is installed on your phone, then try again.",
+  取消登录: "Cancel sign-in",
   "ChatGPT 登录已取消。": "ChatGPT sign-in was canceled.",
   "ChatGPT 模型": "ChatGPT model",
   "此账号没有可用的 ChatGPT 模型。":

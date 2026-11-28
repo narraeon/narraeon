@@ -15,6 +15,34 @@ function androidBridge(): AndroidBridge | undefined {
   return (window as { NarraeonAndroid?: AndroidBridge }).NarraeonAndroid;
 }
 
+export async function openAndroidChatGptBrowser(
+  port: number,
+  attemptId: string,
+): Promise<"opened" | "failed" | "unconfirmed"> {
+  const bridge = androidBridge();
+  if (bridge === undefined) return "failed";
+  return new Promise((resolve) => {
+    function receive({ data }: { data: unknown }): void {
+      if (data === `chatgpt-browser-opened:${attemptId}`) finish("opened");
+      if (data === `chatgpt-browser-failed:${attemptId}`) finish("failed");
+    }
+    function finish(outcome: "opened" | "failed" | "unconfirmed"): void {
+      clearTimeout(timeout);
+      bridge?.removeEventListener("message", receive);
+      resolve(outcome);
+    }
+    // The WebView can be suspended as the browser comes forward. A missed
+    // receipt leaves the attempt available for polling or explicit cancellation.
+    const timeout = setTimeout(() => finish("unconfirmed"), 5_000);
+    try {
+      bridge.addEventListener("message", receive);
+      bridge.postMessage(`open-chatgpt-browser:${port}:${attemptId}`);
+    } catch {
+      finish("failed");
+    }
+  });
+}
+
 export async function readAndroidCheckpointPreferences(): Promise<
   Set<string> | undefined
 > {
@@ -59,9 +87,11 @@ export function rememberAndroidCheckpoint(key: string): void {
   }
 }
 
-export function canExportAndroidLogs(): boolean {
+export function isAndroidApp(): boolean {
   return androidBridge() !== undefined;
 }
+
+export const canExportAndroidLogs = isAndroidApp;
 
 /** Asks the Android shell to zip its diagnostic logs and open the share sheet. */
 export function exportAndroidLogs(): void {
