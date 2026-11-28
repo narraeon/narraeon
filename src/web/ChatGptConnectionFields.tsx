@@ -14,7 +14,7 @@ import {
   type ChatGptSignInResult,
 } from "../protocol/chatGptAuth.ts";
 import { ConfirmationDialog } from "./ConfirmationDialog.tsx";
-import { uiText } from "./i18n.ts";
+import { getWebLocale, uiText } from "./i18n.ts";
 import type { RuntimeClient } from "./runtimeClient.ts";
 import { useModalDialog } from "./useModalDialog.ts";
 
@@ -274,9 +274,27 @@ export function ChatGptConnectionFields({
             ? uiText(
                 accounts === null
                   ? "正在读取 ChatGPT 账号…"
-                  : "尚未选择 ChatGPT 账号",
+                  : accounts.length === 0
+                    ? "登录将在运行 Narraeon 的电脑上打开浏览器。"
+                    : "尚未选择 ChatGPT 账号",
               )
             : uiText(accountStatus[account.status])}
+          {accounts?.length === 0 && (
+            <>
+              {" "}
+              <a
+                href={
+                  getWebLocale() === "zh-CN"
+                    ? "https://github.com/narraeon/narraeon/blob/main/README.zh-CN.md#使用-chatgpt-套餐游玩"
+                    : "https://github.com/narraeon/narraeon/blob/main/README.md#play-using-your-chatgpt-plan"
+                }
+                rel="noreferrer"
+                target="_blank"
+              >
+                {uiText("无桌面服务器设置说明")}
+              </a>
+            </>
+          )}
         </p>
         <div className="form-actions">
           {!authorized && (
@@ -329,9 +347,11 @@ export function ChatGptConnectionFields({
         </div>
         <div className="field-note" role="status">
           {attemptId !== null
-            ? uiText("请在系统浏览器完成 ChatGPT 登录。")
+            ? uiText(
+                "请在运行 Narraeon 的电脑上打开的浏览器中完成 ChatGPT 登录。",
+              )
             : action === "sign-in"
-              ? uiText("正在打开系统浏览器…")
+              ? uiText("正在运行 Narraeon 的电脑上打开浏览器…")
               : action === "refresh"
                 ? uiText("正在刷新 ChatGPT 授权…")
                 : action === "disconnect"

@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 
 import type { GenerationActivity } from "../runtime/GenerationActivity.ts";
@@ -7,6 +6,7 @@ import {
   type AppPaths,
 } from "../runtime/config/appPaths.ts";
 import { ChatGptAuth } from "../runtime/model/ChatGptAuth.ts";
+import { chatGptCredentialDirectory } from "../runtime/model/ChatGptCredentialStore.ts";
 import { prepareDataRoot } from "../runtime/config/dataRootCleanup.ts";
 import { createRuntime } from "./createRuntime.ts";
 import { createServer } from "./createServer.ts";
@@ -33,20 +33,16 @@ export async function startWebServer(
 ): Promise<FastifyInstance> {
   await prepareDataRoot(input.paths.dataRoot);
   const dataRootFingerprint = await fingerprintDataRoot(input.paths.dataRoot);
-  const localChatGpt =
-    input.host === defaultWebHost &&
-    (input.trustedOrigins?.length ?? 0) === 0 &&
-    input.mobileStartupKey === undefined;
-  const chatGptAuth = localChatGpt
-    ? new ChatGptAuth({
-        workspaceDirectory: join(
-          input.paths.configRoot,
-          "chatgpt",
-          dataRootFingerprint,
-        ),
-        localEnabled: true,
-      })
-    : undefined;
+  const chatGptAuth =
+    input.mobileStartupKey === undefined
+      ? new ChatGptAuth({
+          workspaceDirectory: chatGptCredentialDirectory(
+            input.paths.configRoot,
+            dataRootFingerprint,
+          ),
+          localEnabled: true,
+        })
+      : undefined;
   let server: FastifyInstance | undefined;
   try {
     const runtime = await createRuntime(

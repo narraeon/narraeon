@@ -47,7 +47,13 @@ npx narraeon web --no-open
 npx narraeon --help
 ```
 
-The server listens only on `127.0.0.1`. The CLI reuses a running Narraeon instance on the chosen port only when it can verify that both use the same data directory. If the port is occupied and reuse fails, choose another port with `--port`.
+By default the server listens on `127.0.0.1`. The CLI reuses a running Narraeon instance on the chosen port only when it can verify that both use the same data directory. If the port is occupied and reuse fails, choose another port with `--port`.
+
+To open the workspace from another device on your trusted LAN, use your server's actual private address in place of `192.168.1.20` and open the same URL on your device.
+
+```bash
+NARRAEON_HOST=0.0.0.0 NARRAEON_TRUSTED_ORIGINS=http://192.168.1.20:4317 npx narraeon web --no-open
+```
 
 Alternatively, run the release image from GitHub Container Registry:
 
@@ -62,7 +68,10 @@ Then open <http://127.0.0.1:4317>. The named volume preserves worlds,
 configuration, credentials, logs, and recovery state across container
 recreation. `NARRAEON_HOST=0.0.0.0` makes the Runtime listen on all IPv4
 interfaces inside the container. Docker's `--publish` sets the host-side
-binding, which is `127.0.0.1` in the example above.
+binding, which is `127.0.0.1` in the example above. For direct LAN access,
+replace it with `--publish 192.168.1.20:4317:4317` and add
+`--env NARRAEON_TRUSTED_ORIGINS=http://192.168.1.20:4317`, substituting the
+Docker host's LAN address.
 
 Run Narraeon on loopback or a trusted private network. For private-network
 access through a reverse proxy, require the proxy to authenticate visitors
@@ -127,7 +136,33 @@ Open **World extensions → Action choices** to get suggestions after your next 
 
 ### Play using your ChatGPT plan
 
-In the desktop Runtime, open Narraeon directly on localhost and choose a ChatGPT plan connection in model settings. Sign in to OpenAI in your system browser and authorize plan usage. Select a model available to that account, then save and enable the connection. Narraeon stores the world on your device and sends the story context needed for each turn to OpenAI. You can review usage and limits in ChatGPT settings.
+Choose **Continue with ChatGPT** in model settings to use your plan on your own Narraeon instance. If the Runtime runs on a computer with a desktop, complete sign-in and grant plan access in **that computer's system browser**. The browser returns to `127.0.0.1` on that computer. You can then open Narraeon from your other devices, select the account and model, and save and enable the connection. Use `NARRAEON_TRUSTED_ORIGINS` for your LAN or reverse-proxy address as described under **Quick start**. Restrict access to yourself since requests use your allowance.
+
+**Headless server or Docker.** Complete the first sign-in on a computer you control and transfer that registration over SSH. Use the same Narraeon version on both machines. On your computer, start a temporary workspace in a macOS or Linux shell.
+
+```bash
+setup_dir=$(mktemp -d)
+NARRAEON_CONFIG_ROOT="$setup_dir/config" NARRAEON_DATA_ROOT="$setup_dir/data" \
+  npx narraeon web --port 4318
+```
+
+In that workspace, authorize just the account you want to use on the server. Once model settings shows that plan access is authorized, press `Ctrl+C` in the terminal. Stop the destination Runtime before importing. For a Node installation, run this from the same terminal, replacing `my-server` with your SSH host. Use the same server account and config/data directories as your normal Runtime.
+
+```bash
+ssh -T my-server 'npx --yes narraeon chatgpt import' < "$setup_dir"/config/chatgpt/*/chatgpt-auth-v1.json
+```
+
+For the Docker quick-start container, use the following commands instead. The import uses the stopped container's volume and exact image. For Docker on your own computer, run the quoted Docker commands directly and keep the input redirection on the import.
+
+```bash
+ssh my-server 'docker stop narraeon'
+ssh -T my-server 'docker run --rm -i --volumes-from narraeon "$(docker inspect -f "{{.Image}}" narraeon)" chatgpt import' < "$setup_dir"/config/chatgpt/*/chatgpt-auth-v1.json
+ssh my-server 'docker start narraeon'
+```
+
+After a successful import, remove the temporary credential file with `rm "$setup_dir"/config/chatgpt/*/chatgpt-auth-v1.json`. The server keeps its own host ID and handles future token refreshes. Start or reopen Narraeon through your usual URL, select the imported account and a model, then save and enable the connection. [OpenAI guide for self-hosted VMs](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms)
+
+Narraeon stores the world on your host and sends the story context needed for each turn to OpenAI. You can review usage and limits in ChatGPT settings.
 
 Sending a test message also uses plan allowance. OpenAI's plan route does not accept a per-request output token cap. The orchestration and current world's extension settings control follow-up requests such as suggested actions. Each enabled follow-up adds a model call after the story reply and uses plan allowance. Scene illustrations require a separate connection that supports image generation. [OpenAI guide for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source)
 

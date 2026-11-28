@@ -1,9 +1,15 @@
+import { mkdir } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { grepHistory } from "./HistoryGrep.ts";
 import { v1Protocol } from "../protocol/v1.ts";
+import {
+  ChatGptCredentialStore,
+  chatGptCredentialDirectory,
+  maxChatGptCredentialBytes,
+} from "../runtime/model/ChatGptCredentialStore.ts";
 import { parseTrustedWebOrigins } from "../server/WebAccess.ts";
 import {
   fingerprintDataRoot,
@@ -26,6 +32,7 @@ export type LocalWebInspection =
 
 export type NarraeonCliResult =
   | { kind: "help" }
+  | { kind: "chatgpt-import" }
   | { kind: "history-grep"; exitCode: 0 | 1 | 2 }
   | { kind: "reused"; url: string }
   | { kind: "started"; url: string; server: StoppableServer };
@@ -35,6 +42,7 @@ export interface NarraeonCliInput {
   environment: NodeJS.ProcessEnv;
   staticRoot: string;
   openUrl: (url: string) => Promise<void>;
+  standardInput?: AsyncIterable<Uint8Array>;
   writeOutput?: (message: string) => void;
   writeError?: (message: string) => void;
   inspectServer?: (url: string) => Promise<LocalWebInspection>;
@@ -75,6 +83,33 @@ export async function runNarraeonCli(
   if (command === null) {
     output(cliHelp);
     return { kind: "help" };
+  }
+  if (command.kind === "chatgpt-import") {
+    if (input.standardInput === undefined && process.stdin.isTTY)
+      throw new NarraeonCliUsageError(
+        "Redirect a protected credential file to standard input.",
+      );
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    const source: AsyncIterable<Uint8Array> =
+      input.standardInput ?? process.stdin;
+    for await (const chunk of source) {
+      bytes += chunk.length;
+      if (bytes > maxChatGptCredentialBytes)
+        throw new Error("ChatGPT credential file exceeds the size limit.");
+      chunks.push(Buffer.from(chunk));
+    }
+    const paths = resolveAppPaths(input.environment);
+    await mkdir(paths.dataRoot, { recursive: true });
+    const fingerprint = await fingerprintDataRoot(paths.dataRoot);
+    const store = new ChatGptCredentialStore(
+      chatGptCredentialDirectory(paths.configRoot, fingerprint),
+    );
+    await store.importRegistration(Buffer.concat(chunks).toString("utf8"));
+    output(
+      "ChatGPT registration imported. Start Narraeon and choose the account in model settings.\n",
+    );
+    return { kind: "chatgpt-import" };
   }
   if (command.kind === "history-grep") {
     const { dataRoot } = resolveAppPaths(input.environment);
@@ -197,10 +232,22 @@ function acceptsTcpConnections(url: string): Promise<boolean> {
 function parseCliCommand(
   args: string[],
   environment: NodeJS.ProcessEnv,
-): WebCommand | HistoryGrepCommand | null {
+): WebCommand | HistoryGrepCommand | { kind: "chatgpt-import" } | null {
   const parsed = parseRawArguments(args);
   if (parsed.values.help === true || parsed.positionals.length === 0)
     return null;
+  if (parsed.positionals[0] === "chatgpt") {
+    if (
+      parsed.positionals.length !== 2 ||
+      parsed.positionals[1] !== "import" ||
+      parsed.values.port !== undefined ||
+      parsed.values.open !== undefined
+    )
+      throw new NarraeonCliUsageError(
+        "Expected narraeon chatgpt import < protected-credential-file",
+      );
+    return { kind: "chatgpt-import" };
+  }
   if (parsed.positionals[0] === "history") {
     const [, subcommand, worldId, query, ...extra] = parsed.positionals;
     if (
@@ -312,6 +359,7 @@ export const cliHelp = `Narraeon
 Usage:
   narraeon web [--port <port>] [--no-open]
   narraeon history grep <worldId> <query>
+  narraeon chatgpt import < protected-credential-file
 
 Options:
   -p, --port <port>  Local web port (default: 4317)

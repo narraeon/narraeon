@@ -47,7 +47,13 @@ npx narraeon web --no-open
 npx narraeon --help
 ```
 
-服务只监听 `127.0.0.1`。CLI 只有在确认选定端口上的 Narraeon 使用同一个数据目录时才会复用。端口已被占用且无法复用时，可用 `--port` 换一个端口。
+服务默认监听 `127.0.0.1`。CLI 只有在确认选定端口上的 Narraeon 使用同一个数据目录时才会复用。端口已被占用且无法复用时，可用 `--port` 换一个端口。
+
+要用另一台设备从受信任的局域网访问，把下面的 `192.168.1.20` 换成服务器的实际局域网地址，并在设备上打开同一个网址。
+
+```bash
+NARRAEON_HOST=0.0.0.0 NARRAEON_TRUSTED_ORIGINS=http://192.168.1.20:4317 npx narraeon web --no-open
+```
 
 也可以直接运行 GitHub Container Registry 上的发布镜像：
 
@@ -58,7 +64,7 @@ docker run --detach --name narraeon \
   ghcr.io/narraeon/narraeon:latest
 ```
 
-然后打开 <http://127.0.0.1:4317>。命名卷会在重建容器后继续保留世界、配置、凭据、日志和恢复数据。`NARRAEON_HOST=0.0.0.0` 让 Runtime 监听容器内的所有 IPv4 网卡。Docker 的 `--publish` 决定宿主机绑定哪个地址，上面的示例绑定到 `127.0.0.1`。
+然后打开 <http://127.0.0.1:4317>。命名卷会在重建容器后继续保留世界、配置、凭据、日志和恢复数据。`NARRAEON_HOST=0.0.0.0` 让 Runtime 监听容器内的所有 IPv4 网卡。Docker 的 `--publish` 决定宿主机绑定哪个地址，上面的示例绑定到 `127.0.0.1`。要从局域网直接访问，可换为 `--publish 192.168.1.20:4317:4317` 并加上 `--env NARRAEON_TRUSTED_ORIGINS=http://192.168.1.20:4317`，把两处 IP 换成 Docker 宿主机的局域网地址。
 
 Narraeon 只应运行在回环地址或受信任的私网中。如果通过反向代理提供私网访问，请让代理先验证访问者身份，再转发请求。限制对 Runtime 端口的直接访问，让访问者只能通过代理连接。运行在 Docker 宿主机上的代理可沿用上面的映射，转发到 `127.0.0.1:4317`。
 
@@ -112,7 +118,33 @@ node dist/node/cli/main.js web
 
 ### 使用 ChatGPT 套餐游玩
 
-在桌面电脑上直接打开本机运行的 Narraeon，可在模型设置中选择 ChatGPT 套餐连接。用系统浏览器登录 OpenAI，授权 Narraeon 使用套餐额度，再从账号提供的模型中选择一个，保存并启用。游戏存档保存在本机，每次发送时，Narraeon 会把该轮所需的故事材料发给 OpenAI。套餐用量和限额可在 ChatGPT 设置中查看。
+在自己部署的 Narraeon 模型设置里选择**使用 ChatGPT 继续**。如果运行 Narraeon 的电脑有桌面，在**那台电脑的系统浏览器**登录 OpenAI 并授权使用套餐，浏览器会回到那台电脑的 `127.0.0.1`。之后就可以用其他设备打开 Narraeon，选择账号和模型，保存并启用。局域网或反向代理地址按「快速启动」配置 `NARRAEON_TRUSTED_ORIGINS`。能访问这套服务的人可以消耗你的额度，请把访问权限限定给自己。
+
+**无桌面的服务器或 Docker。** 先在自己控制的电脑上登录，再通过 SSH 把这一次授权交给服务器。两台机器使用同一版本的 Narraeon。在电脑的 macOS 或 Linux 终端启动一个临时工作区。
+
+```bash
+setup_dir=$(mktemp -d)
+NARRAEON_CONFIG_ROOT="$setup_dir/config" NARRAEON_DATA_ROOT="$setup_dir/data" \
+  npx narraeon web --port 4318
+```
+
+在临时工作区只登录要交给服务器使用的账号。模型设置显示已授权使用套餐后，在终端按 `Ctrl+C`。导入前先停止目标 Runtime。如果服务器运行 Node 版，在刚才的终端执行下面的命令，将 `my-server` 换成自己的 SSH 主机名。远端命令应使用平时运行 Narraeon 的系统账号、配置目录和数据目录。
+
+```bash
+ssh -T my-server 'npx --yes narraeon chatgpt import' < "$setup_dir"/config/chatgpt/*/chatgpt-auth-v1.json
+```
+
+如果使用「快速启动」里的 Docker 容器，改用下面的命令。导入使用原容器的数据卷和同一个镜像。如果 Docker 就运行在这台电脑上，直接执行引号中的 Docker 命令，导入时保留后面的文件重定向。
+
+```bash
+ssh my-server 'docker stop narraeon'
+ssh -T my-server 'docker run --rm -i --volumes-from narraeon "$(docker inspect -f "{{.Image}}" narraeon)" chatgpt import' < "$setup_dir"/config/chatgpt/*/chatgpt-auth-v1.json
+ssh my-server 'docker start narraeon'
+```
+
+导入成功后，执行 `rm "$setup_dir"/config/chatgpt/*/chatgpt-auth-v1.json` 删除临时凭据。服务器保留自己的主机标识，后续由它刷新授权。启动或重新打开平时访问的 Narraeon，选择导入的账号和模型，保存并启用。[OpenAI 自托管虚拟机指南](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms)
+
+游戏存档保存在运行 Narraeon 的主机上，每次发送时会把该轮所需的故事材料发给 OpenAI。套餐用量和限额可在 ChatGPT 设置中查看。
 
 「试发一条消息」也会使用套餐额度。OpenAI 的订阅通道不接受每次请求的最大输出参数。行动建议等后置请求由编排方案和当前世界的扩展开关控制。每项启用的后置请求都会在剧情回复后额外调用一次模型，使用套餐额度。场景生图需要支持图像生成的独立连接。[OpenAI 开源应用接入说明](https://developers.openai.com/siwc/token-sharing-open-source)
 

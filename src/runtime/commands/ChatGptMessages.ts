@@ -3,12 +3,12 @@ import type { ChatGptAuthErrorCode } from "../../protocol/chatGptAuth.ts";
 
 const messages: Record<ChatGptAuthErrorCode, readonly [string, string]> = {
   local_only: [
-    "请在运行 Narraeon 的同一台电脑上直接打开本地工作区，再使用 ChatGPT 套餐。",
-    "Open the local workspace directly on the computer running Narraeon to use a ChatGPT plan.",
+    "请用浏览器通过此 Narraeon 实例的本机或受信任地址打开工作区，以使用 ChatGPT 套餐。",
+    "To use a ChatGPT plan, open the workspace in a browser at a local or trusted address for this Narraeon instance.",
   ],
   busy: [
-    "ChatGPT 登录仍在进行。请回到系统浏览器完成操作。",
-    "A ChatGPT sign-in is in progress. Finish it in your system browser.",
+    "ChatGPT 登录仍在进行。请在运行 Narraeon 的电脑上打开的浏览器中完成操作。",
+    "A ChatGPT sign-in is in progress. Finish it in the browser on the computer running Narraeon.",
   ],
   account_not_found: [
     "这台电脑的当前工作区找不到该 ChatGPT 账号。请重新登录。",

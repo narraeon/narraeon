@@ -1010,7 +1010,7 @@ export function ModelConnectionScreen({
             ) : (
               <p className="field-note" role="status">
                 {uiText(
-                  "请在运行 Narraeon 的同一台电脑上直接打开本地工作区，再使用 ChatGPT 套餐。",
+                  "请用浏览器通过此 Narraeon 实例的本机或受信任地址打开工作区，以使用 ChatGPT 套餐。",
                 )}
               </p>
             )
