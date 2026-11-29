@@ -1,3 +1,8 @@
+import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
+import {
+  readObjectPreferences,
+  writeObjectPreferences,
+} from "../config/ObjectPreferencesFile.ts";
 import {
   RuntimeDomainError,
   type RuntimeDomainErrorOptions,
@@ -307,6 +312,7 @@ export class CurrentTreeContentLibrary {
         ),
         options.signal,
         copy,
+        await this.readPreferences(localId),
       );
     });
   }
@@ -415,6 +421,25 @@ export class CurrentTreeContentLibrary {
     } finally {
       lease.release();
     }
+  }
+
+  async readPreferences(localId: string): Promise<ObjectPreferences> {
+    await this.#readPackageMetadata(localId);
+    return readObjectPreferences(this.#packageRoot(localId));
+  }
+
+  async readPreferencesGameplay(localId: string): Promise<Gameplay> {
+    return (await this.#readPackageSnapshot(localId)).package.gameplay;
+  }
+
+  updatePreferences(
+    localId: string,
+    update: (current: ObjectPreferences) => Promise<ObjectPreferences>,
+  ) {
+    return this.#mutate(async () => {
+      const next = await update(await this.readPreferences(localId));
+      await writeObjectPreferences(this.#packageRoot(localId), next);
+    });
   }
 
   async readPackage(localId: string): Promise<EditableContentPackageDetail> {
@@ -736,6 +761,7 @@ export class CurrentTreeContentLibrary {
     title: string,
     signal?: AbortSignal,
     copy?: { localId: string; receipt: string },
+    preferences?: ObjectPreferences,
   ): Promise<EditableContentPackageDetail> {
     const localId = copy?.localId ?? `package-${randomUUID()}`;
     const stagingPath = join(this.#stagingRoot, randomUUID());
@@ -767,6 +793,8 @@ export class CurrentTreeContentLibrary {
       signal?.throwIfAborted();
       await this.#beforePackagePublish?.();
       signal?.throwIfAborted();
+      if (preferences !== undefined)
+        await writeObjectPreferences(stagingPath, preferences);
       await rename(stagingPath, finalPath);
     } catch (error: unknown) {
       await rm(stagingPath, { force: true, recursive: true }).catch(

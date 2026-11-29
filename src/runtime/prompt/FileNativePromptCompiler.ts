@@ -1,3 +1,4 @@
+import { applyObjectPromptSwitches } from "../config/ObjectPromptSwitches.ts";
 import {
   HistoryQuery,
   historyInputs,
@@ -1490,9 +1491,14 @@ export function effectivePlayPromptEntries(
   gameplay: Gameplay,
 ) {
   const catalog = builtinPlayPrompts(locale);
-  return withModelPrompt(
-    parseOrderedPlayPrompts(binding.definition.playPrompts, catalog),
+  return applyObjectPromptSwitches(
+    withModelPrompt(
+      parseOrderedPlayPrompts(binding.definition.playPrompts, catalog),
+      "play",
+    ),
+    catalog,
     "play",
+    binding.promptSwitches,
   ).map((entry) => {
     const builtin =
       entry.kind === "builtin"
@@ -1562,9 +1568,15 @@ export function effectiveAuthorPromptEntries(
   target: AuthoringConversationPromptInput["target"],
 ) {
   const catalog = builtinAuthorPrompts(locale, target);
-  return withModelPrompt(
-    binding.definition.authorPrompts ?? legacyAuthorPrompts(binding.definition),
+  return applyObjectPromptSwitches(
+    withModelPrompt(
+      binding.definition.authorPrompts ??
+        legacyAuthorPrompts(binding.definition),
+      "author",
+    ),
+    catalog,
     "author",
+    binding.promptSwitches,
   ).map((entry) => ({
     entry,
     builtin:
@@ -1674,7 +1686,10 @@ function settingImprovementPresetReference(
         ? "后续游玩在此位置按 control/frame.yaml 的声明顺序展开当前编辑目标启用的世界指令块。通过本轮创作工具检查实际 frame 和块正文；此处仅说明拼装位置。"
         : "Subsequent play expands the current editing target's enabled world instructions here in control/frame.yaml order. Inspect its actual frame and blocks through the current authoring tools; this only describes assembly position.",
   };
-  const ordered = binding.definition.playPrompts;
+  const ordered =
+    binding.definition.playPrompts === undefined
+      ? undefined
+      : effectivePlayPromptEntries(binding, locale, gameplay);
   const authorBlocks =
     ordered === undefined
       ? compileHostRoles(
@@ -1688,7 +1703,7 @@ function settingImprovementPresetReference(
           [],
           locale,
         ).author_instruction
-      : parseOrderedPlayPrompts(ordered).flatMap((entry) => {
+      : ordered.flatMap(({ entry, builtin, applies }) => {
           if (entry.kind === "world")
             return [
               {
@@ -1702,14 +1717,7 @@ function settingImprovementPresetReference(
                     : "World instructions expand here; frame-selected material is supplied as an initial tool result only for a fresh play context. Inspect actual content through the current authoring tools.",
               },
             ];
-          if (entry.kind === "tail" || !entry.enabled) return [];
-          if (
-            !promptScopeApplies(
-              orderedPromptScope(entry, builtinPlayPrompts(locale)),
-              gameplay,
-            )
-          )
-            return [];
+          if (!applies || entry.kind === "tail" || !entry.enabled) return [];
           if (entry.kind === "user")
             return [
               {
@@ -1718,10 +1726,9 @@ function settingImprovementPresetReference(
                 verbatim: true,
               },
             ];
-          const builtin = builtinPlayPrompts(locale).find(
-            (item) => item.id === entry.builtin,
-          )!;
-          return builtin.required || builtin.dynamic === "model-prompt"
+          return builtin === undefined ||
+            builtin.required ||
+            builtin.dynamic === "model-prompt"
             ? []
             : [
                 {
@@ -1737,19 +1744,8 @@ function settingImprovementPresetReference(
   const turnGuideLines =
     ordered === undefined
       ? []
-      : parseOrderedPlayPrompts(ordered).flatMap((entry) => {
-          if (entry.kind === "world" || !entry.enabled) return [];
-          if (
-            !promptScopeApplies(
-              orderedPromptScope(entry, builtinPlayPrompts(locale)),
-              gameplay,
-            )
-          )
-            return [];
-          const line = orderedPromptTurnGuide(
-            entry,
-            builtinPlayPrompts(locale),
-          );
+      : ordered.flatMap(({ entry, turnGuide }) => {
+          const line = turnGuide?.text;
           return line === undefined
             ? []
             : [

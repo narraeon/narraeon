@@ -1,3 +1,4 @@
+import { validOptionalConnectionFingerprint } from "../model/ModelHost.ts";
 import { isAppLocale } from "../../protocol/appPreferences.ts";
 import {
   validPartialAuthoringResponse,
@@ -1121,7 +1122,11 @@ function validModelBinding(value: unknown): boolean {
         "maxOutputTokens",
         "protocolConfigFingerprint",
       ],
-      ["cacheStrategy", "chatgptPlanAccountFingerprint"],
+      [
+        "cacheStrategy",
+        "chatgptPlanAccountFingerprint",
+        "connectionFingerprint",
+      ],
     ) &&
     (value.provider === "chat_completions" ||
       value.provider === "openai_responses" ||
@@ -1133,6 +1138,7 @@ function validModelBinding(value: unknown): boolean {
     count(value.maxOutputTokens) &&
     typeof value.protocolConfigFingerprint === "string" &&
     validOptionalChatGptPlanFingerprint(value) &&
+    validOptionalConnectionFingerprint(value) &&
     (value.cacheStrategy === undefined ||
       value.cacheStrategy === "explicit_anthropic_blocks" ||
       value.cacheStrategy === "explicit_cliproxyapi_message" ||

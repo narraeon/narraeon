@@ -148,8 +148,13 @@ export class WorldRevisionSession {
   readonly #worlds: FileNativeWorldStore;
   readonly #compiler: FileNativePromptCompiler;
   readonly #locale: () => AppLocale;
-  readonly #bindModelHost: () => Promise<ModelHost>;
-  readonly #bindPlayPreset: () => Promise<PlayPresetBinding>;
+  readonly #bindModelHost: (id: string) => Promise<ModelHost>;
+  readonly #bindExistingModelHost: (
+    binding: ModelHostBinding,
+  ) => Promise<ModelHost>;
+  readonly #bindConfiguration: (
+    id: string,
+  ) => Promise<{ host: ModelHost; playPreset: PlayPresetBinding }>;
   readonly #preview: (input: WorldRevisionPreviewInput) => PromptPreview;
   readonly #live: WorldRevisionLiveScope;
   readonly #authoring: AuthoringSessionBase<
@@ -167,9 +172,12 @@ export class WorldRevisionSession {
     worlds: FileNativeWorldStore;
     compiler: FileNativePromptCompiler;
     locale: () => AppLocale;
-    bindModelHost: () => Promise<ModelHost>;
+    bindModelHost: (id: string) => Promise<ModelHost>;
     bindExistingModelHost: (binding: ModelHostBinding) => Promise<ModelHost>;
     bindPlayPreset: () => Promise<PlayPresetBinding>;
+    bindConfiguration?: (
+      id: string,
+    ) => Promise<{ host: ModelHost; playPreset: PlayPresetBinding }>;
     preview: (input: WorldRevisionPreviewInput) => PromptPreview;
   }) {
     this.#generationActivity = input.generationActivity;
@@ -191,9 +199,9 @@ export class WorldRevisionSession {
         inputError: WorldRevisionWorkspaceError,
         read: (id) => this.#store.readSession(id),
         assertOwner: assertWorld,
-        bindModelHost: input.bindModelHost,
-        compilePreview: async (targetId, host) =>
-          (await this.#compileCurrent(targetId, host)).bootstrap,
+        bindPreview: (targetId) => this.#bindConfiguration(targetId),
+        compilePreview: async (targetId, host, preset) =>
+          (await this.#compileCurrent(targetId, host, preset!)).bootstrap,
       },
       this.#live.mutations,
     );
@@ -202,7 +210,13 @@ export class WorldRevisionSession {
     this.#compiler = input.compiler;
     this.#locale = input.locale;
     this.#bindModelHost = input.bindModelHost;
-    this.#bindPlayPreset = input.bindPlayPreset;
+    this.#bindConfiguration =
+      input.bindConfiguration ??
+      (async (id) => ({
+        host: await input.bindModelHost(id),
+        playPreset: await input.bindPlayPreset(),
+      }));
+    this.#bindExistingModelHost = input.bindExistingModelHost;
     this.#preview = input.preview;
   }
 
@@ -402,7 +416,9 @@ export class WorldRevisionSession {
         input.worldId,
         session?.sessionId,
       );
-      const host = await this.#bindModelHost();
+      const { host, playPreset: preset } = await this.#bindConfiguration(
+        input.worldId,
+      );
       if (session !== null)
         assertCompatibleAuthoring(
           session.modelBinding,
@@ -410,13 +426,19 @@ export class WorldRevisionSession {
           host,
         );
       const epoch = await this.#workspace.open(input.worldId);
-      session ??= await this.#create(input.worldId, epoch, requestId, host);
+      session ??= await this.#create(
+        input.worldId,
+        epoch,
+        requestId,
+        host,
+        preset,
+      );
       if (session.epochId !== epoch.epochId) {
         retargetSession(session, epoch, this.#locale());
         await this.#store.saveSession(session);
       }
       const { playPreset, bootstrap, preload, modelPrompt } =
-        await this.#compileCurrent(input.worldId, host);
+        await this.#compileCurrent(input.worldId, host, preset);
       session.schemaVersion = 4;
       if (preload !== null)
         session.authorization = authoringPreloadAuthorization(
@@ -474,7 +496,9 @@ export class WorldRevisionSession {
       if (existing !== null) return existing;
       assertKnownAuthoringOutcome(session);
       await this.#assertNoRunningConversation(input.worldId, session.sessionId);
-      const host = await this.#bindModelHost();
+      const { host, playPreset: preset } = await this.#bindConfiguration(
+        input.worldId,
+      );
       const { tail, next } = planAuthoringEdit(session, edit);
       assertCompatibleAuthoring(session.modelBinding, next.modelItems, host);
       if (input.filePolicy === "revert") {
@@ -518,7 +542,7 @@ export class WorldRevisionSession {
         revision: contentTreeFingerprint(afterFiles),
       };
       const { playPreset, bootstrap, preload, modelPrompt } =
-        await this.#compileCurrent(input.worldId, host, candidate);
+        await this.#compileCurrent(input.worldId, host, preset, candidate);
       next.schemaVersion = 4;
       if (
         session.epochId !== epoch.epochId ||
@@ -594,7 +618,11 @@ export class WorldRevisionSession {
         throw new WorldRevisionWorkspaceError(
           `The saved revision request cannot be recovered (${recovery.freshContextReason}); use a new context.`,
         );
-      const host = await this.#bindModelHost();
+      const frozen = session.requests?.at(-1)?.modelBinding;
+      const host =
+        frozen?.connectionFingerprint === undefined
+          ? await this.#bindModelHost(input.worldId)
+          : await this.#bindExistingModelHost(frozen);
       assertCompatibleAuthoring(session.modelBinding, session.modelItems, host);
       resumeAuthoringRequest(session, host, input.recovery);
       const boundaries =
@@ -630,13 +658,13 @@ export class WorldRevisionSession {
   async #compileCurrent(
     worldId: string,
     host: ModelHost,
+    playPreset: PlayPresetBinding,
     overrideEpoch?: StoredWorldRevisionEpoch,
   ) {
     const modelBinding = host.binding();
     const modelPrompt = host.modelPrompt?.();
     const epoch = overrideEpoch ?? (await this.#workspace.active(worldId));
     const worlds = await this.#worlds.listWorlds();
-    const playPreset = await this.#bindPlayPreset();
     const locale = this.#locale();
     const gameplay = await this.#worlds.gameplay(worldId);
     const preload =
@@ -735,9 +763,9 @@ export class WorldRevisionSession {
     epoch: StoredWorldRevisionEpoch,
     creationRequestId: string,
     host: ModelHost,
+    playPreset: PlayPresetBinding,
   ): Promise<StoredWorldRevisionSession> {
-    const [playPreset, worlds, gameplay] = await Promise.all([
-      this.#bindPlayPreset(),
+    const [worlds, gameplay] = await Promise.all([
       this.#worlds.listWorlds(),
       this.#worlds.gameplay(worldId),
     ]);
@@ -967,9 +995,8 @@ export class WorldRevisionSession {
   }
 
   async #validateApply(epoch: StoredWorldRevisionEpoch): Promise<void> {
-    const [host, playPreset, binding, maintenance] = await Promise.all([
-      this.#bindModelHost(),
-      this.#bindPlayPreset(),
+    const [{ host, playPreset }, binding, maintenance] = await Promise.all([
+      this.#bindConfiguration(epoch.worldId),
       this.#worlds.bindWorldRevision({
         worldId: epoch.worldId,
         epochId: epoch.epochId,

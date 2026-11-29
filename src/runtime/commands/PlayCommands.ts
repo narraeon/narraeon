@@ -1,3 +1,5 @@
+import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
+import type { ObjectConfiguration } from "../config/ObjectConfiguration.ts";
 import type { OrchestrationEditorSession } from "../orchestration/OrchestrationEditorSession.ts";
 import { previewOrchestration } from "../play/OrchestrationPreview.ts";
 import { V1ProtocolError } from "../../protocol/v1.ts";
@@ -8,7 +10,7 @@ import {
 } from "../../shared/sillytavern-preset.ts";
 import type { ContentWorkspace } from "../content/ContentWorkspace.ts";
 import { inspectContentPackageCurrentTree } from "../content/FileNativeContentTree.ts";
-import { FileNativeModelHost } from "../model/FileNativeModelAdapters.ts";
+import type { FileNativeModelHost } from "../model/FileNativeModelAdapters.ts";
 import {
   ModelConnectionUnavailableError,
   type ModelConnectionStore,
@@ -17,6 +19,7 @@ import { PlayCallChainError } from "../play/PlayCallChainError.ts";
 import {
   compatibleModelHostContinuation,
   type ModelHostBinding,
+  type FrozenConnectionRoute,
 } from "../model/ModelHost.ts";
 import type {
   PlayCallChain,
@@ -39,6 +42,7 @@ import { readPlayTimeline, readingCurrentEndpoint } from "./CommandQueries.ts";
 import type { CommandFor } from "./Command.ts";
 
 interface PlayCommandsServices {
+  objectConfiguration: ObjectConfiguration;
   orchestrationSessions: Pick<
     OrchestrationEditorSession,
     "discardDraft" | "deletePreset"
@@ -50,7 +54,10 @@ interface PlayCommandsServices {
   playCallChains: PlayCallChain;
   compiler: FileNativePromptCompiler;
   locale: () => AppLocale;
-  modelHost: () => Promise<FileNativeModelHost>;
+  modelHost: (connectionId?: string) => Promise<FileNativeModelHost>;
+  matchingModelHost: (
+    binding: FrozenConnectionRoute,
+  ) => Promise<FileNativeModelHost>;
   reconcileArtifacts: (worldId: string) => Promise<string>;
 }
 
@@ -229,20 +236,26 @@ export class PlayCommands {
         });
       }
       case "prompt.preview": {
-        const [package_, connection, playPreset] = await Promise.all([
+        const settings = await this.#services.objectConfiguration.preferences({
+          kind: "package",
+          id: request.packageId,
+        });
+        const [package_, modelHost, playPreset] = await Promise.all([
           this.#services.content.readCurrentTreeContentPackage(
             request.packageId,
           ),
-          this.#services.models.bind(),
-          request.playPresetId === undefined
-            ? this.#services.playPresets.bindCurrent()
-            : this.#services.playPresets.bindRevision(
-                request.playPresetId,
-                request.playPresetRevision,
-              ),
+          this.#services.modelHost(settings.connectionId),
+          this.#services.objectConfiguration.bindPreset(
+            settings,
+            request.playPresetId === undefined
+              ? undefined
+              : {
+                  id: request.playPresetId,
+                  revision: request.playPresetRevision,
+                },
+          ),
         ]);
         const hostBinding = presetHostBinding(playPreset);
-        const modelHost = new FileNativeModelHost(connection);
         const preview = this.#services.compiler.preview(
           {
             endpoint: {
@@ -315,12 +328,15 @@ export class PlayCommands {
           request.worldId,
         );
         const automatic = request.continuation === "auto";
+        const settings = await this.#worldPreferences(request.worldId);
         const automaticModel = automatic
-          ? await this.#services.modelHost().catch((error: unknown) => {
-              if (error instanceof ModelConnectionUnavailableError)
-                return undefined;
-              throw error;
-            })
+          ? await this.#services
+              .modelHost(settings.connectionId)
+              .catch((error: unknown) => {
+                if (error instanceof ModelConnectionUnavailableError)
+                  return undefined;
+                throw error;
+              })
           : undefined;
         const continuation =
           request.continuation === "auto"
@@ -346,13 +362,13 @@ export class PlayCommands {
           (request.sendAfterRevision === true &&
             (!automatic || automaticModel !== undefined));
         const binding = needsBinding
-          ? await this.#continuousBinding(automaticModel)
+          ? await this.#continuousBinding(settings, automaticModel)
           : null;
         const modelHost =
           automaticModel ??
           binding?.modelHost ??
           (!automatic && request.requireCompatible === true
-            ? await this.#services.modelHost()
+            ? await this.#services.modelHost(settings.connectionId)
             : undefined);
         const revision =
           binding !== null && continuation === "fresh_context"
@@ -388,7 +404,9 @@ export class PlayCommands {
         );
         return this.#services.playCallChains.regenerateNarrative({
           ...request,
-          modelHost: await this.#services.modelHost(),
+          modelHost: await this.#services.modelHost(
+            (await this.#worldPreferences(request.worldId)).connectionId,
+          ),
         });
       }
       case "play.chain.start": {
@@ -396,7 +414,9 @@ export class PlayCommands {
           request.worldId,
         );
         const { modelHost, hostBinding, playPreset, modelBinding } =
-          await this.#continuousBinding();
+          await this.#continuousBinding(
+            await this.#worldPreferences(request.worldId),
+          );
         return this.#services.playCallChains.start({
           worldId: request.worldId,
           chainId: request.chainId,
@@ -418,6 +438,7 @@ export class PlayCommands {
         await this.#services.worlds.assertWorldRevisionUnlocked(
           request.worldId,
         );
+        const settings = await this.#worldPreferences(request.worldId);
         return this.#services.playCallChains.append({
           worldId: request.worldId,
           chainId: request.chainId,
@@ -429,8 +450,11 @@ export class PlayCommands {
           ...(request.turnNote === undefined
             ? {}
             : { turnNote: request.turnNote }),
-          modelHost: await this.#services.modelHost(),
-          resolvePrompt: () => this.#playPromptBinding(),
+          resolveModelHost: (frozen) =>
+            frozen?.connectionFingerprint === undefined
+              ? this.#services.modelHost(settings.connectionId)
+              : this.#services.matchingModelHost(frozen),
+          resolvePrompt: () => this.#playPromptBinding(settings),
           ...(playCallChainObserver === undefined
             ? {}
             : { observer: playCallChainObserver }),
@@ -476,8 +500,12 @@ export class PlayCommands {
             request.worldId,
             binding.parentHead,
           );
-        const model = await this.#services.models.view();
-        if (!model.configured)
+        const settings = await this.#worldPreferences(request.worldId);
+        if (
+          (await this.#services.models.bindActiveIfPresent(
+            settings.connectionId,
+          )) === null
+        )
           return {
             worldId: request.worldId,
             worldHead: binding.parentHead,
@@ -485,7 +513,7 @@ export class PlayCommands {
             nextFreshContext: null,
           };
         const { modelHost, hostBinding, playPreset, modelBinding } =
-          await this.#continuousBinding();
+          await this.#continuousBinding(settings);
         const live =
           currentContext === null
             ? null
@@ -595,20 +623,31 @@ export class PlayCommands {
       }
     }
   }
-  async #playPromptBinding() {
-    const playPreset = await this.#services.playPresets.freeze();
+  #worldPreferences(id: string) {
+    return this.#services.objectConfiguration.preferences({
+      kind: "world",
+      id,
+    });
+  }
+
+  async #playPromptBinding(settings: ObjectPreferences) {
+    const playPreset =
+      await this.#services.objectConfiguration.bindPreset(settings);
     return { hostBinding: presetHostBinding(playPreset), playPreset };
   }
 
-  async #continuousBinding(model?: FileNativeModelHost): Promise<{
+  async #continuousBinding(
+    settings: ObjectPreferences,
+    model?: FileNativeModelHost,
+  ): Promise<{
     modelHost: FileNativeModelHost;
     hostBinding: { hostPresetId: string; files: Record<string, string> };
     playPreset: PlayPresetBinding;
     modelBinding: ModelHostBinding;
   }> {
     const [modelHost, prompt] = await Promise.all([
-      model ?? this.#services.modelHost(),
-      this.#playPromptBinding(),
+      model ?? this.#services.modelHost(settings.connectionId),
+      this.#playPromptBinding(settings),
     ]);
     return {
       modelHost,

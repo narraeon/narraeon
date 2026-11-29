@@ -1,3 +1,6 @@
+import type { FrozenConnectionRoute } from "./model/ModelHost.ts";
+import type { ObjectTarget } from "../protocol/objectPreferences.ts";
+import { ObjectConfiguration } from "./config/ObjectConfiguration.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { RuntimeDomainError } from "./RuntimeDomainError.ts";
 import { AuthoringCommands } from "./commands/AuthoringCommands.ts";
@@ -69,6 +72,7 @@ export class V1Runtime {
   readonly #conversationChanges = new ConversationChanges();
   readonly #content: ContentWorkspace;
   readonly #playPresets: FileNativePlayPresetStore;
+  readonly #objectConfiguration: ObjectConfiguration;
   readonly #worlds: FileNativeWorldStore;
   readonly #artifacts: FileNativeArtifactStore;
   readonly #models: ModelConnectionStore;
@@ -140,6 +144,13 @@ export class V1Runtime {
       () =>
         this.#chatGptAccess.getStore() === true ? input.chatGptAuth : undefined,
     );
+    this.#objectConfiguration = new ObjectConfiguration(
+      this.#content,
+      this.#worlds,
+      this.#playPresets,
+      this.#models,
+      () => this.#locale,
+    );
     const generation =
       input.generationActivity === undefined
         ? {}
@@ -153,7 +164,7 @@ export class V1Runtime {
       ),
       drafts: this.#playPresets,
       locale: () => this.#locale,
-      bindModelHost: () => this.#modelHost(),
+      bindModelHost: () => this.#modelHost(undefined, false),
       bindExistingModelHost: (binding) => this.#matchingModelHost(binding),
       extension:
         input.orchestrationEditorExtension ??
@@ -169,9 +180,14 @@ export class V1Runtime {
       content: this.#content,
       compiler: this.#compiler,
       locale: () => this.#locale,
-      bindModelHost: () => this.#modelHost(),
-      bindExistingModelHost: (binding) => this.#matchingModelHost(binding),
+      bindModelHost: async (id) =>
+        this.#modelHost(
+          (await this.#objectConfiguration.preferences({ kind: "package", id }))
+            .connectionId,
+        ),
+      bindExistingModelHost: (binding) => this.#retryModelHost(binding),
       bindPlayPreset: () => this.#playPresets.freeze(),
+      bindConfiguration: (id) => this.#bindObject({ kind: "package", id }),
       preview: (snapshot, modelBinding, playPreset, modelPrompt) =>
         this.#compiler.preview(
           {
@@ -213,9 +229,14 @@ export class V1Runtime {
       worlds: this.#worlds,
       compiler: this.#compiler,
       locale: () => this.#locale,
-      bindModelHost: () => this.#modelHost(),
-      bindExistingModelHost: (binding) => this.#matchingModelHost(binding),
+      bindModelHost: async (id) =>
+        this.#modelHost(
+          (await this.#objectConfiguration.preferences({ kind: "world", id }))
+            .connectionId,
+        ),
+      bindExistingModelHost: (binding) => this.#retryModelHost(binding),
       bindPlayPreset: () => this.#playPresets.freeze(),
+      bindConfiguration: (id) => this.#bindObject({ kind: "world", id }),
       preview: ({
         snapshot,
         modelBinding,
@@ -260,6 +281,7 @@ export class V1Runtime {
         ),
     });
     this.#worldCommands = new WorldCommands({
+      objectConfiguration: this.#objectConfiguration,
       worlds: this.#worlds,
       worldArchives: this.worldArchives,
       content: this.#content,
@@ -271,6 +293,7 @@ export class V1Runtime {
       locale: () => this.#locale,
     });
     this.#playCommands = new PlayCommands({
+      objectConfiguration: this.#objectConfiguration,
       orchestrationSessions: this.#orchestration,
       worlds: this.#worlds,
       content: this.#content,
@@ -279,7 +302,8 @@ export class V1Runtime {
       playCallChains: this.#playCallChains,
       compiler: this.#compiler,
       locale: () => this.#locale,
-      modelHost: () => this.#modelHost(),
+      modelHost: (connectionId) => this.#modelHost(connectionId),
+      matchingModelHost: (route) => this.#retryModelHost(route),
       reconcileArtifacts: (worldId) =>
         this.#worldCommands.reconcileArtifacts(worldId),
     });
@@ -496,6 +520,10 @@ export class V1Runtime {
     if (hasCommandPrefix(request, "model"))
       return handleModelCommand(request, this.#models, this.#locale);
     switch (request.type) {
+      case "object-preferences.read":
+        return this.#objectConfiguration.view(request.target);
+      case "object-preferences.set":
+        return this.#objectConfiguration.change(request.target, request.change);
       case "workspace.read":
         return {
           ...(request.scope === "orchestration"
@@ -539,11 +567,40 @@ export class V1Runtime {
     }
   }
 
-  async #modelHost(): Promise<FileNativeModelHost> {
+  async #bindObject(target: ObjectTarget) {
+    const settings = await this.#objectConfiguration.preferences(target);
+    const [host, playPreset] = await Promise.all([
+      this.#modelHost(settings.connectionId),
+      this.#objectConfiguration.bindPreset(settings),
+    ]);
+    return { host, playPreset };
+  }
+
+  async #modelHost(
+    connectionId?: string,
+    retainRoute = true,
+  ): Promise<FileNativeModelHost> {
+    const { connection, fingerprint } =
+      await this.#models.bindForSend(connectionId);
     return new FileNativeModelHost(
-      await this.#models.bind(),
+      connection,
       this.#modelFetch,
       this.#failureLog,
+      false,
+      retainRoute ? fingerprint : undefined,
+    );
+  }
+
+  async #retryModelHost(
+    route: FrozenConnectionRoute,
+  ): Promise<FileNativeModelHost> {
+    const { connection, fingerprint } = await this.#models.bindFrozen(route);
+    return new FileNativeModelHost(
+      connection,
+      this.#modelFetch,
+      this.#failureLog,
+      false,
+      fingerprint,
     );
   }
 

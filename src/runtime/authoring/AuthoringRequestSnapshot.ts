@@ -1,3 +1,8 @@
+import { validModelHostRequestConfig } from "../model/AssistantPrefill.ts";
+import {
+  validOptionalConnectionFingerprint,
+  type ModelHostRequestConfig,
+} from "../model/ModelHost.ts";
 import { latestAuthoringCalls } from "../../shared/latest-model-attempts.ts";
 import { validOptionalModelRetries } from "../../protocol/modelRetry.ts";
 import type { ModelRetryEvidence } from "../../protocol/modelRetry.ts";
@@ -56,6 +61,7 @@ export interface AuthoringRequestSnapshot {
   preload?: AuthoringPreloadRecord;
   wireRequest?: ModelHostWireRequest;
   modelBinding?: ModelHostBinding;
+  modelConfig?: ModelHostRequestConfig;
   /** Frozen input to the play preview used for preloading and write checks. */
   modelPrompt?: ModelConnectionPrompt;
   calls?: AuthoringCall[];
@@ -113,6 +119,7 @@ export function validAuthoringRequests(
     if (
       (!session.extended &&
         (item.modelBinding !== undefined ||
+          item.modelConfig !== undefined ||
           item.modelPrompt !== undefined ||
           item.retryAttempts !== undefined)) ||
       !Object.keys(item).every((key) =>
@@ -125,11 +132,14 @@ export function validAuthoringRequests(
           "wireRequest",
           "retryAttempts",
           "modelBinding",
+          "modelConfig",
           "modelPrompt",
           "calls",
         ].includes(key),
       ) ||
       (item.modelBinding !== undefined && !isBinding(item.modelBinding)) ||
+      (item.modelConfig !== undefined &&
+        !validModelHostRequestConfig(item.modelConfig)) ||
       (item.modelPrompt !== undefined &&
         !(
           typeof item.modelPrompt === "object" &&
@@ -285,6 +295,7 @@ function isBinding(value: unknown): value is ModelHostBinding {
       [
         "provider",
         "endpointFingerprint",
+        "connectionFingerprint",
         "modelId",
         "contextWindowTokens",
         "maxOutputTokens",
@@ -303,6 +314,7 @@ function isBinding(value: unknown): value is ModelHostBinding {
     typeof b.modelId === "string" &&
     typeof b.protocolConfigFingerprint === "string" &&
     validOptionalChatGptPlanFingerprint(b) &&
+    validOptionalConnectionFingerprint(b) &&
     Number.isSafeInteger(b.contextWindowTokens) &&
     Number(b.contextWindowTokens) >= 0 &&
     Number.isSafeInteger(b.maxOutputTokens) &&

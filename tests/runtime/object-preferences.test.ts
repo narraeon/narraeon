@@ -1,0 +1,783 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
+import { afterEach, expect, test } from "vitest";
+import type { ModelConnectionLibraryView } from "../../src/protocol/modelConnections.ts";
+import type {
+  ObjectPreferenceChange,
+  ObjectPreferencesView,
+  ObjectTarget,
+} from "../../src/protocol/objectPreferences.ts";
+import type {
+  V1PlayCallChainView,
+  V1PlayContextReadingView,
+  V1PlayTimelinePage,
+  V1Request,
+  V1SettingImprovementView,
+  V1WorldRevisionView,
+} from "../../src/protocol/v1.ts";
+import type { FileNativePlayPresetView } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
+import type {
+  PromptCompilation,
+  PromptPreview,
+} from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
+import { fictionGameplay } from "../../src/protocol/gameplay.ts";
+import { V1Runtime } from "../../src/runtime/V1Runtime.ts";
+
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(
+    roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
+  );
+});
+
+test("creation copies P and its play switch, follows the workspace model, and saves later choices independently", async () => {
+  const fixture = await setup();
+  const { target, p, q, config, choose, createWorld, send, calls } = fixture;
+  expect(await config(target)).toMatchObject({
+    preset: { source: "workspace" },
+    connection: { source: "workspace", id: null },
+  });
+  await choose(target, { kind: "preset", id: p.id });
+  await choose(target, promptSwitch(p, false));
+  const a = await createWorld("a");
+  await choose(target, { kind: "preset", id: q.id });
+  const b = await createWorld("b");
+  expect(calls).toHaveLength(0);
+  expect(await config(a)).toMatchObject({
+    preset: { id: p.id, name: p.name, source: "local" },
+    connection: { source: "workspace" },
+  });
+  expect(monologue(await config(a))).toMatchObject({
+    enabled: false,
+    local: false,
+  });
+  expect(await config(b)).toMatchObject({
+    preset: { id: q.id, source: "local" },
+  });
+  expect(monologue(await config(b))).toMatchObject({
+    enabled: true,
+    local: null,
+  });
+  const first = await fixture.connection("first");
+  const second = await fixture.connection("second");
+  await send({ type: "model.select", connectionId: first });
+  await choose(a, { kind: "connection", id: second });
+  await choose(a, { kind: "preset", id: q.id });
+  await choose(a, promptSwitch(q, false));
+  await fixture.reopen();
+  expect(await config(a)).toMatchObject({
+    preset: { id: q.id, name: q.name, source: "local" },
+    connection: {
+      id: second,
+      name: "second",
+      source: "local",
+      available: true,
+    },
+  });
+  expect(monologue(await config(a))).toMatchObject({
+    enabled: false,
+    local: false,
+  });
+  for (const object of [b, target]) {
+    expect(await config(object)).toMatchObject({
+      preset: { id: q.id, source: "local" },
+      connection: {
+        id: first,
+        name: "first",
+        source: "workspace",
+        available: true,
+      },
+    });
+    expect(monologue(await config(object))).toMatchObject({
+      enabled: true,
+      local: null,
+    });
+  }
+  await send({ type: "model.select", connectionId: second });
+  expect((await config(b)).connection).toMatchObject({
+    id: second,
+    source: "workspace",
+  });
+  await choose(a, { kind: "preset", id: p.id });
+  expect(
+    (await config(a)).prompts.play.find(
+      ({ entry }) => entry === "entry:monologue",
+    )?.local,
+  ).toBe(false);
+});
+
+test("shared applied bodies, local prompt identity, required entries, exclusive groups, and gameplay govern real play", async () => {
+  const {
+    choose,
+    target,
+    p,
+    q,
+    createWorld,
+    connection,
+    start,
+    send,
+    calls,
+    config,
+  } = await setup();
+  await connection("same");
+  await choose(target, { kind: "preset", id: p.id });
+  const a = await createWorld("a");
+  const b = await createWorld("b");
+  await choose(a, promptSwitch(p, false));
+  await start(a, "a-1");
+  await start(b, "b-1");
+  expect(calls[0]?.body).not.toContain("P INNER MONOLOGUE");
+  expect(calls[1]?.body).toContain("P INNER MONOLOGUE");
+  await send({
+    type: "play.save",
+    presetId: p.id,
+    name: p.name,
+    files: p.files,
+    structure: {
+      ...p.structure,
+      playPrompts: p.structure!.playPrompts!.map((entry) =>
+        entry.kind === "user" && entry.id === "monologue"
+          ? { ...entry, body: "P APPLIED REVISION" }
+          : entry,
+      ),
+    },
+  });
+  await send({ type: "play.select", presetId: p.id });
+  await start(a, "a-2");
+  await start(b, "b-2");
+  expect(calls[2]?.body).not.toContain("P APPLIED REVISION");
+  expect(calls[3]?.body).toContain("P APPLIED REVISION");
+  await choose(a, { kind: "preset", id: q.id });
+  await start(a, "a-3");
+  expect(calls[4]?.body).toContain("Q INNER MONOLOGUE");
+  await choose(a, { kind: "preset", id: p.id });
+  expect(
+    (await config(a)).prompts.play.find(
+      ({ entry }) => entry === "entry:monologue",
+    )?.local,
+  ).toBe(false);
+  await choose(a, promptSwitch(p, null));
+  await expect(
+    choose(a, { ...promptSwitch(p, false), entry: "builtin:play.mechanics" }),
+  ).rejects.toThrow(/cannot be switched/u);
+  await choose(a, {
+    ...promptSwitch(p, true),
+    entry: "builtin:play.agency-strict",
+  });
+  await choose(a, {
+    ...promptSwitch(p, true),
+    entry: "builtin:play.agency-open",
+  });
+  await choose(a, { ...promptSwitch(p, true), entry: "entry:tabletop-only" });
+  const { prompts } = await config(a);
+  expect(
+    prompts.play
+      .filter(
+        ({ entry, enabled }) =>
+          entry.startsWith("builtin:play.agency-") && enabled,
+      )
+      .map(({ entry }) => entry),
+  ).toEqual(["builtin:play.agency-open"]);
+  expect(
+    prompts.play.find(({ entry }) => entry === "entry:tabletop-only"),
+  ).toMatchObject({ local: true, applies: false, enabled: false });
+  await start(a, "a-4");
+  expect(calls[5]?.body).toContain("P APPLIED REVISION");
+  expect(calls[5]?.body).not.toContain("TABLETOP FIXTURE ONLY");
+});
+
+test("object-bound previews and production setting, play, and revision dispatch use the same effective prompts and model", async () => {
+  const {
+    choose,
+    config,
+    target,
+    p,
+    q,
+    createWorld,
+    connection,
+    start,
+    send,
+    calls,
+  } = await setup();
+  const local = await connection("local");
+  await connection("default");
+  await choose(target, { kind: "preset", id: p.id });
+  await choose(target, { kind: "connection", id: local });
+  await choose(target, promptSwitch(p, false));
+  const world = await createWorld("preview");
+  await choose(world, { kind: "preset", id: q.id });
+  await choose(world, { kind: "connection", id: null });
+  await choose(world, {
+    ...promptSwitch(q, false),
+    surface: "author",
+    entry: "entry:author-extra",
+  });
+  const modelMarker = (name: string) =>
+    name.toUpperCase() + " CONNECTION PROMPT";
+  const packagePlay = await send<
+    PromptPreview & { wireRequest: { body: unknown } }
+  >({
+    type: "prompt.preview",
+    packageId: target.id,
+    playerInput: "Inspect the opening.",
+  });
+  expect(packagePlay.diagnosticBinding.playPresetId).toBe(p.id);
+  expect(JSON.stringify(packagePlay.wireRequest.body)).toContain(
+    modelMarker("local"),
+  );
+  expect(JSON.stringify(packagePlay.wireRequest.body)).not.toContain(
+    "P INNER MONOLOGUE",
+  );
+  const settingPreview = await send<PromptCompilation>({
+    type: "setting-improvement.preview",
+    packageId: target.id,
+  });
+  const setting = await send<V1SettingImprovementView>({
+    type: "setting-improvement.message",
+    packageId: target.id,
+    requestId: "setting",
+    message: "Check the package.",
+    continuation: { kind: "fresh_context" },
+  });
+  expect(setting.runStatus).toBe("ready");
+  const settingBody = settingPreview.logicalMessages
+    .map(({ markdown }) => markdown)
+    .join("\n");
+  for (const content of [settingBody, calls[0]!.body]) {
+    expect(content).toContain("P AUTHOR RULE");
+    expect(content).toContain(modelMarker("local"));
+    expect(content.split(modelMarker("local"))).toHaveLength(2);
+    expect(content).not.toContain("P INNER MONOLOGUE");
+  }
+  expect(calls[0]?.url).toContain("local.provider.invalid");
+  await choose(target, promptSwitch(p, null));
+  const reference = await send<PromptCompilation>({
+    type: "setting-improvement.preview",
+    packageId: target.id,
+  });
+  expect(JSON.stringify(reference.logicalMessages)).toContain(
+    "P INNER MONOLOGUE",
+  );
+
+  const worldPreview = await send<V1PlayContextReadingView>({
+    type: "world.play-context.read",
+    worldId: world.id,
+  });
+  const playBody = JSON.stringify(
+    worldPreview.nextFreshContext?.preview.compilation.logicalMessages,
+  );
+  await start(world, "played");
+  for (const content of [playBody, calls[1]!.body]) {
+    expect(content).toContain("Q INNER MONOLOGUE");
+    expect(content).toContain(modelMarker("default"));
+  }
+  const revisionPreview = await send<PromptCompilation>({
+    type: "world.revision.preview",
+    worldId: world.id,
+  });
+  const revision = await send<V1WorldRevisionView>({
+    type: "world.revision.message",
+    worldId: world.id,
+    requestId: "revision",
+    message: "Check the world.",
+    continuation: { kind: "fresh_context" },
+  });
+  expect(revision.runStatus).toBe("ready");
+  for (const content of [
+    JSON.stringify(revisionPreview.logicalMessages),
+    calls[2]!.body,
+  ]) {
+    expect(content).toContain("Q INNER MONOLOGUE");
+    expect(content).toContain(modelMarker("default"));
+    expect(content).not.toContain("Q AUTHOR RULE");
+  }
+  expect(
+    calls.slice(1).every(({ url }) => url.includes("default.provider.invalid")),
+  ).toBe(true);
+  expect((await config(world)).connection.source).toBe("workspace");
+});
+
+test("an in-flight tool loop and cold retry keep the original route, prompt selection, and encoding after local changes", async () => {
+  const fixture = await setup();
+  const { target, p, q, choose, createWorld, connection, start, send, calls } =
+    fixture;
+  const first = await connection("first");
+  const second = await connection("second");
+  const otherProtocol = await connection("different", "anthropic_messages");
+  await send({ type: "model.select", connectionId: second });
+  await choose(target, { kind: "connection", id: first });
+  await choose(target, { kind: "preset", id: p.id });
+  const world = await createWorld("retry");
+  fixture.onSend(async (count) => {
+    if (count === 1) {
+      await choose(world, promptSwitch(p, false));
+      await choose(world, { kind: "preset", id: q.id });
+      await choose(world, { kind: "connection", id: second });
+      return tool();
+    }
+    if (count === 2) return reply("Partial response", "length");
+    return reply();
+  });
+  const interrupted = await start(world, "frozen");
+  expect(interrupted).toMatchObject({ status: "interrupted", canRetry: true });
+  expect(
+    calls
+      .slice(0, 2)
+      .every(
+        ({ body, url }) =>
+          body.includes("P INNER MONOLOGUE") &&
+          body.includes("FIRST CONNECTION PROMPT") &&
+          url.includes("first.provider.invalid"),
+      ),
+  ).toBe(true);
+  await fixture.reopen();
+  const append = (exchangeId: string, playerText: string) =>
+    send<V1PlayCallChainView>({
+      type: "play.chain.append",
+      worldId: world.id,
+      chainId: interrupted.chainId,
+      exchangeId,
+      playerText,
+    });
+  expect(await append("retry", "")).toMatchObject({ status: "ready" });
+  expect(calls[2]).toEqual(calls[1]);
+  await append("next", "Read my next action.");
+  expect(calls[3]?.url).toContain("second.provider.invalid");
+  expect(calls[3]?.body).toContain("SECOND CONNECTION PROMPT");
+  expect(calls[3]?.body).toContain("Q INNER MONOLOGUE");
+  expect(calls[3]?.body).not.toContain("P INNER MONOLOGUE");
+  await choose(world, { kind: "connection", id: otherProtocol });
+  await expect(
+    append("mismatch", "This must be blocked."),
+  ).rejects.toMatchObject({ code: "model_protocol_mismatch" });
+  await send({ type: "model.delete", connectionId: otherProtocol });
+  expect((await fixture.config(world)).connection).toMatchObject({
+    source: "local",
+    name: null,
+    available: false,
+  });
+  await expect(start(world, "missing")).rejects.toThrow(
+    /specified model connection.*missing/u,
+  );
+  expect(calls).toHaveLength(4);
+  await choose(world, { kind: "connection", id: null });
+  expect(await start(world, "fresh")).toMatchObject({ status: "ready" });
+});
+
+test.each(["setting", "revision"] as const)(
+  "%s retries the original authoring send after a cold reopen and a local connection change",
+  async (surface) => {
+    const fixture = await setup();
+    const { target, p, q, createWorld, choose, connection, calls, send } =
+      fixture;
+    const first = await connection("first");
+    const second = await connection("second");
+    await choose(target, { kind: "preset", id: p.id });
+    await choose(target, { kind: "connection", id: first });
+    const object =
+      surface === "setting" ? target : await createWorld("author-retry");
+    const dispatch = (
+      requestId: string,
+      continuation:
+        | { kind: "fresh_context" }
+        | { kind: "continue_context"; sessionId: string },
+    ) =>
+      send<V1SettingImprovementView | V1WorldRevisionView>(
+        surface === "setting"
+          ? {
+              type: "setting-improvement.message",
+              packageId: object.id,
+              message: requestId,
+              requestId,
+              continuation,
+            }
+          : {
+              type: "world.revision.message",
+              worldId: object.id,
+              message: requestId,
+              requestId,
+              continuation,
+            },
+      );
+    fixture.onSend(async (count) => {
+      if (count !== 1) return reply();
+      await choose(object, { kind: "connection", id: second });
+      await choose(object, { kind: "preset", id: q.id });
+      return reply("Interrupted authoring", "length");
+    });
+    const interrupted = await dispatch("author-send", {
+      kind: "fresh_context",
+    });
+    expect(interrupted).toMatchObject({
+      runStatus: "interrupted",
+      canRetry: true,
+    });
+    expect(calls[0]?.url).toContain("first.provider.invalid");
+    expect(calls[0]?.body).toContain("P AUTHOR RULE");
+    await fixture.reopen();
+    const { sessionId } = interrupted;
+    const resumed = await send<V1SettingImprovementView | V1WorldRevisionView>(
+      surface === "setting"
+        ? {
+            type: "setting-improvement.resume",
+            packageId: object.id,
+            sessionId,
+            requestId: "author-retry",
+          }
+        : {
+            type: "world.revision.resume",
+            worldId: object.id,
+            sessionId,
+            requestId: "author-retry",
+          },
+    );
+    expect(resumed.runStatus).toBe("ready");
+    expect(calls[1]).toEqual(calls[0]);
+    await dispatch("new-author-send", { kind: "continue_context", sessionId });
+    expect(calls[2]?.url).toContain("second.provider.invalid");
+    expect(calls[2]?.body).toContain("Q AUTHOR RULE");
+    expect(calls[2]?.body).not.toContain("P AUTHOR RULE");
+  },
+);
+
+test("disabled applied orchestration blocks normal sends and previews but keeps a saved retry and allows restoring defaults", async () => {
+  const fixture = await setup();
+  const {
+    target,
+    p,
+    q,
+    choose,
+    createWorld,
+    connection,
+    start,
+    send,
+    calls,
+    config,
+  } = fixture;
+  await connection("first");
+  await choose(target, { kind: "preset", id: p.id });
+  const world = await createWorld("disabled");
+  fixture.onSend((count) =>
+    count === 1 ? reply("Interrupted result", "length") : reply(),
+  );
+  const interrupted = await start(world, "interrupted");
+  expect(interrupted.canRetry).toBe(true);
+  await send({ type: "play.select", presetId: q.id });
+  await send({ type: "play.enable", presetId: p.id, enabled: false });
+  await fixture.reopen();
+  expect((await config(world)).preset).toMatchObject({
+    source: "local",
+    name: p.name,
+    disabled: true,
+    revision: null,
+  });
+  await expect(choose(world, { kind: "preset", id: p.id })).rejects.toThrow(
+    /unavailable/u,
+  );
+  await expect(start(world, "blocked")).rejects.toThrow(
+    /specified orchestration.*disabled/u,
+  );
+  await expect(
+    send({
+      type: "prompt.preview",
+      packageId: target.id,
+      playerInput: "Inspect.",
+    }),
+  ).rejects.toThrow(/specified orchestration.*disabled/u);
+  await expect(
+    send({ type: "world.play-context.read", worldId: world.id }),
+  ).rejects.toThrow(/specified orchestration.*disabled/u);
+  expect(calls).toHaveLength(1);
+  await send<V1PlayCallChainView>({
+    type: "play.chain.append",
+    worldId: world.id,
+    chainId: interrupted.chainId,
+    exchangeId: "frozen-retry",
+    playerText: "",
+  });
+  expect(calls[1]).toEqual(calls[0]);
+  await choose(world, { kind: "preset", id: null });
+  expect((await config(world)).preset).toMatchObject({
+    source: "workspace",
+    id: q.id,
+    revision: q.revision,
+  });
+  await start(world, "restored");
+  expect(calls[2]?.body).toContain("Q INNER MONOLOGUE");
+});
+
+test("no-connection worlds can read their opening and portable exports start with local defaults on import", async () => {
+  const {
+    target,
+    p,
+    choose,
+    createWorld,
+    connection,
+    start,
+    send,
+    config,
+    calls,
+    archiveRoundTrip,
+  } = await setup();
+  const world = await createWorld("legacy");
+  const timeline = await send<V1PlayTimelinePage>({
+    type: "play.timeline.page",
+    worldId: world.id,
+    limit: 40,
+  });
+  expect(timeline.items.find(({ kind }) => kind === "genesis")).toMatchObject({
+    role: "narrator",
+  });
+  expect(calls).toHaveLength(0);
+  const id = await connection("workspace");
+  await start(world, "legacy-default");
+  expect(calls[0]?.body).toContain("WORKSPACE CONNECTION PROMPT");
+  for (const object of [target, world]) {
+    await choose(object, { kind: "preset", id: p.id });
+    await choose(object, { kind: "connection", id });
+    await choose(object, promptSwitch(p, false));
+  }
+  const { base64 } = await send<{ base64: string }>({
+    type: "content.export",
+    packageId: target.id,
+  });
+  const { localId } = await send<{ localId: string }>({
+    type: "content.import",
+    archiveBase64: base64,
+  });
+  const archived = await archiveRoundTrip(world.id);
+  for (const object of [
+    { kind: "package" as const, id: localId },
+    { kind: "world" as const, id: archived },
+  ]) {
+    const view = await config(object);
+    expect(view).toMatchObject({
+      preset: { source: "workspace" },
+      connection: { source: "workspace" },
+    });
+    expect(
+      [...view.prompts.play, ...view.prompts.author].every(
+        ({ local }) => local === null,
+      ),
+    ).toBe(true);
+  }
+});
+
+function monologue(view: ObjectPreferencesView) {
+  return view.prompts.play.find(({ entry }) => entry === "entry:monologue");
+}
+
+function promptSwitch(
+  preset: FileNativePlayPresetView,
+  enabled: boolean | null,
+) {
+  return {
+    kind: "prompt" as const,
+    presetId: preset.id,
+    surface: "play" as const,
+    entry: "entry:monologue",
+    enabled,
+  };
+}
+
+async function setup() {
+  const root = await mkdtemp(join(tmpdir(), "narraeon-object-preferences-"));
+  roots.push(root);
+  const calls: { url: string; body: string }[] = [];
+  let respond: (count: number) => Response | Promise<Response> = () => reply();
+  let runtime: V1Runtime;
+  async function reopen() {
+    runtime = new V1Runtime({
+      dataRoot: join(root, "data"),
+      configRoot: join(root, "config"),
+      modelFetch: async (url, request) => {
+        if (typeof request?.body !== "string")
+          throw new Error("Fixture expects a JSON request body");
+        calls.push({
+          url: url instanceof Request ? url.url : url.toString(),
+          body: request.body,
+        });
+        return respond(calls.length);
+      },
+    });
+    await runtime.initialize();
+  }
+  await reopen();
+  const send = async <T = unknown>(request: V1Request) =>
+    (await runtime.handle(request)).result as T;
+  await send({ type: "preferences.save", locale: "en" });
+  const { localId } = await send<{ localId: string }>({
+    type: "content.create",
+    gameplay: fictionGameplay,
+  });
+  const target = { kind: "package" as const, id: localId };
+  async function scheme(name: string): Promise<FileNativePlayPresetView> {
+    const { preset } = await send<{ preset: FileNativePlayPresetView }>({
+      type: "play.create",
+      name,
+    });
+    const { structure } = preset;
+    await send({
+      type: "play.save",
+      presetId: preset.id,
+      name,
+      files: preset.files,
+      structure: {
+        ...structure,
+        playPrompts: [
+          ...structure!.playPrompts!,
+          {
+            id: "monologue",
+            kind: "user",
+            name: "Inner monologue",
+            enabled: true,
+            body: name + " INNER MONOLOGUE",
+          },
+          {
+            id: "tabletop-only",
+            kind: "user",
+            name: "Tabletop only",
+            enabled: false,
+            body: "TABLETOP FIXTURE ONLY",
+            gameplay: "tabletop",
+          },
+        ],
+        authorPrompts: [
+          ...structure!.authorPrompts!,
+          {
+            id: "author-extra",
+            kind: "user",
+            name: "Local author rule",
+            enabled: true,
+            body: name + " AUTHOR RULE",
+          },
+        ],
+      },
+    });
+    return (
+      await send<{ preset: FileNativePlayPresetView }>({
+        type: "play.select",
+        presetId: preset.id,
+      })
+    ).preset;
+  }
+  const p = await scheme("P");
+  const q = await scheme("Q");
+  return {
+    calls,
+    send,
+    target,
+    p,
+    q,
+    reopen,
+    onSend: (response: (count: number) => Response | Promise<Response>) => {
+      respond = response;
+    },
+    choose: (object: ObjectTarget, change: ObjectPreferenceChange) =>
+      send<ObjectPreferencesView>({
+        type: "object-preferences.set",
+        target: object,
+        change,
+      }),
+    config: (object: ObjectTarget) =>
+      send<ObjectPreferencesView>({
+        type: "object-preferences.read",
+        target: object,
+      }),
+    async connection(
+      this: void,
+      name: string,
+      provider: "chat_completions" | "anthropic_messages" = "chat_completions",
+    ) {
+      const library = await send<ModelConnectionLibraryView>({
+        type: "model.save",
+        connection: {
+          name,
+          provider,
+          presetId: "custom",
+          baseUrl: `https://${name}.provider.invalid/v1`,
+          apiKey: "test-only",
+          modelId: `${name}-model`,
+          modelPrompt: name.toUpperCase() + " CONNECTION PROMPT",
+          contextWindowTokens: 128_000,
+          maxOutputTokens: 10_000,
+        },
+      });
+      return library.activeConnectionId!;
+    },
+    async createWorld(this: void, operationId: string) {
+      const { world } = await send<{ world: { worldId: string } }>({
+        type: "world.create",
+        operationId,
+        packageId: target.id,
+      });
+      return { kind: "world" as const, id: world.worldId };
+    },
+    start: (world: ObjectTarget, chainId: string) =>
+      send<V1PlayCallChainView>({
+        type: "play.chain.start",
+        worldId: world.id,
+        chainId,
+        exchangeId: chainId,
+        playerText: "I check the scene.",
+      }),
+    async archiveRoundTrip(this: void, worldId: string) {
+      const { archiveId } = await send<{ archiveId: string }>({
+        type: "world.archive.export",
+        worldId,
+        operationId: "export",
+      });
+      const { stream, cleanup } =
+        await runtime.worldArchives.download(archiveId);
+      try {
+        const bytes = await buffer(stream);
+        expect(bytes.includes(Buffer.from("local-preferences.json"))).toBe(
+          false,
+        );
+        const { uploadId } = await runtime.worldArchives.upload(
+          Readable.from([bytes]),
+        );
+        const { world } = await send<{ world: { worldId: string } }>({
+          type: "world.archive.import",
+          uploadId,
+          operationId: "import",
+        });
+        return world.worldId;
+      } finally {
+        await cleanup();
+      }
+    },
+  };
+}
+
+function reply(content = "Fixture response.", finish = "stop") {
+  return Response.json({
+    choices: [
+      { message: { role: "assistant", content }, finish_reason: finish },
+    ],
+  });
+}
+
+function tool() {
+  return Response.json({
+    choices: [
+      {
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "fixture-tool",
+              type: "function",
+              function: { name: "state_list", arguments: "{}" },
+            },
+          ],
+        },
+        finish_reason: "tool_calls",
+      },
+    ],
+  });
+}

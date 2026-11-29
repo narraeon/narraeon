@@ -182,6 +182,7 @@ interface PersistedContextBase {
 interface PersistedContextState {
   /** Absent in old state records. Null when the frozen base has no binding. */
   modelProtocol?: ModelProviderKind | null;
+  retryUsesSavedConnection?: true;
   supersededEventIds?: number[];
   canContinuePartial?: boolean;
   freshContextReason?: FreshContextReason;
@@ -501,6 +502,9 @@ export class FileNativePlayTimelineStore {
       parentHead: value.parentHead,
       status: value.status,
       modelProtocol: value.modelBinding?.provider ?? null,
+      ...(value.lastRequest?.modelConfig?.route === undefined
+        ? {}
+        : { retryUsesSavedConnection: true as const }),
       canRetry: value.canRetry && !freshContextReason,
       canContinuePartial:
         freshContextReason === undefined &&
@@ -1266,6 +1270,9 @@ export class FileNativePlayTimelineStore {
       activeStatus: active?.state.status ?? null,
       ...(active === null ? {} : { activeParentHead: active.state.parentHead }),
       ...(activeModelProtocol == null ? {} : { activeModelProtocol }),
+      ...(active?.state.retryUsesSavedConnection
+        ? { activeRetryUsesSavedConnection: true as const }
+        : {}),
       activeCanRetry:
         !activeFreshContextReason && (active?.state.canRetry ?? false),
       activeCanContinuePartial:
@@ -2038,6 +2045,8 @@ function assertContextState(
       value.status !== "interrupted") ||
     typeof value.canRetry !== "boolean" ||
     (value.modelProtocol != null && !validProviderKind(value.modelProtocol)) ||
+    (value.retryUsesSavedConnection !== undefined &&
+      value.retryUsesSavedConnection !== true) ||
     (value.canContinuePartial !== undefined &&
       typeof value.canContinuePartial !== "boolean") ||
     (value.supersededEventIds !== undefined &&

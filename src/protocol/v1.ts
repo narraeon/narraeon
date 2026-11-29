@@ -1,4 +1,8 @@
 import type {
+  ObjectPreferenceChange,
+  ObjectTarget,
+} from "./objectPreferences.ts";
+import type {
   OrchestrationSessionRequest,
   OrchestrationSurface,
 } from "./orchestrationSession.ts";
@@ -64,6 +68,12 @@ interface SillyTavernPresetSelection {
 }
 
 export type V1Request =
+  | { type: "object-preferences.read"; target: ObjectTarget }
+  | {
+      type: "object-preferences.set";
+      target: ObjectTarget;
+      change: ObjectPreferenceChange;
+    }
   | OrchestrationSessionRequest
   | { type: "world.revision.preview"; worldId: string; sessionId?: string }
   | {
@@ -282,7 +292,7 @@ export type V1Request =
       packageId: string;
       playerInput: string;
       turnNote?: string;
-      model: ModelBinding;
+      model?: ModelBinding;
       playPresetId?: string;
       playPresetRevision?: string;
     }
@@ -686,6 +696,7 @@ export interface V1AuthoringRequestPreview extends V1AuthoringRequestIdentity {
 }
 
 export interface V1SettingImprovementView {
+  retryUsesSavedConnection?: true;
   freshContextReason?: FreshContextReason;
   canRetry?: boolean;
   canContinuePartial?: boolean;
@@ -770,6 +781,7 @@ export interface V1WorldRevisionSealedEpochView {
 }
 
 export interface V1WorldRevisionView {
+  retryUsesSavedConnection?: true;
   freshContextReason?: FreshContextReason;
   canRetry?: boolean;
   canContinuePartial?: boolean;
@@ -1008,6 +1020,7 @@ export interface V1PlayTimelinePage {
   activeParentHead?: string | undefined;
   /** Provider protocol from the active context's persisted model binding. */
   activeModelProtocol?: ModelProviderKind | undefined;
+  activeRetryUsesSavedConnection?: true | undefined;
   /** Live invocation identity; null when this Runtime owns none. Absent in legacy views. */
   activeInvocationExchangeId?: string | null;
   activeCanRetry: boolean;
@@ -1058,6 +1071,7 @@ export interface V1PlayCallChainView extends V1PlayCallChainContextView {
   worldId: string;
   /** Provider protocol from this context's persisted model binding. */
   modelProtocol?: ModelProviderKind;
+  retryUsesSavedConnection?: true;
   previousContexts: V1PlayCallChainContextView[];
   /**
    * Present when the chain's last ending was the player's cancellation

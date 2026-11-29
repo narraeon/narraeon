@@ -148,12 +148,15 @@ export function authoringExchange(
   boundaries?: ModelHostExchange["worldRevisionBoundaries"],
   binding: ModelHostBinding = session.modelBinding,
 ): ModelHostExchange {
+  const snapshot = session.requests?.at(-1);
+  const config = snapshot?.modelConfig;
   const bootstrap = retargetFrozenCompilation(
-    session.requests?.at(-1)?.bootstrap ?? session.bootstrap,
-    binding,
+    snapshot?.bootstrap ?? session.bootstrap,
+    config === undefined ? binding : (snapshot?.modelBinding ?? binding),
   );
   return {
     bootstrap,
+    ...(config === undefined ? {} : { modelConfig: structuredClone(config) }),
     toolUniverse: bootstrap.toolUniverse,
     allowedTools: bootstrap.toolUniverse.map(({ name }) => name),
     toolStrategy: bootstrap.toolStrategy,
@@ -166,7 +169,7 @@ export function authoringExchange(
     operationId: session.sessionId,
     requestAttempt: 1,
     exchange: session.exchange + 1,
-    maxOutputTokens: binding.maxOutputTokens,
+    maxOutputTokens: config?.maxOutputTokens ?? binding.maxOutputTokens,
   };
 }
 
@@ -197,7 +200,11 @@ export function recordAuthoringRetryPreview(
     snapshot.retryAttempts.push({
       requestId: retryId,
       compilation: structuredClone(request.bootstrap),
-      modelBinding: structuredClone(host.binding()),
+      modelBinding: structuredClone(
+        snapshot.modelConfig === undefined
+          ? host.binding()
+          : (snapshot.modelBinding ?? host.binding()),
+      ),
       ...(host.binding().provider === "google_interactions" &&
       host.previewAuthoringRequest !== undefined
         ? { wireRequest: host.previewAuthoringRequest(request) }

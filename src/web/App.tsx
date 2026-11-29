@@ -1,3 +1,6 @@
+import { ObjectPreferencesPanel } from "./ObjectPreferencesPanel.tsx";
+import { objectPreferenceIssues } from "./objectPreferenceIssues.ts";
+import { useObjectPreferences } from "./useObjectPreferences.ts";
 import { SillyTavernContentImport } from "./SillyTavernContentImport.tsx";
 import type { ProtagonistTemplate } from "../protocol/protagonistTemplates.ts";
 import {
@@ -98,6 +101,7 @@ interface PlayPresetLibrary {
     name: string;
     revision: string;
     files: Record<string, string>;
+    enabled?: boolean;
     validation: { status: "valid" } | { status: "invalid"; message: string };
   }[];
 }
@@ -1275,6 +1279,15 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     setNotice(error instanceof Error ? error.message : uiText("操作失败"));
   }
 
+  const objectPreferences = useObjectPreferences(
+    client,
+    screen === "world" ? "world" : "package",
+    screen === "world" ? worldId : screen === "content" ? selected : "",
+    workspace?.model,
+    workspace?.playPresets,
+    JSON.stringify(packageDetail?.gameplay),
+  );
+
   if (workspace === null)
     return (
       <main className="center-card" role="status">
@@ -1303,6 +1316,24 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   );
   const activeModel = workspace.model.connections.find(
     ({ id }) => id === workspace.model.activeConnectionId,
+  );
+  const objectChoice = objectPreferences.view;
+  const objectModel = workspace.model.connections.find(
+    ({ id }) => id === objectChoice?.connection.id,
+  );
+  const objectIssue =
+    objectPreferenceIssues(objectChoice).join(" ") || undefined;
+  const objectConfigurationKey = JSON.stringify([objectChoice, objectModel]);
+  const objectModelConfigured =
+    objectChoice?.connection.available === true &&
+    objectChoice.preset.revision !== null;
+  const objectSettings = (
+    <ObjectPreferencesPanel
+      key={screen === "world" ? worldId : selected}
+      preferences={objectPreferences}
+      presets={workspace.playPresets}
+      model={workspace.model}
+    />
   );
   const currentPresetName =
     workspace.playPresets.presets.find(
@@ -1472,12 +1503,14 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         client={client}
         worldId={worldId}
         worldTitle={selectedWorld?.title ?? uiText("未命名世界")}
-        modelConfigured={workspace.model.configured}
-        activeModelProtocol={activeModel?.provider}
+        modelConfigured={objectModelConfigured}
+        activeModelProtocol={objectModel?.provider}
         usingChatGptPlan={
-          workspace.model.configured &&
-          activeModel?.chatGptAccountId !== undefined
+          objectModelConfigured && objectModel?.chatGptAccountId !== undefined
         }
+        objectSettings={objectSettings}
+        objectConfigurationIssue={objectIssue}
+        configurationKey={objectConfigurationKey}
         onBack={() => navigate("home")}
         onConfigureModel={() => navigate("model")}
         onViewPromptOrder={openPromptOrder}
@@ -1513,7 +1546,10 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         key={selected}
         packageName={selectedPackageName}
         titleRef={focusCreatedPageTitle}
-        modelConfigured={workspace.model.configured}
+        modelConfigured={objectModelConfigured}
+        objectSettings={objectSettings}
+        objectConfigurationIssue={objectIssue}
+        configurationKey={objectConfigurationKey}
         {...(selectedGameplay === undefined
           ? {}
           : {

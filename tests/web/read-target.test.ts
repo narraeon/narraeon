@@ -76,6 +76,19 @@ test("a successful pre-fault read does not confirm a failed trailing recovery", 
   await old;
 });
 
+test("activating a live target preserves a read queued before its effect", async () => {
+  const load = vi.fn<() => Promise<string>>().mockResolvedValue("preview");
+  const apply = vi.fn();
+  const target = new ReadTarget({ load, apply, onSyncFailure: vi.fn() });
+
+  const preview = target.read();
+  target.activate();
+
+  expect(await preview).toBe("preview");
+  expect(load).toHaveBeenCalledOnce();
+  expect(apply).toHaveBeenCalledWith("preview");
+});
+
 test("disposal discards callbacks and leaves a newly activated target's recovery intact", async () => {
   const old = Promise.withResolvers<string>();
   const current = Promise.withResolvers<string>();

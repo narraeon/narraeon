@@ -1,3 +1,4 @@
+import { validOptionalConnectionFingerprint } from "../model/ModelHost.ts";
 import {
   decodeSettingSession,
   encodeSettingSession,
@@ -1748,7 +1749,11 @@ function validModelBinding(value: unknown): value is ModelHostBinding {
         "maxOutputTokens",
         "protocolConfigFingerprint",
       ],
-      ["cacheStrategy", "chatgptPlanAccountFingerprint"],
+      [
+        "cacheStrategy",
+        "chatgptPlanAccountFingerprint",
+        "connectionFingerprint",
+      ],
     ) &&
     validProviderKind(value.provider) &&
     typeof value.endpointFingerprint === "string" &&
@@ -1757,6 +1762,7 @@ function validModelBinding(value: unknown): value is ModelHostBinding {
     validCount(value.maxOutputTokens) &&
     typeof value.protocolConfigFingerprint === "string" &&
     validOptionalChatGptPlanFingerprint(value) &&
+    validOptionalConnectionFingerprint(value) &&
     (value.cacheStrategy === undefined ||
       validCacheStrategy(value.cacheStrategy))
   );

@@ -90,6 +90,9 @@ interface SettingImprovementPanelProps {
   target?: "content-package" | "world-revision";
   packageName: string;
   modelConfigured: boolean;
+  objectSettings?: React.ReactNode;
+  objectConfigurationIssue?: string | undefined;
+  configurationKey?: string | undefined;
   hasUnsavedFileDraft: boolean;
   loading: boolean;
   conversation: {
@@ -209,6 +212,9 @@ export function SettingImprovementPanel({
   target = "content-package",
   packageName,
   modelConfigured,
+  objectSettings,
+  objectConfigurationIssue,
+  configurationKey,
   hasUnsavedFileDraft,
   loading: loadingTarget,
   conversation: {
@@ -403,6 +409,12 @@ export function SettingImprovementPanel({
     !modelConfigured ||
     hasUnsavedFileDraft ||
     titleDirty;
+  const resumeDisabled =
+    loading ||
+    interactionLocked ||
+    (!modelConfigured && view?.retryUsesSavedConnection !== true) ||
+    hasUnsavedFileDraft ||
+    titleDirty;
   const rollbackDisabled =
     loading || interactionLocked || hasUnsavedFileDraft || draftsLocked;
   const packageActionLocked =
@@ -572,7 +584,7 @@ export function SettingImprovementPanel({
   );
 
   const resume = async (recovery?: "continue_partial"): Promise<void> => {
-    if (disabled || submittingRef.current) return;
+    if (resumeDisabled || submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -1029,25 +1041,29 @@ export function SettingImprovementPanel({
               </p>
             )}
 
+            {objectSettings}
             {!modelConfigured ? (
               <section className="setting-improvement-blocker" role="status">
                 <p>
-                  {uiText(
-                    revisingWorld
-                      ? revisionLocked &&
-                        revisionActions?.applyLabel === undefined
-                        ? "先配置并启用模型，才能让 AI 参与或应用世界修订；手动编辑和放弃仍然可用。"
-                        : "先配置并启用模型，才能让 AI 参与修订。也可以先手动编辑。"
-                      : "先配置并启用模型，才能开始设定完善对话。",
-                  )}
+                  {objectConfigurationIssue ??
+                    uiText(
+                      revisingWorld
+                        ? revisionLocked &&
+                          revisionActions?.applyLabel === undefined
+                          ? "先配置并启用模型，才能让 AI 参与或应用世界修订；手动编辑和放弃仍然可用。"
+                          : "先配置并启用模型，才能让 AI 参与修订。也可以先手动编辑。"
+                        : "先配置并启用模型，才能开始设定完善对话。",
+                    )}
                 </p>
-                <button
-                  type="button"
-                  disabled={hasUnsavedFileDraft}
-                  onClick={onConfigureModel}
-                >
-                  {uiText("配置模型")}
-                </button>
+                {objectConfigurationIssue ? null : (
+                  <button
+                    type="button"
+                    disabled={hasUnsavedFileDraft}
+                    onClick={onConfigureModel}
+                  >
+                    {uiText("配置模型")}
+                  </button>
+                )}
               </section>
             ) : null}
 
@@ -1175,6 +1191,7 @@ export function SettingImprovementPanel({
 
             <AuthoringPromptPreview
               key={`${packageName}:${view?.sessionId ?? "fresh"}:${view?.messages.length ?? 0}`}
+              configurationKey={configurationKey}
               requests={view?.requestPreviews ?? []}
               onRequestPreview={
                 view === null || onRequestPreview === undefined
@@ -1290,7 +1307,9 @@ export function SettingImprovementPanel({
                   )}
                   {!running && (
                     <ModelRecoveryActions
-                      disabled={disabled}
+                      disabled={
+                        view.freshContextReason ? disabled : resumeDisabled
+                      }
                       freshContextReason={view.freshContextReason}
                       onFreshContext={openFreshComposer}
                       onContinue={
@@ -1317,7 +1336,7 @@ export function SettingImprovementPanel({
                   </p>
                   <button
                     type="button"
-                    disabled={disabled}
+                    disabled={resumeDisabled}
                     onClick={() => void resume()}
                   >
                     {uiText("继续")}

@@ -70,6 +70,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -183,6 +184,9 @@ export function WorldPage({
   worldTitle,
   modelConfigured,
   activeModelProtocol,
+  objectSettings,
+  objectConfigurationIssue,
+  configurationKey,
   usingChatGptPlan = false,
   onBack,
   showWorkspaceBack = true,
@@ -204,6 +208,9 @@ export function WorldPage({
   worldTitle: string;
   modelConfigured: boolean;
   activeModelProtocol?: ModelProviderKind | undefined;
+  objectSettings?: React.ReactNode;
+  objectConfigurationIssue?: string | undefined;
+  configurationKey?: string | undefined;
   usingChatGptPlan?: boolean;
   onBack: () => void;
   showWorkspaceBack?: boolean;
@@ -904,6 +911,10 @@ export function WorldPage({
     playCallChain === null
       ? playTimeline?.activeModelProtocol
       : playCallChain.modelProtocol;
+  const retryUsesSavedConnection =
+    playCallChain?.retryUsesSavedConnection ??
+    playTimeline?.activeRetryUsesSavedConnection ??
+    false;
   const modelProtocolMismatch =
     modelConfigured &&
     freshContextReason === undefined &&
@@ -911,6 +922,16 @@ export function WorldPage({
     contextModelProtocol !== undefined &&
     activeModelProtocol !== contextModelProtocol &&
     (activeStatus === "ready" || activeCanRetry || activeCanContinuePartial);
+  const previousConfiguration = useRef(configurationKey);
+  const refreshConfiguration = useEffectEvent(() => {
+    invalidateDecorations();
+    if (aiReadingVisible) void aiReadingTarget.recover();
+  });
+  useEffect(() => {
+    if (previousConfiguration.current === configurationKey) return;
+    previousConfiguration.current = configurationKey;
+    refreshConfiguration();
+  }, [configurationKey]);
   const playProgressActive = playProgress !== null;
   const hasPlayerText = playerText.trim().length > 0;
   const playIdle =
@@ -931,7 +952,8 @@ export function WorldPage({
       : null;
   const canAppend =
     playIdle &&
-    !modelProtocolMismatch &&
+    (!modelProtocolMismatch ||
+      (!hasPlayerText && activeCanRetry && retryUsesSavedConnection)) &&
     freshContextReason === undefined &&
     (activeChainId === null
       ? hasPlayerText
@@ -963,13 +985,23 @@ export function WorldPage({
     submittedText = playerText,
     recovery?: "continue_partial",
   ): Promise<void> {
-    if (!modelConfigured || !playIdle || playSubmissionInFlight.current) return;
     const fresh = context === "fresh" || activeChainId === null;
     const hasSubmittedText = submittedText.trim().length > 0;
+    const retry =
+      !fresh &&
+      !hasSubmittedText &&
+      activeStatus === "interrupted" &&
+      retryUsesSavedConnection;
+    if (
+      (!modelConfigured && !retry) ||
+      !playIdle ||
+      playSubmissionInFlight.current
+    )
+      return;
     if (
       fresh
         ? !hasSubmittedText
-        : modelProtocolMismatch ||
+        : (modelProtocolMismatch && !retry) ||
           freshContextReason !== undefined ||
           (activeStatus !== "ready" &&
             (hasSubmittedText ||
@@ -1837,14 +1869,21 @@ export function WorldPage({
     canContinuePartial: activeCanContinuePartial,
     onContinuePartial: () =>
       void submitPlayChain("append", "", "continue_partial"),
-    playDisabled: !modelConfigured || !playIdle || modelProtocolMismatch,
+    playDisabled:
+      !playIdle ||
+      (!retryUsesSavedConnection &&
+        (!modelConfigured || modelProtocolMismatch)),
     configureDisabled: !playIdle || navigationBusy,
     onRetry: () => void submitPlayChain("append", ""),
     onConfigureModel,
   };
 
   const composer = useConversationComposer(
-    modelConfigured && defaultSubmitEnabled,
+    (modelConfigured ||
+      (retryUsesSavedConnection &&
+        !defaultSubmitFresh &&
+        currentRecovery !== null)) &&
+      defaultSubmitEnabled,
     submitCurrentMode,
   );
 
@@ -1884,6 +1923,9 @@ export function WorldPage({
         onNavigationProtectionChange={setAuthoringNavigation}
         key={worldId}
         target="world-revision"
+        objectSettings={objectSettings}
+        objectConfigurationIssue={objectConfigurationIssue}
+        configurationKey={configurationKey}
         {...(protagonistCustomization === null
           ? {}
           : { backLabel: uiText("返回主角确认") })}
@@ -2263,14 +2305,22 @@ export function WorldPage({
             }}
             submission={{
               composer,
-              canAppend: canAppend && modelConfigured,
+              canAppend:
+                canAppend &&
+                (modelConfigured ||
+                  (retryUsesSavedConnection && currentRecovery !== null)),
               canStartFresh: canStartFresh && modelConfigured,
               primaryAction,
               currentAction:
                 activeChainId === null
                   ? "first"
                   : (currentRecovery ?? "current"),
-              defaultSubmitEnabled: defaultSubmitEnabled && modelConfigured,
+              defaultSubmitEnabled:
+                defaultSubmitEnabled &&
+                (modelConfigured ||
+                  (retryUsesSavedConnection &&
+                    !defaultSubmitFresh &&
+                    currentRecovery !== null)),
               submitting: pending === "play-fresh" || pending === "play-append",
               onSubmitAlternate: submitPlayChain,
             }}
@@ -2361,11 +2411,23 @@ export function WorldPage({
             {!modelConfigured ? (
               <div className="model-required-callout">
                 <p>
-                  {uiText("你可以先写下行动。配置模型连接后，再由你发送。")}
+                  {objectConfigurationIssue ??
+                    uiText("你可以先写下行动。配置模型连接后，再由你发送。")}
                 </p>
-                <button type="button" onClick={onConfigureModel}>
-                  {uiText("配置模型")}
-                </button>
+                {objectConfigurationIssue ? (
+                  <button
+                    type="button"
+                    onClick={(event) =>
+                      openPlayDialog("manage", event.currentTarget)
+                    }
+                  >
+                    {uiText("世界管理")}
+                  </button>
+                ) : (
+                  <button type="button" onClick={onConfigureModel}>
+                    {uiText("配置模型")}
+                  </button>
+                )}
               </div>
             ) : null}
             <SyncNotice
@@ -2856,6 +2918,7 @@ export function WorldPage({
                   }
                 />
               }
+              objectSettings={objectSettings}
               packageScriptPermission={
                 <PackageScriptPermissionControl
                   key={worldId}
