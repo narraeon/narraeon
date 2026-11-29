@@ -73,13 +73,12 @@ test.each(["success", "failure"])(
   "切换编排方案后丢弃旧预览的迟到 %s，返回旧编排方案也不复活旧结果",
   async (outcome) => {
     const deferred = Promise.withResolvers<PromptPreviewData>();
-    const started = Promise.withResolvers<void>();
+    const readPreview = vi.fn(() => deferred.promise);
     const client = {
       request: <T>(request: V1Request) => {
         if (request.type === "object-preferences.read")
           return Promise.resolve(objectPreferencesFixture() as T);
-        started.resolve();
-        return deferred.promise as Promise<T>;
+        return readPreview() as Promise<T>;
       },
     };
     const library = presetLibrary();
@@ -107,7 +106,7 @@ test.each(["success", "failure"])(
       });
     const view = render(component("preset-current"));
     await compilePreview();
-    await started.promise;
+    await waitFor(() => expect(readPreview).toHaveBeenCalledOnce());
     view.rerender(component("second"));
     view.rerender(component("preset-current"));
     await act(async () => {
