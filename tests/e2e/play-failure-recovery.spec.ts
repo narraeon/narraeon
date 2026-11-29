@@ -522,12 +522,14 @@ for (const locale of ["zh-CN", "en"] as const)
           role === "user" && content?.includes(`<${inputTag}>`),
       ),
     ).toHaveLength(1);
-    expect(
-      await runtime(page, {
-        type: "play.chain.inspect",
-        worldId: created.world.worldId,
-      }),
-    ).toMatchObject({ chainId: freshChain.chainId, status: "ready" });
+    await expect
+      .poll(() =>
+        runtime(page, {
+          type: "play.chain.inspect",
+          worldId: created.world.worldId,
+        }),
+      )
+      .toMatchObject({ chainId: freshChain.chainId, status: "ready" });
   });
 
 for (const locale of ["zh-CN", "en"] as const)

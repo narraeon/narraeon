@@ -92,6 +92,7 @@ interface SettingImprovementPanelProps {
   modelConfigured: boolean;
   objectSettings?: React.ReactNode;
   objectConfigurationIssue?: string | undefined;
+  configurationKey?: string | undefined;
   hasUnsavedFileDraft: boolean;
   loading: boolean;
   conversation: {
@@ -213,6 +214,7 @@ export function SettingImprovementPanel({
   modelConfigured,
   objectSettings,
   objectConfigurationIssue,
+  configurationKey,
   hasUnsavedFileDraft,
   loading: loadingTarget,
   conversation: {
@@ -1189,6 +1191,7 @@ export function SettingImprovementPanel({
 
             <AuthoringPromptPreview
               key={`${packageName}:${view?.sessionId ?? "fresh"}:${view?.messages.length ?? 0}`}
+              configurationKey={configurationKey}
               requests={view?.requestPreviews ?? []}
               onRequestPreview={
                 view === null || onRequestPreview === undefined

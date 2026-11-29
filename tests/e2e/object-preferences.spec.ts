@@ -68,8 +68,24 @@ test("package and world pages show independent effective choices and recover dis
   const packagePrompt = packageSettings.getByLabel("内心独白测试", {
     exact: true,
   });
+  const authorPreview = page.getByRole("button", { name: "预览下一条请求" });
+  const previewPrompt = page
+    .locator(".authoring-prompt-preview article pre")
+    .filter({ hasText: "Fixture monologue" });
+  await authorPreview.click();
+  await expect(previewPrompt).toBeVisible();
   await packagePrompt.selectOption("off");
   await expect(packagePrompt).toHaveAccessibleDescription("已停用");
+  const candidate = page.getByText("下一次发送候选（未发送）");
+  await expect(candidate).toHaveCount(0);
+  await packagePrompt.selectOption("inherit");
+  await expect(packagePrompt).toHaveAccessibleDescription("已启用");
+  await expect(candidate).toHaveCount(0);
+  await packagePrompt.selectOption("off");
+  await expect(packagePrompt).toHaveAccessibleDescription("已停用");
+  await authorPreview.click();
+  await expect(page.getByText("下一次发送候选（未发送）")).toBeVisible();
+  await expect(previewPrompt).toHaveCount(0);
   const world = await command<{ world: { worldId: string } }>(page, {
     type: "world.create",
     operationId: "local-options",

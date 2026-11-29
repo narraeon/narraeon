@@ -1925,6 +1925,7 @@ export function WorldPage({
         target="world-revision"
         objectSettings={objectSettings}
         objectConfigurationIssue={objectConfigurationIssue}
+        configurationKey={configurationKey}
         {...(protagonistCustomization === null
           ? {}
           : { backLabel: uiText("返回主角确认") })}

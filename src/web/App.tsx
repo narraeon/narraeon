@@ -1323,6 +1323,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   );
   const objectIssue =
     objectPreferenceIssues(objectChoice).join(" ") || undefined;
+  const objectConfigurationKey = JSON.stringify([objectChoice, objectModel]);
   const objectModelConfigured =
     objectChoice?.connection.available === true &&
     objectChoice.preset.revision !== null;
@@ -1509,7 +1510,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         }
         objectSettings={objectSettings}
         objectConfigurationIssue={objectIssue}
-        configurationKey={JSON.stringify(objectChoice)}
+        configurationKey={objectConfigurationKey}
         onBack={() => navigate("home")}
         onConfigureModel={() => navigate("model")}
         onViewPromptOrder={openPromptOrder}
@@ -1548,6 +1549,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         modelConfigured={objectModelConfigured}
         objectSettings={objectSettings}
         objectConfigurationIssue={objectIssue}
+        configurationKey={objectConfigurationKey}
         {...(selectedGameplay === undefined
           ? {}
           : {
