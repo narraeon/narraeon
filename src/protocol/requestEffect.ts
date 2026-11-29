@@ -3,6 +3,7 @@ import type { V1Request } from "./v1.ts";
 // Reads and disposable previews/exports can be repeated without changing the user's records.
 const reads = new Set<V1Request["type"]>([
   "workspace.read",
+  "object-preferences.read",
   "preferences.read",
   "protagonist-templates.read",
   "model.read",

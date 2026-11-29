@@ -1,3 +1,4 @@
+import type { ObjectPreferencesView } from "../../src/protocol/objectPreferences.ts";
 // @vitest-environment jsdom
 
 import {
@@ -24,17 +25,19 @@ afterEach(cleanup);
 test("Runtime 的预览校验原因保留到当前输入修复", async () => {
   let invalid = true;
   const client = {
-    request: <T>() =>
-      invalid
-        ? Promise.reject(
-            new RuntimeRequestError(
-              "编排方案引用的文件不存在：blocks/missing.md",
-              {
-                protocolCode: "preset_invalid",
-              },
-            ),
-          )
-        : Promise.resolve(previewFixture() as T),
+    request: <T>(request: V1Request) =>
+      request.type === "object-preferences.read"
+        ? Promise.resolve(objectPreferencesFixture() as T)
+        : invalid
+          ? Promise.reject(
+              new RuntimeRequestError(
+                "编排方案引用的文件不存在：blocks/missing.md",
+                {
+                  protocolCode: "preset_invalid",
+                },
+              ),
+            )
+          : Promise.resolve(previewFixture() as T),
   };
   render(
     createElement(PromptPreviewScreen, {
@@ -53,7 +56,7 @@ test("Runtime 的预览校验原因保留到当前输入修复", async () => {
       onPackageSelect: vi.fn(),
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "生成真实预览" }));
+  await compilePreview();
   await screen.findByText("编排方案引用的文件不存在：blocks/missing.md");
   invalid = false;
   fireEvent.change(screen.getByLabelText("预览玩家输入"), {
@@ -62,7 +65,7 @@ test("Runtime 的预览校验原因保留到当前输入修复", async () => {
   expect(
     screen.queryByText("编排方案引用的文件不存在：blocks/missing.md"),
   ).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "生成真实预览" }));
+  await compilePreview();
   await screen.findByRole("heading", { name: "编译通过" });
 });
 
@@ -72,7 +75,9 @@ test.each(["success", "failure"])(
     const deferred = Promise.withResolvers<PromptPreviewData>();
     const started = Promise.withResolvers<void>();
     const client = {
-      request: <T>() => {
+      request: <T>(request: V1Request) => {
+        if (request.type === "object-preferences.read")
+          return Promise.resolve(objectPreferencesFixture() as T);
         started.resolve();
         return deferred.promise as Promise<T>;
       },
@@ -101,7 +106,7 @@ test.each(["success", "failure"])(
         playPresetTarget: { presetId, revision: "rev-1" },
       });
     const view = render(component("preset-current"));
-    fireEvent.click(screen.getByRole("button", { name: "生成真实预览" }));
+    await compilePreview();
     await started.promise;
     view.rerender(component("second"));
     view.rerender(component("preset-current"));
@@ -119,7 +124,9 @@ test("预览读取失败保留上次结果，恢复一次后提供只读重新�
   let offline = false;
   let reads = 0;
   const client = {
-    request: async <T>() => {
+    request: async <T>(request: V1Request) => {
+      if (request.type === "object-preferences.read")
+        return objectPreferencesFixture() as T;
       await Promise.resolve();
       reads++;
       if (offline) throw new Error("offline");
@@ -143,7 +150,7 @@ test("预览读取失败保留上次结果，恢复一次后提供只读重新�
       onPackageSelect: vi.fn(),
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "生成真实预览" }));
+  await compilePreview();
   await screen.findByRole("heading", { name: "编译通过" });
   offline = true;
   fireEvent.click(screen.getByRole("button", { name: "重新生成真实预览" }));
@@ -163,6 +170,8 @@ describe("提示词预览界面", () => {
       createElement(PromptPreviewScreen, {
         client: {
           request<T = unknown>(request: V1Request): Promise<T> {
+            if (request.type === "object-preferences.read")
+              return Promise.resolve(objectPreferencesFixture() as T);
             requests.push(request);
             return Promise.resolve(previewFixture() as T);
           },
@@ -193,7 +202,7 @@ describe("提示词预览界面", () => {
     fireEvent.change(screen.getByLabelText("预览玩家输入"), {
       target: { value: "I ask Alex whether we are training tonight." },
     });
-    fireEvent.click(screen.getByRole("button", { name: "生成真实预览" }));
+    await compilePreview();
 
     await screen.findByRole("heading", { name: "编译通过" });
     expect(requests).toEqual([
@@ -201,13 +210,6 @@ describe("提示词预览界面", () => {
         type: "prompt.preview",
         packageId: "package-dormitory",
         playerInput: "I ask Alex whether we are training tonight.",
-        model: {
-          provider: "chat_completions",
-          modelId: "trace-model",
-          contextWindowTokens: 128_000,
-          maxOutputTokens: 16_000,
-        },
-        playPresetId: "preset-current",
       },
     ]);
     expect(
@@ -280,7 +282,9 @@ describe("提示词预览界面", () => {
     render(
       createElement(PromptPreviewScreen, {
         client: {
-          request<T = unknown>(): Promise<T> {
+          request<T = unknown>(request: V1Request): Promise<T> {
+            if (request.type === "object-preferences.read")
+              return Promise.resolve(objectPreferencesFixture() as T);
             return Promise.resolve(fixture as T);
           },
         },
@@ -298,7 +302,7 @@ describe("提示词预览界面", () => {
         onPackageSelect: vi.fn(),
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "生成真实预览" }));
+    await compilePreview();
     await screen.findByRole("heading", { name: "编译通过" });
     fireEvent.click(screen.getByRole("button", { name: /Provider 映射/u }));
     expect(screen.getByRole("heading", { name: "instructions" })).toBeTruthy();
@@ -338,7 +342,9 @@ describe("提示词预览界面", () => {
     render(
       createElement(PromptPreviewScreen, {
         client: {
-          request<T = unknown>(): Promise<T> {
+          request<T = unknown>(request: V1Request): Promise<T> {
+            if (request.type === "object-preferences.read")
+              return Promise.resolve(objectPreferencesFixture() as T);
             return Promise.resolve(fixture as T);
           },
         },
@@ -359,7 +365,7 @@ describe("提示词预览界面", () => {
     fireEvent.change(screen.getByLabelText("预览玩家输入"), {
       target: { value: "我向 Alex 点头。" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "生成真实预览" }));
+    await compilePreview();
     await screen.findByRole("heading", { name: "编译通过" });
 
     const panel = screen
@@ -401,6 +407,8 @@ describe("提示词预览界面", () => {
     const request = vi.fn();
     const client = {
       request<T = unknown>(command: V1Request): Promise<T> {
+        if (command.type === "object-preferences.read")
+          return Promise.resolve(objectPreferencesFixture() as T);
         request(command);
         return new Promise<PromptPreviewData>((resolve) => {
           resolvePreview = resolve;
@@ -443,7 +451,7 @@ describe("提示词预览界面", () => {
       target: { value: "package-ready" },
     });
     expect(onPackageSelect).toHaveBeenCalledWith("package-ready");
-    fireEvent.click(screen.getByRole("button", { name: "生成真实预览" }));
+    await compilePreview();
     expect(
       screen.getByRole("button", { name: "正在编译真实预览…" }),
     ).toBeTruthy();
@@ -457,6 +465,32 @@ describe("提示词预览界面", () => {
     expect(screen.queryByRole("heading", { name: "编译通过" })).toBeNull();
   });
 });
+
+async function compilePreview() {
+  const button = screen.getByRole<HTMLButtonElement>("button", {
+    name: "生成真实预览",
+  });
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+}
+
+function objectPreferencesFixture(): ObjectPreferencesView {
+  return {
+    preset: {
+      source: "workspace",
+      id: "preset-current",
+      name: "克制编排方案",
+      revision: "rev-1",
+    },
+    connection: {
+      source: "workspace",
+      id: "model-current",
+      name: "默认模型",
+      available: true,
+    },
+    prompts: { play: [], author: [] },
+  };
+}
 
 function presetLibrary() {
   return {
@@ -645,7 +679,9 @@ test("同角色的每条有序消息都可以独立打开", async () => {
   render(
     createElement(PromptPreviewScreen, {
       client: {
-        request<T = unknown>(): Promise<T> {
+        request<T = unknown>(request: V1Request): Promise<T> {
+          if (request.type === "object-preferences.read")
+            return Promise.resolve(objectPreferencesFixture() as T);
           return Promise.resolve(preview as T);
         },
       },
@@ -663,7 +699,7 @@ test("同角色的每条有序消息都可以独立打开", async () => {
       onPackageSelect: vi.fn(),
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "生成真实预览" }));
+  await compilePreview();
   await screen.findByRole("heading", { name: "编译通过" });
   const buttons = within(
     screen.getByRole("list", { name: "逻辑消息顺序" }),

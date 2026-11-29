@@ -61,7 +61,10 @@ test("prompt preview labels and inputs are clickable at desktop, compact and mob
   await packageSelect.selectOption(first.localId);
   await player.fill("I inspect the lamp.");
 
-  async function compile(expectedRequest: Record<string, unknown>) {
+  async function compile(
+    expectedRequest: Record<string, unknown>,
+    modelId = "preview-model-2",
+  ) {
     const [request] = await Promise.all([
       page.waitForRequest((request) => {
         if (!request.url().endsWith("/api/runtime/v1")) return false;
@@ -72,6 +75,14 @@ test("prompt preview labels and inputs are clickable at desktop, compact and mob
     ]);
     const payload = request.postDataJSON() as { request: V1Request };
     expect(payload.request).toMatchObject(expectedRequest);
+    const preview = await request.response();
+    expect(preview?.ok()).toBe(true);
+    expect(await preview?.json()).toMatchObject({
+      result: {
+        diagnosticBinding: { modelId },
+        wireRequest: { body: { model: modelId } },
+      },
+    });
     await expect(result).toBeVisible();
   }
 
@@ -144,7 +155,6 @@ test("prompt preview labels and inputs are clickable at desktop, compact and mob
       packageId: first.localId,
       playerInput,
       turnNote,
-      model: { modelId: "preview-model-2" },
     });
     await expect(page.getByText(playerInput, { exact: true })).toBeVisible();
   }
@@ -162,10 +172,7 @@ test("prompt preview labels and inputs are clickable at desktop, compact and mob
     .getByRole("menuitemradio", { name: /Preview connection 1/u })
     .click();
   await expect(result).toHaveCount(0);
-  await compile({
-    packageId: second.localId,
-    model: { modelId: "preview-model-1" },
-  });
+  await compile({ packageId: second.localId }, "preview-model-1");
   await page.getByRole("button", { name: /Material and tools/u }).click();
   const maintenanceCell = page.locator(".maintenance-table-scroll td").first();
   await expect(maintenanceCell).toBeVisible();

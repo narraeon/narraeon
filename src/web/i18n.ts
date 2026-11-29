@@ -3178,6 +3178,26 @@ Object.assign(englishMessages, {
 
 const orchestrationWorkbenchEnglishMessages: Record<string, string> = {
   完整内容包提示: "Complete world prompt",
+  "指定的编排方案已停用。请重新启用该方案，或选择其他方案。":
+    "The selected orchestration is disabled. Enable it or choose another orchestration.",
+  "指定的编排方案已删除。请选择其他方案，或恢复跟随工作区。":
+    "The selected orchestration was deleted. Choose another orchestration or follow the workspace default.",
+  "指定的模型连接已删除。请选择其他连接，或恢复跟随工作区。":
+    "The selected model connection was deleted. Choose another connection or follow the workspace default.",
+  "当前编排方案无法使用。请选择可用的编排方案。":
+    "The current orchestration is unavailable. Choose an available orchestration.",
+  开启: "On",
+  关闭提示词: "Off",
+  已删除: "Deleted",
+  未设置: "Unset",
+  编排与模型偏好: "Orchestration and model preferences",
+  游玩提示词: "Play prompts",
+  作者提示词: "Author prompts",
+  不适用于当前玩法: "Unavailable for this gameplay",
+  跟随方案: "Follow orchestration",
+  跟随工作区: "Follow workspace",
+  本页指定: "Selected here",
+  工作区默认: "Workspace default",
   必选: "Required",
   选项: "Choice",
   政策: "Policy",

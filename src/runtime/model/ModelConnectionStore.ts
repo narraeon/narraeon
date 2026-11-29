@@ -1,5 +1,6 @@
+import type { FrozenConnectionRoute } from "./ModelHost.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -90,17 +91,33 @@ interface ModelConnectionDocument {
 }
 
 export class ModelConnectionUnavailableError extends RuntimeDomainError {
-  constructor() {
-    super("No V1 model connection is enabled", {
-      receipt: {
-        code: "invalid_request",
-        commands: [
-          "play.chain.start",
-          "play.chain.append",
-          "orchestration.message",
-        ],
+  constructor(connectionId?: string) {
+    super(
+      connectionId === undefined
+        ? "No V1 model connection is enabled"
+        : `The specified model connection (${connectionId}) is missing. Choose an existing connection or follow the workspace default.`,
+      {
+        receipt: {
+          code: "invalid_request",
+          commands: [
+            "play.chain.start",
+            "play.chain.append",
+            "orchestration.message",
+            "play.chain.revise-player",
+            "play.chain.regenerate-narrative",
+            "prompt.preview",
+            "setting-improvement.message",
+            "setting-improvement.message.edit",
+            "setting-improvement.resume",
+            "setting-improvement.preview",
+            "world.revision.message",
+            "world.revision.message.edit",
+            "world.revision.resume",
+            "world.revision.preview",
+          ],
+        },
       },
-    });
+    );
     this.name = "ModelConnectionUnavailableError";
   }
 }
@@ -240,16 +257,56 @@ export class ModelConnectionStore {
     });
   }
 
-  async bind(): Promise<FileNativeModelConnection> {
-    const connection = await this.#readActiveConnection();
-    if (connection === undefined) throw new ModelConnectionUnavailableError();
-    if (connection.chatGptAccountId !== undefined)
-      await this.#requirePlanAccount(connection.chatGptAccountId);
-    return this.#bind(connection);
+  async bind(connectionId?: string): Promise<FileNativeModelConnection> {
+    return (await this.bindForSend(connectionId)).connection;
   }
 
-  async bindActiveIfPresent(): Promise<FileNativeModelConnection | null> {
-    const connection = await this.#readActiveConnection();
+  async bindForSend(connectionId?: string) {
+    return this.#bindForSend(
+      await this.#readConnection(connectionId),
+      connectionId,
+    );
+  }
+
+  async bindFrozen(route: FrozenConnectionRoute) {
+    await this.#mutationTail;
+    const document = await this.#readDocument();
+    const connection = document.connections.find(
+      ({ id }) => connectionFingerprint(id) === route.connectionFingerprint,
+    );
+    if (connection === undefined)
+      throw new RuntimeRequestRejection(
+        "The model connection saved for this request is missing. Choose a connection and start a fresh context.",
+      );
+    const current = await this.#bindForSend(connection);
+    if (
+      new FileNativeModelHost(current.connection).binding()
+        .endpointFingerprint !== route.endpointFingerprint
+    )
+      throw new RuntimeRequestRejection(
+        "The endpoint or protocol of the model connection saved for this request changed. Restore it or start a fresh context.",
+      );
+    return current;
+  }
+
+  async #bindForSend(
+    connection: StoredModelConnection | undefined,
+    requestedId?: string,
+  ) {
+    if (connection === undefined)
+      throw new ModelConnectionUnavailableError(requestedId);
+    if (connection.chatGptAccountId !== undefined)
+      await this.#requirePlanAccount(connection.chatGptAccountId);
+    return {
+      connection: this.#bind(connection),
+      fingerprint: connectionFingerprint(connection.id),
+    };
+  }
+
+  async bindActiveIfPresent(
+    connectionId?: string,
+  ): Promise<FileNativeModelConnection | null> {
+    const connection = await this.#readConnection(connectionId);
     if (connection === undefined) return null;
     if (
       connection.chatGptAccountId !== undefined &&
@@ -259,11 +316,13 @@ export class ModelConnectionStore {
     return this.#bind(connection);
   }
 
-  async #readActiveConnection(): Promise<StoredModelConnection | undefined> {
+  async #readConnection(
+    connectionId?: string,
+  ): Promise<StoredModelConnection | undefined> {
     await this.#mutationTail;
     const document = await this.#readDocument();
     return document.connections.find(
-      ({ id }) => id === document.activeConnectionId,
+      ({ id }) => id === (connectionId ?? document.activeConnectionId),
     );
   }
 
@@ -1141,4 +1200,8 @@ function isMissingFile(error: unknown): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function connectionFingerprint(id: string): string {
+  return createHash("sha256").update(`model-connection\0${id}`).digest("hex");
 }

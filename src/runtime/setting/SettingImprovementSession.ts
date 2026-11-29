@@ -144,8 +144,12 @@ export class SettingImprovementSession {
   readonly #content: ContentWorkspace;
   readonly #compiler: FileNativePromptCompiler;
   readonly #locale: () => AppLocale;
-  readonly #bindModelHost: () => Promise<ModelHost>;
-  readonly #bindPlayPreset: () => Promise<PlayPresetBinding>;
+  readonly #bindModelHost: (id: string) => Promise<ModelHost>;
+  readonly #bindConfiguration: (
+    id: string,
+  ) => Promise<{ host: ModelHost; playPreset: PlayPresetBinding }>;
+  readonly #bindExistingModelHost:
+    ((binding: ModelHostBinding) => Promise<ModelHost>) | undefined;
   readonly #preview: (
     snapshot: WorldDocumentStore,
     modelBinding: ModelHostBinding,
@@ -166,9 +170,12 @@ export class SettingImprovementSession {
     content: ContentWorkspace;
     compiler: FileNativePromptCompiler;
     locale: () => AppLocale;
-    bindModelHost: () => Promise<ModelHost>;
+    bindModelHost: (id: string) => Promise<ModelHost>;
     bindExistingModelHost?: (binding: ModelHostBinding) => Promise<ModelHost>;
     bindPlayPreset: () => Promise<PlayPresetBinding>;
+    bindConfiguration?: (
+      id: string,
+    ) => Promise<{ host: ModelHost; playPreset: PlayPresetBinding }>;
     preview: (
       snapshot: WorldDocumentStore,
       modelBinding: ModelHostBinding,
@@ -192,18 +199,24 @@ export class SettingImprovementSession {
       inputError: Error,
       read: (id) => this.#store.read(id),
       assertOwner: assertPackage,
-      bindModelHost: input.bindModelHost,
-      compilePreview: async (targetId, host) => {
+      bindPreview: (targetId) => this.#bindConfiguration(targetId),
+      compilePreview: async (targetId, host, playPreset) => {
         const package_ =
           await this.#content.readCurrentTreeContentPackage(targetId);
-        return (await this.#compilePackage(package_, host)).bootstrap;
+        return this.#compilePackage(package_, host, playPreset!).bootstrap;
       },
     });
     this.#content = input.content;
     this.#compiler = input.compiler;
     this.#locale = input.locale;
     this.#bindModelHost = input.bindModelHost;
-    this.#bindPlayPreset = input.bindPlayPreset;
+    this.#bindConfiguration =
+      input.bindConfiguration ??
+      (async (id) => ({
+        host: await input.bindModelHost(id),
+        playPreset: await input.bindPlayPreset(),
+      }));
+    this.#bindExistingModelHost = input.bindExistingModelHost;
     this.#preview = input.preview;
   }
 
@@ -380,7 +393,8 @@ export class SettingImprovementSession {
     const requestId = this.#authoring.requestId(input.requestId);
     const prepared = await this.#authoring.mutate(async () => {
       let session: StoredSettingImprovementSession;
-      let selectedHost: ModelHost | undefined;
+      let configuration:
+        { host: ModelHost; playPreset: PlayPresetBinding } | undefined;
       if (input.continuation.kind === "fresh_context") {
         const existing = await this.#store.findByCreationRequest(
           input.packageId,
@@ -388,11 +402,12 @@ export class SettingImprovementSession {
         );
         if (existing !== null) session = existing;
         else {
-          selectedHost = await this.#bindModelHost();
+          configuration = await this.#bindConfiguration(input.packageId);
           session = await this.#create(
             input.packageId,
             requestId,
-            selectedHost,
+            configuration.host,
+            configuration.playPreset,
           );
         }
       } else {
@@ -402,10 +417,10 @@ export class SettingImprovementSession {
       return this.#startRequest(
         session,
         requestId,
-        async (next, lease, host) => {
+        (next, lease, host, preset) => {
           assertCanSendAuthoringMessage(next);
           const { playPreset, bootstrap, preload, modelPrompt } =
-            await this.#compilePackage(lease.package, host);
+            this.#compilePackage(lease.package, host, preset!);
           next.schemaVersion = 6;
           next.authorization = authoringPreloadAuthorization(
             next.authorization,
@@ -418,7 +433,7 @@ export class SettingImprovementSession {
             preload: preload.record,
           });
         },
-        selectedHost,
+        { configuration },
       );
     });
     return prepared.run ?? this.#readView(prepared.session);
@@ -448,7 +463,9 @@ export class SettingImprovementSession {
       const existing = this.#authoring.existingEdit(session, edit);
       if (existing !== null) return existing;
       assertKnownAuthoringOutcome(session);
-      const host = await this.#bindModelHost();
+      const { host, playPreset: preset } = await this.#bindConfiguration(
+        input.packageId,
+      );
       const { itemIndex, tail, next } = planAuthoringEdit(session, edit);
       assertCompatibleAuthoring(session.modelBinding, next.modelItems, host);
       const lease = await this.#content.beginCurrentTreeContentPackageOperation(
@@ -502,13 +519,14 @@ export class SettingImprovementSession {
             );
         }
         const { playPreset, bootstrap, preload, modelPrompt } =
-          await this.#compilePackage(
+          this.#compilePackage(
             {
               ...lease.package,
               files: afterFiles,
               gameplay: readGameplay(afterFiles),
             },
             host,
+            preset,
           );
         next.schemaVersion = 6;
         delete next.pendingEdit;
@@ -557,18 +575,23 @@ export class SettingImprovementSession {
     const prepared = await this.#authoring.mutate(async () => {
       const session = await this.#store.read(input.sessionId);
       assertPackage(session, input.packageId);
-      return this.#startRequest(session, requestId, (next, lease, host) => {
-        const recovery = authoringRecovery(
-          next,
-          false,
-          contentTreeFingerprint(lease.package.files),
-        );
-        if (recovery.freshContextReason)
-          throw new Error(
-            `The saved authoring request cannot be recovered (${recovery.freshContextReason}); use a new context.`,
+      return this.#startRequest(
+        session,
+        requestId,
+        (next, lease, host) => {
+          const recovery = authoringRecovery(
+            next,
+            false,
+            contentTreeFingerprint(lease.package.files),
           );
-        resumeAuthoringRequest(next, host, input.recovery);
-      });
+          if (recovery.freshContextReason)
+            throw new Error(
+              `The saved authoring request cannot be recovered (${recovery.freshContextReason}); use a new context.`,
+            );
+          resumeAuthoringRequest(next, host, input.recovery);
+        },
+        { retry: true },
+      );
     });
     return prepared.run ?? this.#readView(prepared.session);
   }
@@ -580,8 +603,13 @@ export class SettingImprovementSession {
       session: StoredSettingImprovementSession,
       lease: CurrentTreeContentPackageOperationLease,
       host: ModelHost,
+      preset: PlayPresetBinding | undefined,
     ) => Promise<void> | void,
-    selectedHost?: ModelHost,
+    options: {
+      retry?: true;
+      configuration?:
+        { host: ModelHost; playPreset: PlayPresetBinding } | undefined;
+    },
   ): Promise<{
     session: StoredSettingImprovementSession;
     run: Promise<SettingImprovementView> | null;
@@ -590,7 +618,21 @@ export class SettingImprovementSession {
     const existing = this.#authoring.existingRequest(session, requestId, true);
     if (existing !== null) return existing;
     assertKnownAuthoringOutcome(session);
-    const host = selectedHost ?? (await this.#bindModelHost());
+    const frozen = options.retry
+      ? session.requests?.at(-1)?.modelBinding
+      : undefined;
+    const configuration = options.retry
+      ? {
+          host:
+            frozen?.connectionFingerprint !== undefined &&
+            this.#bindExistingModelHost !== undefined
+              ? await this.#bindExistingModelHost(frozen)
+              : await this.#bindModelHost(session.packageId),
+          playPreset: undefined,
+        }
+      : (options.configuration ??
+        (await this.#bindConfiguration(session.packageId)));
+    const { host } = configuration;
     assertCompatibleAuthoring(session.modelBinding, session.modelItems, host);
     const lease = await this.#content.beginCurrentTreeContentPackageOperation(
       session.packageId,
@@ -603,7 +645,7 @@ export class SettingImprovementSession {
           "The authoring conversation changed; reload it before continuing",
         );
       if (session.schemaVersion !== 2) session.schemaVersion = 6;
-      await prepare(session, lease, host);
+      await prepare(session, lease, host, configuration.playPreset);
       if (session.activeRequestId !== requestId)
         recordAuthoringRetryPreview(session, host, requestId);
       captureAuthoringRequestPreview(session, host, requestId);
@@ -626,15 +668,15 @@ export class SettingImprovementSession {
     return this.#authoring.preview(packageId, sessionId);
   }
 
-  async #compilePackage(
+  #compilePackage(
     package_: Awaited<
       ReturnType<ContentWorkspace["readCurrentTreeContentPackage"]>
     >,
     host: ModelHost,
+    playPreset: PlayPresetBinding,
   ) {
     const modelBinding = host.binding();
     const modelPrompt = host.modelPrompt?.();
-    const playPreset = await this.#bindPlayPreset();
     const locale = this.#locale();
     const preload = this.#preload(
       package_.files,
@@ -714,11 +756,10 @@ export class SettingImprovementSession {
     packageId: string,
     creationRequestId: string,
     host: ModelHost,
+    playPreset: PlayPresetBinding,
   ): Promise<StoredSettingImprovementSession> {
-    const [package_, playPreset] = await Promise.all([
-      this.#content.readCurrentTreeContentPackage(packageId),
-      this.#bindPlayPreset(),
-    ]);
+    const package_ =
+      await this.#content.readCurrentTreeContentPackage(packageId);
     const locale = this.#locale();
     const modelBinding = host.binding();
     const tools = settingImprovementToolDefinitions(locale, package_.gameplay);

@@ -84,6 +84,7 @@ const providers: Record<ModelHostBinding["provider"], ProviderAdapter> = {
 const providerContinuationCodecVersion = 1;
 
 export class FileNativeModelHost implements ModelHost {
+  readonly #connectionFingerprint: string | undefined;
   readonly #modelPrompt: ModelConnectionPrompt | undefined;
   readonly #connection: ResolvedFileNativeModelConnection;
   readonly #fetch: typeof fetch;
@@ -95,7 +96,9 @@ export class FileNativeModelHost implements ModelHost {
     fetchImplementation: typeof fetch = fetch,
     failureLog?: AiFailureRecorder,
     legacyResponses = false,
+    connectionFingerprint?: string,
   ) {
+    this.#connectionFingerprint = connectionFingerprint;
     this.#modelPrompt = structuredClone(modelPrompt);
     this.#connection = resolveConnection(connection, legacyResponses);
     this.#chatgptPlanAccountFingerprint =
@@ -118,6 +121,9 @@ export class FileNativeModelHost implements ModelHost {
     return {
       provider,
       modelId,
+      ...(this.#connectionFingerprint === undefined
+        ? {}
+        : { connectionFingerprint: this.#connectionFingerprint }),
       contextWindowTokens,
       maxOutputTokens,
       cacheStrategy: modelCacheStrategy(this.#connection),
@@ -184,30 +190,39 @@ export class FileNativeModelHost implements ModelHost {
     return equalModelHostBinding(legacy.binding(), binding);
   }
 
+  requestConfig() {
+    const {
+      baseUrl: _baseUrl,
+      authMode: _authMode,
+      apiKey: _apiKey,
+      chatgptPlan: _chatgptPlan,
+      ...config
+    } = this.#connection;
+    void _baseUrl;
+    void _authMode;
+    void _apiKey;
+    void _chatgptPlan;
+    return {
+      ...config,
+      ...(this.#chatgptPlanAccountFingerprint === undefined
+        ? {}
+        : {
+            chatgptPlanAccountFingerprint: this.#chatgptPlanAccountFingerprint,
+          }),
+      ...(this.#connectionFingerprint === undefined
+        ? {}
+        : {
+            route: {
+              connectionFingerprint: this.#connectionFingerprint,
+              endpointFingerprint: this.binding().endpointFingerprint,
+            },
+          }),
+    };
+  }
+
   freezeRequest(request: ModelHostExchange): ModelHostExchange {
     const frozen = structuredClone(request);
-    if (frozen.modelConfig === undefined) {
-      const {
-        baseUrl: _baseUrl,
-        authMode: _authMode,
-        apiKey: _apiKey,
-        chatgptPlan: _chatgptPlan,
-        ...config
-      } = this.#connection;
-      void _baseUrl;
-      void _authMode;
-      void _apiKey;
-      void _chatgptPlan;
-      frozen.modelConfig = {
-        ...config,
-        ...(this.#chatgptPlanAccountFingerprint === undefined
-          ? {}
-          : {
-              chatgptPlanAccountFingerprint:
-                this.#chatgptPlanAccountFingerprint,
-            }),
-      };
-    }
+    frozen.modelConfig ??= this.requestConfig();
     return frozen;
   }
 
@@ -217,7 +232,17 @@ export class FileNativeModelHost implements ModelHost {
       throw new ModelHostBindingMismatchError(
         "The request protocol does not match the selected model host",
       );
-    const { chatgptPlanAccountFingerprint, ...config } = request.modelConfig;
+    const { chatgptPlanAccountFingerprint, route, ...config } =
+      request.modelConfig;
+    if (
+      route !== undefined &&
+      (route.connectionFingerprint !== this.#connectionFingerprint ||
+        route.endpointFingerprint !== this.binding().endpointFingerprint)
+    )
+      throw new ModelHostBindingMismatchError(
+        "The saved request's model connection has changed. Start a fresh context to use the new connection.",
+      );
+
     if (chatgptPlanAccountFingerprint !== this.#chatgptPlanAccountFingerprint)
       throw new ModelHostBindingMismatchError(
         "The frozen request belongs to a different ChatGPT plan connection",
