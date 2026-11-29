@@ -44,23 +44,21 @@ export class ReadTarget<T> {
   /** Retire this scope without closing the boundary shared by its callers. */
   retarget(): void {
     if (this.disposed) return;
+    this.dispose();
     this.activate();
-    this.recoveryNeeded = false;
     this.options.onSyncFailure(false);
   }
 
-  /** Reattach after React's development lifecycle check; old work remains invalid. */
+  /** Reattach after disposal or leave a live target's already queued reads intact. */
   activate(): void {
     this.disposed = false;
-    this.lifetime++;
-    this.version++;
-    this.inFlight = null;
   }
 
   dispose(): void {
     this.disposed = true;
     this.lifetime++;
     this.version++;
+    this.inFlight = null;
     this.recoveryNeeded = false;
   }
 
