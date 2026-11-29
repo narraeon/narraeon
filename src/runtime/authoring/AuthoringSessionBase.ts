@@ -1,3 +1,4 @@
+import type { PlayPresetBinding } from "../play/FileNativePlayPresetStore.ts";
 import { readAuthoringCallContext } from "./AuthoringCallDetails.ts";
 import { completedAuthoringEdit } from "./AuthoringEditPlan.ts";
 import {
@@ -42,10 +43,13 @@ interface AuthoringSessionTarget<Session> {
   inputError: new (message: string) => Error;
   read: (sessionId: string, targetId: string) => Promise<Session>;
   assertOwner: (session: Session, targetId: string) => void;
-  bindModelHost: () => Promise<ModelHost>;
+  bindPreview: (
+    targetId: string,
+  ) => Promise<{ host: ModelHost; playPreset?: PlayPresetBinding }>;
   compilePreview: (
     targetId: string,
     host: ModelHost,
+    playPreset?: PlayPresetBinding,
   ) => Promise<PromptCompilation>;
 }
 
@@ -108,10 +112,10 @@ export class AuthoringSessionBase<
   async preview(targetId: string, sessionId?: string) {
     const session =
       sessionId === undefined ? null : await this.read(targetId, sessionId);
-    const host = await this.#target.bindModelHost();
+    const { host, playPreset } = await this.#target.bindPreview(targetId);
     if (session !== null)
       assertCompatibleAuthoring(session.modelBinding, session.modelItems, host);
-    return this.#target.compilePreview(targetId, host);
+    return this.#target.compilePreview(targetId, host, playPreset);
   }
 
   async mutate<Value>(operation: () => Promise<Value>): Promise<Value> {
@@ -207,6 +211,9 @@ export class AuthoringSessionBase<
   view(session: Session) {
     return {
       ...this.progress(session),
+      ...(session.requests?.at(-1)?.modelConfig?.route === undefined
+        ? {}
+        : { retryUsesSavedConnection: true as const }),
       requestPreviews: authoringRequestIdentities(session),
       confirmedRequestIds: confirmedAuthoringRequestIds(session),
       messages: structuredClone(session.messages),
@@ -268,9 +275,15 @@ export function beginAuthoringRequest(
   },
 ): void {
   session.requests ??= [];
+  const binding = host.binding();
+  const config =
+    binding.connectionFingerprint === undefined
+      ? undefined
+      : host.requestConfig?.();
   session.requests.push({
     requestId,
-    modelBinding: structuredClone(host.binding()),
+    modelBinding: structuredClone(binding),
+    ...(config === undefined ? {} : { modelConfig: structuredClone(config) }),
     modelItemStart: session.modelItems.length,
     bootstrap: compilation.bootstrap,
     ...(compilation.playPreset === undefined

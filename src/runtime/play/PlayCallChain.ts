@@ -1,3 +1,4 @@
+import type { FrozenConnectionRoute } from "../model/ModelHost.ts";
 import type { GenerationActivity } from "../GenerationActivity.ts";
 import {
   supersededPlayEvents,
@@ -213,9 +214,15 @@ interface PlayCallChainAppendInput {
   exchangeId: string;
   playerText: string;
   turnNote?: string;
-  modelHost: ModelHost;
   observer?: PlayCallChainObserver;
 }
+
+type PlayCallChainAppendHost =
+  | { modelHost: ModelHost; resolveModelHost?: never }
+  | {
+      resolveModelHost: (route?: FrozenConnectionRoute) => Promise<ModelHost>;
+      modelHost?: never;
+    };
 
 interface PlayCallChainRevisionBaseInput {
   operationId: string;
@@ -574,12 +581,14 @@ export class PlayCallChain {
     };
   }
 
-  async append(input: PlayCallChainAppendInput): Promise<V1PlayCallChainView> {
+  async append(
+    input: PlayCallChainAppendInput & PlayCallChainAppendHost,
+  ): Promise<V1PlayCallChainView> {
     return this.#runInvocation(input, (signal) => this.#append(input, signal));
   }
 
   async #append(
-    input: PlayCallChainAppendInput,
+    input: PlayCallChainAppendInput & PlayCallChainAppendHost,
     signal: AbortSignal,
   ): Promise<V1PlayCallChainView> {
     validateIdentity(input.exchangeId, "exchange ID");
@@ -589,7 +598,14 @@ export class PlayCallChain {
       );
     const session = await this.#requireChain(input.worldId, input.chainId);
     await this.#assertCurrentHead(session);
-    assertSessionModelHostBinding(session, input.modelHost);
+    const retryRoute =
+      input.resolveModelHost !== undefined &&
+      session.status === "interrupted" &&
+      input.playerText.trim() === ""
+        ? session.lastRequest?.modelConfig?.route
+        : undefined;
+    const host = input.modelHost ?? (await input.resolveModelHost(retryRoute));
+    assertSessionModelHostBinding(session, host);
     if (
       session.status === "ready" &&
       session.modelBinding?.provider === "google_interactions" &&
@@ -628,22 +644,20 @@ export class PlayCallChain {
           );
         const request =
           partial !== null
-            ? continuePartialRequest(
-                session.lastRequest,
-                partial.text,
-                input.modelHost,
-              )
-            : retargetRequestForRetry(session.lastRequest, input.modelHost);
+            ? continuePartialRequest(session.lastRequest, partial.text, host)
+            : retryRoute === undefined
+              ? retargetRequestForRetry(session.lastRequest, host)
+              : structuredClone(session.lastRequest);
         return this.#dispatch(
           session,
-          input.modelHost,
+          host,
           request,
           session.lastRequestAttempt + 1,
           signal,
           input.observer,
         );
       }
-      await this.#refreshPrompt(session, input);
+      await this.#refreshPrompt(session, { ...input, modelHost: host });
       // Each dispatch carries exactly the request the client sent with it; a
       // continuation without one must not inherit the previous turn's line.
       setTurnNote(session, validTurnNote(input.turnNote));
@@ -659,13 +673,8 @@ export class PlayCallChain {
       }
       return this.#dispatch(
         session,
-        input.modelHost,
-        createRequest(
-          session,
-          input.modelHost,
-          session.exchange,
-          this.#compiler.locale,
-        ),
+        host,
+        createRequest(session, host, session.exchange, this.#compiler.locale),
         1,
         signal,
         input.observer,
@@ -686,14 +695,14 @@ export class PlayCallChain {
           ? "The call chain has an incomplete model response; clear the input and append a continuation, or use a fresh context."
           : "The call chain was interrupted; use a fresh context.",
       );
-    await this.#refreshPrompt(session, input);
+    await this.#refreshPrompt(session, { ...input, modelHost: host });
     setTurnNote(session, validTurnNote(input.turnNote));
     return this.#submitPlayer(
       session,
       input.exchangeId,
       input.playerText,
       "append",
-      input.modelHost,
+      host,
       signal,
       input.observer,
     );
@@ -701,7 +710,7 @@ export class PlayCallChain {
 
   async #refreshPrompt(
     session: PlayCallChainSession,
-    input: PlayCallChainAppendInput,
+    input: PlayCallChainAppendInput & { modelHost: ModelHost },
   ): Promise<void> {
     if (input.resolvePrompt === undefined) return;
     const { hostBinding, playPreset } = await input.resolvePrompt();
@@ -4091,6 +4100,9 @@ function projectView(session: PersistedPlayCallChain): V1PlayCallChainView {
   return {
     ...projectContext(session),
     worldId: session.worldId,
+    ...(session.lastRequest?.modelConfig?.route === undefined
+      ? {}
+      : { retryUsesSavedConnection: true as const }),
     ...(session.modelBinding === undefined
       ? {}
       : { modelProtocol: session.modelBinding.provider }),

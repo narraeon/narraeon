@@ -252,7 +252,10 @@ export function continuePartialRequest(
     throw new Error(
       "The selected connection uses an incompatible continuation protocol.",
     );
-  const current = retargetRequestForRetry(original, host);
+  const current =
+    original.modelConfig?.route === undefined
+      ? retargetRequestForRetry(original, host)
+      : structuredClone(original);
   const prefix = prefillFor(current, text);
   if (prefix === null)
     throw new Error(
@@ -348,7 +351,7 @@ export function validPartialAuthoringResponse(
     typeof request.requestId === "string" &&
     Number.isSafeInteger(request.maxOutputTokens) &&
     request.maxOutputTokens > 0 &&
-    validPrefillConfig(request.modelConfig) &&
+    validModelHostRequestConfig(request.modelConfig) &&
     prefillFor(request, v.text) !== null
   );
 }
@@ -383,7 +386,9 @@ export function prepareAuthoringPartial(
   partial.request = continuePartialRequest(partial.request, partial.text, host);
 }
 
-function validPrefillConfig(config: unknown): config is ModelHostRequestConfig {
+export function validModelHostRequestConfig(
+  config: unknown,
+): config is ModelHostRequestConfig {
   if (typeof config !== "object" || config === null || Array.isArray(config))
     return false;
   const c = config as Record<string, unknown>;
@@ -406,6 +411,7 @@ function validPrefillConfig(config: unknown): config is ModelHostRequestConfig {
         "supportsAllowedTools",
         "assistantPrefillMode",
         "chatgptPlanAccountFingerprint",
+        "route",
       ].includes(key),
     ) &&
     [
@@ -440,6 +446,7 @@ function validPrefillConfig(config: unknown): config is ModelHostRequestConfig {
     Number.isSafeInteger(c.maxOutputTokens) &&
     Number(c.maxOutputTokens) > 0 &&
     validOptionalChatGptPlanFingerprint(c) &&
+    (c.route === undefined || validFrozenRoute(c.route)) &&
     (c.responsesTurnInstructions === undefined ||
       (c.provider === "openai_responses" &&
         typeof c.responsesTurnInstructions === "boolean")) &&
@@ -464,5 +471,19 @@ function validPrefillConfig(config: unknown): config is ModelHostRequestConfig {
           "mistral_prefix",
           "partial",
         ].includes(c.assistantPrefillMode)))
+  );
+}
+
+function validFrozenRoute(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Object.keys(value).length === 2 &&
+    "connectionFingerprint" in value &&
+    typeof value.connectionFingerprint === "string" &&
+    /^[0-9a-f]{64}$/u.test(value.connectionFingerprint) &&
+    "endpointFingerprint" in value &&
+    typeof value.endpointFingerprint === "string" &&
+    /^[0-9a-f]{64}$/u.test(value.endpointFingerprint)
   );
 }

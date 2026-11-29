@@ -725,18 +725,17 @@ for (const locale of ["zh-CN", "en"] as const)
 
     await switchTo("different-protocol-model");
     await expect(warning).toBeVisible();
-    await expect(retry).toBeDisabled();
-    await expect(resend).toBeDisabled();
-    expect(providerRequests).toHaveLength(3);
-    await switchTo("replacement-model");
-    await expect(warning).toHaveCount(0);
     await expect(retry).toBeEnabled();
+    await expect(resend).toBeEnabled();
+    expect(providerRequests).toHaveLength(3);
     const retriedResponse = "The saved request completes.";
     steps.push({ kind: "text", text: retriedResponse });
     await retry.click();
     await expect(story(retriedResponse)).toBeVisible();
     expect(providerRequests[3]).toBe(providerRequests[2]);
     await expect(story(interrupted)).toHaveCount(1);
+    await switchTo("replacement-model");
+    await expect(warning).toHaveCount(0);
     await expect(continueStory).toBeEnabled();
 
     const newDraft = "Walk through the open door.";

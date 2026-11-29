@@ -1,3 +1,4 @@
+import type { ObjectConfiguration } from "../config/ObjectConfiguration.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { WorldExtensionsView } from "../../protocol/worldExtensions.ts";
 import { builtinStatusPanelId } from "../../shared/first-party-play-preset-templates.ts";
@@ -34,6 +35,7 @@ import { readPlayTimeline, readingCurrentEndpoint } from "./CommandQueries.ts";
 import type { CommandFor } from "./Command.ts";
 
 interface WorldCommandsServices {
+  objectConfiguration: ObjectConfiguration;
   worlds: FileNativeWorldStore;
   worldArchives: WorldArchives;
   content: ContentWorkspace;
@@ -67,29 +69,43 @@ export class WorldCommands {
           request.enabled,
         );
       case "world.create": {
-        const [package_, packageScriptGrants, connection] = await Promise.all([
+        const [package_, packageScriptGrants, preferences] = await Promise.all([
           this.#services.content.readCurrentTreeContentPackage(
             request.packageId,
           ),
           this.#services.content.readPackageScriptGrants(request.packageId),
+          this.#services.content.readPreferences(request.packageId),
+        ]);
+        const connection =
           request.model === undefined
             ? null
-            : this.#services.models.bindActiveIfPresent(),
-        ]);
+            : await this.#services.models.bindActiveIfPresent(
+                preferences.connectionId,
+              );
+        const preset =
+          connection === null
+            ? undefined
+            : await this.#services.objectConfiguration
+                .bindPreset(preferences)
+                .catch((error: unknown) => {
+                  if (!(error instanceof FileNativePlayPresetError))
+                    throw error;
+                });
         return this.#services.worlds.createFromContentPackage({
           operationId: request.operationId,
           sourcePackageId: request.packageId,
           sourcePackageTitle: package_.title,
           packageScriptGrants,
           packageFiles: package_.files,
-          ...(connection === null
+          preferences,
+          ...(connection === null || preset === undefined
             ? {}
             : {
                 prompt: {
-                  hostBinding: presetHostBinding(
-                    await this.#services.playPresets.bindCurrent(),
-                  ),
+                  hostBinding: presetHostBinding(preset),
+                  playPreset: preset,
                   modelBinding: new FileNativeModelHost(connection).binding(),
+                  modelPrompt: connection.modelPrompt,
                 },
               }),
         });
@@ -157,6 +173,7 @@ export class WorldCommands {
             playerViewPanels,
             extensionControls,
             suppressedPlayerViewIds: await this.#suppressedPlayerViewIds(
+              request.worldId,
               extensionControls,
               playerViewPanels,
             ),
@@ -185,13 +202,13 @@ export class WorldCommands {
       case "world.extensions.read":
         return this.#services.worlds.extensionControls(
           request.worldId,
-          await this.#services.playPresets.bindCurrent(),
+          await this.#worldPreset(request.worldId),
           this.#services.locale(),
         );
       case "world.extensions.set": {
         const result = await this.#services.worlds.extensionControls(
           request.worldId,
-          await this.#services.playPresets.bindCurrent(),
+          await this.#worldPreset(request.worldId),
           this.#services.locale(),
           request,
         );
@@ -220,6 +237,7 @@ export class WorldCommands {
               extensionControls,
             );
             const suppressedPlayerViewIds = await this.#suppressedPlayerViewIds(
+              request.worldId,
               extensionControls,
               playerViewPanels,
             );
@@ -260,7 +278,7 @@ export class WorldCommands {
         );
       case "world.control-draft.preview": {
         const prompt = {
-          ...(await this.#promptBinding()),
+          ...(await this.#promptBinding(request.worldId)),
           playerInput:
             this.#services.locale() === "zh-CN"
               ? "预览世界控制。"
@@ -274,7 +292,7 @@ export class WorldCommands {
       }
       case "world.control-draft.apply": {
         const prompt = {
-          ...(await this.#promptBinding()),
+          ...(await this.#promptBinding(request.worldId)),
           playerInput:
             this.#services.locale() === "zh-CN"
               ? "预览世界控制。"
@@ -395,7 +413,7 @@ export class WorldCommands {
     try {
       return await this.#services.worlds.extensionControls(
         worldId,
-        await this.#services.playPresets.bindCurrent(),
+        await this.#worldPreset(worldId),
         this.#services.locale(),
       );
     } catch (error) {
@@ -409,12 +427,13 @@ export class WorldCommands {
   }
 
   async #suppressedPlayerViewIds(
+    worldId: string,
     controls: WorldExtensionsView,
     panels: FrontendPlayerViewPanelProjection[],
   ): Promise<string[]> {
     let binding: PlayPresetBinding;
     try {
-      binding = await this.#services.playPresets.bindCurrent();
+      binding = await this.#worldPreset(worldId);
     } catch (error) {
       if (error instanceof FileNativePlayPresetError) return [];
       throw error;
@@ -445,7 +464,7 @@ export class WorldCommands {
     controls: WorldExtensionsView,
   ): Promise<FrontendPlayerViewPanelProjection[]> {
     try {
-      const binding = await this.#services.playPresets.bindCurrent();
+      const binding = await this.#worldPreset(worldId);
       return projectPlayerViewPanels(
         {
           worldId,
@@ -570,15 +589,25 @@ export class WorldCommands {
     await this.reconcileArtifacts(worldId);
   }
 
-  async #promptBinding() {
+  #worldPreset(id: string) {
+    return this.#services.objectConfiguration.preset({ kind: "world", id });
+  }
+
+  async #promptBinding(id: string) {
+    const settings = await this.#services.objectConfiguration.preferences({
+      kind: "world",
+      id,
+    });
     const [preset, connection] = await Promise.all([
-      this.#services.playPresets.bindCurrent(),
-      this.#services.models.bind(),
+      this.#services.objectConfiguration.bindPreset(settings),
+      this.#services.models.bind(settings.connectionId),
     ]);
     const modelHost = new FileNativeModelHost(connection);
     return {
       hostBinding: presetHostBinding(preset),
+      playPreset: preset,
       modelBinding: modelHost.binding(),
+      modelPrompt: modelHost.modelPrompt(),
     };
   }
 }

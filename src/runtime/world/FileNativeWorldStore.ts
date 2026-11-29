@@ -1,3 +1,8 @@
+import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
+import {
+  readObjectPreferences,
+  writeObjectPreferences,
+} from "../config/ObjectPreferencesFile.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import type { V1Request } from "../../protocol/v1.ts";
 import { compareWorldActivity } from "../../shared/world-activity-order.ts";
@@ -169,8 +174,8 @@ export class FileNativeWorldNotFoundError extends RuntimeDomainError {
 
 type CreationPreviewInput = Pick<
   FileNativePromptInput,
-  "hostBinding" | "modelBinding"
-> & { playerInput?: string };
+  "hostBinding" | "modelBinding" | "modelPrompt"
+> & { playerInput?: string; playPreset?: PlayPresetBinding };
 
 export interface FileNativeWorldCreationInput {
   packageScriptGrants?: string[];
@@ -179,6 +184,7 @@ export interface FileNativeWorldCreationInput {
   sourcePackageTitle: string;
   packageFiles: readonly ContentTreeFile[];
   prompt?: CreationPreviewInput;
+  preferences?: ObjectPreferences;
 }
 
 interface CreatedWorld {
@@ -593,6 +599,23 @@ export class FileNativeWorldStore {
     );
   }
 
+  async readPreferences(worldId: string): Promise<ObjectPreferences> {
+    assertIdentity(worldId, "World ID", RuntimeRequestRejection);
+    const root = join(this.#worldsRoot, worldId);
+    await readPublicationAt(root);
+    return readObjectPreferences(root);
+  }
+
+  updatePreferences(
+    worldId: string,
+    update: (current: ObjectPreferences) => Promise<ObjectPreferences>,
+  ) {
+    return this.operations.withWorldLocalMetadataMutation(worldId, async () => {
+      const next = await update(await this.readPreferences(worldId));
+      await writeObjectPreferences(join(this.#worldsRoot, worldId), next);
+    });
+  }
+
   async renameWorld(
     worldId: string,
     name: string,
@@ -879,6 +902,12 @@ export class FileNativeWorldStore {
         sourceFingerprint,
       };
       await writeJson(join(stagingRoot, publicationFile), publication);
+      if (
+        input.preferences !== undefined &&
+        Object.keys(input.preferences).length > 0
+      )
+        await writeObjectPreferences(stagingRoot, input.preferences);
+
       await updateWorldActivity(
         stagingRoot,
         "genesis",
@@ -1188,30 +1217,34 @@ export class FileNativeWorldStore {
         "content_package_needs_repair",
         `Player views in the control draft cannot be applied: ${rendered.diagnostics.map(({ message }) => message).join("; ")}`,
       );
-    return this.#promptCompiler.preview({
-      endpoint: { id: `${worldId}:current`, commit: "current" },
-      hostBinding: prompt.hostBinding,
-      world: {
-        controlFingerprint: fingerprint,
-        documentSnapshot: WorldDocumentStore.open({
-          layout: "world_state",
-          files: [
-            ...state.map(({ path, contents }) => ({
-              path: `state/${path}`,
-              contents,
-            })),
-            ...draft.map((file) => ({
-              ...file,
-              path: `control/${file.path}`,
-            })),
-          ],
-        }),
-        additionalMaterials: [],
+    return this.#promptCompiler.preview(
+      {
+        endpoint: { id: `${worldId}:current`, commit: "current" },
+        hostBinding: prompt.hostBinding,
+        world: {
+          controlFingerprint: fingerprint,
+          documentSnapshot: WorldDocumentStore.open({
+            layout: "world_state",
+            files: [
+              ...state.map(({ path, contents }) => ({
+                path: `state/${path}`,
+                contents,
+              })),
+              ...draft.map((file) => ({
+                ...file,
+                path: `control/${file.path}`,
+              })),
+            ],
+          }),
+          additionalMaterials: [],
+        },
+        playerInputPlacement: "bootstrap",
+        playerInput: prompt.playerInput ?? "Preview world control.",
+        modelBinding: prompt.modelBinding,
+        modelPrompt: prompt.modelPrompt,
       },
-      playerInputPlacement: "bootstrap",
-      playerInput: prompt.playerInput ?? "Preview world control.",
-      modelBinding: prompt.modelBinding,
-    });
+      prompt.playPreset,
+    );
   }
 
   async applyControlDraft(
@@ -1621,6 +1654,11 @@ export class FileNativeWorldStore {
             : await PackageScriptPermissions.read(sourceRoot),
         );
         await WorldExtensionControls.copy(sourceRoot, staging);
+        if (input.publish !== false && !input.resetPackageScriptPermissions) {
+          const preferences = await readObjectPreferences(sourceRoot);
+          if (Object.keys(preferences).length > 0)
+            await writeObjectPreferences(staging, preferences);
+        }
         const genesis: Genesis = {
           schemaVersion: 1,
           type: "file_native_genesis",
@@ -2287,28 +2325,32 @@ export class FileNativeWorldStore {
   ): { preview?: PromptPreview } {
     if (prompt === undefined) return {};
     const openingMessage = genesisOpeningMessage(openingText(packageFiles));
-    const preview = this.#promptCompiler.preview({
-      endpoint: { id: `${worldId}:genesis`, commit: "genesis" },
-      hostBinding: prompt.hostBinding,
-      world: {
-        controlFingerprint: fingerprint(
-          packageFiles.filter(({ path }) => path.startsWith("control/")),
-        ),
-        documentSnapshot: WorldDocumentStore.open({
-          layout: "content_package",
-          files: packageFiles,
-        }),
-        history: { [openingMessage.messageId]: openingMessage.exactText },
-        additionalMaterials: [
-          { kind: "history_message", message: openingMessage.messageId },
-        ],
+    const preview = this.#promptCompiler.preview(
+      {
+        endpoint: { id: `${worldId}:genesis`, commit: "genesis" },
+        hostBinding: prompt.hostBinding,
+        world: {
+          controlFingerprint: fingerprint(
+            packageFiles.filter(({ path }) => path.startsWith("control/")),
+          ),
+          documentSnapshot: WorldDocumentStore.open({
+            layout: "content_package",
+            files: packageFiles,
+          }),
+          history: { [openingMessage.messageId]: openingMessage.exactText },
+          additionalMaterials: [
+            { kind: "history_message", message: openingMessage.messageId },
+          ],
+        },
+        playerInputPlacement: "bootstrap",
+        playerInput:
+          prompt.playerInput ??
+          "(Preview placeholder: the player's first real action after creating the world)",
+        modelBinding: prompt.modelBinding,
+        modelPrompt: prompt.modelPrompt,
       },
-      playerInputPlacement: "bootstrap",
-      playerInput:
-        prompt.playerInput ??
-        "(Preview placeholder: the player's first real action after creating the world)",
-      modelBinding: prompt.modelBinding,
-    });
+      prompt.playPreset,
+    );
     return { preview };
   }
 }

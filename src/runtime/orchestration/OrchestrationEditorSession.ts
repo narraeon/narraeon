@@ -135,7 +135,7 @@ export class OrchestrationEditorSession {
           if (session.presetId !== presetId)
             throw new EditorInputError("Wrong orchestration session");
         },
-        bindModelHost: services.bindModelHost,
+        bindPreview: async () => ({ host: await services.bindModelHost() }),
         compilePreview: () => {
           throw new EditorInputError(
             "Open a saved dispatch preview by request identity",

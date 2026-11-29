@@ -1,3 +1,4 @@
+import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import { withContinuityScaffold } from "../../shared/continuity-scaffold.ts";
 import { isAbsolute, win32 } from "node:path";
@@ -148,6 +149,21 @@ export class ContentWorkspace {
 
   listCurrentTreeContentPackages() {
     return this.#currentTreeLibrary.listPackages();
+  }
+
+  readPreferences(localId: string) {
+    return this.#currentTreeLibrary.readPreferences(localId);
+  }
+
+  readPreferencesGameplay(localId: string) {
+    return this.#currentTreeLibrary.readPreferencesGameplay(localId);
+  }
+
+  updatePreferences(
+    localId: string,
+    update: (current: ObjectPreferences) => Promise<ObjectPreferences>,
+  ) {
+    return this.#currentTreeLibrary.updatePreferences(localId, update);
   }
 
   readPackageScriptGrants(localId: string) {

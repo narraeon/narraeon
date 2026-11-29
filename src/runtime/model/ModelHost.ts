@@ -43,6 +43,7 @@ export type ModelHostCacheStrategy = ModelPromptCacheStrategy;
 export interface ModelHostBinding {
   provider: ModelProviderKind;
   endpointFingerprint: string;
+  connectionFingerprint?: string;
   modelId: string;
   contextWindowTokens: number;
   maxOutputTokens: number;
@@ -60,6 +61,21 @@ export function compatibleModelHostContinuation(
   return (
     left.provider === right.provider &&
     left.chatgptPlanAccountFingerprint === right.chatgptPlanAccountFingerprint
+  );
+}
+
+export type FrozenConnectionRoute = Pick<
+  ModelHostBinding,
+  "connectionFingerprint" | "endpointFingerprint"
+>;
+
+export function validOptionalConnectionFingerprint(
+  value: Record<string, unknown>,
+): boolean {
+  return (
+    value.connectionFingerprint === undefined ||
+    (typeof value.connectionFingerprint === "string" &&
+      /^[0-9a-f]{64}$/u.test(value.connectionFingerprint))
   );
 }
 
@@ -158,6 +174,7 @@ export interface ModelHostRequestConfig {
   supportsAllowedTools?: boolean;
   assistantPrefillMode?: ModelAssistantPrefillMode;
   chatgptPlanAccountFingerprint?: string;
+  route?: FrozenConnectionRoute;
 }
 
 export interface ModelHostExchange {
@@ -271,6 +288,7 @@ export interface ModelConnectionPrompt {
 
 export interface ModelHost {
   modelPrompt?(): ModelConnectionPrompt | undefined;
+  requestConfig?(): ModelHostRequestConfig;
   freezeRequest?(request: ModelHostExchange): ModelHostExchange;
   /** Optional credential-free production encoding, used only for request diagnostics. */
   previewRequest?(request: ModelHostExchange): ModelHostWireRequest;

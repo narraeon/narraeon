@@ -945,6 +945,7 @@ export function WorldManagementDialog({
   syncNotice,
   worldBackupExport,
   packageScriptPermission,
+  objectSettings,
   feedback,
   world,
   worldTitle,
@@ -972,6 +973,7 @@ export function WorldManagementDialog({
   syncNotice?: ReactNode;
   worldBackupExport?: ReactNode;
   packageScriptPermission?: ReactNode;
+  objectSettings?: ReactNode;
   feedback: ReactNode;
   world: { worldId: string; head: string; runtime: unknown };
   worldTitle: string;
@@ -1028,6 +1030,7 @@ export function WorldManagementDialog({
             )}
           </p>
         ) : null}
+        {objectSettings}
         <article className="manage-card world-name-card">
           <div className="manage-card-copy">
             <h3>{uiText("世界名称")}</h3>

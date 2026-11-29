@@ -111,6 +111,22 @@ test("内容包页面可修改历史消息并选择撤回文件改动", async ()
       };
     if (input.type === "setting-improvement.overview")
       return { latest: view, history: [] };
+    if (input.type === "object-preferences.read")
+      return {
+        preset: {
+          source: "workspace",
+          id: "default",
+          name: "默认",
+          revision: "rev-1",
+        },
+        connection: {
+          source: "workspace",
+          id: "model",
+          name: "模型",
+          available: true,
+        },
+        prompts: { play: [], author: [] },
+      };
     if (input.type === "content.read") return packageDetail(gameplay);
     if (input.type === "content.scripts.read")
       return { entries: [], enabled: false };

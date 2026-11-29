@@ -1,3 +1,5 @@
+import { objectPreferenceIssues } from "./objectPreferenceIssues.ts";
+import { useObjectPreferences } from "./useObjectPreferences.ts";
 import { gameplayLabel, type Gameplay } from "../protocol/gameplay.ts";
 import { turnGuideWarnings } from "../shared/turn-guide.ts";
 import type { WorldPromptMaintenance } from "../protocol/worldMaintenance.ts";
@@ -11,7 +13,7 @@ import type {
   ModelConnectionLibraryView,
   ModelProviderKind,
 } from "../protocol/modelConnections.ts";
-import type { ModelBinding, V1Request } from "../protocol/v1.ts";
+import type { V1Request } from "../protocol/v1.ts";
 
 type LogicalRole =
   "runtime_system" | "author_instruction" | "world_context" | "player_input";
@@ -33,6 +35,7 @@ export interface PlayPresetLibrary {
     id: string;
     name: string;
     revision: string;
+    enabled?: boolean;
     validation: { status: "valid" } | { status: "invalid"; message: string };
   }[];
 }
@@ -245,42 +248,44 @@ export function PromptPreviewScreen({
   const selectedPackage = packages.find(
     (package_) => package_.localId === packageId,
   );
-  // One preset now carries both the host frame/blocks and the play layer.
+  const preferences = useObjectPreferences(
+    client,
+    "package",
+    packageId,
+    model,
+    playPresets,
+  );
+  const selection = preferences.view;
   const currentPreset = playPresets?.presets.find(
-    ({ id }) =>
-      id === (playPresetTarget?.presetId ?? playPresets.currentPresetId),
+    ({ id }) => id === (playPresetTarget?.presetId ?? selection?.preset.id),
   );
-  const currentPlayPreset = currentPreset;
   const activeConnection = model.connections.find(
-    ({ id }) => id === model.activeConnectionId,
+    ({ id }) => id === selection?.connection.id,
   );
+  const issues = objectPreferenceIssues(selection);
   const ready =
     selectedPackage?.status === "usable" &&
-    currentPreset?.validation.status === "valid" &&
-    activeConnection !== undefined &&
+    (playPresetTarget === undefined
+      ? selection?.preset.revision != null
+      : currentPreset?.validation.status === "valid") &&
+    selection?.connection.available === true &&
     playerInput.trim().length > 0;
 
-  const query = {
+  const query: V1Request = {
     type: "prompt.preview",
     packageId,
     playerInput: playerInput.trim(),
     ...(turnNote.trim() === "" ? {} : { turnNote: turnNote.trim() }),
-    ...(activeConnection === undefined
-      ? {}
-      : { model: modelBinding(activeConnection) }),
-    ...(playPresets === undefined
+    ...(playPresetTarget === undefined
       ? {}
       : {
-          playPresetId:
-            playPresetTarget?.presetId ?? playPresets.currentPresetId,
-          ...(playPresetTarget === undefined
-            ? {}
-            : { playPresetRevision: playPresetTarget.revision }),
+          playPresetId: playPresetTarget.presetId,
+          playPresetRevision: playPresetTarget.revision,
         }),
   };
   const contextKey = JSON.stringify({
     query,
-    revision: currentPreset?.revision,
+    selection,
     connection: activeConnection,
   });
   // A new visit to the same inputs must not revive an earlier in-flight preview.
@@ -438,6 +443,20 @@ export function PromptPreviewScreen({
               </label>
 
               <div className="prompt-preview-actions">
+                {issues.map((issue) => (
+                  <p
+                    key={issue}
+                    className="prompt-preview-blocker"
+                    role="status"
+                  >
+                    {issue}
+                  </p>
+                ))}
+                <SyncNotice
+                  failed={preferences.syncFailed}
+                  reason={preferences.syncError}
+                  onRead={() => void preferences.reload()}
+                />
                 {selectedPackage?.status === "needs_repair" ? (
                   <p className="prompt-preview-blocker" role="status">
                     {uiText(
@@ -486,7 +505,12 @@ export function PromptPreviewScreen({
                   <strong>
                     {currentPreset?.name ?? uiText("没有当前编排方案")}
                   </strong>
-                  <span>{uiText("工作区当前选择")}</span>
+                  <span>
+                    {playPresetTarget === undefined &&
+                    selection?.preset.source === "workspace"
+                      ? uiText("工作区默认")
+                      : uiText("本页指定")}
+                  </span>
                 </dd>
               </div>
               <div>
@@ -495,6 +519,11 @@ export function PromptPreviewScreen({
                   <strong>
                     {activeConnection?.name ?? uiText("没有当前模型")}
                   </strong>
+                  <span>
+                    {selection?.connection.source === "local"
+                      ? uiText("本页指定")
+                      : uiText("工作区默认")}
+                  </span>
                   <span>
                     {activeConnection === undefined
                       ? uiText("请先配置并启用模型")
@@ -531,11 +560,11 @@ export function PromptPreviewScreen({
               <div>
                 <dt>{uiText("已绑定的编排方案")}</dt>
                 <dd>
-                  <strong>{currentPlayPreset?.name ?? "default"}</strong>
+                  <strong>{currentPreset?.name ?? "default"}</strong>
                   <span>
-                    {currentPlayPreset === undefined
+                    {currentPreset === undefined
                       ? uiText("使用内置编排方案的完整工具集合")
-                      : `revision ${playPresetTarget?.revision ?? currentPlayPreset.revision}`}
+                      : `revision ${playPresetTarget?.revision ?? currentPreset.revision}`}
                   </span>
                 </dd>
               </div>
@@ -1547,20 +1576,6 @@ function BudgetAndDiagnostics({
       </details>
     </section>
   );
-}
-
-function modelBinding(connection: {
-  provider: ModelProviderKind;
-  modelId: string;
-  contextWindowTokens: number;
-  maxOutputTokens: number;
-}): ModelBinding {
-  return {
-    provider: connection.provider,
-    modelId: connection.modelId,
-    contextWindowTokens: connection.contextWindowTokens,
-    maxOutputTokens: connection.maxOutputTokens,
-  };
 }
 
 function formatNumber(value: number): string {

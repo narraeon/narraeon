@@ -27,8 +27,46 @@ const boolean = { type: "boolean" };
 const object = { type: "object" };
 const array = { type: "array" };
 
+const preferenceId = { type: "string", minLength: 1, maxLength: 256 };
+const preferenceTarget = {
+  type: "object",
+  required: ["kind", "id"],
+  additionalProperties: false,
+  properties: { kind: { enum: ["package", "world"] }, id: preferenceId },
+};
+const preferenceChange = {
+  oneOf: [
+    {
+      type: "object",
+      required: ["kind", "id"],
+      additionalProperties: false,
+      properties: {
+        kind: { enum: ["preset", "connection"] },
+        id: { anyOf: [preferenceId, { type: "null" }] },
+      },
+    },
+    {
+      type: "object",
+      required: ["kind", "presetId", "surface", "entry", "enabled"],
+      additionalProperties: false,
+      properties: {
+        kind: { const: "prompt" },
+        presetId: preferenceId,
+        surface: { enum: ["play", "author"] },
+        entry: preferenceId,
+        enabled: { type: ["boolean", "null"] },
+      },
+    },
+  ],
+};
+
 const requiredFields = {
   "workspace.read": {},
+  "object-preferences.read": { target: preferenceTarget },
+  "object-preferences.set": {
+    target: preferenceTarget,
+    change: preferenceChange,
+  },
   "preferences.read": {},
   "protagonist-templates.read": {},
   "model.read": {},
@@ -196,7 +234,6 @@ const requiredFields = {
   "prompt.preview": {
     packageId: text,
     playerInput: text,
-    model: object,
   },
   "world.create": {
     operationId: text,
@@ -614,6 +651,7 @@ const playChecks: Partial<Record<Command, readonly Check[]>> = {
     ),
   ],
   "prompt.preview": [
+    field("model", object),
     field("playPresetId", text),
     field("playPresetRevision", text),
     dependency(
@@ -851,7 +889,9 @@ const afterRequired: Partial<Record<Command, readonly Check[]>> = {
 function requiredValidator(command: Command): RequiredFieldsValidator | null {
   const cached = requiredValidators.get(command);
   if (cached !== undefined) return cached;
-  const properties = Object.entries(requiredFields[command]);
+  const properties = Object.entries<SchemaObject | boolean>(
+    requiredFields[command],
+  );
   // Each field occupies one clause so a bad field still takes precedence over
   // a later missing field, as it did in the original parser.
   const validator =

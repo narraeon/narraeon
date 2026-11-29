@@ -1,3 +1,5 @@
+import type { PromptSwitch } from "../../protocol/objectPreferences.ts";
+import { isPromptSwitches } from "../config/ObjectPreferencesFile.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import {
   applicationPresetFilesForLocale,
@@ -339,6 +341,7 @@ export interface PlayPresetBinding {
   files: Record<string, string>;
   /** Local UI execution switch; not part of the portable revision. */
   scriptsEnabled: boolean;
+  promptSwitches?: PromptSwitch[];
 }
 
 /** Strict persisted-binding guard shared by every durable play operation. */
@@ -354,7 +357,10 @@ export function isPlayPresetBinding(
       "definition",
       "files",
       "scriptsEnabled",
+      ...(value.promptSwitches === undefined ? [] : ["promptSwitches"]),
     ]) ||
+    (value.promptSwitches !== undefined &&
+      !isPromptSwitches(value.promptSwitches)) ||
     typeof value.id !== "string" ||
     value.id.trim() === "" ||
     value.id !== value.id.trim() ||
@@ -533,6 +539,18 @@ export class FileNativePlayPresetError extends RuntimeDomainError {
                 "play.orchestration.preview",
                 "play.sillytavern.source.read",
                 "play.orchestration.provenance.read",
+                "object-preferences.set",
+                "prompt.preview",
+                "play.chain.start",
+                "play.chain.append",
+                "play.chain.revise-player",
+                "world.play-context.read",
+                "setting-improvement.message",
+                "setting-improvement.message.edit",
+                "setting-improvement.preview",
+                "world.revision.message",
+                "world.revision.message.edit",
+                "world.revision.preview",
               ],
             },
           },
@@ -1146,15 +1164,25 @@ export class FileNativePlayPresetStore {
   }
 
   async bindCurrent(): Promise<PlayPresetBinding> {
+    return this.bindApplied();
+  }
+
+  async bindApplied(id?: string): Promise<PlayPresetBinding> {
     await this.#tail;
     const document = await this.#read();
-    const stored = findStored(document, document.currentPresetId);
+    const stored = findStored(document, id ?? document.currentPresetId);
     if (!stored.enabled)
       throw new FileNativePlayPresetError(
         "preset_disabled",
-        "The current orchestration is disabled; enable it or choose another orchestration",
+        id === undefined
+          ? "The current orchestration is disabled; enable it or choose another orchestration"
+          : `The specified orchestration (${stored.name}) is disabled. Enable it, choose another orchestration, or follow the workspace default.`,
       );
-    return this.bindRevision(document.currentPresetId);
+    return this.#binding(
+      stored,
+      stored.currentRevision,
+      await this.#revisionFiles(stored, stored.currentRevision),
+    );
   }
 
   async bindCurrentFiles(): Promise<PlayPresetBinding> {
