@@ -12,18 +12,25 @@ type Compilation = V1SettingPromptPreview["compilation"];
 
 export function AuthoringPromptPreview({
   requests,
+  configurationKey,
   onPreview,
   onRequestPreview,
 }: {
   requests: (V1AuthoringRequestIdentity | V1AuthoringRequestPreview)[];
+  configurationKey?: string | undefined;
   onRequestPreview?:
     | ((requestId: string) => Promise<V1AuthoringRequestPreview | null>)
     | undefined;
   onPreview?: () => Promise<Compilation | null>;
 }) {
   const zh = getWebLocale() === "zh-CN";
-  const [candidate, setCandidate] = useState<Compilation | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [context, setContext] = useState({ key: configurationKey });
+  if (context.key !== configurationKey) setContext({ key: configurationKey });
+  const [previewResult, setPreviewResult] = useState<{
+    context: object;
+    compilation: Compilation | null;
+  }>();
+  const [pending, setPending] = useState<object | null>(null);
   const preview = useRef(onPreview);
   useEffect(() => {
     preview.current = onPreview;
@@ -33,29 +40,36 @@ export function AuthoringPromptPreview({
     [],
   );
   const apply = useCallback(
-    (value: Compilation | null) => setCandidate(value),
-    [],
+    (compilation: Compilation | null) =>
+      setPreviewResult({ context, compilation }),
+    [context],
   );
   const { target, syncFailed, syncError } = useReadTarget(load, apply);
+  const candidate =
+    previewResult?.context === context ? previewResult.compilation : null;
   const read = (recover = false) => {
-    setBusy(true);
+    setPending(target);
     void (recover ? target.recover() : target.read()).finally(() =>
-      setBusy(false),
+      setPending((current) => (current === target ? null : current)),
     );
   };
   return (
     <section className="authoring-prompt-preview">
       {onPreview && (
         <>
-          <button type="button" disabled={busy} onClick={() => read()}>
+          <button
+            type="button"
+            disabled={pending === target}
+            onClick={() => read()}
+          >
             {zh ? "预览下一条请求" : "Preview next send"}
           </button>
           <details className="authoring-preview-help">
             <summary>{zh ? "预览说明" : "About this preview"}</summary>
             <p>
               {zh
-                ? "候选预览读取当前已应用编排方案，不发送消息、不创建修订锁；发送时重新读取。"
-                : "Candidate preview reads the currently applied orchestration without sending a message or opening a revision lock. Sending reads it again."}
+                ? "预览读取此对象有效的编排、提示词开关和连接。发送时重新读取。"
+                : "Preview reads this object's effective orchestration, prompt switches, and connection. Sending reads the choices again."}
             </p>
           </details>
         </>
