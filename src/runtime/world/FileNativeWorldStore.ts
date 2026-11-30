@@ -3,6 +3,11 @@ import {
   readObjectPreferences,
   writeObjectPreferences,
 } from "../config/ObjectPreferencesFile.ts";
+import { hasImageFileError } from "../image/ImageFiles.ts";
+import {
+  backgroundFolder,
+  isBackgroundPath,
+} from "../image/BackgroundFiles.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import type { V1Request } from "../../protocol/v1.ts";
 import { compareWorldActivity } from "../../shared/world-activity-order.ts";
@@ -51,6 +56,7 @@ import {
   mkdir,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   stat,
@@ -843,7 +849,9 @@ export class FileNativeWorldStore {
         operationId: input.operationId,
         parentEndpoint: "genesis",
         state: immutableFiles(state),
-        control: immutableFiles(control),
+        control: immutableFiles(
+          control.filter((file) => !isBackgroundPath("control/" + file.path)),
+        ),
         history: [openingMessage],
         additionalMaterials: initialMaterials,
       };
@@ -962,6 +970,24 @@ export class FileNativeWorldStore {
     }
   }
 
+  async backgroundDirectory(worldId: string): Promise<string | undefined> {
+    assertIdentity(worldId, "World ID");
+    const directory = join(
+      await realpath(this.#worldsRoot),
+      worldId,
+      backgroundFolder,
+    );
+    try {
+      // Only a published world's own resource directory can be served.
+      if ((await realpath(directory)) !== directory) return undefined;
+      await readPublicationAt(join(this.#worldsRoot, worldId));
+      return directory;
+    } catch (error) {
+      if (hasImageFileError(error, "ENOENT")) return undefined;
+      throw error;
+    }
+  }
+
   async renderPlayerViews(worldId: string) {
     const head = await this.currentHead(worldId);
     return this.renderPlayerViewsAtHead(worldId, head);
@@ -1065,7 +1091,16 @@ export class FileNativeWorldStore {
     files: readonly ContentTreeFile[],
   ): Promise<{ fingerprint: string }> {
     assertIdentity(worldId, "World ID");
-    for (const file of files) assertRelativePath(file.path);
+    for (const file of files) {
+      assertRelativePath(file.path);
+      if (isBackgroundPath("control/" + file.path))
+        throw new RuntimeDomainError("游玩背景是世界创建时携带的只读资源。", {
+          receipt: {
+            code: "invalid_request",
+            details: { reason: "control_resource_read_only", path: file.path },
+          },
+        });
+    }
     try {
       return await this.operations.withExclusiveWorldStateMutation(
         worldId,
@@ -2292,6 +2327,7 @@ export class FileNativeWorldStore {
     worldId: string,
   ): { preview?: PromptPreview } {
     if (prompt === undefined) return {};
+    packageFiles = packageFiles.filter((file) => !isBackgroundPath(file.path));
     const openingMessage = genesisOpeningMessage(openingText(packageFiles));
     const preview = this.#promptCompiler.preview(
       {
@@ -2411,12 +2447,13 @@ async function writeSurface(
   for (const file of files) {
     assertRelativePath(file.path);
     const path = join(root, surface, file.path);
-    await mkdir(dirname(path), { recursive: true });
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     await writeFile(
       path,
       file.encoding === "base64"
         ? Buffer.from(file.contents, "base64")
         : file.contents,
+      { mode: 0o600 },
     );
   }
 }

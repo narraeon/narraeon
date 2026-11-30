@@ -72,6 +72,7 @@ export class WorldCommands {
         const [package_, packageScriptGrants, preferences] = await Promise.all([
           this.#services.content.readCurrentTreeContentPackage(
             request.packageId,
+            true,
           ),
           this.#services.content.readPackageScriptGrants(request.packageId),
           this.#services.content.readPreferences(request.packageId),

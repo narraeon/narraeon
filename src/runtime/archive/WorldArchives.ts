@@ -1,4 +1,5 @@
 import { RuntimeRequestRejection } from "../RuntimeRequestRejection.ts";
+import { validateArchivedBackgrounds } from "../image/WorldBackgroundFiles.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
@@ -348,6 +349,7 @@ export class WorldArchives {
             if (head.head !== manifest.head)
               throw new Error("Archive head mismatch");
             await authority.verifyStructure();
+            await validateArchivedBackgrounds(sourceRoot);
           } catch (error) {
             if (error instanceof RuntimeRequestRejection) throw error;
             throw new WorldArchiveError(
