@@ -1,4 +1,7 @@
-import type { ImageProviderId } from "../../protocol/imageConnections.ts";
+import type {
+  ImageComfyWorkflow,
+  ImageProviderId,
+} from "../../protocol/imageConnections.ts";
 
 export interface ImageProviderConnection {
   provider: ImageProviderId;
@@ -6,12 +9,7 @@ export interface ImageProviderConnection {
   model: string;
   apiKey?: string;
   toolModel?: string;
-  comfy?: {
-    workflow: Record<string, unknown>;
-    promptNode: string;
-    promptInput: string;
-    outputNode: string;
-  };
+  comfy?: ImageComfyWorkflow;
 }
 
 export interface ImageTask {
