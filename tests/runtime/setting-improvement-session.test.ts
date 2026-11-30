@@ -1684,9 +1684,12 @@ test.each(["cancel", "disconnect"] as const)(
     );
     const legacy = JSON.parse(await readFile(sessionPath, "utf8")) as {
       googleOutcomeUnknown?: boolean;
+      retryDispatch?: unknown;
     };
     delete legacy.googleOutcomeUnknown;
-    await writeFile(sessionPath, JSON.stringify(legacy));
+    delete legacy.retryDispatch;
+    const unresolved = JSON.stringify(legacy);
+    await writeFile(sessionPath, unresolved);
     const oldRestart = googleAuthoringHost([]);
     await expect(
       serviceFor(root, content, oldRestart.host).send({
@@ -1697,6 +1700,7 @@ test.each(["cancel", "disconnect"] as const)(
       }),
     ).rejects.toThrow(/resume|still running|fresh model context/iu);
     expect(oldRestart.sent).toHaveLength(0);
+    expect(await readFile(sessionPath, "utf8")).toBe(unresolved);
   },
 );
 

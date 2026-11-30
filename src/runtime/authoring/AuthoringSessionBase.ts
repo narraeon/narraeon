@@ -247,7 +247,17 @@ export class AuthoringLiveScopes<Value extends object> {
 export function assertKnownAuthoringOutcome(
   session: ModelToolConversationState,
 ): void {
-  if (session.googleOutcomeUnknown) throw new Error(unknownGoogleOutcome);
+  const last = session.modelItems.at(-1);
+  if (
+    session.googleOutcomeUnknown === true ||
+    (session.modelBinding.provider === "google_interactions" &&
+      session.googleOutcomeUnknown === undefined &&
+      session.runStatus === "interrupted" &&
+      session.retryDispatch === undefined &&
+      session.pendingSettlement === null &&
+      (last?.kind === "user" || last?.kind === "tool"))
+  )
+    throw new Error(unknownGoogleOutcome);
 }
 
 export function assertCanSendAuthoringMessage(
