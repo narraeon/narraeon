@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import { useId, type ReactNode, type RefObject } from "react";
 import { uiText } from "./i18n.ts";
 import type { WorldBackgrounds } from "./useWorldBackgrounds.ts";
 import styles from "./WorldStoryBackground.module.css";
@@ -42,12 +42,14 @@ export function WorldBackgroundPicker({
 }: {
   backgrounds: WorldBackgrounds;
 }) {
+  const labelId = useId();
   return (
     <>
       {backgrounds.images.length > 0 && (
         <label className={styles.picker}>
-          <span>{uiText("游玩背景")}</span>
+          <span id={labelId}>{uiText("游玩背景")}</span>
           <select
+            aria-labelledby={labelId}
             value={backgrounds.selected?.id ?? ""}
             onChange={(event) => backgrounds.choose(event.target.value)}
           >

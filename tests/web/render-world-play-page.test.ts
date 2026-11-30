@@ -99,6 +99,7 @@ describe("世界游玩页面", () => {
       screen.getByRole("article", { name: "故事时间线" }).querySelector("img"),
     ).toBeNull();
     const select = await picker();
+    expect(screen.getByLabelText("游玩背景", { exact: true })).toBe(select);
     expect(Array.from(select.options, (option) => option.text)).toEqual([
       "无背景",
       "码头",
