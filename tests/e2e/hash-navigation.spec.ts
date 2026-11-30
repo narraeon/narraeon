@@ -437,6 +437,8 @@ test("无效、缺少身份或已删除的地址回首页且不会新建内容�
     [`#/world/${data.worldId}`, "找不到该世界。"],
     ["#/world/not-a-world", "找不到该世界。"],
     ["#/orchestrations/missing", "找不到该编排方案。"],
+    ["#/presets", "找不到该页面。"],
+    [`#/presets/${data.presets[0]}`, "找不到该页面。"],
     ["#/unknown", "找不到该页面。"],
   ];
   for (const [hash, message] of addresses) {
