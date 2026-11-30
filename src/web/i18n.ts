@@ -2613,6 +2613,7 @@ const playWorkspaceEnglishMessages: Record<string, string> = {
   "世界已在当前上下文之外更新；下一次行动会从新上下文开始。":
     "The world changed outside the current context. The next action will start from a fresh context.",
   世界阅读工具: "World reading tools",
+  更多世界工具: "More world tools",
   从全新上下文发送行动: "Send action from a fresh context",
   从当前世界重新编译材料: "Recompile materials from the current world",
   从这里开新分支: "Branch from here",

@@ -21,7 +21,9 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { createClientId } from "./ClientId.ts";
 
@@ -1065,14 +1067,21 @@ export function SidebarFoldActions({
   );
 }
 
+interface OverlayLauncher {
+  container: HTMLElement | null;
+  menuButton?: RefObject<HTMLButtonElement | null> | undefined;
+}
+
 export function ArtifactExtensionMount({
   mount,
   reply,
+  overlayLauncher,
   storyTimeline,
   preview = false,
 }: {
   mount: ArtifactMountName;
   reply?: StoryReply;
+  overlayLauncher?: OverlayLauncher;
   /** The story's single control also covers attachments on these loaded replies. */
   storyTimeline?: readonly V1PlayTimelineItem[] | undefined;
   preview?: boolean;
@@ -1285,13 +1294,19 @@ export function ArtifactExtensionMount({
     </div>
   );
   return mount === "overlay" ? (
-    <ArtifactOverlay>{content}</ArtifactOverlay>
+    <ArtifactOverlay launcher={overlayLauncher}>{content}</ArtifactOverlay>
   ) : (
     content
   );
 }
 
-function ArtifactOverlay({ children }: { children: ReactNode }) {
+function ArtifactOverlay({
+  children,
+  launcher,
+}: {
+  children: ReactNode;
+  launcher?: OverlayLauncher | undefined;
+}) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
@@ -1301,22 +1316,38 @@ function ArtifactOverlay({ children }: { children: ReactNode }) {
   const label = uiText("浮层");
   function closeAndFocus() {
     panelRef.current?.hidePopover();
-    triggerRef.current?.focus({ preventScroll: true });
+    (launcher?.menuButton?.current ?? triggerRef.current)?.focus({
+      preventScroll: true,
+    });
   }
   useAndroidBack(open, closeAndFocus);
 
+  const trigger = (
+    <button
+      ref={triggerRef}
+      type="button"
+      popoverTarget={launcher?.menuButton ? undefined : id}
+      aria-controls={id}
+      aria-expanded={open}
+      onClick={(event) => {
+        if (launcher?.menuButton) {
+          launcher.container?.hidePopover();
+          launcher.menuButton.current?.focus({ preventScroll: true });
+          panelRef.current?.showPopover();
+        } else {
+          event.currentTarget.focus({ preventScroll: true });
+        }
+      }}
+    >
+      {label}
+    </button>
+  );
+
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        popoverTarget={id}
-        aria-controls={id}
-        aria-expanded={open}
-        onClick={(event) => event.currentTarget.focus({ preventScroll: true })}
-      >
-        {label}
-      </button>
+      {launcher?.container
+        ? createPortal(trigger, launcher.container)
+        : trigger}
       <section
         ref={panelRef}
         className="artifact-overlay"
