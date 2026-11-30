@@ -52,11 +52,16 @@
   white-space: nowrap;
 }
 
-.tools:not([popover]) {
+.tools {
   display: contents;
 }
 
-.tools[popover] {
+.chrome:has(.menu:not([hidden]), :global(.artifact-overlay:not([hidden]))) {
+  z-index: var(--z-reading-popover);
+}
+
+.menu:not([hidden]) {
+  display: grid;
   position: fixed;
   inset: var(--world-reader-header-bottom) 8px auto auto;
   min-width: 10rem;
@@ -71,11 +76,7 @@
   box-shadow: 0 8px 24px rgb(37 49 59 / 18%);
 }
 
-.tools:popover-open {
-  display: grid;
-}
-
-.tools[popover] > button {
+.menu > button {
   min-height: 44px;
   padding-inline: 0.75rem;
   text-align: start;
