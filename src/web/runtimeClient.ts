@@ -9,6 +9,7 @@ import {
   httpResponseError,
   isResponseRecord,
   rpcResponseError,
+  rpcResponseDiagnostic,
 } from "./RuntimeResponse.ts";
 
 export { RuntimeRequestError } from "./RuntimeResponse.ts";
@@ -20,7 +21,18 @@ function requestFailure(
   if (!mayChangeUserState(request.type) || error.kind === "runtime")
     return error;
   // A lost response (including an intermediary's HTTP error) cannot establish a rejected write.
-  const reason = error.message;
+  const reason =
+    error.kind === "unreadable_response"
+      ? (error.reason === undefined
+          ? getWebLocale() === "en"
+            ? "Unreadable service response"
+            : "服务响应无法读取"
+          : rpcResponseDiagnostic(
+              error.reason,
+              request.type,
+              error.requestId,
+            )) + (error.status === undefined ? "" : ` (HTTP ${error.status})`)
+      : error.message;
   const message =
     getWebLocale() === "en"
       ? `Could not confirm the outcome. Check the current record before submitting again. ${reason}`
@@ -74,16 +86,16 @@ async function exchange(request: V1Request): Promise<unknown> {
   }
   if (text.trim() === "")
     throw rpcResponseError(response, request.type, "empty_body");
-  if (
-    /^\s*</.test(text) ||
-    response.headers.get("content-type")?.toLowerCase().includes("text/html")
-  )
-    throw rpcResponseError(response, request.type, "html_body");
   let payload: unknown;
   try {
     payload = JSON.parse(text);
   } catch (cause) {
-    throw rpcResponseError(response, request.type, "invalid_json", cause);
+    const reason =
+      /^\s*</.test(text) ||
+      response.headers.get("content-type")?.toLowerCase().includes("text/html")
+        ? "html_body"
+        : "invalid_json";
+    throw rpcResponseError(response, request.type, reason, cause);
   }
   if (!response.ok)
     throw httpResponseError(response.status, payload, {

@@ -102,14 +102,6 @@ export function rpcResponseError(
   const rawId = response.headers.get("x-narraeon-request-id");
   const requestId =
     rawId !== null && /^[a-zA-Z0-9_-]{1,80}$/.test(rawId) ? rawId : undefined;
-  const explanations: Record<ResponseFailureReason, string> = {
-    body_interrupted: uiText("响应正文传输中断"),
-    empty_body: uiText("响应正文为空"),
-    html_body: uiText("响应正文是 HTML"),
-    invalid_json: uiText("响应正文不是有效 JSON"),
-    invalid_envelope: uiText("响应缺少有效协议字段"),
-  };
-  const receipt = requestId === undefined ? "" : `; requestId=${requestId}`;
   const summary =
     response.status === 502 ||
     response.status === 503 ||
@@ -119,7 +111,7 @@ export function rpcResponseError(
           status: response.status,
         });
   return new RuntimeRequestError(
-    `${summary} ${explanations[reason]} (request=${requestType}; reason=${reason}${receipt})`,
+    `${summary} ${rpcResponseDiagnostic(reason, requestType, requestId)}`,
     {
       kind: "unreadable_response",
       status: response.status,
@@ -129,4 +121,24 @@ export function rpcResponseError(
       cause,
     },
   );
+}
+
+/** Neutral diagnostics can accompany an unknown command outcome without suggesting replay. */
+export function rpcResponseDiagnostic(
+  reason: ResponseFailureReason,
+  requestType: string,
+  requestId?: string,
+): string {
+  const explanations: Record<ResponseFailureReason, string> = {
+    body_interrupted: uiText("响应正文传输中断"),
+    empty_body: uiText("响应正文为空"),
+    html_body: uiText("响应正文是 HTML"),
+    invalid_json: uiText("响应正文不是有效 JSON"),
+    invalid_envelope: uiText("响应缺少有效协议字段"),
+  };
+  const receipt =
+    requestId === undefined
+      ? ""
+      : ` · ${uiText("请求编号：{id}", { id: requestId })}`;
+  return `${explanations[reason]} · ${uiText("操作：{type}", { type: requestType })}${receipt}`;
 }
