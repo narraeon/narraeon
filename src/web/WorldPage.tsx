@@ -254,6 +254,7 @@ export function WorldPage({
   const [rightRailTab, setRightRailTab] =
     useState<WorldReadingRail>("documents");
   const rightRailId = useId();
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
   const documentsButtonRef = useRef<HTMLButtonElement>(null);
   const aiReadingButtonRef = useRef<HTMLButtonElement>(null);
   const rightRailCloseRef = useRef<HTMLButtonElement>(null);
@@ -272,7 +273,10 @@ export function WorldPage({
   function closeRightRail(): void {
     const trigger =
       rightRailTab === "documents" ? documentsButtonRef : aiReadingButtonRef;
-    trigger.current?.focus({ preventScroll: true });
+    const opener = trigger.current?.closest("[popover]")
+      ? moreButtonRef
+      : trigger;
+    opener.current?.focus({ preventScroll: true });
     setRightRailOpen(false);
   }
   useLayoutEffect(() => {
@@ -2127,6 +2131,7 @@ export function WorldPage({
             nowButtonRef={nowButtonRef}
             rightRail={rightRailOpen ? rightRailTab : null}
             rightRailId={rightRailId}
+            moreButtonRef={moreButtonRef}
             documentsButtonRef={documentsButtonRef}
             aiReadingButtonRef={aiReadingButtonRef}
             readingOpen={readingOpen}
