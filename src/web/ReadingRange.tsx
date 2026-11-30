@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 export function ReadingRange({
   label,
   value,
@@ -16,9 +18,17 @@ export function ReadingRange({
   min: number;
   max: number;
   step: number;
-  onChange: (value: number) => void;
+  onChange: (value: number, duringGesture: boolean) => void;
   onCommit?: () => void;
 }): React.JSX.Element {
+  const gesture = useRef(false);
+  function beginGesture() {
+    gesture.current = true;
+  }
+  function endGesture() {
+    gesture.current = false;
+    onCommit?.();
+  }
   return (
     <label className="world-reading-range">
       <span>{label}</span>
@@ -31,11 +41,15 @@ export function ReadingRange({
         min={min}
         max={max}
         step={step}
-        onPointerUp={onCommit}
-        onPointerCancel={onCommit}
-        onKeyUp={onCommit}
-        onBlur={onCommit}
-        onChange={(event) => onChange(Number(event.currentTarget.value))}
+        onPointerDown={onCommit && beginGesture}
+        onPointerUp={onCommit && endGesture}
+        onPointerCancel={onCommit && endGesture}
+        onKeyDown={onCommit && beginGesture}
+        onKeyUp={onCommit && endGesture}
+        onBlur={onCommit && endGesture}
+        onChange={(event) =>
+          onChange(Number(event.currentTarget.value), gesture.current)
+        }
       />
     </label>
   );

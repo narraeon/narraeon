@@ -44,7 +44,7 @@ export function useWorldBackgrounds(client: WorldPageClient, worldId: string) {
   const pendingBlend = useRef<{
     worldId: string;
     value: WorldBackgroundBlend;
-    timer: number;
+    timer: number | undefined;
   } | null>(null);
 
   const finishBlend = useCallback(() => {
@@ -119,7 +119,11 @@ export function useWorldBackgrounds(client: WorldPageClient, worldId: string) {
     setFailedImage(undefined);
   }
 
-  function adjustBlend(field: keyof WorldBackgroundBlend, opacity: number) {
+  function adjustBlend(
+    field: keyof WorldBackgroundBlend,
+    opacity: number,
+    duringGesture = false,
+  ) {
     if (!current || !Number.isInteger(opacity) || opacity < 0 || opacity > 100)
       return;
     const pending = pendingBlend.current;
@@ -128,8 +132,10 @@ export function useWorldBackgrounds(client: WorldPageClient, worldId: string) {
     if (previous[field] === opacity) return;
     const value = { ...previous, [field]: opacity };
     if (pending) window.clearTimeout(pending.timer);
-    // Also handles assistive controls that dispatch input without a pointer or key release.
-    const timer = window.setTimeout(finishBlend, 350);
+    // Assistive input can arrive without a pointer or key release.
+    const timer = duringGesture
+      ? undefined
+      : window.setTimeout(finishBlend, 350);
     pendingBlend.current = { worldId, value, timer };
     setList((state) =>
       state?.worldId === worldId ? { ...state, blend: value } : state,

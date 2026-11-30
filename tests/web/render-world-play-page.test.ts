@@ -182,8 +182,21 @@ describe("世界游玩页面", () => {
       "65",
       "40",
     ]);
-    fireEvent.input(image, { target: { value: "26" } });
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerDown(image);
+      fireEvent.input(image, { target: { value: "26" } });
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(window.localStorage.getItem(blendKey)).toBe("invalid,300");
+    } finally {
+      vi.useRealTimers();
+    }
     fireEvent.input(image, { target: { value: "0" } });
+    fireEvent.pointerUp(image);
+    expect(window.localStorage.getItem(blendKey)).toBe("0,40");
+    fireEvent.keyDown(text, { key: "End" });
     fireEvent.input(text, { target: { value: "100" } });
     const surface = page.container.querySelector<HTMLImageElement>(
       'img[aria-hidden="true"]',
@@ -192,8 +205,8 @@ describe("世界游玩页面", () => {
     expect(
       surface.style.getPropertyValue("--world-text-backdrop-opacity"),
     ).toBe("1");
-    expect(window.localStorage.getItem(blendKey)).toBe("invalid,300");
-    fireEvent.pointerUp(image);
+    expect(window.localStorage.getItem(blendKey)).toBe("0,40");
+    fireEvent.keyUp(text, { key: "End" });
     expect(window.localStorage.getItem(blendKey)).toBe("0,100");
     fireEvent.change(select, { target: { value: "" } });
     expect(screen.queryByRole("slider", { name: "背景图浓度" })).toBeNull();

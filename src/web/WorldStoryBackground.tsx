@@ -89,7 +89,9 @@ export function WorldBackgroundPicker({
             step={1}
             output={backgrounds.blend.imageOpacity + "%"}
             valueText={backgrounds.blend.imageOpacity + "%"}
-            onChange={(value) => backgrounds.adjustBlend("imageOpacity", value)}
+            onChange={(value, duringGesture) =>
+              backgrounds.adjustBlend("imageOpacity", value, duringGesture)
+            }
             onCommit={backgrounds.finishBlend}
           />
           <ReadingRange
@@ -100,8 +102,12 @@ export function WorldBackgroundPicker({
             step={1}
             output={backgrounds.blend.textBackdropOpacity + "%"}
             valueText={backgrounds.blend.textBackdropOpacity + "%"}
-            onChange={(value) =>
-              backgrounds.adjustBlend("textBackdropOpacity", value)
+            onChange={(value, duringGesture) =>
+              backgrounds.adjustBlend(
+                "textBackdropOpacity",
+                value,
+                duringGesture,
+              )
             }
             onCommit={backgrounds.finishBlend}
           />
