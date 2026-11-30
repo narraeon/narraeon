@@ -516,8 +516,8 @@ test("#496 player text stays close to its heading and clear of the menu hit targ
     hasTouch: true,
     viewport: { width: 390, height: 844 },
   });
+  const mobile = await phone.newPage();
   try {
-    const mobile = await phone.newPage();
     await mobile.goto(page.url());
     await mobile.getByRole("button", { name: "阅读设置", exact: true }).click();
     await mobile.getByRole("checkbox", { name: "显示技术信息" }).uncheck();
@@ -562,6 +562,7 @@ test("#496 player text stays close to its heading and clear of the menu hit targ
       legacy.getByRole("button", { name: "创建分叉" }),
     ).toBeVisible();
   } finally {
+    await mobile.unrouteAll({ behavior: "wait" });
     await phone.close();
   }
 });
