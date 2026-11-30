@@ -660,10 +660,11 @@
 
 .column :global(.call-chain-player) article,
 .column :global(.player-message) article {
+  position: relative;
   width: fit-content;
   max-width: 84%;
   margin-left: auto;
-  padding: 0.62em 0.82em;
+  padding: 0.4rem 0.75rem;
   border: 0;
   border-right: 2px solid var(--border);
   border-radius: 3px;
@@ -672,6 +673,43 @@
   font-family: system-ui, sans-serif;
   font-size: 0.82em;
   letter-spacing: normal;
+}
+
+.column .playerHeading {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 0 0.55rem;
+  margin-block-end: 0.15rem;
+  line-height: 1.35;
+}
+
+.column article:has(> .playerHeading > .messageActions) {
+  min-block-size: calc(var(--message-action-size) + 0.8rem);
+  padding-inline-end: calc(0.75rem + var(--message-action-size) + 0.4rem);
+}
+
+.playerHeading .messageActions {
+  position: absolute;
+  inset-block-start: 0.4rem;
+  inset-inline-end: 0.75rem;
+}
+
+.playerHeading .messageActionsTrigger {
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .column article:has(> .playerHeading) {
+    --message-action-size: 44px;
+  }
+}
+
+.column
+  :is(:global(.call-chain-player), :global(.player-message))
+  > article
+  > p {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .column :global(.call-chain-player) article header,
