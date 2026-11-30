@@ -7,6 +7,8 @@ permissions:
 
 jobs:
   baseline:
+    env:
+      EXPECT_RECOVERY: "true"
     name: Reproduce v1.0.0 and compare recovery
     runs-on: ubuntu-latest
     steps:
@@ -48,3 +50,25 @@ jobs:
             if (notice) { await target.recover(); assert.equal(last,'loaded'); assert.equal(notice,false); }
           } finally { server.closeAllConnections();server.close(); }
           JS
+
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [check, unit, browser]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci
+      - if: matrix.suite == 'check'
+        run: npm run check
+      - if: matrix.suite == 'unit'
+        run: npm run test:unit
+      - if: matrix.suite == 'browser'
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e -- tests/e2e/play-sync-recovery.spec.ts tests/e2e/sync-feedback.spec.ts
