@@ -1,0 +1,128 @@
+name: Measure release validation
+
+on:
+  push:
+    branches: [codex/486-timing]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-release-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate and pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      dist_tag: ${{ steps.release.outputs.dist_tag }}
+      package_name: ${{ steps.release.outputs.package_name }}
+      package_version: ${{ steps.release.outputs.package_version }}
+
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          ref: 43bacc2e3bb2740cc09b367ad9e6feff9cb5020f
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Verify the release source and metadata
+        id: release
+        env:
+          RELEASE_IS_PRERELEASE: "false"
+          RELEASE_TAG: v1.0.0
+        run: |
+          git merge-base --is-ancestor v1.0.0 HEAD && git merge-base --is-ancestor v1.0.0 refs/remotes/origin/main || {
+            echo "Release tag must point to a commit contained in origin/main." >&2
+            exit 1
+          }
+          node scripts/check-release.mjs \
+            --tag "$RELEASE_TAG" \
+            --prerelease "$RELEASE_IS_PRERELEASE"
+
+      - name: Install locked dependencies
+        run: npm ci --registry=https://registry.npmjs.org/
+
+      - name: Audit dependencies
+        run: npm run audit:release
+
+      - name: Run static checks
+        run: npm run check
+
+      - name: Run unit and release-gate tests
+        run: |
+          npm run test:unit
+          npm run test:release
+
+      - name: Test the packed package from outside the repository
+        run: npm run test:package
+
+      - name: Build and test the release container
+        run: npm run test:container
+
+      - name: Create the release tarball
+        run: |
+          mkdir release-artifact
+          npm pack \
+            --pack-destination release-artifact \
+            --registry=https://registry.npmjs.org/
+
+      - name: Dry-run the release tarball publication
+        run: |
+          shopt -s nullglob
+          packages=(./release-artifact/*.tgz)
+          [[ ${#packages[@]} -eq 1 ]] || {
+            echo "Expected exactly one release tarball." >&2
+            exit 1
+          }
+          npm publish "${packages[0]}" \
+            --dry-run \
+            --json \
+            --registry=https://registry.npmjs.org/ \
+            --tag "${{ steps.release.outputs.dist_tag }}"
+
+      - name: Upload the validated tarball
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-package
+          path: release-artifact/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  browser-tests:
+    name: Browser tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: 43bacc2e3bb2740cc09b367ad9e6feff9cb5020f
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install locked dependencies
+        run: npm ci --registry=https://registry.npmjs.org/
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser test shard
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
