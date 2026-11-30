@@ -8,6 +8,7 @@ import {
   WorldBackupImportButton,
 } from "./WorldArchiveControls.tsx";
 import { PackageScriptPermissionControl } from "./PackageScriptPermissionControl.tsx";
+import { PackageBackgrounds } from "./PackageBackgrounds.tsx";
 import {
   useCallback,
   useEffect,
@@ -1549,6 +1550,19 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         showWorkspaceBack={false}
         key={selected}
         packageName={selectedPackageName}
+        playBackgrounds={
+          <PackageBackgrounds
+            client={client}
+            packageId={selected}
+            modelConfigured={objectModelConfigured}
+            opening={
+              authoring.serverFiles.find(
+                (file) =>
+                  file.path === "opening.md" && file.encoding !== "base64",
+              )?.contents ?? ""
+            }
+          />
+        }
         titleRef={focusCreatedPageTitle}
         modelConfigured={objectModelConfigured}
         objectSettings={objectSettings}

@@ -20,6 +20,49 @@ const englishMessages: Record<string, string> = {
   保存生图连接: "Save image connection",
   "生图连接已保存。": "Image connection saved.",
   "保存生图设置失败。": "Could not update image settings.",
+  游玩背景: "Play backgrounds",
+  包里的背景: "Backgrounds in this package",
+  "这个内容包还没有背景图。": "This package has no backgrounds yet.",
+  本机图片: "Local image",
+  "无法预览这张本机图片。": "This image cannot be previewed on this device.",
+  从本机上传图片: "Upload an image from this device",
+  "无法读取这张图片，请重新选择。":
+    "Could not read this image. Choose the file again.",
+  "请选择 PNG、JPEG、WebP 或 GIF 图片。":
+    "Choose a PNG, JPEG, WebP, or GIF image.",
+  "图片超过 32 MiB 上限。": "The image exceeds the 32 MiB limit.",
+  生成背景图: "Generate a background",
+  "生图连接：{name}": "Image connection: {name}",
+  "请在模型设置中选择生图连接，或从本机上传图片。":
+    "Select an image connection in Model settings, or upload an image from this device.",
+  用文字模型拟写描述: "Draft a description with the text model",
+  "文字模型会使用已保存的开场白和设定。":
+    "The text model uses the saved opening and setting.",
+  "正在拟写图片描述…": "Drafting the image description…",
+  "拟写图片描述失败。": "Could not draft the image description.",
+  "可直接写图片描述，也可以先为内容包配置文字模型。":
+    "Write a description yourself, or configure a text model for this package.",
+  "还没读到上次的生图记录。": "The previous image request has no record yet.",
+  查询原任务: "Check the original request",
+  背景名称: "Background name",
+  "名称最多 96 个 UTF-8 字节，约 32 个汉字。":
+    "Use up to 96 UTF-8 bytes for the name (96 basic Latin letters or about 32 Chinese characters).",
+  加入内容包: "Add to package",
+  "背景已加入内容包。": "Background added to the package.",
+  "移除背景 {title}": "Remove background {title}",
+  "从内容包移除「{title}」？": "Remove “{title}” from this package?",
+  "背景已移除。": "Background removed.",
+  "更新内容包背景失败。": "Could not update the package backgrounds.",
+  "请填写单行背景名称，最多 96 个 UTF-8 字节。":
+    "Enter a one-line background name of up to 96 UTF-8 bytes.",
+  "请选择 32 MiB 以内的完整 PNG、JPEG、WebP 或 GIF 图片。":
+    "Choose a complete PNG, JPEG, WebP, or GIF image up to 32 MiB.",
+  "生成的图片尚不可用，请查询原任务。":
+    "The generated image is not ready. Check the original request.",
+  "加入这张图会超过内容包的大小或文件数量上限。请移除旧图或选择较小的图片。":
+    "This image would exceed the package size or file-count limit. Remove unused images or choose a smaller file.",
+  "找不到这张背景图，请重新打开背景列表。":
+    "Could not find this background. Reopen the list to refresh it.",
   试生成图片: "Try image generation",
   图片描述: "Image description",
   "例如，雾中的灯塔亮起了灯。": "For example, a lighthouse glows in the fog.",
