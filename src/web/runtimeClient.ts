@@ -8,7 +8,7 @@ import {
   RuntimeRequestError,
   httpResponseError,
   isResponseRecord,
-  unreadableResponse,
+  rpcResponseError,
 } from "./RuntimeResponse.ts";
 
 export { RuntimeRequestError } from "./RuntimeResponse.ts";
@@ -20,13 +20,7 @@ function requestFailure(
   if (!mayChangeUserState(request.type) || error.kind === "runtime")
     return error;
   // A lost response (including an intermediary's HTTP error) cannot establish a rejected write.
-  const status = error.status === undefined ? "" : ` (HTTP ${error.status})`;
-  const reason =
-    error.kind === "unreadable_response"
-      ? (getWebLocale() === "en"
-          ? "Unreadable service response"
-          : "服务响应无法读取") + status
-      : error.message;
+  const reason = error.message;
   const message =
     getWebLocale() === "en"
       ? `Could not confirm the outcome. Check the current record before submitting again. ${reason}`
@@ -34,6 +28,11 @@ function requestFailure(
   return new RuntimeRequestError(message, {
     kind: error.kind,
     ...(error.status === undefined ? {} : { status: error.status }),
+    ...(error.reason === undefined ? {} : { reason: error.reason }),
+    ...(error.requestType === undefined
+      ? {}
+      : { requestType: error.requestType }),
+    ...(error.requestId === undefined ? {} : { requestId: error.requestId }),
     cause: error,
   });
 }
@@ -63,14 +62,28 @@ async function exchange(request: V1Request): Promise<unknown> {
   } catch (cause) {
     throw new RuntimeRequestError(runtimeConnectionErrorText(), {
       kind: "connection",
+      requestType: request.type,
       cause,
     });
   }
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (cause) {
+    throw rpcResponseError(response, request.type, "body_interrupted", cause);
+  }
+  if (text.trim() === "")
+    throw rpcResponseError(response, request.type, "empty_body");
+  if (
+    /^\s*</.test(text) ||
+    response.headers.get("content-type")?.toLowerCase().includes("text/html")
+  )
+    throw rpcResponseError(response, request.type, "html_body");
   let payload: unknown;
   try {
-    payload = await response.json();
+    payload = JSON.parse(text);
   } catch (cause) {
-    throw unreadableResponse(response.status, cause);
+    throw rpcResponseError(response, request.type, "invalid_json", cause);
   }
   if (!response.ok)
     throw httpResponseError(response.status, payload, {
@@ -78,13 +91,13 @@ async function exchange(request: V1Request): Promise<unknown> {
         isResponseRecord(payload) && payload.protocol === v1Protocol,
     });
   if (!isResponseRecord(payload) || typeof payload.protocol !== "string")
-    throw unreadableResponse(response.status);
+    throw rpcResponseError(response, request.type, "invalid_envelope");
   if (payload.protocol !== v1Protocol)
     throw new RuntimeRequestError(
       uiText("Narraeon 服务版本与页面不匹配，请刷新页面。"),
       { kind: "protocol", status: response.status },
     );
   if (!Object.hasOwn(payload, "result") || "error" in payload)
-    throw unreadableResponse(response.status);
+    throw rpcResponseError(response, request.type, "invalid_envelope");
   return payload.result;
 }

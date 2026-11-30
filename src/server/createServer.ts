@@ -148,6 +148,8 @@ export async function createServer(input: {
     done();
   };
   server.addHook("onSend", (request, reply, payload, done) => {
+    if (request.url === "/api/runtime/v1")
+      reply.header("X-Narraeon-Request-Id", request.id);
     void reply
       .header(
         "Cache-Control",

@@ -78,7 +78,8 @@ test("反向代理返回 HTML 时说明服务暂时不可用", async () => {
     }),
   );
   expect(await requestFailure()).toMatchObject({
-    message: "Narraeon 服务暂时不可用（HTTP 502），可能正在重启，请稍后重试。",
+    message: expect.stringContaining("Narraeon 服务暂时不可用（HTTP 502）"),
+    reason: "html_body",
   });
 });
 
@@ -248,4 +249,68 @@ test("明确拒绝重命名时直接显示原因", async () => {
     protocolCode: "invalid_request",
     message: "世界名称须为 1–160 个字符，且不能换行。",
   });
+});
+
+for (const locale of ["zh-CN", "en"] as const)
+  test.each([
+    ["", "empty_body"],
+    ["<html>private-world-content</html>", "html_body"],
+    ['{"private-world-content":', "invalid_json"],
+    ['{"private-world-content":true}', "invalid_envelope"],
+  ])("safe RPC diagnostic in " + locale + " (%s)", async (body, reason) => {
+    setWebLocale(locale);
+    respondWith(
+      new Response(body, {
+        headers: { "x-narraeon-request-id": "req-487" },
+      }),
+    );
+    const error = await requestFailure();
+    expect(error).toMatchObject({
+      kind: "unreadable_response",
+      status: 200,
+      reason,
+      requestType: "workspace.read",
+      requestId: "req-487",
+    });
+    const message = (error as Error).message;
+    expect(message).toContain("requestId=req-487");
+    expect(message).not.toContain("private-world-content");
+    if (locale === "en") expect(message).not.toMatch(/\p{Script=Han}/u);
+    else expect(message).toMatch(/\p{Script=Han}/u);
+  });
+
+test.each(["zh-CN", "en"] as const)(
+  "a 200 response whose body stream fails is identified separately from malformed JSON (%s)",
+  async (locale) => {
+    setWebLocale(locale);
+    respondWith(
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"protocol":'));
+            controller.error(new Error("private transport detail"));
+          },
+        }),
+        { status: 200, headers: { "x-narraeon-request-id": "req-487" } },
+      ),
+    );
+    expect(await requestFailure()).toMatchObject({
+      kind: "unreadable_response",
+      status: 200,
+      reason: "body_interrupted",
+      requestType: "workspace.read",
+      requestId: "req-487",
+    });
+  },
+);
+
+test("an untrusted request identifier is excluded from the safe diagnostic", async () => {
+  respondWith(
+    new Response("", {
+      headers: { "x-narraeon-request-id": "private world text" },
+    }),
+  );
+  const error = await requestFailure();
+  expect(error).toMatchObject({ requestId: undefined });
+  expect((error as Error).message).not.toContain("private world text");
 });

@@ -642,6 +642,110 @@ test("a recovery read cancels a newer same-chain invocation while SSE remains un
   heldResponse = null;
 });
 
+for (const background of [false, true])
+  test(`HTTP 200 body interruption recovers once and manual reload clears persistent failures (${background ? "background" : "initial"})`, async ({
+    page,
+  }) => {
+    await prepareWorld(page, `Interrupted 200 ${background}`);
+    await page.addInitScript(() => {
+      const nativeFetch = window.fetch.bind(window);
+      const control = {
+        mode: "interrupted" as "interrupted" | "html" | "healthy",
+        reads: 0,
+        failures: 1,
+        writes: 0,
+      };
+      Object.assign(window, { rpcFault: control });
+      window.fetch = async (input, init) => {
+        const request =
+          typeof init?.body === "string"
+            ? (JSON.parse(init.body) as { request?: { type: string } }).request
+            : undefined;
+        if (
+          request?.type === "play.chain.start" ||
+          request?.type === "play.chain.append"
+        )
+          control.writes++;
+        if (request?.type !== "world.read") return nativeFetch(input, init);
+        control.reads++;
+        if (control.failures-- <= 0 || control.mode === "healthy")
+          return nativeFetch(input, init);
+        if (control.mode === "html")
+          return new Response("<html>unavailable</html>", { status: 200 });
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"protocol":'));
+              controller.error(
+                new TypeError("Controlled response body interruption"),
+              );
+            },
+          }),
+          {
+            status: 200,
+            headers: { "x-narraeon-request-id": "controlled-487" },
+          },
+        );
+      };
+    });
+    await page.reload();
+    const input = page.getByLabel("Your action", { exact: true });
+    await expect(input).toBeVisible();
+    const state = () =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              rpcFault: {
+                mode: string;
+                reads: number;
+                failures: number;
+                writes: number;
+              };
+            }
+          ).rpcFault,
+      );
+    await expect.poll(async () => (await state()).reads).toBe(2);
+    const notice = page.getByText("Temporarily unable to sync", {
+      exact: true,
+    });
+    await expect(notice).toHaveCount(0);
+    await input.fill("Keep the action draft.");
+    if (background) {
+      await page.evaluate(() => {
+        const fault = (window as unknown as { rpcFault: { failures: number } })
+          .rpcFault;
+        fault.failures = 100;
+      });
+      await interruptObservation(page, false);
+      await expect(notice).toBeVisible();
+      await expect.poll(async () => (await state()).reads).toBe(4);
+      await expect(
+        page.getByText("Alex waits beside the closed door.", { exact: true }),
+      ).toBeVisible();
+      await expect(input).toHaveValue("Keep the action draft.");
+    } else {
+      await page.evaluate(() => {
+        const fault = (
+          window as unknown as { rpcFault: { failures: number; mode: string } }
+        ).rpcFault;
+        fault.failures = 100;
+        fault.mode = "html";
+      });
+      await interruptObservation(page, false);
+      await expect(notice).toBeVisible();
+      await expect.poll(async () => (await state()).reads).toBe(3);
+    }
+    await page.evaluate(() => {
+      (window as unknown as { rpcFault: { mode: string } }).rpcFault.mode =
+        "healthy";
+    });
+    await page.getByRole("button", { name: "Reload", exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(input).toHaveValue("Keep the action draft.");
+    expect((await state()).writes).toBe(0);
+  });
+
 function runtimeInput(route: Route): V1Request | undefined {
   return (route.request().postDataJSON() as { request?: V1Request } | null)
     ?.request;

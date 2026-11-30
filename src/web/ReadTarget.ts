@@ -163,6 +163,8 @@ function isTransientReadFailure(reason: unknown): boolean {
   return (
     reason instanceof RuntimeRequestError &&
     (reason.kind === "connection" ||
+      (reason.kind === "unreadable_response" &&
+        reason.reason === "body_interrupted") ||
       ((reason.kind === "http" || reason.kind === "unreadable_response") &&
         (reason.status === 502 ||
           reason.status === 503 ||

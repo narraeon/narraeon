@@ -425,6 +425,12 @@ test("进度轮询不写访问日志，调用链中断写出原始 Provider 原�
   expect(entries.filter(({ msg }) => msg === "request completed")).toHaveLength(
     4,
   );
+  const requestId = interrupted.headers["x-narraeon-request-id"];
+  expect(requestId).toMatch(/^[a-zA-Z0-9_-]{1,80}$/);
+  expect(entries).toContainEqual(
+    expect.objectContaining({ reqId: requestId, msg: "incoming request" }),
+  );
+  expect(cancelled.headers["x-narraeon-request-id"]).not.toBe(requestId);
   const interruptions = entries.filter(
     ({ msg }) => msg === "play call interrupted",
   );
