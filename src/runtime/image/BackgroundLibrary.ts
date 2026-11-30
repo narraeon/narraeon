@@ -41,7 +41,7 @@ function views(
   owner: string,
 ): BackgroundImageView[] {
   return files
-    .sort((a, b) => a.id.localeCompare(b.id))
+    .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id))
     .map(({ id, title }) => ({
       id,
       title,
