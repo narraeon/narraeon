@@ -8,6 +8,7 @@ import {
   useAndroidBack,
 } from "./androidBridge.ts";
 import { uiText } from "./i18n.ts";
+import { useReadingNavigation } from "./useReadingNavigation.ts";
 
 export type WorkspaceScreen =
   | "home"
@@ -27,6 +28,7 @@ const creationDestinations = [
 
 export function WorkspaceHeader({
   screen,
+  playReader = null,
   locale,
   localeSaving,
   navigationLocked,
@@ -37,6 +39,7 @@ export function WorkspaceHeader({
   onLocaleChange,
 }: {
   screen: WorkspaceScreen;
+  playReader?: HTMLElement | null;
   locale: AppLocale;
   localeSaving: boolean;
   navigationLocked: boolean;
@@ -71,6 +74,8 @@ export function WorkspaceHeader({
   const creationMenu = useRef<HTMLDivElement>(null);
   const creationToggle = useRef<HTMLButtonElement>(null);
   const creativePage = screen === "plays" || screen === "preview";
+  const headerRef = useRef<HTMLElement>(null);
+  const { collapsed, reveal } = useReadingNavigation(playReader, headerRef);
 
   function closeNavigation(restoreFocus = false): void {
     setCreationOpen(false);
@@ -110,8 +115,16 @@ export function WorkspaceHeader({
     else closeCreation(creationOpen);
     onNavigate(next);
   }
-  return (
-    <header className="workspace-header">
+  const mainHeader = (
+    <header
+      className="workspace-header"
+      id="workspace-main-header"
+      ref={headerRef}
+      data-reading-navigation={
+        playReader ? (collapsed ? "collapsed" : "shown") : undefined
+      }
+      inert={collapsed}
+    >
       <button
         type="button"
         className="workspace-brand"
@@ -302,5 +315,26 @@ export function WorkspaceHeader({
         </div>
       </nav>
     </header>
+  );
+  return (
+    <>
+      {collapsed && (
+        <button
+          className="workspace-navigation-reveal"
+          type="button"
+          aria-label={uiText("展开工作区导航")}
+          title={uiText("展开工作区导航")}
+          aria-expanded={false}
+          aria-controls="workspace-main-header"
+          onFocus={(event) => {
+            if (event.currentTarget.matches(":focus-visible")) reveal(true);
+          }}
+          onClick={(event) => reveal(event.detail === 0)}
+        >
+          <span aria-hidden="true" />
+        </button>
+      )}
+      {mainHeader}
+    </>
   );
 }

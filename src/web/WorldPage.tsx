@@ -200,6 +200,7 @@ export function WorldPage({
   onOpenWorld,
   onRecoverWorkspace,
   onNavigationProtectionChange,
+  onPlayReaderChange,
   onReadingPreferencesChange,
   initialReadingPreferences = defaultAppReadingPreferences,
   initialProtagonistCustomization,
@@ -216,6 +217,7 @@ export function WorldPage({
   usingChatGptPlan?: boolean;
   onBack: () => void;
   showWorkspaceBack?: boolean;
+  onPlayReaderChange?: (reader: HTMLElement | null) => void;
   onConfigureModel: () => void;
   onViewPromptOrder?:
     | ((surface: OrchestrationSurface, target?: PromptRoleOrderTarget) => void)
@@ -438,6 +440,13 @@ export function WorldPage({
     {},
   );
   const readerRef = useRef<HTMLElement>(null);
+  const attachPlayReader = useCallback(
+    (reader: HTMLElement | null) => {
+      readerRef.current = reader;
+      onPlayReaderChange?.(reader);
+    },
+    [onPlayReaderChange],
+  );
   const historyEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLElement>(null);
   const { ref: composerTextareaAttach, textareaRef: composerTextareaRef } =
@@ -2162,7 +2171,7 @@ export function WorldPage({
           />
 
           <section
-            ref={readerRef}
+            ref={attachPlayReader}
             className="world-reader-scroll"
             aria-label={uiText("世界游玩")}
           >
