@@ -399,7 +399,7 @@ test("Stability reports HTTP 403 as its documented moderation outcome", async ()
   const { call } = fixture("stability", [new Response(null, { status: 403 })]);
   await expect(generateDirectImage(call)).rejects.toMatchObject({
     status: 403,
-    message: expect.stringContaining("过滤"),
+    message: "Stability AI 因内容过滤拒绝了请求（HTTP 403）。",
   });
 });
 
