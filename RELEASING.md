@@ -6,6 +6,11 @@ runs the complete release gate, publishes the package version from
 `package.json` to npm, and then publishes the matching multi-platform image to
 GitHub Container Registry.
 
+The complete browser suite runs as four Playwright shards on separate
+GitHub-hosted runners, alongside `Validate and pack`. Each shard keeps its
+own test server and filesystem. npm publication waits for all four shards and
+`Validate and pack` to succeed; container publication then waits for npm.
+
 ## Release contract
 
 - Stable versions use a `v<version>` GitHub tag and publish to npm `latest`.

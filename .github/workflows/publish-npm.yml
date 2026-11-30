@@ -62,12 +62,6 @@ jobs:
           npm run test:unit
           npm run test:release
 
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Run browser tests
-        run: npm run test:e2e
-
       - name: Test the packed package from outside the repository
         run: npm run test:package
 
@@ -103,9 +97,39 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  browser-tests:
+    name: Browser tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install locked dependencies
+        run: npm ci --registry=https://registry.npmjs.org/
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser test shard
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
+
   publish:
     name: Publish npm package
-    needs: validate
+    needs: [validate, browser-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
