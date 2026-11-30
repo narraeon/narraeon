@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
-          ref: 43bacc2e3bb2740cc09b367ad9e6feff9cb5020f
+          ref: 4ea864429c53c9ccc9aee0b74c6cf69b492aeafd
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -110,7 +110,7 @@ jobs:
       - name: Check out the release tag
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: 43bacc2e3bb2740cc09b367ad9e6feff9cb5020f
+          ref: 4ea864429c53c9ccc9aee0b74c6cf69b492aeafd
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
