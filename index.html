@@ -5,6 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light" />
     <title>Narraeon</title>
+    <script>
+      // Capture failures before the deferred application module starts.
+      document.addEventListener(
+        "error",
+        (event) => {
+          const link = event.target;
+          if (link instanceof HTMLLinkElement && link.rel === "stylesheet")
+            link.dataset.loadFailed = "true";
+        },
+        true,
+      );
+    </script>
   </head>
   <body>
     <div id="root"></div>
