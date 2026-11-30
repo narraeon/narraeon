@@ -452,6 +452,7 @@ const englishMessages: Record<string, string> = {
   "从当前草稿删除 {path}？": "Delete {path} from the current draft?",
   当前文件: "Current file",
   工作区导航: "Workspace navigation",
+  展开工作区导航: "Show workspace navigation",
   "此页有未保存的修改。要放弃修改并离开吗？":
     "This page has unsaved changes. Discard them and leave?",
   放弃并离开: "Discard and leave",

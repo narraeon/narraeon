@@ -2,7 +2,7 @@
 
 .backdrop {
   position: absolute;
-  grid-area: 2 / 1 / -1 / -1;
+  grid-area: 1 / 1 / -1 / -1;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -10,6 +10,27 @@
   opacity: var(--world-image-opacity);
   pointer-events: none;
   user-select: none;
+}
+
+.surface:has(> .backdrop) :global(.world-reader-header) {
+  position: relative;
+  background: transparent;
+}
+.surface:has(> .backdrop) :global(.world-floating-title),
+.surface:has(> .backdrop) :global(.world-floating-chrome) {
+  max-width: 100%;
+  border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--surface) 89%, transparent);
+}
+.surface:has(> .backdrop) :global(.world-floating-title) {
+  justify-self: center;
+  padding: 0.12rem 0.55rem;
+}
+.surface:has(> .backdrop) :global(.world-floating-chrome-left) {
+  justify-self: start;
+}
+.surface:has(> .backdrop) :global(.world-floating-chrome-right) {
+  justify-self: end;
 }
 
 .surface:has(> .backdrop) :global(.world-composer-dock) {
