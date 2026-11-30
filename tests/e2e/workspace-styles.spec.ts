@@ -31,6 +31,11 @@ test.beforeAll(async () => {
   providerUrl = `http://127.0.0.1:${address.port}/v1`;
 });
 
+test.afterEach(async ({ page }) => {
+  // The workspace may refresh after a successful save has already been shown.
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test.afterAll(async () => {
   provider.closeAllConnections();
   await new Promise<void>((resolve, reject) =>

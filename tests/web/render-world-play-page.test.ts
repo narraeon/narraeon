@@ -173,7 +173,7 @@ describe("世界游玩页面", () => {
       });
     }
     const range = (name: string) =>
-      screen.getByRole<HTMLInputElement>("slider", { name, exact: true });
+      screen.getByRole<HTMLInputElement>("slider", { name });
     let select = await open();
     let image = range("背景图浓度"),
       text = range("正文底色浓度");
