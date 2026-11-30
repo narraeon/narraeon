@@ -1,3 +1,4 @@
+import { playTimelineLayoutFile } from "../world/WorldStorageFormat.ts";
 import {
   supersededPlayEvents,
   publicAttempt,
@@ -533,13 +534,16 @@ export class FileNativePlayTimelineStore {
       continuationDigest,
       lastRequestDigest,
     });
-    // Every write path upgrades the world first (ensureCurrentStorage), so a
-    // context written here is already in the current layout.
+    // v1.0.0 identifies the per-context layout by this marker.
     if (
-      (await readOptionalJson<unknown>(join(runtimeRoot, LAYOUT_MARKER))) ===
-      null
+      (await readOptionalJson<unknown>(
+        join(runtimeRoot, playTimelineLayoutFile),
+      )) === null
     )
-      await publishJson(join(runtimeRoot, LAYOUT_MARKER), layoutMarker());
+      await publishJson(
+        join(runtimeRoot, playTimelineLayoutFile),
+        layoutMarker(),
+      );
     if (publishHead)
       await publishJson(join(runtimeRoot, "play-timeline-head.json"), {
         schemaVersion: 3,
@@ -1504,53 +1508,6 @@ export class FileNativePlayTimelineStore {
 
   newGeneration(): string {
     return `timeline:${randomUUID()}`;
-  }
-
-  /**
-   * Whether the world's play timeline is in the current layout (ADR-0034). A world
-   * with no play timeline has nothing to upgrade, so reads never write its marker.
-   */
-  async layoutCurrent(worldId: string): Promise<boolean> {
-    assertIdentity(worldId, "World ID");
-    const runtimeRoot = this.#worldRuntimeRoot(worldId);
-    if (
-      (await readOptionalJson<unknown>(this.#layoutMarkerPath(worldId))) !==
-      null
-    )
-      return true;
-    return (
-      (await pathExists(join(runtimeRoot, "play-contexts"))) === false &&
-      (await pathExists(join(runtimeRoot, "play-requests"))) === false
-    );
-  }
-
-  /**
-   * Upgrade a released play timeline in place: each context takes its own copy
-   * of its frozen request, snapshots that repeat their basis become references,
-   * and superseded encodings and records go. The released request directory is
-   * removed only after every context is complete, and the marker is written
-   * last, so an interrupted run starts again from the released files.
-   */
-  async migrateLayout(worldId: string): Promise<void> {
-    assertIdentity(worldId, "World ID");
-    if (await this.layoutCurrent(worldId)) return;
-    const runtimeRoot = this.#worldRuntimeRoot(worldId);
-    const contextsRoot = join(runtimeRoot, "play-contexts");
-    for (const entry of await readDirectoryNames(contextsRoot)) {
-      const root = join(contextsRoot, entry);
-      if ((await readOptionalJson<unknown>(join(root, "state.json"))) === null)
-        continue;
-      await migrateContextLayout(runtimeRoot, root);
-    }
-    await rm(join(runtimeRoot, "play-requests"), {
-      recursive: true,
-      force: true,
-    });
-    await publishJson(this.#layoutMarkerPath(worldId), layoutMarker());
-  }
-
-  #layoutMarkerPath(worldId: string): string {
-    return join(this.#worldRuntimeRoot(worldId), LAYOUT_MARKER);
   }
 
   #worldRuntimeRoot(worldId: string): string {
@@ -2531,8 +2488,6 @@ function promptRunBasisAt(
   return { index, compiled: promptRunCompiled(runs[index - 1]!) };
 }
 
-const LAYOUT_MARKER = "play-timeline-layout.json";
-
 function layoutMarker(): { schemaVersion: 1; kind: "play_timeline_layout" } {
   return { schemaVersion: 1, kind: "play_timeline_layout" };
 }
@@ -2628,71 +2583,6 @@ async function pruneEncodings(contextRoot: string): Promise<void> {
   }
   for (const exchange of exchanges.slice(2))
     await rm(join(contextRoot, encodingFileName(exchange)), { force: true });
-}
-
-/**
- * Bring one released context to the current layout. Every step is idempotent:
- * an existing request copy is kept, and a record already in its current form is
- * left alone, so a rerun after an interruption converges on the same files.
- */
-async function migrateContextLayout(
-  runtimeRoot: string,
-  root: string,
-): Promise<void> {
-  const indexValue = await readJson<unknown>(join(root, "index.json"));
-  const stateValue = await readJson<unknown>(join(root, "state.json"));
-  assertContextIndex(indexValue);
-  assertContextState(stateValue);
-  const baseValue = await readJson<unknown>(join(root, "base.json"));
-  assertContextBase(baseValue);
-  const continuationValue = await readJson<unknown>(
-    join(root, "continuations", `${stateValue.continuationDigest}.json`),
-  );
-  assertContextContinuation(continuationValue);
-
-  const digest = continuationValue.lastRequestDigest;
-  if (digest !== null) {
-    const target = join(root, "requests", `${digest}.json`);
-    if ((await readOptionalJson<unknown>(target)) === null) {
-      const request = await readJson<ModelHostExchange>(
-        join(runtimeRoot, "play-requests", `${digest}.json`),
-      );
-      if (
-        !isRecord(request) ||
-        createHash("sha256").update(JSON.stringify(request)).digest("hex") !==
-          digest
-      )
-        throw new Error(
-          "Frozen play request does not match its durable identity",
-        );
-      await publishImmutableJson(target, request);
-    }
-  }
-
-  const basis = contextPromptBasis({
-    ...baseValue,
-    playPreset: indexValue.playPreset,
-  });
-  const promptRuns = await readPromptRuns(
-    join(root, "prompt-runs"),
-    stateValue.promptRunCount ?? 0,
-    basis,
-  );
-  for (let index = 0; index < promptRuns.length; index += 1) {
-    const path = join(root, "prompt-runs", numbered(index + 1));
-    const record = encodePlayPromptRunRecord(
-      promptRuns[index]!,
-      promptRunBasisAt(promptRuns, index, basis),
-    );
-    if (!isDeepStrictEqual(await readJson<unknown>(path), record))
-      await publishJson(path, record);
-  }
-
-  await pruneEncodings(root);
-  await pruneSupersededContextFiles(root, {
-    continuationDigest: stateValue.continuationDigest,
-    lastRequestDigest: digest,
-  });
 }
 
 /** Remove continuations and requests that the current state no longer names. */

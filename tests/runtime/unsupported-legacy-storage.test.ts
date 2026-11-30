@@ -1,86 +1,86 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-
 import { afterEach, expect, test } from "vitest";
 
-import {
-  FileNativeWorldCreationError,
-  FileNativeWorldStore,
-} from "../../src/runtime/world/FileNativeWorldStore.ts";
-import {
-  FileNativeWorldStorageMigrator,
-  UnsupportedLegacyStorageError,
-} from "../../src/runtime/world/FileNativeWorldStorageMigrator.ts";
+import { FileNativeWorldStore } from "../../src/runtime/world/FileNativeWorldStore.ts";
+import { FileNativeArtifactStore } from "../../src/runtime/artifact/FileNativeArtifactStore.ts";
 
 const roots: string[] = [];
-
 afterEach(async () => {
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   );
 });
 
-/** Writes a world directory holding only the files of a pre-V3 layout. */
-async function legacyWorld(
-  worldId: string,
-  files: Record<string, unknown>,
-): Promise<string> {
-  const dataRoot = await mkdtemp(join(tmpdir(), "unsupported-legacy-"));
-  roots.push(dataRoot);
-  const worldRoot = join(dataRoot, "worlds-file-native", worldId);
-  for (const [path, value] of Object.entries(files)) {
-    await mkdir(dirname(join(worldRoot, path)), { recursive: true });
-    await writeFile(join(worldRoot, path), `${JSON.stringify(value)}\n`);
-  }
-  return dataRoot;
-}
-
-const v1Files = {
-  "publication.json": { schemaVersion: 1, worldId: "world-v1" },
-  "runtime/genesis.json": {},
-  "runtime/play-authority.json": {
-    schemaVersion: 1,
-    head: "genesis",
-    commits: [],
+const worldId = "world-released";
+const worldPath = "worlds-file-native/" + worldId;
+const runtime = worldPath + "/runtime/";
+const externalArtifacts =
+  "artifact-store/worlds/" +
+  createHash("sha256").update(worldId).digest("hex") +
+  "/events/00000002.json";
+const guidance = /v1\.0\.0.*便携备份/u;
+test.each([
+  ["Authority V1", "play-authority.json", false],
+  ["Authority V2", "play-authority-head.json", false],
+  ["Authority V3", "authority-v3/continuity-head.json", false],
+  ["shared play requests", "play-requests/old.json", true],
+  ["unmarked play contexts", "play-contexts/old/state.json", true],
+  ["released advance records", "play-advances/old/current.json", true],
+  ["pending artifact fork", "artifact-fork.json", true],
+  ["external artifact records", externalArtifacts, true],
+] as const)(
+  "%s rejects access and leaves all bytes intact",
+  async (_name, oldFile, ledger) => {
+    const root = await mkdtemp(join(tmpdir(), "pre-one-world-"));
+    roots.push(root);
+    const oldPath = oldFile === externalArtifacts ? oldFile : runtime + oldFile;
+    const files: Record<string, string> = {
+      [worldPath + "/publication.json"]: JSON.stringify({
+        worldId,
+        title: "旧世界",
+        parentEndpoint: "genesis",
+      }),
+      [oldPath]: '{"old":true}\n',
+    };
+    if (ledger) files[runtime + "head.json"] = '{"sequence":0}\n';
+    for (const [relative, bytes] of Object.entries(files)) {
+      const path = join(root, relative);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, bytes);
+    }
+    const worlds = new FileNativeWorldStore(root);
+    expect(await worlds.listWorlds()).toMatchObject([
+      { worldId, pendingUpgrade: true },
+    ]);
+    await expect(worlds.currentHead(worldId)).rejects.toThrow(guidance);
+    await expect(worlds.openHistoryQuery(worldId)).rejects.toThrow(guidance);
+    await expect(worlds.renameWorld(worldId, "Changed")).rejects.toThrow(
+      guidance,
+    );
+    if (oldFile === "artifact-fork.json" || oldFile === externalArtifacts)
+      await expect(
+        new FileNativeArtifactStore(root).readDebug(worldId),
+      ).rejects.toThrow(guidance);
+    const actual: Record<string, string> = {};
+    for (const entry of await readdir(root, {
+      recursive: true,
+      withFileTypes: true,
+    })) {
+      if (entry.isFile()) {
+        const path = join(entry.parentPath, entry.name);
+        actual[path.slice(root.length + 1)] = await readFile(path, "utf8");
+      }
+    }
+    expect(actual).toEqual(files);
   },
-};
-
-const v2Files = {
-  "runtime/play-authority-head.json": {
-    schemaVersion: 2,
-    head: "genesis",
-    sequence: 0,
-    commitDigest: null,
-    operationId: null,
-  },
-  "runtime/materialized-head.json": {
-    schemaVersion: 2,
-    head: "genesis",
-    sequence: 0,
-    commitDigest: null,
-  },
-};
-
-test("the migrator rejects a V1 layout as unsupported", async () => {
-  const dataRoot = await legacyWorld("world-v1", v1Files);
-  const migrator = new FileNativeWorldStorageMigrator(dataRoot);
-
-  const error = await migrator
-    .migrate("world-v1")
-    .catch((value: unknown) => value);
-  expect(error).toBeInstanceOf(UnsupportedLegacyStorageError);
-  expect(error).toMatchObject({ code: "unsupported_legacy_storage" });
-});
-
-test("a V2 layout is reported as a non-openable world, not a crash", async () => {
-  const dataRoot = await legacyWorld("world-v2", v2Files);
-  const store = new FileNativeWorldStore(dataRoot);
-
-  const error = await store
-    .ensureCurrentStorage("world-v2")
-    .catch((value: unknown) => value);
-  expect(error).toBeInstanceOf(FileNativeWorldCreationError);
-  expect(error).toMatchObject({ code: "world_corrupt" });
-  expect((error as Error).message).toContain("v0.3.0–v0.6.0");
-});
+);

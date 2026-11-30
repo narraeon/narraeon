@@ -1,3 +1,4 @@
+import { archiveStores } from "../support/worldArchiveFixture.ts";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,19 +9,22 @@ import { afterEach, expect, test } from "vitest";
 
 import { FileNativeWorldStore } from "../../src/runtime/world/FileNativeWorldStore.ts";
 
-interface V3Fixture {
+interface ReleasedWorld {
   worldId: string;
-  files: { path: string; base64: string }[];
+  files: { path: string; text: string }[];
   endpoints: Record<string, unknown>;
 }
 
 const fixtures = JSON.parse(
   gunzipSync(
     readFileSync(
-      new URL("./fixtures/authority-v3/storage.json.gz", import.meta.url),
+      new URL(
+        "./fixtures/storage-v100/upgraded-authority.json.gz",
+        import.meta.url,
+      ),
     ),
   ).toString("utf8"),
-) as { plain: V3Fixture; revised: V3Fixture };
+) as { plain: ReleasedWorld; revised: ReleasedWorld };
 
 const roots: string[] = [];
 
@@ -32,15 +36,12 @@ afterEach(async () => {
 
 async function restore(label: keyof typeof fixtures) {
   const fixture = fixtures[label];
-  const root = await mkdtemp(join(tmpdir(), `narraeon-v3-${label}-`));
+  const root = await mkdtemp(join(tmpdir(), `narraeon-v100-${label}-`));
   roots.push(root);
   const worldRoot = join(root, "worlds-file-native", fixture.worldId);
   for (const file of fixture.files) {
     await mkdir(dirname(join(worldRoot, file.path)), { recursive: true });
-    await writeFile(
-      join(worldRoot, file.path),
-      Buffer.from(file.base64, "base64"),
-    );
+    await writeFile(join(worldRoot, file.path), file.text);
   }
   return { root, worldRoot, fixture };
 }
@@ -75,7 +76,7 @@ async function listRelative(root: string, prefix = ""): Promise<string[]> {
   return out;
 }
 
-function fixtureSurface(fixture: V3Fixture): Record<string, string> {
+function fixtureSurface(fixture: ReleasedWorld): Record<string, string> {
   const files: Record<string, string> = {};
   for (const file of fixture.files) {
     const path = file.path;
@@ -85,12 +86,12 @@ function fixtureSurface(fixture: V3Fixture): Record<string, string> {
       path.startsWith("runtime/history-backgrounds/") ||
       path === "runtime/additional-materials.json"
     )
-      files[path] = Buffer.from(file.base64, "base64").toString("utf8");
+      files[path] = file.text;
   }
   return files;
 }
 
-test("V3 世界迁移后当前文件逐字节一致，commit 编号与各端点保持不变", async () => {
+test("v1.0.0 已升级的世界重开后当前文件逐字节一致，commit 编号与各端点保持不变", async () => {
   const { root, worldRoot, fixture } = await restore("plain");
   const before = fixtureSurface(fixture);
   const store = new FileNativeWorldStore(root);
@@ -121,7 +122,7 @@ test("V3 世界迁移后当前文件逐字节一致，commit 编号与各端点�
   ).resolves.toContain('"sequence": 4');
 });
 
-test("含时间线修订的 V3 世界迁移为单个修订轮，修订后的端点与当前文件一致", async () => {
+test("v1.0.0 已升级世界的修订轮、维护统计和端点仍然一致", async () => {
   const { root, worldRoot, fixture } = await restore("revised");
   const before = fixtureSurface(fixture);
   const store = new FileNativeWorldStore(root);
@@ -154,43 +155,7 @@ test("含时间线修订的 V3 世界迁移为单个修订轮，修订后的端�
   ).rejects.toThrow();
 });
 
-test("只读历史可搜索尚未迁移的 V3 世界，修订后的历史与迁移后相同", async () => {
-  const { root, worldRoot, fixture } = await restore("revised");
-  const store = new FileNativeWorldStore(root);
-  const legacy = await store.openHistoryQuery(fixture.worldId);
-
-  expect(legacy.messages.length).toBeGreaterThan(0);
-  expect((await listRelative(worldRoot)).sort()).toEqual(
-    fixture.files.map(({ path }) => path).sort(),
-  );
-  for (const { path, base64 } of fixture.files)
-    expect((await readFile(join(worldRoot, path))).toString("base64")).toBe(
-      base64,
-    );
-
-  await expect(store.currentHead(fixture.worldId)).resolves.toBe("commit:5");
-  const migrated = await store.openHistoryQuery(fixture.worldId);
-  expect(migrated.messages).toEqual(legacy.messages);
-});
-
-test("迁移中途留下的未发布账本会被丢弃并重做", async () => {
-  const { root, worldRoot, fixture } = await restore("plain");
-  // 构造一个未发布的中间状态：有半写的轮记录目录，但没有 head.json。
-  await mkdir(join(worldRoot, "runtime", "turns"), { recursive: true });
-  await writeFile(
-    join(worldRoot, "runtime", "turns", "00000002.json"),
-    "{ half",
-  );
-  const store = new FileNativeWorldStore(root);
-
-  await expect(store.currentHead(fixture.worldId)).resolves.toBe("commit:4");
-  expect(await endpointSurface(worldRoot)).toEqual(fixtureSurface(fixture));
-  await expect(
-    store.recoverEndpoint(fixture.worldId, "commit:2"),
-  ).resolves.toEqual(fixture.endpoints["commit:2"]);
-});
-
-test("迁移后的世界可以继续提交，并可从较早端点分叉", async () => {
+test("v1.0.0 已升级的世界可以继续提交、从较早端点分叉并导出归档", async () => {
   const { root, fixture } = await restore("plain");
   const store = new FileNativeWorldStore(root);
 
@@ -212,6 +177,14 @@ test("迁移后的世界可以继续提交，并可从较早端点分叉", async
     sourceHead: "commit:2",
     hostPresetId: "host-after-migration",
   });
+  const { archives } = archiveStores(root);
+  await archives.initialize();
+  const archive = await archives.exportWorld({
+    worldId: fixture.worldId,
+    operationId: "export-upgraded-world",
+  });
+  expect(archive.fileName).toMatch(/\.narraeon-world\.zip$/u);
+  expect(archive.bytes).toBeGreaterThan(0);
   await expect(store.recoverEndpoint(fork.world.worldId)).resolves.toEqual({
     ...(fixture.endpoints["commit:2"] as object),
     worldId: fork.world.worldId,

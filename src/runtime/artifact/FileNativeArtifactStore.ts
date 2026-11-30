@@ -38,10 +38,8 @@ import {
   type ArtifactOperationFile,
   type ArtifactRawRecord,
 } from "./ArtifactStoreFiles.ts";
-import {
-  hasLegacyArtifactState,
-  migrateLegacyArtifactStore,
-} from "./LegacyArtifactStoreMigration.ts";
+import { hasUnconvertedArtifacts } from "../world/WorldStorageFormat.ts";
+import { preOneUpgradeRequired } from "../shared/preOneUpgradeRequired.ts";
 
 export { ArtifactStoreCorruptionError, ArtifactStoreInvariantError };
 
@@ -1433,10 +1431,10 @@ export class FileNativeArtifactStore implements ArtifactStore {
     );
   }
 
-  /** Reads of a world whose artifacts are still in the legacy layout migrate it first. */
   async #ensureReadable(worldId: string): Promise<void> {
-    if (await hasLegacyArtifactState(this.#dataRoot, worldId))
-      await this.#withWorldMutation(worldId, () => Promise.resolve());
+    assertWorldDirectoryId(worldId);
+    if (await hasUnconvertedArtifacts(join(this.#worldsRoot, worldId)))
+      throw preOneUpgradeRequired();
   }
 
   async #withWorldMutation<T>(
@@ -1449,7 +1447,7 @@ export class FileNativeArtifactStore implements ArtifactStore {
       this.#mutationContext.run(
         new Set([...(active ?? []), worldId]),
         async () => {
-          await migrateLegacyArtifactStore(this.#dataRoot, worldId);
+          await this.#ensureReadable(worldId);
           const result = await action();
           await this.#releaseClosedClears(worldId);
           return result;

@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { WorldLedgerAuthority } from "./WorldLedgerAuthority.ts";
+import { hasCurrentWorldStorage } from "./WorldStorageFormat.ts";
+import { headName } from "./WorldLedgerAuthority.ts";
+import { readHead, WorldTurnLedgerError } from "./WorldTurnLedger.ts";
 import { fileNativeHistoryMessageIdFromProjectionPath } from "./FileNativeHistoryProjection.ts";
 
 export interface WorldActivity {
@@ -17,11 +19,11 @@ export interface WorldActivitySummary extends Pick<
   WorldActivity,
   "lastActivityAt" | "excerpt" | "playerTurns"
 > {
-  /** The world has no turn ledger yet; opening it runs the storage upgrade. */
+  /** Opening the world requires an upgrade with v1.0.0. */
   pendingUpgrade?: true;
 }
 
-/** Listing never upgrades storage: a world without a ledger shows as pending. */
+/** List an older world without writing activity or reading its records. */
 export const pendingUpgradeActivity: WorldActivitySummary = {
   lastActivityAt: null,
   excerpt: null,
@@ -36,13 +38,20 @@ export async function readWorldActivity(
     rebuild: () => Promise<WorldActivity>,
   ) => Promise<WorldActivity> = (rebuild) => rebuild(),
 ): Promise<WorldActivitySummary> {
-  const ledger = new WorldLedgerAuthority(root);
-  if (!(await ledger.exists())) return pendingUpgradeActivity;
-  const head = (await ledger.readHead()).head;
+  let head: string;
+  try {
+    head = headName(await readHead(root));
+  } catch (error) {
+    if (error instanceof WorldTurnLedgerError && error.code === "no_head")
+      return pendingUpgradeActivity;
+    throw error;
+  }
   const cached = await readCache(root);
   if (cached?.head === head) return cached;
+  // Only a cache miss may write. Check the storage boundary before rebuilding.
+  if (!(await hasCurrentWorldStorage(root))) return pendingUpgradeActivity;
   return serializeRebuild(async () => {
-    const latestHead = (await ledger.readHead()).head;
+    const latestHead = headName(await readHead(root));
     const latestCache = await readCache(root);
     if (latestCache?.head === latestHead) return latestCache;
     const empty: WorldActivity = {
