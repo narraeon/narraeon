@@ -1,6 +1,10 @@
-import { readdir, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { identityHash, isMissing } from "../artifact/ArtifactStoreFiles.ts";
+import {
+  identityHash,
+  isMissing,
+  isRecord,
+} from "../artifact/ArtifactStoreFiles.ts";
 
 export const playTimelineLayoutFile = "play-timeline-layout.json";
 
@@ -30,12 +34,21 @@ export async function hasCurrentWorldStorage(
   )
     return false;
   if (
-    !(await exists(join(runtime, playTimelineLayoutFile))) &&
+    !(await hasLayoutMarker(
+      join(runtime, playTimelineLayoutFile),
+      "play_timeline_layout",
+    )) &&
     ((await exists(join(runtime, "play-contexts"))) ||
       (await exists(join(runtime, "play-requests"))))
   )
     return false;
-  if (await exists(join(runtime, "play-advance-layout.json"))) return true;
+  if (
+    await hasLayoutMarker(
+      join(runtime, "play-advance-layout.json"),
+      "play_advance_layout",
+    )
+  )
+    return true;
   const advances = join(runtime, "play-advances");
   let chains: string[];
   try {
@@ -57,6 +70,16 @@ async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
     return true;
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}
+
+async function hasLayoutMarker(path: string, kind: string): Promise<boolean> {
+  try {
+    const value: unknown = JSON.parse(await readFile(path, "utf8"));
+    return isRecord(value) && value.schemaVersion === 1 && value.kind === kind;
   } catch (error) {
     if (isMissing(error)) return false;
     throw error;

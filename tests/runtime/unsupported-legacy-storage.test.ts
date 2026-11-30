@@ -52,6 +52,11 @@ test.each([
       }),
       [oldPath]: '{"old":true}\n',
     };
+    // An unrelated JSON file at the old marker path cannot certify a conversion.
+    if (oldFile.startsWith("play-requests"))
+      files[runtime + "play-timeline-layout.json"] = "{}";
+    if (oldFile.startsWith("play-advances"))
+      files[runtime + "play-advance-layout.json"] = "null";
     if (ledger) files[runtime + "head.json"] = '{"sequence":0}\n';
     for (const [relative, bytes] of Object.entries(files)) {
       const path = join(root, relative);
