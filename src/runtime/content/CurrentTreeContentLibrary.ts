@@ -56,6 +56,7 @@ import {
 } from "./FileNativeContentTree.ts";
 
 import {
+  backgroundFolder,
   describeBackground,
   isBackgroundPath,
   portableFileLimit,
@@ -1030,6 +1031,10 @@ export function normalizeCurrentContentTreeFiles(
       ...(file.encoding === undefined ? {} : { encoding: file.encoding }),
     });
   }
+  if (backgroundIds.size && portableKeys.has(backgroundFolder))
+    throw new InvalidContentTreeError(
+      "已有名为 control/backgrounds 的普通文件，请先调整该文件的位置。",
+    );
   try {
     readGameplay(normalized);
   } catch (error: unknown) {

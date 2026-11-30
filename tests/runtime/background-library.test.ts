@@ -167,6 +167,17 @@ test("authoring edits preserve the gallery; package copy, portable ZIP, world fo
       path.startsWith("control/backgrounds/"),
     ),
   ).toBe(false);
+  const control = await worlds.readSurface(worldId, "control");
+  const alias = backgroundPath(redId, title, "image/png")
+    .slice("control/".length)
+    .replace("backgrounds/", "Backgrounds/")
+    .replace(redId, redId.toUpperCase());
+  await expect(
+    worlds.saveControlDraft(worldId, [
+      ...control,
+      { path: alias, contents: "overwrite" },
+    ]),
+  ).rejects.toThrow(/只读/u);
   const revision = new WorldRevisionWorkspace({
     store: new FileNativeWorldRevisionStore(f.root),
     worlds,
@@ -308,10 +319,10 @@ test("a generated image over 4 MiB stays within package limits and round-trips t
     ),
   ).rejects.toThrow(/size limit/iu);
   expect(submits).toBe(1);
-}, 20_000);
+});
 
 test("older ordinary files named control/backgrounds stay editable and portable without becoming gallery images", async () => {
-  const { content, media, worlds, runtime, root } = await setup();
+  const { content, media, worlds, runtime, root, archives } = await setup();
   const { localId } = await content.createCurrentTreeContentPackage();
   const initial = await content.readCurrentTreeContentPackage(localId);
   const legacy = [
@@ -355,6 +366,63 @@ test("older ordinary files named control/backgrounds stay editable and portable 
       "utf8",
     ),
   ).toBe("旧包资源");
+  const backup = await archives.exportWorld({
+    worldId,
+    operationId: "legacy-backup",
+  });
+  const target = await setup();
+  const upload = await target.archives.upload(
+    (await archives.download(backup.archiveId)).stream,
+  );
+  const restored = await target.archives.importWorld({
+    ...upload,
+    operationId: "legacy-restore",
+  });
+  expect(await target.media.listWorld(restored.world.worldId)).toEqual([]);
+  expect(
+    await target.worlds.readSurface(restored.world.worldId, "control"),
+  ).toEqual(
+    expect.arrayContaining([
+      {
+        path: "backgrounds/photo.png",
+        encoding: "base64",
+        contents: legacy[1]!.contents,
+      },
+    ]),
+  );
+});
+
+test("listing and reading saved text skips gallery byte validation while actual image reads verify it", async () => {
+  const { content, media, root } = await setup();
+  const { localId } = await content.createCurrentTreeContentPackage();
+  const bytes = makePng(2, 0);
+  const [view] = await media.add(localId, "桥", {
+    kind: "upload",
+    base64: bytes.toString("base64"),
+  });
+  const currentTree = join(
+    root,
+    "content/packages",
+    localId,
+    "current-tree.json",
+  );
+  const original = await readFile(currentTree, "utf8");
+  await writeFile(
+    currentTree,
+    original.replace(
+      bytes.toString("base64"),
+      makePng(2, 1).toString("base64"),
+    ),
+  );
+  expect(await content.listCurrentTreeContentPackages()).toMatchObject([
+    { localId },
+  ]);
+  expect(
+    (await content.readCurrentTreeContentPackage(localId)).files.some(
+      (file) => file.path === "opening.md",
+    ),
+  ).toBe(true);
+  expect(await media.open("package", localId, view!.id)).toBeUndefined();
 });
 
 test("rejects forged content IDs, wrong extensions and invalid uploads; package reads and ordinary writes cannot introduce new backgrounds", async () => {
@@ -380,6 +448,7 @@ test("rejects forged content IDs, wrong extensions and invalid uploads; package 
   ).rejects.toThrow(/生成/u);
   for (const bad of [
     path.replace(id, "0".repeat(64)),
+    path.replace("backgrounds/", "BACKGROUNDS/"),
     path.replace(/\.png$/u, ".jpg"),
     path.replace(/\.png$/u, ".txt"),
   ])

@@ -122,7 +122,12 @@ export class BackgroundLibrary {
       );
     } catch (error) {
       if (error instanceof InvalidContentTreeError)
-        return invalid("background_capacity", error.message);
+        return invalid(
+          error.message.includes("limit")
+            ? "background_capacity"
+            : "background_package",
+          error.message,
+        );
       throw error;
     } finally {
       lease.release();
