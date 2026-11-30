@@ -57,7 +57,7 @@ export class WorldCommands {
   async handle(
     request: Exclude<
       CommandFor<"world" | "artifacts">,
-      CommandFor<"world.revision" | "world.play-context">
+      CommandFor<"world.revision" | "world.play-context" | "world.backgrounds">
     >,
   ): Promise<unknown> {
     switch (request.type) {

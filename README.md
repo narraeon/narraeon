@@ -176,6 +176,8 @@ For ComfyUI, paste a workflow exported in API format and enter the prompt node I
 
 Reloading the page opens the existing job or its saved image. **Resume this image** checks the same job or retries its download. If the provider may already have accepted a request, Narraeon flags the possibility of a second charge before you start another generation. [Supported image APIs](docs/specs/model-providers-and-resilience.md#8-独立生图连接)
 
+To bring images into play, open the background gallery in the content package editor. Upload artwork, or ask the text model to draft a description, edit it, generate an image and add it to the package. You can add several images and share them with the package ZIP. In a world, open **Reading settings → Story background** to choose an image or turn the background off. Your browser or Android app remembers your choice for each world.
+
 ### Try a narrative style
 
 - [Download the Simplified Chinese narrative style trial](https://raw.githubusercontent.com/narraeon/narraeon/refs/heads/main/docs/orchestrations/chinese-prose-trial.orchestration.json)

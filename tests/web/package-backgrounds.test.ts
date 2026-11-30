@@ -251,9 +251,9 @@ test("upload and retry a failed add without model connections, while retaining t
   });
   setWebLocale("en");
   mount(client, "p", false);
-  fireEvent.click(screen.getByRole("button", { name: "Play backgrounds" }));
+  fireEvent.click(screen.getByRole("button", { name: "Story background" }));
   const dialog = within(
-    screen.getByRole("dialog", { name: "Play backgrounds" }),
+    screen.getByRole("dialog", { name: "Story background" }),
   );
   await dialog.findByText(
     "Select an image connection in Model settings, or upload an image from this device.",

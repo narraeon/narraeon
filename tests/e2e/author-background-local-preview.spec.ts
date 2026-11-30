@@ -21,15 +21,6 @@ test("a local upload paints under the app's content policy and leaves the file d
   });
   expect(created.ok()).toBe(true);
   const { result } = (await created.json()) as { result: { localId: string } };
-  // This check needs an empty gallery. Image decoding runs in the actual page with its shipped CSP.
-  await page.route("**/api/runtime/v1", async (route) => {
-    const body = route.request().postDataJSON() as {
-      request: { type: string };
-    };
-    if (body.request.type === "content.backgrounds.list")
-      await route.fulfill({ json: { protocol: v1Protocol, result: [] } });
-    else await route.continue();
-  });
   await page.setViewportSize({ width: 390, height: 780 });
   await page.goto("/#/content/" + result.localId);
   const tools = page.getByRole("navigation", { name: "设定完善工具" });

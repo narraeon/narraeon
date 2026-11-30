@@ -20,7 +20,6 @@ const englishMessages: Record<string, string> = {
   保存生图连接: "Save image connection",
   "生图连接已保存。": "Image connection saved.",
   "保存生图设置失败。": "Could not update image settings.",
-  游玩背景: "Play backgrounds",
   包里的背景: "Backgrounds in this package",
   "这个内容包还没有背景图。": "This package has no backgrounds yet.",
   本机图片: "Local image",

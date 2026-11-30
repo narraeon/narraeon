@@ -158,6 +158,8 @@ ssh my-server 'docker start narraeon'
 
 刷新页面可以查看原任务或已保存的图片。出现「继续取图」时，点击会查询原任务或重试下载。服务商是否接单无法确定时，页面会提示再次生成可能再次计费。[支持的接口](docs/specs/model-providers-and-resilience.md#8-独立生图连接)
 
+要把图片带进游戏，在内容包编辑页打开「游玩背景」。可以上传图片，也可以让文字模型拟写描述、修改后生成，再点「加入内容包」。同一个包可以加多张，导出时图片随包携带。玩家打开「阅读设置 → 游玩背景」即可选图或关闭背景，浏览器或 Android 应用会记住这个世界的选择。
+
 ### 试用叙事文风
 
 - [下载简体中文叙事文风试用包](https://raw.githubusercontent.com/narraeon/narraeon/refs/heads/main/docs/orchestrations/chinese-prose-trial.orchestration.json)
