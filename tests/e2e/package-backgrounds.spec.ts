@@ -406,6 +406,15 @@ test("the chosen scenery continues behind the world header and around the action
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await rpc(page, { type: "preferences.save", locale: "zh-CN" });
+  // Include the setup notice a player sees before connecting a model.
+  const { activeConnectionId, connections } =
+    await rpc<ModelConnectionLibraryView>(page, { type: "model.read" });
+  for (const { id } of connections) {
+    if (id !== activeConnectionId)
+      await rpc(page, { type: "model.delete", connectionId: id });
+  }
+  if (activeConnectionId)
+    await rpc(page, { type: "model.delete", connectionId: activeConnectionId });
   const pack = await rpc<{ localId: string }>(page, {
     type: "content.create-sample",
     locale: "zh-CN",
@@ -445,11 +454,15 @@ test("the chosen scenery continues behind the world header and around the action
     await close.click();
     await image.evaluate((element: HTMLImageElement) => element.decode());
     const dock = (await page.locator(".world-composer-dock").boundingBox())!;
+    const setupNotice = (await page
+      .locator(".model-required-callout")
+      .boundingBox())!;
     const middle = Math.floor(dock.y + dock.height / 2);
     const points = [
       { x: 2, y: middle },
       { x: viewport.width - 5, y: middle },
       { x: Math.floor(viewport.width / 2), y: viewport.height - 3 },
+      { x: Math.floor(setupNotice.x + 10), y: Math.floor(setupNotice.y + 3) },
     ];
     const sample = async () => {
       const header = (await page
@@ -476,6 +489,7 @@ test("the chosen scenery continues behind the world header and around the action
       "left",
       "right",
       "bottom",
+      "model setup notice",
       "header",
     ].entries()) {
       const location = `${viewport.width}px ${label}`;

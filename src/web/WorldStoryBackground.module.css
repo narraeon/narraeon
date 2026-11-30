@@ -17,8 +17,7 @@
       )
   );
   --reading-ink-shadow:
-    0 0 1px var(--reading-ink-halo), 0 1px 2px var(--reading-ink-halo),
-    0 -1px 2px var(--reading-ink-halo);
+    0 0 1px var(--reading-ink-halo), 0 1px 1.5px var(--reading-ink-halo);
 }
 
 .backdrop {
@@ -86,7 +85,8 @@
     :global(.world-floating-chrome button),
     :global(.world-story-column),
     :global(.world-composer-dock),
-    :global(.world-composer-dock textarea)
+    :global(.world-composer-dock textarea),
+    :global(.model-required-callout button:not(:hover))
   ) {
   text-shadow: var(--reading-ink-shadow);
 }
@@ -104,6 +104,13 @@
 }
 .surface[data-has-background]
   :global(.world-composer-mode > summary:not(:hover)) {
+  color: var(--text);
+  background: transparent;
+}
+.surface[data-has-background]
+  :global(.world-composer-dock)
+  :is(:global(.model-required-callout), :global(.play-plan-note)) {
+  border-color: transparent;
   color: var(--text);
   background: transparent;
 }
