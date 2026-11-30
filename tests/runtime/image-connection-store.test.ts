@@ -140,4 +140,8 @@ test("a corrupt library is never replaced by an edit", async () => {
   await writeFile(path, damaged);
   await expect(store.save(local)).rejects.toThrow(/missing/iu);
   expect(await readFile(path, "utf8")).toBe(damaged);
+  await writeFile(path, "private-corrupt-credential");
+  await expect(store.view()).rejects.toThrow(
+    /^The local image record contains invalid JSON\.$/u,
+  );
 });

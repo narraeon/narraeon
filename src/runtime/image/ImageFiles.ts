@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-
 import { linkExclusive } from "../FileNativeExclusiveLink.ts";
 
 export function hasImageFileError(
@@ -21,8 +20,10 @@ export async function readImageJson(path: string): Promise<unknown> {
     return JSON.parse(await readFile(path, "utf8")) as unknown;
   } catch (error) {
     if (hasImageFileError(error, "ENOENT")) return undefined;
-    throw error;
+    if (!(error instanceof SyntaxError)) throw error;
   }
+  // A native JSON parse error can quote part of a private key or signed URL.
+  throw new Error("The local image record contains invalid JSON.");
 }
 
 /** A partial job, credential update or image must never be published. */

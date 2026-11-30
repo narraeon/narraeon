@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -31,7 +31,8 @@ async function setup(modelFetch: typeof fetch, root?: string) {
   if (!root) {
     root = await mkdtemp(join(tmpdir(), "narraeon-image-server-"));
     roots.push(root);
-    await writeFile(join(root, "index.html"), "<main>Narraeon</main>");
+    await mkdir(join(root, "web"));
+    await writeFile(join(root, "web", "index.html"), "<main>Narraeon</main>");
   }
   const runtime = new V1Runtime({
     dataRoot: root,
@@ -44,7 +45,7 @@ async function setup(modelFetch: typeof fetch, root?: string) {
     runtime,
     port: 3000,
     logger: false,
-    staticRoot: root,
+    staticRoot: join(root, "web"),
   });
   server.addHook("onClose", () => runtime.images.close());
   servers.push(server);
@@ -166,6 +167,13 @@ test("double-click submits once and returns a locally readable image after a Run
     (
       await restarted.inject(
         "http://127.0.0.1:3000/api/runtime/v1/images/missing",
+      )
+    ).statusCode,
+  ).toBe(404);
+  expect(
+    (
+      await restarted.inject(
+        "http://127.0.0.1:3000/config/image-connections/library.json",
       )
     ).statusCode,
   ).toBe(404);
