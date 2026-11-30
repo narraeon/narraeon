@@ -10610,19 +10610,20 @@ test("Provider 结果未知时沿原请求显式重试", async () => {
 });
 
 test.each(["en", "zh-CN"] as const)(
-  "冻结旧请求冷启动重发保留回合提示与工具定义，新发送不增加提示：%s",
+  "v1.0.0 已升级的旧冻结请求重发保留回合提示与工具定义，新发送不增加提示：%s",
   async (locale) => {
     const fixture = JSON.parse(
       gunzipSync(
         await readFile(
           new URL(
-            "./fixtures/released-v056-checkpoint/storage.json.gz",
+            "./fixtures/storage-v100/upgraded-checkpoints.json.gz",
             import.meta.url,
           ),
         ),
       ).toString("utf8"),
     ) as {
       sourceCommit: string;
+      upgradedBy: string;
       files: Record<string, string>;
       scenarios: {
         locale: "en" | "zh-CN";
@@ -10635,6 +10636,7 @@ test.each(["en", "zh-CN"] as const)(
     expect(fixture.sourceCommit).toBe(
       "2cd320bb6a5f4cc37b0d6d8049c175b03cc9d450",
     );
+    expect(fixture.upgradedBy).toBe("5bab88d8701009de3c675426661cb149769a1237");
     const root = await mkdtemp(join(tmpdir(), "checkpoint-recovery-"));
     roots.push(root);
     for (const [path, contents] of Object.entries(fixture.files)) {
