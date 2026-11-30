@@ -30,8 +30,8 @@ for (const background of [false, true])
     vi.useFakeTimers();
     const fetch = vi
       .fn()
-      .mockImplementationOnce(async () => interrupted())
-      .mockImplementation(async () => restored());
+      .mockImplementationOnce(() => Promise.resolve(interrupted()))
+      .mockImplementation(() => Promise.resolve(restored()));
     vi.stubGlobal("fetch", fetch);
     const client = new RuntimeClient();
     const apply = vi.fn();
@@ -59,7 +59,7 @@ for (const body of [
   test(`persistent ${body.name || "malformed"} responses retain the last story until a successful manual read`, async () => {
     vi.useFakeTimers();
     let response = restored;
-    const fetch = vi.fn(async () => response());
+    const fetch = vi.fn(() => Promise.resolve(response()));
     vi.stubGlobal("fetch", fetch);
     const client = new RuntimeClient();
     const apply = vi.fn();
@@ -87,11 +87,13 @@ for (const body of [
 
 test("a command with interrupted 200 response is sent once and only followed by an immediate read", async () => {
   vi.useFakeTimers();
-  const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+  const fetch = vi.fn((_url: string, init: RequestInit) => {
     const { request } = JSON.parse(init.body as string) as {
       request: { type: string };
     };
-    return request.type === "content.create" ? interrupted() : restored();
+    return Promise.resolve(
+      request.type === "content.create" ? interrupted() : restored(),
+    );
   });
   vi.stubGlobal("fetch", fetch);
   const client = new RuntimeClient();
@@ -108,7 +110,9 @@ test("a command with interrupted 200 response is sent once and only followed by 
   });
   expect(
     fetch.mock.calls.map(
-      ([, init]) => JSON.parse(init.body as string).request.type,
+      ([, init]) =>
+        (JSON.parse(init.body as string) as { request: { type: string } })
+          .request.type,
     ),
   ).toEqual(["content.create", "workspace.read"]);
   expect(vi.getTimerCount()).toBe(0);

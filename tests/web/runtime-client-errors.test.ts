@@ -77,10 +77,11 @@ test("反向代理返回 HTML 时说明服务暂时不可用", async () => {
       headers: { "Content-Type": "text/html" },
     }),
   );
-  expect(await requestFailure()).toMatchObject({
-    message: expect.stringContaining("Narraeon 服务暂时不可用（HTTP 502）"),
-    reason: "html_body",
-  });
+  const failure = await requestFailure();
+  expect(failure).toMatchObject({ reason: "html_body" });
+  expect((failure as Error).message).toContain(
+    "Narraeon 服务暂时不可用（HTTP 502）",
+  );
 });
 
 test("网络断开时说明无法连接服务", async () => {
