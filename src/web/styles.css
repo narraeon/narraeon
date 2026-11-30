@@ -7616,8 +7616,9 @@ summary {
 
 .world-reader-shell {
   position: relative;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100dvh;
   /* Rails move offscreen. Only the story and panels can scroll. */
   overflow: clip;
@@ -7626,7 +7627,7 @@ summary {
 .world-reader-scroll {
   position: relative;
   z-index: var(--z-reader-content);
-  flex: 1 1 0;
+  min-width: 0;
   min-height: 0;
   overflow: hidden auto;
   scroll-padding-block-end: 1.1rem;

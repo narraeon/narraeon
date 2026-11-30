@@ -619,11 +619,9 @@
           var(--world-rail-inline-inset)
       )
     );
-    display: grid;
     grid-template-columns:
       var(--world-left-reserved) minmax(0, 1fr)
       var(--world-right-reserved);
-    grid-template-rows: auto minmax(0, 1fr) auto;
   }
 
   .world-reader-shell[data-left-rail-open="true"] {

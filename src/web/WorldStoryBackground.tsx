@@ -1,29 +1,28 @@
-import {
-  useId,
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 import { ReadingRange } from "./ReadingRange.tsx";
 import { uiText } from "./i18n.ts";
 import type { WorldBackgrounds } from "./useWorldBackgrounds.ts";
 import styles from "./WorldStoryBackground.module.css";
 
-export function WorldStorySurface({
+export function WorldPlaySurface({
   backgrounds,
-  readerRef,
+  leftRailOpen,
+  rightRailOpen,
   children,
 }: {
   backgrounds: WorldBackgrounds;
-  readerRef: RefObject<HTMLElement | null>;
+  leftRailOpen: boolean;
+  rightRailOpen: boolean;
   children: ReactNode;
 }) {
-  const image = backgrounds.selected;
+  const image = backgrounds.imageFailed ? null : backgrounds.selected;
   return (
     <div
-      className={styles.surface}
+      className={`world-reader-shell ${styles.surface}`}
+      data-left-rail-open={leftRailOpen}
+      data-right-rail-open={rightRailOpen}
       style={
-        image && !backgrounds.imageFailed
+        image
           ? ({
               "--world-image-opacity": backgrounds.blend.imageOpacity / 100,
               "--world-text-backdrop-opacity":
@@ -32,7 +31,7 @@ export function WorldStorySurface({
           : undefined
       }
     >
-      {image && !backgrounds.imageFailed && (
+      {image && (
         <img
           key={image.assetUrl}
           className={styles.backdrop}
@@ -43,13 +42,7 @@ export function WorldStorySurface({
           onError={() => backgrounds.markFailed(image)}
         />
       )}
-      <section
-        ref={readerRef}
-        className="world-reader-scroll"
-        aria-label={uiText("世界游玩")}
-      >
-        {children}
-      </section>
+      {children}
     </div>
   );
 }
