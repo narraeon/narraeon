@@ -39,15 +39,18 @@ export function useReadingNavigation(
     });
     const hide = () => {
       if (usingMouse || bar.contains(document.activeElement)) return;
-      const menu = bar.querySelector('[aria-expanded="true"]');
+      const menu =
+        bar.querySelector('[aria-expanded="true"]') ??
+        reader.parentElement?.querySelector(
+          '.world-floating-chrome-right [aria-expanded="true"]',
+        );
       const panel = reader.parentElement?.querySelector(
         "dialog[open], .world-reading-popover",
       );
       if (menu || panel) {
         // A short story may receive no further gestures after a panel closes.
         if (menu)
-          menuChanges.observe(bar, {
-            subtree: true,
+          menuChanges.observe(menu, {
             attributes: true,
             attributeFilter: ["aria-expanded"],
           });

@@ -207,6 +207,23 @@ test.describe("mobile reading gestures", () => {
     await page.clock.fastForward(4000);
     await expectBar(page, false);
   });
+  test("the world tools stay in place while a reader chooses an action", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await enter(page, false, true);
+    const tools = page.getByRole("button", { name: "更多世界工具" });
+    await tools.tap();
+    const manage = page
+      .getByRole("navigation", { name: "世界阅读工具" })
+      .getByRole("button", { name: "世界管理" });
+    const position = await manage.boundingBox();
+    await page.clock.fastForward(4000);
+    await expectBar(page, true);
+    expect(await manage.boundingBox()).toEqual(position);
+    await manage.tap();
+    await expect(page.getByRole("dialog", { name: "世界管理" })).toBeVisible();
+  });
   for (const long of [false, true]) {
     test(`a real downward pull reveals navigation (${long ? "long story, no picture" : "one screen, picture"})`, async ({
       page,
