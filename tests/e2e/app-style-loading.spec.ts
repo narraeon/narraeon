@@ -4,6 +4,7 @@ import { expect, type Page } from "@playwright/test";
 import { test } from "../support/isolatedRuntimeTest.ts";
 
 test.use({
+  locale: "zh-CN",
   runtimeScope: "app-style-loading",
   viewport: { width: 390, height: 844 },
   isMobile: true,
@@ -17,14 +18,17 @@ async function proxy(
   runtimeUrl: string,
   failures: number,
   cssDelay = 0,
+  outageMs = 0,
 ) {
   let cssRequests = 0;
+  let outageUntil: number | undefined;
   await page.route("http://narraeon.test/**", async (route) => {
     const incoming = new URL(route.request().url());
     if (incoming.pathname.endsWith(".css")) {
       cssRequests++;
+      outageUntil ??= Date.now() + outageMs;
       await delay(cssDelay);
-      if (cssRequests <= failures) {
+      if (cssRequests <= failures || Date.now() < outageUntil) {
         await route.fulfill({ status: 503, body: "Temporary proxy failure" });
         return;
       }
@@ -105,4 +109,30 @@ test("慢但成功的 CSS 不触发额外请求", async ({ page, runtimeUrl }) =
   await page.goto("http://narraeon.test/#/orchestrations");
   await styled(page);
   expect(requests()).toBe(1);
+});
+
+test("短暂代理故障结束后，延后的自动重试恢复 CSS", async ({
+  page,
+  runtimeUrl,
+}) => {
+  const requests = await proxy(page, runtimeUrl, 0, 0, 190);
+  await page.goto("http://narraeon.test/#/orchestrations");
+  await styled(page);
+  expect(requests()).toBe(2);
+});
+
+test.describe("English browser", () => {
+  test.use({ locale: "en-US" });
+  test("style failure offers a readable retry before workspace locale loads", async ({
+    page,
+    runtimeUrl,
+  }) => {
+    await proxy(page, runtimeUrl, 2);
+    await page.goto("http://narraeon.test/#/orchestrations");
+    await expect(page.getByRole("alert")).toContainText(
+      "Check your connection",
+    );
+    await page.getByRole("button", { name: "Retry loading styles" }).click();
+    await styled(page);
+  });
 });
