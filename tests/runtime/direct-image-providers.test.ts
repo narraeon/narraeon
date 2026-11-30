@@ -395,6 +395,14 @@ test("NovelAI V4 keeps the actual user prompt in the positive caption", async ()
   });
 });
 
+test("Stability reports HTTP 403 as its documented moderation outcome", async () => {
+  const { call } = fixture("stability", [new Response(null, { status: 403 })]);
+  await expect(generateDirectImage(call)).rejects.toMatchObject({
+    status: 403,
+    message: expect.stringContaining("过滤"),
+  });
+});
+
 test("a dropped or undecodable paid response is reported as an unknown outcome", async () => {
   for (const replies of [
     [],
