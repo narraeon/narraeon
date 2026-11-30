@@ -159,7 +159,7 @@ function RetainedPreview({
       <SyncNotice
         failed={syncFailed}
         reason={syncError}
-        onRead={() => void target.recover()}
+        onRead={() => target.recover()}
       />
       {preview === null ? null : (
         <>

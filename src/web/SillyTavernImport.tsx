@@ -70,7 +70,7 @@ export function SillyTavernImport({
   onImported: (receipt: PlayPresetReceipt, startAiEditing: boolean) => void;
   canStartAiEditing: boolean;
   onFailure?: () => Promise<unknown>;
-  librarySync?: { failed: boolean; onRead: () => void };
+  librarySync?: { failed: boolean; reason?: unknown; onRead: () => unknown };
 }): React.JSX.Element {
   const [source, setSource] = useState<string>();
   const [name, setName] = useState("");
@@ -414,25 +414,20 @@ export function SillyTavernImport({
             {librarySync && (
               <SyncNotice
                 failed={librarySync.failed}
+                reason={librarySync.reason}
                 onRead={librarySync.onRead}
               />
             )}
             <SyncNotice
               failed={inspectionSyncFailed}
-              onRead={() => void inspectionTarget.recover()}
+              reason={importReadReason(inspectionSyncError)}
+              onRead={() => inspectionTarget.recover()}
             />
             <SyncNotice
               failed={conversionSyncFailed}
-              onRead={() => void conversionTarget.recover()}
+              reason={importReadReason(conversionSyncError)}
+              onRead={() => conversionTarget.recover()}
             />
-            {[inspectionSyncError, conversionSyncError].map((reason, index) =>
-              reason instanceof RuntimeRequestError &&
-              reason.kind === "runtime" ? (
-                <p key={index} role="alert">
-                  {sillyTavernErrorMessage(reason.message)}
-                </p>
-              ) : null,
-            )}
             {source !== undefined && inspection && (
               <>
                 <div className="st-import-fields">
@@ -964,4 +959,12 @@ function sourceEnabledSelection(inspection: SillyTavernInspection): string[] {
   return inspection.prompts
     .filter(({ ordered, enabled }) => ordered && enabled === true)
     .map(({ id }) => id);
+}
+
+function importReadReason(reason: unknown): unknown {
+  return reason instanceof RuntimeRequestError
+    ? new RuntimeRequestError(sillyTavernErrorMessage(reason.message), {
+        kind: reason.kind,
+      })
+    : reason;
 }

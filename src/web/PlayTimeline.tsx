@@ -819,7 +819,7 @@ function TimelineEvent({
           <SyncNotice
             failed={detailFailed}
             reason={detailError}
-            onRead={() => void detailTarget.recover()}
+            onRead={() => detailTarget.recover()}
           />
           {full?.failure === undefined ? null : <p>{full.failure}</p>}
           <ModelRetryStatus

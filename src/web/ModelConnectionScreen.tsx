@@ -222,7 +222,7 @@ export function ModelConnectionScreen({
     } else if (current.form.connectionId !== null)
       setForm(emptyConnectionForm());
   }, []);
-  const { target, syncFailed } = useReadTarget(
+  const { target, syncFailed, syncError } = useReadTarget(
     useCallback(
       () => client.request<ModelConnectionLibraryView>({ type: "model.read" }),
       [client],
@@ -733,7 +733,11 @@ export function ModelConnectionScreen({
         </div>
       </header>
 
-      <SyncNotice failed={syncFailed} onRead={() => void target.recover()} />
+      <SyncNotice
+        failed={syncFailed}
+        reason={syncError}
+        onRead={() => target.recover()}
+      />
 
       {hasSavedConfigurations ? (
         <div className="model-config-mobile-navigation">

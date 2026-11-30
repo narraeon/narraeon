@@ -78,7 +78,7 @@ export function RequestContextDetails({
       <SyncNotice
         failed={syncFailed}
         reason={syncError}
-        onRead={() => void target.recover()}
+        onRead={() => target.recover()}
       />
       {context?.status === "unavailable" ? (
         <p>{uiText("本次上下文不可用")}</p>

@@ -64,7 +64,11 @@ export function InterfaceExtensionPreview({
   const context = useMemo(() => ({ key }), [key]);
   const visible = result?.context === context ? result.preview : undefined;
   const pending = pendingContext === context;
-  const { target: worldsTarget, syncFailed: worldsSyncFailed } = useReadTarget(
+  const {
+    target: worldsTarget,
+    syncFailed: worldsSyncFailed,
+    syncError: worldsSyncError,
+  } = useReadTarget(
     useCallback(
       () =>
         client.request<{ worlds: typeof worlds }>({ type: "workspace.read" }),
@@ -150,7 +154,8 @@ export function InterfaceExtensionPreview({
       </label>
       <SyncNotice
         failed={worldsSyncFailed}
-        onRead={() => void worldsTarget.recover()}
+        reason={worldsSyncError}
+        onRead={() => worldsTarget.recover()}
       />
       <button
         type="button"
@@ -170,7 +175,7 @@ export function InterfaceExtensionPreview({
       <SyncNotice
         failed={syncFailed}
         reason={syncError}
-        onRead={() => void target.recover()}
+        onRead={() => target.recover()}
       />
       {visible === undefined ? null : (
         <>

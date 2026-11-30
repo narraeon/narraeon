@@ -455,7 +455,7 @@ export function PromptPreviewScreen({
                 <SyncNotice
                   failed={preferences.syncFailed}
                   reason={preferences.syncError}
-                  onRead={() => void preferences.reload()}
+                  onRead={() => preferences.reload()}
                 />
                 {selectedPackage?.status === "needs_repair" ? (
                   <p className="prompt-preview-blocker" role="status">
@@ -482,7 +482,7 @@ export function PromptPreviewScreen({
           <SyncNotice
             failed={syncFailed}
             reason={syncError}
-            onRead={() => void target.recover()}
+            onRead={() => target.recover()}
           />
           {preview !== null && (
             <p role="status">

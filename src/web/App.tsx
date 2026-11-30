@@ -121,7 +121,6 @@ interface ModelSettingsVisit {
 
 export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [loadAttempt, setLoadAttempt] = useState(0);
   const workspaceReceiptVersion = useRef(0);
   const workspaceReadScope = useRef<WorkspaceReadScope>("full");
   const workspaceHasInstances = useRef(false);
@@ -677,7 +676,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   useEffect(() => {
     let active = true;
     const target = workspaceTargetForEntry();
-    const read = loadAttempt === 0 ? target.read() : target.recover();
+    const read = target.read();
     void read.then((next) => {
       if (active && next !== null) restoreInitialAddress(next);
     });
@@ -686,7 +685,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       packageOpenRequest.current += 1;
       presetPageInstanceRef.current += 1;
     };
-  }, [workspaceTargetForEntry, loadAttempt]);
+  }, [workspaceTargetForEntry]);
 
   const reconcileVisibleResource = useEffectEvent(() => {
     if (
@@ -812,12 +811,12 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     await target.read();
   }
 
-  function retryPackageRead(): void {
+  function retryPackageRead(): Promise<unknown> | undefined {
     const retryEntry = packageRetryEntry.current;
     const current = readBrowserWorkspaceEntry();
     if (retryEntry !== null && !sameBrowserWorkspaceEntry(retryEntry, current))
       returnToBrowserWorkspaceEntry(retryEntry, current);
-    else void packageReadTarget.current?.recover();
+    else return packageReadTarget.current?.recover();
   }
 
   function openPackageDialog(opener?: HTMLElement): void {
@@ -1294,7 +1293,11 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         {syncFailed ? (
           <SyncNotice
             failed
-            onRead={() => setLoadAttempt((current) => current + 1)}
+            reason={workspaceSyncError}
+            onRead={async () => {
+              const next = await recoverWorkspace();
+              if (next !== null) restoreAddress(next);
+            }}
           />
         ) : (
           notice
@@ -1660,12 +1663,16 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             (packageSyncFailed ? packageSyncError : undefined) ??
             workspaceSyncError
           }
-          onRead={() => {
-            if (syncFailed) void recoverWorkspace();
-            if (packageSyncFailed) retryPackageRead();
-            if (creationOverviewFailed) void creationOverviewTarget.recover();
-            if (creationSyncFailed) void rereadCreation();
-          }}
+          onRead={() =>
+            Promise.all([
+              syncFailed ? recoverWorkspace() : undefined,
+              packageSyncFailed ? retryPackageRead() : undefined,
+              creationOverviewFailed
+                ? creationOverviewTarget.recover()
+                : undefined,
+              creationSyncFailed ? rereadCreation() : undefined,
+            ])
+          }
         />
         {localeRejection !== null && (
           <DismissibleNotice

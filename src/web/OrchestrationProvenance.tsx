@@ -91,7 +91,7 @@ function SavedEntryProvenance({
   version,
 }: EntryProps): React.JSX.Element {
   const [record, setRecord] = useState<OrchestrationEntrySource | null>(null);
-  const { target, syncFailed } = useReadTarget(
+  const { target, syncFailed, syncError } = useReadTarget(
     useCallback(
       () =>
         client.request<OrchestrationEntrySource | null>({
@@ -111,7 +111,11 @@ function SavedEntryProvenance({
   }, [target]);
   return (
     <>
-      <SyncNotice failed={syncFailed} onRead={() => void target.recover()} />
+      <SyncNotice
+        failed={syncFailed}
+        reason={syncError}
+        onRead={() => target.recover()}
+      />
       <OrchestrationProvenance record={record?.source} />
     </>
   );

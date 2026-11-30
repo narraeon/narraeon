@@ -56,7 +56,7 @@ export function authoringConversationActions(
   clearNotice?: () => void,
 ) {
   return {
-    onRead: () => void workspace.reread(),
+    onRead: () => workspace.reread(),
     onPreview: () => workspace.preview(),
     onCallContext: (sessionId: string, callId: string) =>
       workspace.callContext(sessionId, callId),

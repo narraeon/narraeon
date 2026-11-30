@@ -390,12 +390,12 @@ export function SillyTavernContentImport({
           <SyncNotice
             failed={inspectFailed}
             reason={inspectError}
-            onRead={() => void inspectTarget.recover()}
+            onRead={() => inspectTarget.recover()}
           />
           <SyncNotice
             failed={previewFailed}
             reason={previewError}
-            onRead={() => void previewTarget.recover()}
+            onRead={() => previewTarget.recover()}
           />
           {view && (
             <>

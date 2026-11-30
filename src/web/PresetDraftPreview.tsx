@@ -162,7 +162,7 @@ export function PresetDraftPreview({
       <SyncNotice
         failed={syncFailed}
         reason={syncError}
-        onRead={() => void target.recover()}
+        onRead={() => target.recover()}
       />
       {!snapshot && !syncFailed ? (
         <p role="status">{uiText("正在解析当前草稿…")}</p>

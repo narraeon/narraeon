@@ -190,6 +190,13 @@ const englishMessages: Record<string, string> = {
     "Setting improvement uses the content-package identity and current tree. World revision uses the world identity and exclusive epoch. Authoring tools and settlement, authoring guidance, and future play reference vary by target.",
   "有完整预载材料时，Runtime 会在作者提示块后加入一条 System 消息。":
     "When preload material is available, Runtime adds a System message after the authoring prompts.",
+  "实时连接已停止。请重新加载以重新连接；模型生成不会重新发送。":
+    "The live connection has stopped. Reload to reconnect; this will not resend model generation.",
+  "正在重新加载…": "Reloading…",
+  "本次重新加载仍未成功，请检查原因后重试。":
+    "Reload did not succeed. Check the reason and try again.",
+  "读取页面数据失败，请重新加载。如果仍然失败，请检查服务日志。":
+    "Could not read page data. Reload, and check the service logs if it keeps failing.",
   暂时无法同步: "Temporarily unable to sync",
   重新加载: "Reload",
   页面出错了: "Something went wrong",

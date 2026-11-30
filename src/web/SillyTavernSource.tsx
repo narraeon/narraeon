@@ -22,7 +22,7 @@ export function SillyTavernSource({
   const [source, setSource] = useState<Source>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const { target, syncFailed } = useReadTarget(
+  const { target, syncFailed, syncError } = useReadTarget(
     useCallback(
       () =>
         client.request<Source>({
@@ -38,7 +38,7 @@ export function SillyTavernSource({
   }, [target]);
   if (source?.kind !== "legacy" && source?.kind !== "snapshot")
     return syncFailed ? (
-      <SyncNotice failed onRead={() => void target.recover()} />
+      <SyncNotice failed reason={syncError} onRead={() => target.recover()} />
     ) : null;
 
   async function associate(file: File): Promise<void> {
@@ -69,7 +69,11 @@ export function SillyTavernSource({
   return (
     <details className="sillytavern-source">
       <summary>{uiText("SillyTavern 来源")}</summary>
-      <SyncNotice failed={syncFailed} onRead={() => void target.recover()} />
+      <SyncNotice
+        failed={syncFailed}
+        reason={syncError}
+        onRead={() => target.recover()}
+      />
       {source.kind === "legacy" ? (
         <>
           <p>

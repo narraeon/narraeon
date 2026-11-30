@@ -143,7 +143,7 @@ export function ProtagonistConfirmationCard({
         <SyncNotice
           failed={authoring.syncFailed}
           reason={authoring.syncError}
-          onRead={() => void workspace.reread()}
+          onRead={() => workspace.reread()}
         />
         {busy && !authoring.applying && (
           <p role="status">{uiText("正在定制主角…")}</p>

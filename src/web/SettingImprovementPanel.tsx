@@ -111,7 +111,7 @@ interface SettingImprovementPanelProps {
   };
   savedFiles?: readonly ContentTreeFile[];
   conversationActions: {
-    onRead?: () => void;
+    onRead?: () => unknown;
     onPreview?: () => Promise<V1SettingPromptPreview["compilation"] | null>;
     onCallContext?: (
       sessionId: string,

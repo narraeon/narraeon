@@ -178,7 +178,7 @@ export function CreateWorldScreen({
         <SyncNotice
           failed={templatesFailed}
           reason={templatesError}
-          onRead={() => void templateTarget.recover()}
+          onRead={() => templateTarget.recover()}
         />
         {selected?.status === "needs_repair" && (
           <p role="status">{uiText("内容包需要修复后才能创建世界。")}</p>
@@ -232,7 +232,7 @@ export function CreateWorldScreen({
         <SyncNotice
           failed={openingFailed}
           reason={openingError}
-          onRead={() => void openingTarget.recover()}
+          onRead={() => openingTarget.recover()}
         />
         {preview?.packageId === selectedId ? (
           preview.opening ? (

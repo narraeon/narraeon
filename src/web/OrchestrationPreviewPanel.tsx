@@ -274,7 +274,7 @@ export function OrchestrationPreviewPanel({
           <SyncNotice
             failed={syncFailed}
             reason={syncError}
-            onRead={() => void target.recover()}
+            onRead={() => target.recover()}
           />
         )}
         {preview !== undefined && <PreviewResult result={preview} />}

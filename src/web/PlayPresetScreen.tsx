@@ -532,7 +532,7 @@ export function PlayPresetScreen({
   useLayoutEffect(() => {
     applyRead.current = (next) => applyLibrary(next, undefined, true);
   });
-  const { target, syncFailed } = useReadTarget(
+  const { target, syncFailed, syncError } = useReadTarget(
     useCallback(
       () => client.request<PlayPresetScreenLibrary>({ type: "play.read" }),
       [client],
@@ -1025,7 +1025,11 @@ export function PlayPresetScreen({
         />
       )}
 
-      <SyncNotice failed={syncFailed} onRead={() => void target.recover()} />
+      <SyncNotice
+        failed={syncFailed}
+        reason={syncError}
+        onRead={() => target.recover()}
+      />
       <fieldset disabled={pending} className="play-preset-workspace">
         <legend className="visually-hidden">{uiText("编排方案工作区")}</legend>
         <div className="play-preset-layout">
@@ -1090,7 +1094,8 @@ export function PlayPresetScreen({
                     onFailure={() => target.recover()}
                     librarySync={{
                       failed: syncFailed,
-                      onRead: () => void target.recover(),
+                      reason: syncError,
+                      onRead: () => target.recover(),
                     }}
                     onImported={(receipt, startAiEditing) => {
                       focusLibraryMenuAfterImport.current = true;

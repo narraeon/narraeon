@@ -116,7 +116,7 @@ export function PackageScriptPermissionControl({
       <SyncNotice
         failed={syncFailed}
         reason={syncError}
-        onRead={() => void permissionTarget.recover()}
+        onRead={() => permissionTarget.recover()}
       />
     </section>
   );

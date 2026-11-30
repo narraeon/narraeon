@@ -43,7 +43,7 @@ export function ObjectPreferencesPanel({
       <SyncNotice
         failed={preferences.syncFailed}
         reason={preferences.syncError}
-        onRead={() => void preferences.reload()}
+        onRead={() => preferences.reload()}
       />
       {view === undefined ? (
         preferences.syncFailed ? null : (

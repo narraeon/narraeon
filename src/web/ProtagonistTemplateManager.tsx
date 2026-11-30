@@ -281,7 +281,7 @@ export function ProtagonistTemplateManager({
             <SyncNotice
               failed={syncFailed}
               reason={syncError}
-              onRead={() => void templatesTarget.recover()}
+              onRead={() => templatesTarget.recover()}
             />
             <div className="button-row">
               <button

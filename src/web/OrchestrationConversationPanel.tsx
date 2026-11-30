@@ -423,7 +423,7 @@ export function OrchestrationConversationPanel({
             reason={syncError}
             onRead={() => {
               setSuggestedReopen((value) => value + 1);
-              void refresh().catch(() => undefined);
+              return refresh().catch(() => undefined);
             }}
           />
         )}

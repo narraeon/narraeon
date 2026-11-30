@@ -508,6 +508,7 @@ export function WorldPage({
     worldSyncError,
     worldProjectionVersion,
     observationStopped,
+    observationError,
     refreshWorld,
     recoverPlay,
     confirmedObservedChain,
@@ -551,21 +552,24 @@ export function WorldPage({
     },
     [],
   );
-  const { target: readingTarget, syncFailed: readingSyncFailed } =
-    useReadTarget(
-      useCallback(
-        () =>
-          requestRuntime<AppPreferences>(client, { type: "preferences.read" }),
-        [client],
-      ),
-      useCallback(
-        (preferences: AppPreferences) => {
-          applyReadingPreferences(preferences.reading);
-          readingChange.current?.(preferences.reading);
-        },
-        [applyReadingPreferences],
-      ),
-    );
+  const {
+    target: readingTarget,
+    syncFailed: readingSyncFailed,
+    syncError: readingSyncError,
+  } = useReadTarget(
+    useCallback(
+      () =>
+        requestRuntime<AppPreferences>(client, { type: "preferences.read" }),
+      [client],
+    ),
+    useCallback(
+      (preferences: AppPreferences) => {
+        applyReadingPreferences(preferences.reading);
+        readingChange.current?.(preferences.reading);
+      },
+      [applyReadingPreferences],
+    ),
+  );
   const observedReading = useRef(initialReadingPreferences);
   useEffect(() => {
     if (initialReadingPreferences === observedReading.current) return;
@@ -2168,7 +2172,7 @@ export function WorldPage({
                   <SyncNotice
                     failed={earlierTimelineFailed}
                     reason={earlierTimelineError}
-                    onRead={() => void loadEarlierTimeline(true)}
+                    onRead={() => loadEarlierTimeline(true)}
                   />
                   <button
                     type="button"
@@ -2394,7 +2398,7 @@ export function WorldPage({
             <SyncNotice
               failed={decorationFailed}
               reason={decorationError}
-              onRead={() => void decorationTarget.recover()}
+              onRead={() => decorationTarget.recover()}
             />
             {worldRevisionLocked ? (
               <div className="model-required-callout" role="status">
@@ -2431,7 +2435,7 @@ export function WorldPage({
               </div>
             ) : null}
             <SyncNotice
-              reason={worldSyncError}
+              reason={worldSyncError ?? observationError}
               failed={
                 dialog === null &&
                 (syncFailed ||
@@ -2790,11 +2794,14 @@ export function WorldPage({
                   (rightRailTab === "ai-reading" && aiReadingFailed)
                 }
                 reason={aiReadingError ?? stateError}
-                onRead={() => {
-                  if (stateFailed) void stateTarget.recover();
-                  if (rightRailTab === "ai-reading" && aiReadingFailed)
-                    void aiReadingTarget.recover();
-                }}
+                onRead={() =>
+                  Promise.all([
+                    stateFailed ? stateTarget.recover() : undefined,
+                    rightRailTab === "ai-reading" && aiReadingFailed
+                      ? aiReadingTarget.recover()
+                      : undefined,
+                  ])
+                }
               />
               {rightRailTab === "documents" ? (
                 <WorldDocumentRail
@@ -2845,7 +2852,8 @@ export function WorldPage({
               syncNotice={
                 <SyncNotice
                   failed={readingSyncFailed}
-                  onRead={() => void readingTarget.recover()}
+                  reason={readingSyncError}
+                  onRead={() => readingTarget.recover()}
                 />
               }
               onChange={(next) => void saveReadingPreferences(next)}
@@ -2860,11 +2868,13 @@ export function WorldPage({
                 <SyncNotice
                   failed={aiReadingFailed || stateFailed || syncFailed}
                   reason={aiReadingError ?? stateError ?? worldSyncError}
-                  onRead={() => {
-                    if (aiReadingFailed) void aiReadingTarget.recover();
-                    if (stateFailed) void stateTarget.recover();
-                    if (syncFailed) recoverPlay();
-                  }}
+                  onRead={() =>
+                    Promise.all([
+                      aiReadingFailed ? aiReadingTarget.recover() : undefined,
+                      stateFailed ? stateTarget.recover() : undefined,
+                      syncFailed ? recoverPlay() : undefined,
+                    ])
+                  }
                 />
               }
               reading={aiReading}
@@ -2892,15 +2902,19 @@ export function WorldPage({
                     runtimeError ??
                     worldSyncError
                   }
-                  onRead={() => {
-                    if (controlFailed) void controlTarget.recover();
-                    if (controlEditorVisible && stateFailed)
-                      void stateTarget.recover();
-                    if (runtimeFailed) void runtimeTarget.recover();
-                    if (controlPreviewFailed)
-                      void controlPreviewTarget.recover();
-                    if (syncFailed) recoverPlay();
-                  }}
+                  onRead={() =>
+                    Promise.all([
+                      controlFailed ? controlTarget.recover() : undefined,
+                      controlEditorVisible && stateFailed
+                        ? stateTarget.recover()
+                        : undefined,
+                      runtimeFailed ? runtimeTarget.recover() : undefined,
+                      controlPreviewFailed
+                        ? controlPreviewTarget.recover()
+                        : undefined,
+                      syncFailed ? recoverPlay() : undefined,
+                    ])
+                  }
                 />
               }
               worldBackupExport={

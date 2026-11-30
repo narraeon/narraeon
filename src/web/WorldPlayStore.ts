@@ -32,6 +32,7 @@ import type {
   FrontendArtifactDebugRecord,
   FrontendArtifactExtensionSummary,
 } from "./ArtifactDebugger.tsx";
+import { RuntimeRequestError } from "./RuntimeResponse.ts";
 import type { ObserveConversation } from "./ConversationObserver.ts";
 import { uiText } from "./i18n.ts";
 import {
@@ -128,6 +129,8 @@ export function useWorldPlayStore({
     isCurrent: (() => boolean) | undefined;
   } | null>(null);
   const [observationStopped, setObservationStopped] = useState(false);
+  const [observationError, setObservationError] =
+    useState<RuntimeRequestError>();
   const [observationRevision, setObservationRevision] = useState(0);
   const [playProgress, setPlayProgress] = useState<PlayRunProgressValue | null>(
     null,
@@ -358,6 +361,7 @@ export function useWorldPlayStore({
       (observation, _changed, isCurrent) => {
         if (!active || observation.kind !== "play") return;
         setObservationStopped(false);
+        setObservationError(undefined);
         if (observation.extensionsRevision !== observedExtensions) {
           observedExtensions = observation.extensionsRevision;
           setDecorationRevision((current) => current + 1);
@@ -431,7 +435,7 @@ export function useWorldPlayStore({
           if (pendingHydration === requested) pendingHydration = undefined;
         });
       },
-      (connection) => {
+      (connection, message) => {
         if (!active) return;
         if (connection !== "synchronized")
           observedPlayForRecovery.current = null;
@@ -442,7 +446,19 @@ export function useWorldPlayStore({
           observedDecorations = undefined;
           setDecorationRevision((current) => current + 1);
         } else {
-          if (connection === "failed") setObservationStopped(true);
+          if (connection === "failed") {
+            setObservationStopped(true);
+            setObservationError(
+              new RuntimeRequestError(
+                message?.trim()
+                  ? message
+                  : uiText(
+                      "实时连接已停止。请重新加载以重新连接；模型生成不会重新发送。",
+                    ),
+                { kind: "connection" },
+              ),
+            );
+          }
           if (!outage) {
             outage = true;
             if (pendingHydration !== undefined) {
@@ -478,9 +494,9 @@ export function useWorldPlayStore({
     return next;
   }
 
-  function recoverPlay(): void {
-    void worldTarget.recover();
+  function recoverPlay(): Promise<WorldReadView | null> {
     if (observationStopped) setObservationRevision((current) => current + 1);
+    return worldTarget.recover();
   }
 
   function confirmedObservedChain(): V1PlayCallChainView | null {
@@ -501,6 +517,7 @@ export function useWorldPlayStore({
     worldSyncError,
     worldProjectionVersion,
     observationStopped,
+    observationError,
     refreshWorld,
     recoverPlay,
     confirmedObservedChain,

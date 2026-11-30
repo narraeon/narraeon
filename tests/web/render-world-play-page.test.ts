@@ -7576,3 +7576,43 @@ test("a replacement snapshot deletes the failed attempt from an already loaded t
   expect(document.body.textContent).not.toContain("历史尝试");
   expect(document.querySelectorAll(".model-call")).toHaveLength(1);
 });
+
+test.each([undefined, "观察服务暂时不可用"])(
+  "a stopped play stream retains its reason and reconnects without resending (%s)",
+  async (message) => {
+    let connection: Parameters<ObserveConversation>[2];
+    const chain = {
+      ...playChainView("running", "running-exchange", "原行动"),
+      status: "running" as const,
+    };
+    const request = vi.fn(async (input: V1Request): Promise<unknown> => {
+      if (input.type === "world.read")
+        return await Promise.resolve(worldView(chain));
+      if (input.type === "world.play-decorations.read")
+        return { artifacts: [], debug: [] };
+      throw new Error(input.type);
+    });
+    const observe = vi.fn<ObserveConversation>((_target, _receive, notify) => {
+      connection = notify;
+      return () => undefined;
+    });
+    renderWorld({ request, observeConversation: observe });
+    const input = await screen.findByRole<HTMLTextAreaElement>("textbox", {
+      name: "你的行动",
+    });
+    fireEvent.change(input, { target: { value: "保留我的草稿" } });
+    act(() => connection?.("failed", message));
+    await screen.findByText(
+      message ?? "实时连接已停止。请重新加载以重新连接；模型生成不会重新发送。",
+    );
+    const observations = observe.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
+    await waitFor(() =>
+      expect(observe.mock.calls.length).toBe(observations + 1),
+    );
+    expect(input.value).toBe("保留我的草稿");
+    expect(
+      request.mock.calls.every(([input]) => input.type.endsWith(".read")),
+    ).toBe(true);
+  },
+);
