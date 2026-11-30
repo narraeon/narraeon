@@ -1,10 +1,10 @@
 import { storageUpgradeGuidance } from "../shared/storage-upgrade-guidance.ts";
+import { imageRuntimeErrorText } from "./ImageRuntimeErrorText.ts";
 import { getWebLocale, uiText } from "./i18n.ts";
 
 /**
- * Player-facing text for Runtime failures the player can act on. The Runtime
- * keeps its technical English messages (and records them under the log root);
- * unknown messages pass through unchanged so nothing is hidden.
+ * Player-facing text for actionable Runtime failures. Leave unrecognized
+ * messages readable for troubleshooting.
  */
 const runtimeErrorTexts: readonly [RegExp, string][] = [
   [
@@ -76,6 +76,8 @@ export function runtimeErrorText(message: string): string {
     message === storageUpgradeGuidance.en
   )
     return storageUpgradeGuidance[getWebLocale()];
+  const imageMessage = imageRuntimeErrorText(message, getWebLocale());
+  if (imageMessage !== undefined) return imageMessage;
   for (const [pattern, text] of runtimeErrorTexts)
     if (pattern.test(message)) return uiText(text);
   return message;

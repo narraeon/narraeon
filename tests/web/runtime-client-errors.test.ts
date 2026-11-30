@@ -30,6 +30,69 @@ function respondWith(response: Response) {
   );
 }
 
+test.each([
+  ["Enter an API key for this image service.", "API 密钥", "API key"],
+  [
+    "Select a text input and an image output node from the ComfyUI API workflow.",
+    "文本输入字段",
+    "text input",
+  ],
+  [
+    "Enter an image prompt of at most 65,536 characters.",
+    "65,536 个字符",
+    "65,536 characters",
+  ],
+  ["The image job has expired or was not found.", "已过期", "expired"],
+  [
+    "The image job ended with status Content Moderated.",
+    "已被服务过滤",
+    "Content Moderated",
+  ],
+  [
+    "The Runtime stopped. Resume the existing image task.",
+    "已有的生图任务",
+    "existing image task",
+  ],
+  ["生图服务拒绝请求（HTTP 429）。请求受到限流或额度不足。", "额度", "quota"],
+  [
+    "生图服务拒绝请求（HTTP 401）。请检查 API 凭据或模型权限。",
+    "模型权限",
+    "model access",
+  ],
+  ["生图服务拒绝请求（HTTP 400）。", "请求参数", "request parameters"],
+  [
+    "生图服务返回 HTTP 502，无法确认生成结果。",
+    "无法确认",
+    "outcome is unknown",
+  ],
+  ["图片下载失败（HTTP 410）。", "图片下载失败", "download failed"],
+  [
+    "Gemini 回复中没有最终图片。",
+    "没有最终图片",
+    "did not contain a final image",
+  ],
+  ["生图服务过滤了本次图片输出。", "过滤", "filtered"],
+  [
+    "The previous image submission could not be confirmed. A new submission can incur another charge.",
+    "再次扣费",
+    "another charge",
+  ],
+])(
+  "saved and live image errors follow the current display language: %s",
+  (message, zh, en) => {
+    setWebLocale("zh-CN");
+    const chinese = runtimeErrorText(message);
+    expect(chinese).toContain(zh);
+    setWebLocale("en");
+    const english = runtimeErrorText(message);
+    expect(english).toContain(en);
+    expect(english).not.toMatch(/\p{Script=Han}/u);
+    expect(runtimeErrorText(chinese)).toBe(english);
+    setWebLocale("zh-CN");
+    expect(runtimeErrorText(english)).toBe(chinese);
+  },
+);
+
 async function requestFailure(): Promise<unknown> {
   return new RuntimeClient()
     .request({ type: "workspace.read" })
