@@ -1,0 +1,50 @@
+name: Verify HTTP response recovery
+on:
+  push:
+    branches: [codex/487-verify]
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    name: Reproduce v1.0.0 and compare recovery
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Interrupt a 200 JSON response after the headers on loopback
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { createServer } from 'node:http';
+          import { once } from 'node:events';
+          import { RuntimeClient } from './src/web/runtimeClient.ts';
+          import { ReadTarget } from './src/web/ReadTarget.ts';
+          const success = JSON.stringify({protocol:'narraeon.runtime/v1',result:'loaded'});
+          let count = 0;
+          const server = createServer((req, res) => {
+            req.resume();
+            res.writeHead(200, {'Content-Type':'application/json','Content-Length':Buffer.byteLength(success)});
+            if (++count > 1) return res.end(success);
+            res.write(success.slice(0,12));
+            setTimeout(() => res.destroy(), 80);
+          });
+          server.listen(0,'127.0.0.1');
+          await once(server,'listening');
+          const originalFetch = globalThis.fetch;
+          globalThis.fetch = (url, init) => originalFetch('http://127.0.0.1:'+server.address().port+url, init);
+          try {
+            let last = 'saved', notice = false;
+            const target = new ReadTarget({load:()=>new RuntimeClient().request({type:'workspace.read'}),apply:v=>{last=v},onSyncFailure:(failed,reason)=>{notice=failed;if(reason)console.log('HTTP status',reason.status,'classification',reason.kind)}});
+            await target.refresh();
+            console.log({requests:count,notice,view:last});
+            const patched = process.env.EXPECT_RECOVERY === 'true';
+            assert.equal(notice,!patched);
+            assert.equal(count,patched ? 2 : 1);
+            assert.equal(last,patched ? 'loaded' : 'saved');
+            if (notice) { await target.recover(); assert.equal(last,'loaded'); assert.equal(notice,false); }
+          } finally { server.closeAllConnections();server.close(); }
+          JS
