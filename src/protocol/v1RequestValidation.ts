@@ -86,6 +86,30 @@ const requiredFields = {
   "model.chatgpt.refresh": { accountId: text },
   "model.chatgpt.disconnect": { accountId: text },
   "content.create": {},
+  "content.backgrounds.list": { packageId: text },
+  "content.backgrounds.add": {
+    packageId: text,
+    title: text,
+    source: {
+      oneOf: [
+        {
+          type: "object",
+          properties: { kind: { const: "upload" }, base64: text },
+          required: ["kind", "base64"],
+          additionalProperties: false,
+        },
+        {
+          type: "object",
+          properties: { kind: { const: "generated" }, operationId: text },
+          required: ["kind", "operationId"],
+          additionalProperties: false,
+        },
+      ],
+    },
+  },
+  "content.backgrounds.remove": { packageId: text, id: text },
+  "content.backgrounds.suggest": { packageId: text },
+  "world.backgrounds.list": { worldId: text },
   "play.read": {},
   "preferences.save": {},
   "protagonist-templates.save": { name: text, body: text },
