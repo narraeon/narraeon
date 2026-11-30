@@ -66,7 +66,8 @@ function isPollingRequest(request: FastifyRequest): boolean {
       runtimeRequest.type === "setting-improvement.status" ||
       runtimeRequest.type === "setting-improvement.overview" ||
       runtimeRequest.type === "play.chain.inspect" ||
-      runtimeRequest.type === "model.chatgpt.sign-in-status")
+      runtimeRequest.type === "model.chatgpt.sign-in-status" ||
+      runtimeRequest.type === "image.operation.read")
   );
 }
 
@@ -185,6 +186,26 @@ export async function createServer(input: {
     done(null, payload);
   });
   registerConversationStream(server, input.runtime);
+  server.get<{ Params: { operationId: string } }>(
+    "/api/runtime/v1/images/:operationId",
+    async (request, reply) => {
+      try {
+        const asset = await input.runtime.images.openAsset(
+          request.params.operationId,
+        );
+        if (!asset) return reply.code(404).send({ error: "Image not found" });
+        return reply
+          .type(asset.mediaType)
+          .header("Content-Length", asset.size)
+          .header("Cross-Origin-Resource-Policy", "same-origin")
+          .send(asset.stream);
+      } catch (error) {
+        if (error instanceof V1ProtocolError)
+          return reply.code(400).send({ error: "Invalid image operation ID" });
+        throw error;
+      }
+    },
+  );
   // Keep uploads as a backpressured stream with their own archive-size limit.
   // Fastify's JSON parser and content-package body limit never buffer this route.
   await server.register((archives, _options, done) => {

@@ -1,38 +1,62 @@
 import type { ImageComfyWorkflow } from "../../protocol/imageConnections.ts";
 import { isRecord } from "../model/ProviderValues.ts";
 
-/** Build a fresh graph for this operation; the saved workflow is reusable. */
-export function configuredComfyGraph(
-  config: ImageComfyWorkflow | undefined,
-  prompt: string,
-) {
+function field(value: unknown): value is string {
+  return (
+    typeof value === "string" && value.trim().length > 0 && value.length <= 256
+  );
+}
+
+/** Inspect the exported API workflow once for both connection setup and submission. */
+export function checkedComfyWorkflow(value: unknown) {
   if (
-    !config ||
-    !Object.hasOwn(config.workflow, config.promptNode) ||
-    !Object.hasOwn(config.workflow, config.outputNode)
+    !isRecord(value) ||
+    !isRecord(value.workflow) ||
+    !field(value.promptNode) ||
+    !field(value.promptInput) ||
+    !field(value.outputNode)
   )
     throw new Error(
-      "The ComfyUI workflow must contain the configured prompt and output nodes.",
+      "ComfyUI requires a workflow, prompt node, input field and output node.",
     );
-  const node = config.workflow[config.promptNode];
-  const output = config.workflow[config.outputNode];
+  const { workflow, promptNode, promptInput, outputNode } = value;
+  if (JSON.stringify(workflow).length > 2 * 1024 * 1024)
+    throw new Error("The ComfyUI workflow exceeds 2 MiB.");
+  const node = workflow[promptNode];
+  const output = workflow[outputNode];
   if (
+    !Object.hasOwn(workflow, promptNode) ||
+    !Object.hasOwn(workflow, outputNode) ||
     !isRecord(node) ||
+    !field(node.class_type) ||
     !isRecord(node.inputs) ||
-    !Object.hasOwn(node.inputs, config.promptInput) ||
-    typeof node.inputs[config.promptInput] !== "string" ||
+    !Object.hasOwn(node.inputs, promptInput) ||
+    typeof node.inputs[promptInput] !== "string" ||
     !isRecord(output) ||
-    typeof output.class_type !== "string"
+    !field(output.class_type)
   )
     throw new Error(
       "Select a text input and an image output node from the ComfyUI API workflow.",
     );
   return {
+    config: { workflow, promptNode, promptInput, outputNode },
+    node,
+    inputs: node.inputs,
+  };
+}
+
+/** Build a fresh graph for this operation; the saved workflow is reusable. */
+export function configuredComfyGraph(
+  value: ImageComfyWorkflow | undefined,
+  prompt: string,
+) {
+  const { config, node, inputs } = checkedComfyWorkflow(value);
+  return {
     prompt: {
       ...config.workflow,
       [config.promptNode]: {
         ...node,
-        inputs: { ...node.inputs, [config.promptInput]: prompt },
+        inputs: { ...inputs, [config.promptInput]: prompt },
       },
     },
     partial_execution_targets: [config.outputNode],

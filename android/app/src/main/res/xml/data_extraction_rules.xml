@@ -2,8 +2,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="config/chatgpt" />
+        <exclude domain="file" path="config/image-connections" />
+        <exclude domain="file" path="data/image-generations-v1" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="config/chatgpt" />
+        <exclude domain="file" path="config/image-connections" />
+        <exclude domain="file" path="data/image-generations-v1" />
     </device-transfer>
 </data-extraction-rules>
