@@ -56,7 +56,7 @@ import {
   mkdir,
   readFile,
   readdir,
-  realpath,
+  lstat,
   rename,
   rm,
   stat,
@@ -972,15 +972,14 @@ export class FileNativeWorldStore {
 
   async backgroundDirectory(worldId: string): Promise<string | undefined> {
     assertIdentity(worldId, "World ID");
-    const directory = join(
-      await realpath(this.#worldsRoot),
-      worldId,
-      backgroundFolder,
-    );
+    const root = join(this.#worldsRoot, worldId);
+    const directory = join(root, backgroundFolder);
     try {
-      // Only a published world's own resource directory can be served.
-      if ((await realpath(directory)) !== directory) return undefined;
-      await readPublicationAt(join(this.#worldsRoot, worldId));
+      // A direct child path and two fixed subdirectories cannot follow a link
+      // into another world's files, including on case-insensitive filesystems.
+      for (const dir of [root, join(root, "control"), directory])
+        if (!(await lstat(dir)).isDirectory()) return undefined;
+      await readPublicationAt(root);
       return directory;
     } catch (error) {
       if (hasImageFileError(error, "ENOENT")) return undefined;
@@ -2447,13 +2446,17 @@ async function writeSurface(
   for (const file of files) {
     assertRelativePath(file.path);
     const path = join(root, surface, file.path);
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    const background = isBackgroundPath(`${surface}/${file.path}`);
+    await mkdir(dirname(path), {
+      recursive: true,
+      ...(background ? { mode: 0o700 } : {}),
+    });
     await writeFile(
       path,
       file.encoding === "base64"
         ? Buffer.from(file.contents, "base64")
         : file.contents,
-      { mode: 0o600 },
+      background ? { mode: 0o600 } : undefined,
     );
   }
 }

@@ -39,6 +39,8 @@ export async function worldBackgrounds(
     }
   }
   try {
+    // A pre-gallery world could have an ordinary file literally named "backgrounds".
+    if ((await lstat(directory)).isFile()) return [];
     await walk(directory, 0);
   } catch (error) {
     if (!hasImageFileError(error, "ENOENT")) throw error;

@@ -5,7 +5,9 @@ import { checkedImage, maxImageBytes } from "./ImageBytes.ts";
 export const backgroundFolder = "control/backgrounds";
 /** Existing ordinary control/backgrounds files remain ordinary controls. */
 export function isBackgroundPath(path: string): boolean {
-  return /^control\/backgrounds\/[a-f0-9]{64}(?:\/|$)/u.test(path);
+  return /^control\/backgrounds\/[a-f0-9]{64}(?:\/|$)/iu.test(
+    path.normalize("NFKC"),
+  );
 }
 
 const extensions = {
