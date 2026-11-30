@@ -97,6 +97,8 @@ test("Android authenticates every Runtime route before touching state or archive
       const uploadArchive = vi.spyOn(runtime.worldArchives, "upload");
       const checkDownload = vi.spyOn(runtime.worldArchives, "checkDownload");
       const openDownload = vi.spyOn(runtime.worldArchives, "download");
+      const openImage = vi.spyOn(runtime.images, "openAsset");
+      const image = api + "/images/private-preview";
 
       for (const invalidCookie of [
         undefined,
@@ -134,9 +136,10 @@ test("Android authenticates every Runtime route before touching state or archive
           server.inject({ url: check, headers }),
           server.inject({ method: "HEAD", url: download, headers }),
           server.inject({ url: download, headers }),
+          server.inject({ url: image, headers }),
         ]);
         expect(denied.map(({ statusCode }) => statusCode)).toEqual([
-          403, 403, 403, 403, 403, 403,
+          403, 403, 403, 403, 403, 403, 403,
         ]);
       }
       const crossOrigin = await server.inject({
@@ -155,10 +158,15 @@ test("Android authenticates every Runtime route before touching state or archive
         uploadArchive,
         checkDownload,
         openDownload,
+        openImage,
       ]) {
         expect(entry).not.toHaveBeenCalled();
       }
 
+      expect(
+        (await server.inject({ url: image, headers: { cookie } })).statusCode,
+      ).toBe(404);
+      expect(openImage).toHaveBeenCalledWith("private-preview");
       expect(
         (await server.inject({ url: check, headers: { cookie } })).statusCode,
       ).toBe(204);
