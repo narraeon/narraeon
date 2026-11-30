@@ -19,7 +19,7 @@ const base = "https://image.example/v1";
 const source = "https://cdn.example/generated.png?expires=1";
 const prompt = "A lighthouse in fog";
 const png = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jp1EAAAAASUVORK5CYII=",
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4f6oDAAUdAlIoRUOeAAAAAElFTkSuQmCC",
   "base64",
 );
 function pixel() {
