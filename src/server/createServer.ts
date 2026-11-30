@@ -140,7 +140,8 @@ export async function createServer(input: {
   const mobileStartupKey = input.mobileStartupKey;
   if (mobileStartupKey !== undefined)
     server.addHook("onRequest", checkMobileRuntimeAccess(mobileStartupKey));
-  const html = await readFile(join(input.staticRoot, "index.html"), "utf8");
+  // Fail startup for an incomplete bundle without keeping its HTML in memory.
+  await readFile(join(input.staticRoot, "index.html"), "utf8");
   const logRuntimeRequest: preHandlerHookHandler = (request, _reply, done) => {
     if (!isPollingRequest(request))
       request.log.info({ req: request }, "incoming request");
@@ -341,8 +342,11 @@ export async function createServer(input: {
     root: input.staticRoot,
     index: false,
   });
-  const index = (_request: FastifyRequest, reply: FastifyReply) =>
-    reply.type("text/html; charset=utf-8").send(html);
+  const index = async (_request: FastifyRequest, reply: FastifyReply) => {
+    // Rebuilds replace hashed assets, so a fresh navigation must read their current index.
+    const html = await readFile(join(input.staticRoot, "index.html"), "utf8");
+    return reply.type("text/html; charset=utf-8").send(html);
+  };
   server.get("/", index);
   server.get("/index.html", index);
   return server;
