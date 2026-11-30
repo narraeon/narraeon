@@ -1,7 +1,9 @@
+import { crc32 } from "node:zlib";
 import type { GeneratedImage } from "./ImageProvider.ts";
 
 export const maxImageBytes = 32 * 1024 * 1024;
 export const maxBase64Length = 4 * Math.ceil(maxImageBytes / 3);
+export class ImageBodyInterruptedError extends Error {}
 
 export async function readBoundedBody(response: Response, limit: number) {
   const declared = Number(response.headers.get("content-length"));
@@ -16,7 +18,9 @@ export async function readBoundedBody(response: Response, limit: number) {
   let complete = false;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch(() => {
+        throw new ImageBodyInterruptedError("图片数据接收中断。");
+      });
       if (done) {
         complete = true;
         return Buffer.concat(chunks, size);
@@ -44,30 +48,69 @@ function png(bytes: Buffer): boolean {
   )
     return false;
   let hasImageData = false;
-  for (let offset = 33; offset + 12 <= bytes.length;) {
+  for (let offset = 8; offset + 12 <= bytes.length;) {
     const length = bytes.readUInt32BE(offset);
     const type = bytes.toString("ascii", offset + 4, offset + 8);
+    const checksumStart = offset + 4;
     offset += length + 12;
     if (offset > bytes.length) return false;
+    if (
+      crc32(bytes.subarray(checksumStart, offset - 4)) !==
+      bytes.readUInt32BE(offset - 4)
+    )
+      return false;
     if (type === "IDAT" && length > 0) hasImageData = true;
-    if (type === "IEND") return hasImageData && length === 0;
+    if (type === "IEND")
+      return hasImageData && length === 0 && offset === bytes.length;
+  }
+  return false;
+}
+
+function jpeg(bytes: Buffer): boolean {
+  if (
+    bytes.length < 12 ||
+    bytes.readUInt16BE(0) !== 0xffd8 ||
+    bytes.readUInt16BE(bytes.length - 2) !== 0xffd9
+  )
+    return false;
+  let frame = false;
+  for (let offset = 2; offset + 4 < bytes.length;) {
+    if (bytes[offset] !== 0xff) return false;
+    while (bytes[offset] === 0xff) offset++;
+    if (offset + 2 >= bytes.length) return false;
+    const marker = bytes.readUInt8(offset++);
+    const length = bytes.readUInt16BE(offset);
+    if (length < 2 || offset + length > bytes.length - 2) return false;
+    if (marker === 0xda)
+      return frame && length >= 6 && offset + length < bytes.length - 2;
+    if (
+      marker >= 0xc0 &&
+      marker <= 0xcf &&
+      ![0xc4, 0xc8, 0xcc].includes(marker)
+    ) {
+      if (
+        length < 8 ||
+        !bytes.readUInt16BE(offset + 3) ||
+        !bytes.readUInt16BE(offset + 5)
+      )
+        return false;
+      frame = true;
+    }
+    offset += length;
   }
   return false;
 }
 
 function imageType(bytes: Buffer) {
   if (png(bytes)) return "image/png";
-  if (
-    bytes.length >= 12 &&
-    bytes.readUIntBE(0, 3) === 0xffd8ff &&
-    bytes.readUInt16BE(bytes.length - 2) === 0xffd9
-  )
-    return "image/jpeg";
+  if (jpeg(bytes)) return "image/jpeg";
   if (
     bytes.length >= 20 &&
     bytes.toString("ascii", 0, 4) === "RIFF" &&
     bytes.readUInt32LE(4) === bytes.length - 8 &&
     bytes.toString("ascii", 8, 12) === "WEBP" &&
+    bytes.readUInt32LE(16) > 0 &&
+    bytes.readUInt32LE(16) <= bytes.length - 20 &&
     ["VP8 ", "VP8L", "VP8X"].includes(bytes.toString("ascii", 12, 16))
   )
     return "image/webp";
