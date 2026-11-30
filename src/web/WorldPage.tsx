@@ -17,7 +17,7 @@ import {
 } from "./WorldPlayStore.ts";
 import { PlayTimeline, Transcript } from "./PlayTimeline.tsx";
 import { PlayComposer } from "./PlayComposer.tsx";
-import { WorldStorySurface } from "./WorldStoryBackground.tsx";
+import { WorldPlaySurface } from "./WorldStoryBackground.tsx";
 import { useWorldBackgrounds } from "./useWorldBackgrounds.ts";
 import {
   WorldHeaderChrome,
@@ -2116,10 +2116,10 @@ export function WorldPage({
           }))
         }
       >
-        <div
-          className="world-reader-shell"
-          data-left-rail-open={leftRailOpen}
-          data-right-rail-open={rightRailOpen}
+        <WorldPlaySurface
+          backgrounds={backgrounds}
+          leftRailOpen={leftRailOpen}
+          rightRailOpen={rightRailOpen}
         >
           <WorldHeaderChrome
             worldTitle={worldTitle}
@@ -2156,7 +2156,11 @@ export function WorldPage({
             onManage={(opener) => openPlayDialog("manage", opener)}
           />
 
-          <WorldStorySurface backgrounds={backgrounds} readerRef={readerRef}>
+          <section
+            ref={readerRef}
+            className="world-reader-scroll"
+            aria-label={uiText("世界游玩")}
+          >
             <article
               className={`world-story-column ${styles.column}`}
               aria-busy={pending !== null || activeStatus === "running"}
@@ -2289,7 +2293,7 @@ export function WorldPage({
                 </>
               )}
             </article>
-          </WorldStorySurface>
+          </section>
 
           <PlayComposer
             dockRef={composerRef}
@@ -2984,7 +2988,7 @@ export function WorldPage({
           ) : null}
 
           {dialog === null ? feedbackNotice : null}
-        </div>
+        </WorldPlaySurface>
       </ArtifactExtensionHost>
     </main>
   );

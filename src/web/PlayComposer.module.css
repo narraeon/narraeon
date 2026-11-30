@@ -7,7 +7,6 @@
   z-index: var(--z-composer);
   display: grid;
   width: min(calc(100% - 2rem), var(--world-story-measure));
-  flex: none;
   gap: 0.3rem;
   margin: 0 auto var(--world-composer-inset);
   padding: 0.38rem 0.45rem;
