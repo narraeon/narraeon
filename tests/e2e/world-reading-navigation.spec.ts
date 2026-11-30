@@ -91,6 +91,21 @@ test("long desktop reading reclaims the nav height; wheel, focus and the creativ
   browserName,
 }) => {
   await page.setViewportSize({ width: 1280, height: 760 });
+  for (const name of ["海岸", "灯塔"]) {
+    await rpc(page, {
+      type: "model.save",
+      connection: {
+        name,
+        presetId: "custom",
+        provider: "chat_completions",
+        baseUrl: "http://127.0.0.1:1/v1",
+        apiKey: "fixture",
+        modelId: "fixture",
+        contextWindowTokens: 64000,
+        maxOutputTokens: 8192,
+      },
+    });
+  }
   const reader = await enter(page, true, true);
   await expectBar(page, true);
   const before = await reader.evaluate((el) => el.clientHeight);
@@ -132,6 +147,16 @@ test("long desktop reading reclaims the nav height; wheel, focus and the creativ
   await page.getByLabel("界面语言").focus();
   await page.mouse.wheel(0, 150);
   await expectBar(page, true);
+  const switcher = page.getByRole("button", { name: "快速切换模型连接" });
+  await switcher.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.mouse.wheel(0, 150);
+  await expectBar(page, true);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(switcher).toBeFocused();
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await page.getByRole("button", { name: "内容库", exact: true }).click();
   await expect(page).toHaveURL(/#\/library$/u);
   await expect(page.locator(".workspace-header")).not.toHaveAttribute(
