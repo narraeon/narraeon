@@ -155,6 +155,7 @@ export function ModelConnectionScreen({
   library,
   onLibraryChange,
   onConnectionActivated,
+  onOpenImages,
   onReturnToWorld,
   onReturnToOrchestration,
   onNotice,
@@ -165,6 +166,7 @@ export function ModelConnectionScreen({
   library: ModelConnectionLibraryView;
   onLibraryChange: (library: ModelConnectionLibraryView) => void;
   onConnectionActivated?: () => void;
+  onOpenImages?: () => void;
   onReturnToWorld?: () => void;
   onReturnToOrchestration?: () => void;
   onNotice: (notice: string) => void;
@@ -695,6 +697,15 @@ export function ModelConnectionScreen({
               "保存多份本机配置并明确切换。API Key 不会返回浏览器；切换失败时 Runtime 不会悄悄改用另一份配置。",
             )}
           </p>
+          {onOpenImages && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={onOpenImages}
+            >
+              {uiText("生图连接")}
+            </button>
+          )}
           {onReturnToWorld !== undefined && (
             <button
               type="button"

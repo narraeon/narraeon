@@ -1,0 +1,53 @@
+.image-settings-content {
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.image-library-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.65rem;
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0 0 1rem;
+  border: 0;
+}
+.image-library-controls:empty {
+  display: none;
+}
+.image-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+  max-width: 76rem;
+}
+.image-settings-grid .panel-card {
+  min-width: 0;
+  margin: 0;
+}
+.image-connection-form,
+.image-preview,
+.image-preview form {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+}
+.image-settings-grid h3,
+.image-preview p,
+.image-result figure {
+  margin: 0;
+}
+.image-result {
+  display: grid;
+  gap: 0.5rem;
+}
+.image-result img {
+  display: block;
+  max-width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+}
+.image-result figcaption {
+  margin-top: 0.35rem;
+  overflow-wrap: anywhere;
+}

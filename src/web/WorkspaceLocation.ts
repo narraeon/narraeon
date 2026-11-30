@@ -1,5 +1,5 @@
 export type WorkspaceLocation =
-  | { screen: "home" | "library" | "create" | "preview" | "model" }
+  | { screen: "home" | "library" | "create" | "preview" | "model" | "images" }
   | { screen: "content"; packageId: string }
   | { screen: "world"; worldId: string }
   | { screen: "plays"; presetId?: string };
@@ -132,6 +132,8 @@ export function parseWorkspaceHash(hash: string): WorkspaceLocation | null {
       return { screen: "create" };
     case "#/preview":
       return { screen: "preview" };
+    case "#/models/images":
+      return { screen: "images" };
     case "#/models":
       return { screen: "model" };
     case "#/orchestrations":
@@ -168,6 +170,8 @@ export function workspaceHash(location: WorkspaceLocation): string {
       return location.presetId
         ? `#/orchestrations/${encodeURIComponent(location.presetId)}`
         : "#/orchestrations";
+    case "images":
+      return "#/models/images";
     case "model":
       return "#/models";
     case "create":
