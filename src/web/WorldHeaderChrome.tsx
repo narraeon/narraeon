@@ -169,6 +169,22 @@ export function WorldHeaderChrome({
       <nav
         className={`world-floating-chrome world-floating-chrome-right ${styles.chrome}`}
         aria-label={uiText("世界阅读工具")}
+        onKeyDown={(event) => {
+          if (toolsOpen && event.key === "Escape" && !event.defaultPrevented) {
+            event.preventDefault();
+            event.stopPropagation();
+            dismissTools();
+          }
+        }}
+        onBlur={(event) => {
+          if (
+            toolsOpen &&
+            event.relatedTarget &&
+            event.relatedTarget !== moreButtonRef.current &&
+            !tools?.contains(event.relatedTarget)
+          )
+            closeTools();
+        }}
       >
         <div
           ref={setTools}
@@ -177,20 +193,6 @@ export function WorldHeaderChrome({
           hidden={compact && !toolsOpen}
           role={compact ? "group" : undefined}
           aria-label={compact ? uiText("更多世界工具") : undefined}
-          onKeyDown={(event) => {
-            if (compact && event.key === "Escape" && !event.defaultPrevented) {
-              event.preventDefault();
-              dismissTools();
-            }
-          }}
-          onBlur={(event) => {
-            if (
-              event.relatedTarget &&
-              event.relatedTarget !== moreButtonRef.current &&
-              !event.currentTarget.contains(event.relatedTarget)
-            )
-              closeTools();
-          }}
         >
           <button
             ref={documentsButtonRef}
@@ -251,8 +253,9 @@ export function WorldHeaderChrome({
           aria-controls={compact ? toolsId : undefined}
           aria-expanded={compact ? toolsOpen : undefined}
           onClick={(event) => {
-            if (compact) setToolsOpen(!toolsOpen);
-            else onManage(event.currentTarget);
+            if (!compact) onManage(event.currentTarget);
+            else if (toolsOpen) dismissTools();
+            else setToolsOpen(true);
           }}
         >
           ⋯

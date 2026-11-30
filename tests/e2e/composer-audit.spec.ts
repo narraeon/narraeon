@@ -1,3 +1,4 @@
+import { revealWorldTools } from "../support/worldHeaderTools.ts";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { minimalFileNativeContentScaffold } from "../../src/runtime/content/ContentWorkspace.ts";
@@ -439,6 +440,7 @@ test("#431 shows compact live progress and keeps a world error selectable and di
       });
     } else await route.continue();
   });
+  await revealWorldTools(page);
   await page.getByRole("button", { name: "世界管理", exact: true }).click();
   await page.getByLabel("世界显示名称").fill("A new name");
   await page.getByRole("button", { name: "保存名称", exact: true }).click();
