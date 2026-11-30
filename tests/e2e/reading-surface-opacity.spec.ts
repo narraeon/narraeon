@@ -18,7 +18,7 @@ const pictures = [
   ],
 ] as const;
 const surfaces = [
-  ".workspace-brand",
+  ".workspace-header",
   ".world-floating-title",
   ".world-story-column p",
   ".world-composer-row textarea",
@@ -38,20 +38,20 @@ async function backdropSamples(page: Page) {
     (selectors) =>
       selectors.map((selector) => {
         const rect = document.querySelector(selector)!.getBoundingClientRect();
+        const height =
+          selector === ".world-story-column p"
+            ? Math.floor(rect.height) - 2
+            : 3;
         return {
-          x: Math.floor(rect.x + rect.width / 2),
-          y: Math.floor(rect.y + rect.height / 2),
+          height,
+          x: Math.ceil(rect.x + 1),
+          width: Math.max(1, Math.floor(rect.width - 3)),
+          y: Math.ceil(rect.y + (rect.height - height) / 2),
         };
       }),
     surfaces,
   );
-  // Hide just the ink for this exposure. Keep the real controls and their backdrops.
-  const shot = await page.screenshot({
-    scale: "css",
-    style:
-      surfaces.join(", ") +
-      ", .world-composer-row textarea::placeholder { color: transparent !important; text-shadow: none !important; caret-color: transparent !important; }",
-  });
+  const shot = await page.screenshot({ scale: "css" });
   return page.evaluate(
     async ({ points, png }) => {
       const bytes = Uint8Array.from(atob(png), (character) =>
@@ -66,9 +66,17 @@ async function backdropSamples(page: Page) {
       const context = canvas.getContext("2d")!;
       context.drawImage(image, 0, 0);
       image.close();
-      return points.map(
-        ({ x, y }) => context.getImageData(x, y, 1, 1).data[0]!,
-      );
+      // The flat scene behind each line is its most frequent pixel. This leaves
+      // the actual text, shadows and controls in place for the exposure.
+      return points.map(({ x, y, width, height }) => {
+        const pixels = context.getImageData(x, y, width, height).data;
+        const counts = new Uint32Array(256);
+        for (let i = 0; i < pixels.length; i += 4) {
+          const red = pixels[i]!;
+          counts[red] = counts[red]! + 1;
+        }
+        return counts.indexOf(Math.max(...counts));
+      });
     },
     { points, png: shot.toString("base64") },
   );
