@@ -72,3 +72,27 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm run test:e2e -- tests/e2e/play-sync-recovery.spec.ts tests/e2e/sync-feedback.spec.ts
+
+  package:
+    name: Build and smoke-test the Linux container
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci
+      - name: Build and exercise the image
+        run: |
+          node scripts/build-container.mjs --tag narraeon:hotfix-487
+          node scripts/smoke-container.mjs --image narraeon:hotfix-487
+          docker save narraeon:hotfix-487 | gzip -1 > narraeon-linux-amd64.tar.gz
+          sha256sum narraeon-linux-amd64.tar.gz > image.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: http-read-fix-linux-amd64
+          path: |
+            narraeon-linux-amd64.tar.gz
+            image.sha256
+          retention-days: 2
