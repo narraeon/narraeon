@@ -520,7 +520,7 @@ function TimelineEvent({
     return (
       <li className="call-chain-player" data-timeline-item={timelineItem}>
         <article>
-          <header>
+          <header className={styles.playerHeading}>
             <strong>{uiText("玩家")}</strong>
             {showTechnicalInfo ? (
               <span>
@@ -880,7 +880,11 @@ export function Transcript({
           className={`${message.role}-message ${message.pending ? "pending-message" : ""}`}
         >
           <article>
-            <header>
+            <header
+              className={
+                message.role === "player" ? styles.playerHeading : undefined
+              }
+            >
               <strong>
                 {message.role === "player" ? uiText("你") : uiText("主持")}
               </strong>
