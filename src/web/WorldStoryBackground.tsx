@@ -1,4 +1,10 @@
-import { useId, type ReactNode, type RefObject } from "react";
+import {
+  useId,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { ReadingRange } from "./ReadingRange.tsx";
 import { uiText } from "./i18n.ts";
 import type { WorldBackgrounds } from "./useWorldBackgrounds.ts";
 import styles from "./WorldStoryBackground.module.css";
@@ -14,7 +20,18 @@ export function WorldStorySurface({
 }) {
   const image = backgrounds.selected;
   return (
-    <div className={styles.surface}>
+    <div
+      className={styles.surface}
+      style={
+        image && !backgrounds.imageFailed
+          ? ({
+              "--world-image-opacity": backgrounds.blend.imageOpacity / 100,
+              "--world-text-backdrop-opacity":
+                backgrounds.blend.textBackdropOpacity / 100,
+            } as CSSProperties)
+          : undefined
+      }
+    >
       {image && !backgrounds.imageFailed && (
         <img
           key={image.assetUrl}
@@ -61,6 +78,40 @@ export function WorldBackgroundPicker({
             ))}
           </select>
         </label>
+      )}
+      {backgrounds.selected && !backgrounds.imageFailed && (
+        <>
+          <ReadingRange
+            label={uiText("背景图浓度")}
+            value={backgrounds.blend.imageOpacity}
+            min={0}
+            max={100}
+            step={1}
+            output={backgrounds.blend.imageOpacity + "%"}
+            valueText={backgrounds.blend.imageOpacity + "%"}
+            onChange={(value, duringGesture) =>
+              backgrounds.adjustBlend("imageOpacity", value, duringGesture)
+            }
+            onCommit={backgrounds.finishBlend}
+          />
+          <ReadingRange
+            label={uiText("正文底色浓度")}
+            value={backgrounds.blend.textBackdropOpacity}
+            min={0}
+            max={100}
+            step={1}
+            output={backgrounds.blend.textBackdropOpacity + "%"}
+            valueText={backgrounds.blend.textBackdropOpacity + "%"}
+            onChange={(value, duringGesture) =>
+              backgrounds.adjustBlend(
+                "textBackdropOpacity",
+                value,
+                duringGesture,
+              )
+            }
+            onCommit={backgrounds.finishBlend}
+          />
+        </>
       )}
       {(backgrounds.listFailed || backgrounds.imageFailed) && (
         <div className={styles.error}>

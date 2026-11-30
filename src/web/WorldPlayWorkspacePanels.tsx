@@ -1,3 +1,4 @@
+import { ReadingRange } from "./ReadingRange.tsx";
 import { WorldBackgroundPicker } from "./WorldStoryBackground.tsx";
 import type { WorldBackgrounds } from "./useWorldBackgrounds.ts";
 import { WorldControlFilesEditor } from "./WorldControlFilesEditor.tsx";
@@ -514,6 +515,7 @@ export function ReadingPreferencesPopover({
       id={id}
       ref={panelRef}
       className="world-reading-popover"
+      data-has-backgrounds={backgrounds.images.length > 0 || undefined}
       aria-label={uiText("阅读设置")}
     >
       <header>
@@ -528,6 +530,7 @@ export function ReadingPreferencesPopover({
         </button>
       </header>
       {syncNotice}
+      <WorldBackgroundPicker backgrounds={backgrounds} />
       <ReadingRange
         label={uiText("字号")}
         value={value.fontSize}
@@ -587,7 +590,6 @@ export function ReadingPreferencesPopover({
           ))}
         </div>
       </div>
-      <WorldBackgroundPicker backgrounds={backgrounds} />
       <label className="world-reading-technical-toggle">
         <input
           type="checkbox"
@@ -602,7 +604,7 @@ export function ReadingPreferencesPopover({
         type="button"
         className="secondary-button world-reading-reset"
         onClick={() => {
-          backgrounds.choose(null);
+          backgrounds.reset();
           onChange({ ...defaultAppReadingPreferences });
         }}
       >
@@ -612,43 +614,6 @@ export function ReadingPreferencesPopover({
         {saving ? uiText("正在保存…") : uiText("阅读设置保存在本机")}
       </small>
     </aside>
-  );
-}
-
-function ReadingRange({
-  label,
-  value,
-  output,
-  valueText,
-  min,
-  max,
-  step,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  output: string;
-  valueText?: string;
-  min: number;
-  max: number;
-  step: number;
-  onChange: (value: number) => void;
-}): React.JSX.Element {
-  return (
-    <label className="world-reading-range">
-      <span>{label}</span>
-      <output>{output}</output>
-      <input
-        type="range"
-        aria-label={label}
-        aria-valuetext={valueText}
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        onChange={(event) => onChange(Number(event.currentTarget.value))}
-      />
-    </label>
   );
 }
 

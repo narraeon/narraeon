@@ -20,16 +20,48 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  opacity: var(--world-image-opacity);
   pointer-events: none;
   user-select: none;
 }
 
 .surface:has(> .backdrop) :global(.world-story-column) {
+  position: relative;
+  isolation: isolate;
   min-height: 0;
   margin-block: clamp(1rem, 5vh, 3rem);
   padding-block: clamp(0.8rem, 2vh, 1.5rem);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
+}
+
+.surface:has(> .backdrop) :global(.world-story-column)::before {
+  --feather-x: min(7vw, calc((1 - var(--world-text-backdrop-opacity)) * 5rem));
+  --feather-y: min(5vh, calc((1 - var(--world-text-backdrop-opacity)) * 3rem));
+  position: absolute;
+  z-index: -1;
+  inset: calc(-0.5 * var(--feather-y)) calc(-0.5 * var(--feather-x));
+  background: var(--surface);
+  opacity: var(--world-text-backdrop-opacity);
+  --edge-mask:
+    linear-gradient(
+      to right,
+      transparent,
+      black var(--feather-x),
+      black calc(100% - var(--feather-x)),
+      transparent
+    ),
+    linear-gradient(
+      to bottom,
+      transparent,
+      black var(--feather-y),
+      black calc(100% - var(--feather-y)),
+      transparent
+    );
+  -webkit-mask-image: var(--edge-mask);
+  mask-image: var(--edge-mask);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  pointer-events: none;
+  content: "";
 }
 
 @media (--world-reader-narrow) {

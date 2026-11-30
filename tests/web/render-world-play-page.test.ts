@@ -148,6 +148,94 @@ describe("世界游玩页面", () => {
     expect(image()).toBeNull();
   });
 
+  test("story opacity previews both layers and remembers the blend independently of the image", async () => {
+    const images = [
+      { id: "one", title: "海港", assetUrl: "/one.png" },
+      { id: "two", title: "灯塔", assetUrl: "/two.png" },
+    ];
+    const request = (input: V1Request): Promise<unknown> => {
+      if (input.type === "world.read") return Promise.resolve(worldView(null));
+      if (input.type === "world.backgrounds.list")
+        return Promise.resolve(images);
+      if (input.type === "preferences.save")
+        return Promise.resolve({ reading: input.reading });
+      return Promise.resolve([]);
+    };
+    const blendKey = "narraeon.world-background-blend.v1:world-one";
+    const oldKey = "narraeon.world-background.v1:world-one";
+    window.localStorage.setItem(oldKey, "two");
+    window.localStorage.setItem(blendKey, "invalid,300");
+    let page = renderWorld({ request }, undefined, { modelConfigured: false });
+    async function open() {
+      fireEvent.click(await screen.findByRole("button", { name: "阅读设置" }));
+      return await screen.findByRole<HTMLSelectElement>("combobox", {
+        name: "游玩背景",
+      });
+    }
+    const range = (name: string) =>
+      screen.getByRole<HTMLInputElement>("slider", { name });
+    let select = await open();
+    let image = range("背景图浓度"),
+      text = range("正文底色浓度");
+    expect([select.value, image.value, text.value]).toEqual([
+      "two",
+      "65",
+      "40",
+    ]);
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerDown(image);
+      fireEvent.input(image, { target: { value: "26" } });
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(window.localStorage.getItem(blendKey)).toBe("invalid,300");
+    } finally {
+      vi.useRealTimers();
+    }
+    fireEvent.input(image, { target: { value: "0" } });
+    fireEvent.pointerUp(image);
+    expect(window.localStorage.getItem(blendKey)).toBe("0,40");
+    fireEvent.keyDown(text, { key: "End" });
+    fireEvent.input(text, { target: { value: "100" } });
+    const surface = page.container.querySelector<HTMLImageElement>(
+      'img[aria-hidden="true"]',
+    )!.parentElement!;
+    expect(surface.style.getPropertyValue("--world-image-opacity")).toBe("0");
+    expect(
+      surface.style.getPropertyValue("--world-text-backdrop-opacity"),
+    ).toBe("1");
+    expect(window.localStorage.getItem(blendKey)).toBe("0,40");
+    fireEvent.keyUp(text, { key: "End" });
+    expect(window.localStorage.getItem(blendKey)).toBe("0,100");
+    fireEvent.change(select, { target: { value: "" } });
+    expect(screen.queryByRole("slider", { name: "背景图浓度" })).toBeNull();
+    fireEvent.change(select, { target: { value: "one" } });
+    expect([range("背景图浓度").value, range("正文底色浓度").value]).toEqual([
+      "0",
+      "100",
+    ]);
+    fireEvent.input(range("正文底色浓度"), { target: { value: "18" } });
+    fireEvent.keyUp(range("正文底色浓度"), { key: "ArrowLeft" });
+    page.unmount();
+    page = renderWorld({ request }, undefined, { modelConfigured: false });
+    select = await open();
+    image = range("背景图浓度");
+    text = range("正文底色浓度");
+    expect([select.value, image.value, text.value]).toEqual(["one", "0", "18"]);
+    fireEvent.input(image, { target: { value: "95" } });
+    fireEvent.click(screen.getByRole("button", { name: "恢复默认" }));
+    expect([select.value, image.value, text.value]).toEqual([
+      "one",
+      "65",
+      "40",
+    ]);
+    expect(window.localStorage.getItem(blendKey)).toBeNull();
+    expect(window.localStorage.getItem(oldKey)).toBeNull();
+    page.unmount();
+    expect(window.localStorage.getItem(blendKey)).toBeNull();
+  });
+
   test("a slow background list from the previous world cannot replace the visible world", async () => {
     const delayed = Promise.withResolvers<unknown>();
     const request = vi.fn((input: V1Request): Promise<unknown> => {
