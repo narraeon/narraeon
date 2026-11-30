@@ -17,6 +17,8 @@ import {
 } from "./WorldPlayStore.ts";
 import { PlayTimeline, Transcript } from "./PlayTimeline.tsx";
 import { PlayComposer } from "./PlayComposer.tsx";
+import { WorldStorySurface } from "./WorldStoryBackground.tsx";
+import { useWorldBackgrounds } from "./useWorldBackgrounds.ts";
 import {
   WorldHeaderChrome,
   type WorldReadingRail,
@@ -256,6 +258,7 @@ export function WorldPage({
   const aiReadingButtonRef = useRef<HTMLButtonElement>(null);
   const rightRailCloseRef = useRef<HTMLButtonElement>(null);
   const [readingOpen, setReadingOpen] = useState(false);
+  const backgrounds = useWorldBackgrounds(client, worldId);
   const readingButtonRef = useRef<HTMLButtonElement>(null);
   const readingPanelId = useId();
   function closeReadingPreferences(): void {
@@ -2153,11 +2156,7 @@ export function WorldPage({
             onManage={(opener) => openPlayDialog("manage", opener)}
           />
 
-          <section
-            ref={readerRef}
-            className="world-reader-scroll"
-            aria-label={uiText("世界游玩")}
-          >
+          <WorldStorySurface backgrounds={backgrounds} readerRef={readerRef}>
             <article
               className={`world-story-column ${styles.column}`}
               aria-busy={pending !== null || activeStatus === "running"}
@@ -2290,7 +2289,7 @@ export function WorldPage({
                 </>
               )}
             </article>
-          </section>
+          </WorldStorySurface>
 
           <PlayComposer
             dockRef={composerRef}
@@ -2849,6 +2848,7 @@ export function WorldPage({
               triggerRef={readingButtonRef}
               value={readingPreferences}
               saving={readingPreferencesSaving}
+              backgrounds={backgrounds}
               syncNotice={
                 <SyncNotice
                   failed={readingSyncFailed}
