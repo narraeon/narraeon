@@ -1,3 +1,5 @@
+import { firstPartyActionChoicesPresetFiles } from "../../src/shared/first-party-action-choices.ts";
+import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import { continuationPrompt } from "../../src/runtime/model/AssistantPrefill.ts";
 import { FileNativePlayDocuments } from "../../src/runtime/play/PlayDocumentTools.ts";
 import { emptyAggregatedModelUsage } from "../../src/protocol/modelUsage.ts";
@@ -53,7 +55,6 @@ import { FileNativeAiFailureLog } from "../../src/runtime/model/AiFailureLog.ts"
 import {
   defaultPlayPresetFiles as appDefaultPlayPresetFiles,
   builtinDefaultPlayPresetBinding,
-  legacyDefaultPlayPresetFilesForLocale,
   parsePlayPresetFiles,
   presetHostBinding,
   type PlayPresetBinding,
@@ -6567,7 +6568,7 @@ test("Runtime 在后置生成期间显示运行中，完成后清除调用身份
     await runtime.handle({
       type: "play.create",
       name: "Followups",
-      files: followupPlayPreset().files,
+      files: firstPartyActionChoicesPresetFiles,
     })
   ).result as { preset: { id: string } };
   await runtime.handle({ type: "play.select", presetId: created.preset.id });

@@ -1,3 +1,4 @@
+import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import { orderedListPresetFilesForLocale as defaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import { parseDocument, stringify } from "yaml";
 import { describe, expect, test } from "vitest";
@@ -19,7 +20,6 @@ import {
 import { parseOrderedPlayPrompts } from "../../src/runtime/play/OrderedPlayPrompts.ts";
 import {
   builtinDefaultPlayPresetBinding,
-  legacyDefaultPlayPresetFilesForLocale,
   parseOrderedAuthorPrompts,
   parsePlayPresetFiles,
   toPlayPresetStructuredEditor,

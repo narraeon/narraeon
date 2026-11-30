@@ -1,3 +1,4 @@
+import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import { createHash } from "node:crypto";
 
 import { fictionGameplay } from "../../src/protocol/gameplay.ts";
@@ -10,7 +11,6 @@ import {
 } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
 import {
   defaultPlayPresetFilesForLocale,
-  legacyDefaultPlayPresetFilesForLocale,
   parsePlayPresetFiles,
   type PlayPresetBinding,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";

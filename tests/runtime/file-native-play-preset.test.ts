@@ -1,3 +1,5 @@
+import { parseDocument } from "yaml";
+import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import { validPlayFollowup } from "../../src/runtime/prompt/PromptCompilationCodec.ts";
 import { parsePlayPresetRegexAsset } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -11,7 +13,6 @@ import type { AppLocale } from "../../src/protocol/appPreferences.ts";
 import { parseV1Envelope } from "../../src/protocol/v1.ts";
 import {
   defaultPlayPresetFiles as currentDefaultPlayPresetFiles,
-  legacyDefaultPlayPresetFilesForLocale,
   defaultPlayPresetFilesForLocale,
   FileNativePlayPresetStore,
   isFrozenArtifactPresentation,
@@ -865,9 +866,20 @@ extensions:
   });
 
   test("任意作者正文不触发 Runtime 机械字段泄漏扫描", async () => {
-    const files = legacyDefaultPlayPresetFilesForLocale("en");
-    files["prompts/narrate.md"] =
-      "Authors may discuss cache, operation, revision, and /tmp/author/example as semantic prose.";
+    const files = defaultPlayPresetFilesForLocale("en");
+    const manifest = parseDocument(files["orchestration.yaml"]!);
+    manifest.set("playPrompts", {
+      entries: [
+        {
+          id: "author-text",
+          kind: "user",
+          name: "Author note",
+          enabled: true,
+          body: "Authors may discuss cache, operation, revision, and /tmp/author/example as semantic prose.",
+        },
+      ],
+    });
+    files["orchestration.yaml"] = manifest.toString();
     expect(validatePlayPresetFiles(files)).toEqual({ status: "valid" });
     const root = await mkdtemp(join(tmpdir(), "narraeon-play-author-text-"));
     roots.push(root);
@@ -1215,7 +1227,7 @@ extensions:
       files: {
         ...current.files,
         "call-chain.yaml":
-          "format: narraeon.play-call-chain/v1\nnarrative: [{markdown: prompts/missing.md}]\nfollowups: []\n",
+          "format: narraeon.play-call-chain/v2\nnarrative: [{markdown: prompts/missing.md}]\nfollowups: []\n",
       },
     });
     const listed = (await store.list()).presets[0]!;
@@ -1910,7 +1922,7 @@ describe("无法解析的预设库不阻断启动", () => {
     roots.push(root);
     const store = new FileNativePlayPresetStore(root);
     await store.initialize();
-    const valid = await store.create("valid", defaultPlayPresetFiles);
+    const valid = await store.create("valid", currentDefaultPlayPresetFiles);
     await store.select(valid.preset.id);
     const invalidFiles = { "orchestration.yaml": "format: invalid\n" };
     const invalid = await store.create("invalid", invalidFiles);
@@ -1950,7 +1962,10 @@ describe("无法解析的预设库不阻断启动", () => {
     roots.push(root);
     const store = new FileNativePlayPresetStore(root);
     await store.initialize();
-    const selected = await store.create("selected", defaultPlayPresetFiles);
+    const selected = await store.create(
+      "selected",
+      currentDefaultPlayPresetFiles,
+    );
     await store.select(selected.preset.id);
     const path = join(root, "file-native-orchestrations.json");
     const document = JSON.parse(await readFile(path, "utf8")) as {

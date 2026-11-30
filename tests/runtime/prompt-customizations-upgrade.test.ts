@@ -1,110 +1,16 @@
-import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterEach, expect, test } from "vitest";
 import { parseDocument } from "yaml";
-import {
-  type PlayPresetStructuredEditor,
-  FileNativePlayPresetStore,
-} from "../../src/runtime/play/FileNativePlayPresetStore.ts";
-import { withBuiltinExtensionFollowups } from "../../src/shared/ordered-followups.ts";
+import { FileNativePlayPresetStore } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   );
-});
-
-test("v0.7.10 current and draft convert once without changing historical revisions or user content", async () => {
-  const fixture = JSON.parse(
-    gunzipSync(
-      await readFile(
-        new URL("../fixtures/play-presets-v0710.json.gz", import.meta.url),
-      ),
-    ).toString(),
-  ) as {
-    library: string;
-    presetId: string;
-    currentStructure: PlayPresetStructuredEditor;
-    draftStructure: PlayPresetStructuredEditor;
-  };
-  const root = await mkdtemp(join(tmpdir(), "prompt-v0710-"));
-  roots.push(root);
-  const path = join(root, "file-native-play-presets.json");
-  await writeFile(path, fixture.library);
-  interface Library {
-    presets: {
-      id: string;
-      revisions: Record<string, Record<string, string>>;
-    }[];
-  }
-  const original = JSON.parse(fixture.library) as Library;
-  const store = new FileNativePlayPresetStore(root);
-  await store.initialize();
-  expect(store.recovery).toBeNull();
-  const preset = (await store.list()).presets.find(
-    (p) => p.id === fixture.presetId,
-  )!;
-  for (const [actual, released] of [
-    [preset.structure!, fixture.currentStructure],
-    [preset.draft!.structure!, fixture.draftStructure],
-  ] as const) {
-    const expected = structuredClone(released);
-    expected.statusPanelEnabled = false;
-    expected.followupItems = withBuiltinExtensionFollowups(
-      expected.followupItems!,
-    );
-    for (const [key, surface] of [
-      ["playPrompts", "play"],
-      ["authorPrompts", "author"],
-    ] as const) {
-      const prompts = expected[key]!;
-      const mechanics = prompts.findIndex(
-        ({ id }) => id === surface + ".mechanics",
-      );
-      const modelPrompt = surface + ".model-prompt";
-      prompts.splice(mechanics + 1, 0, {
-        id: modelPrompt,
-        kind: "builtin",
-        builtin: modelPrompt,
-        enabled: true,
-      });
-    }
-    expect(actual).toEqual(expected);
-  }
-  expect(parseDocument(preset.files["orchestration.yaml"]!).get("format")).toBe(
-    "narraeon.orchestration/v1",
-  );
-  const newPath = join(root, "file-native-orchestrations.json");
-  const converted = JSON.parse(await readFile(newPath, "utf8")) as {
-    orchestrations: Library["presets"];
-  };
-  for (const before of original.presets) {
-    const after = converted.orchestrations.find(
-      (p: { id: string }) => p.id === before.id,
-    );
-    expect(Object.keys(after!.revisions).length).toBeLessThanOrEqual(2);
-    for (const [revision, files] of Object.entries(before.revisions)) {
-      const owner = createHash("sha256").update(before.id).digest("hex");
-      const archived = join(
-        root,
-        "orchestration-revisions",
-        owner,
-        `${revision}.json`,
-      );
-      const retained: unknown =
-        after!.revisions[revision] ??
-        JSON.parse(await readFile(archived, "utf8"));
-      expect(retained).toEqual(files);
-    }
-  }
-  const bytes = await readFile(newPath, "utf8");
-  await new FileNativePlayPresetStore(root).initialize();
-  expect(await readFile(newPath, "utf8")).toBe(bytes);
-  expect(await readFile(path, "utf8")).toBe(fixture.library);
 });
 
 test.each([false, true])(
@@ -427,98 +333,6 @@ test.each(["playPrompts", "authorPrompts"] as const)(
   },
 );
 
-test("a released v2 library upgrades when the current catalogs contain additional required blocks", async () => {
-  const { vi } = await import("vitest");
-  const play = await import("../../src/shared/ordered-play-prompts.ts");
-  const author = await import("../../src/shared/ordered-author-prompts.ts");
-  const { parsePlayPresetFiles, isPlayPresetBinding } =
-    await import("../../src/runtime/play/FileNativePlayPresetStore.ts");
-  const fixture = JSON.parse(
-    gunzipSync(
-      await readFile(
-        new URL("../fixtures/play-presets-v0710.json.gz", import.meta.url),
-      ),
-    ).toString(),
-  ) as { library: string; presetId: string; currentRevision: string };
-  const library = JSON.parse(fixture.library) as {
-    presets: {
-      id: string;
-      revisions: Record<string, Record<string, string>>;
-    }[];
-  };
-  const root = await mkdtemp(join(tmpdir(), "skipped-prompt-upgrade-"));
-  roots.push(root);
-  const path = join(root, "file-native-play-presets.json");
-  await writeFile(path, fixture.library);
-  const originalPlay = play.builtinPlayPrompts,
-    originalAuthor = author.builtinAuthorPrompts;
-  const playSpy = vi
-    .spyOn(play, "builtinPlayPrompts")
-    .mockImplementation((locale) => [
-      ...originalPlay(locale),
-      {
-        id: "play.new-required",
-        name: "New required",
-        body: "NEW PLAY MECHANICS",
-        required: true,
-        category: "mechanics",
-      },
-    ]);
-  const authorSpy = vi
-    .spyOn(author, "builtinAuthorPrompts")
-    .mockImplementation((locale, target) => [
-      ...originalAuthor(locale, target),
-      {
-        id: "author.new-required",
-        name: "New author required",
-        body: "NEW AUTHOR MECHANICS",
-        required: true,
-        category: "mechanics",
-      },
-    ]);
-  try {
-    const historicalFiles = library.presets.find(
-      (p) => p.id === fixture.presetId,
-    )!.revisions[fixture.currentRevision]!;
-    const historical = parsePlayPresetFiles(historicalFiles);
-    expect(historical.kind).toBe("valid");
-    if (historical.kind !== "valid") throw historical.error;
-    expect(
-      isPlayPresetBinding({
-        id: fixture.presetId,
-        name: "Historical",
-        revision: fixture.currentRevision,
-        definition: historical.definition,
-        files: historicalFiles,
-        scriptsEnabled: true,
-      }),
-    ).toBe(true);
-    const store = new FileNativePlayPresetStore(root);
-    await store.initialize();
-    expect(store.recovery).toBeNull();
-    const binding = await store.bindCurrent();
-    expect(binding.id).toBe(fixture.presetId);
-    expect(
-      binding.definition.playPrompts!.find((e) => e.id === "play.new-required"),
-    ).toMatchObject({ enabled: true });
-    expect(
-      binding.definition.authorPrompts!.find(
-        (e) => e.id === "author.new-required",
-      ),
-    ).toMatchObject({ enabled: true });
-    expect(
-      (await store.bindRevision(fixture.presetId, fixture.currentRevision))
-        .files,
-    ).toEqual(historicalFiles);
-    const bytes = await readFile(path, "utf8");
-    await new FileNativePlayPresetStore(root).initialize();
-    expect(await readFile(path, "utf8")).toBe(bytes);
-  } finally {
-    playSpy.mockRestore();
-    authorSpy.mockRestore();
-  }
-});
-
 test("a future catalog identity cannot quarantine a preset with an existing builtin alias", async () => {
   const { vi } = await import("vitest");
   const play = await import("../../src/shared/ordered-play-prompts.ts");
@@ -627,24 +441,6 @@ test("a frozen released v2 binding normalizes retired author identities as well 
   try {
     expect(isPlayPresetBinding(frozen)).toBe(true);
     expect(JSON.stringify(frozen)).toBe(before);
-    const root = await mkdtemp(join(tmpdir(), "author-retirement-"));
-    roots.push(root);
-    await writeFile(
-      join(root, "file-native-play-presets.json"),
-      fixture.library,
-    );
-    const store = new FileNativePlayPresetStore(root);
-    await store.initialize();
-    expect(store.recovery).toBeNull();
-    expect(
-      (await store.bindCurrent()).definition.authorPrompts!.find(
-        (e) => e.kind === "builtin" && e.builtin === "author.guidance-v2",
-      ),
-    ).toMatchObject({ enabled: false, messageRole: "user" });
-    expect(
-      (await store.bindRevision(fixture.presetId, fixture.currentRevision))
-        .files,
-    ).toEqual(files);
   } finally {
     spy.mockRestore();
     delete retiredBuiltinReplacements["author.guidance"];

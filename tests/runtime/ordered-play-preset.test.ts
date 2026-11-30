@@ -1,13 +1,14 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { stringify, parseDocument } from "yaml";
-import { upgradeOrderedPromptFormat } from "../../src/runtime/play/OrderedPlayPrompts.ts";
+import { customizePromptArrangement } from "../../src/shared/prompt-arrangement.ts";
+import type { OrderedPlayPrompt } from "../../src/shared/ordered-play-prompts.ts";
 import {
   FileNativePlayPresetStore,
   defaultPlayPresetFiles,
-  revisionForPlayPresetFiles,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 
 const roots: string[] = [];
@@ -16,107 +17,38 @@ afterEach(async () => {
     roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   );
 });
-test("invalid convertible ordered presets retain their original bytes", async () => {
-  const root = await mkdtemp(join(tmpdir(), "ordered-play-invalid-"));
-  roots.push(root);
-  const store = new FileNativePlayPresetStore(root);
-  const files = {
-    "preset.yaml": stringify({
-      format: "narraeon.play-preset/v2",
-      name: "Incomplete",
-      callChain: "missing.yaml",
-      mounts: [],
-      extensions: [],
-      playPrompts: [
-        { id: "world", kind: "world" },
-        {
-          id: "mechanics",
-          kind: "builtin",
-          builtin: "play.mechanics",
-          enabled: true,
-        },
-      ],
-    }),
-  };
-  expect(upgradeOrderedPromptFormat(files)).not.toEqual(files);
-  const id = "legacy-incomplete";
-  const defaultFiles = defaultPlayPresetFiles;
-  const currentRevision = revisionForPlayPresetFiles(files);
-  const defaultRevision = revisionForPlayPresetFiles(defaultFiles);
-  await writeFile(
-    join(root, "file-native-play-presets.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      currentPresetId: "default",
-      presets: [
-        {
-          id: "default",
-          name: "default",
-          enabled: true,
-          scriptsEnabled: true,
-          currentRevision: defaultRevision,
-          revisions: { [defaultRevision]: defaultFiles },
-        },
-        {
-          id,
-          name: "Incomplete",
-          enabled: true,
-          scriptsEnabled: false,
-          currentRevision,
-          revisions: { [currentRevision]: files },
-        },
-      ],
-    }),
-  );
-  await store.initialize();
-  await expect(store.create("Incomplete", files)).rejects.toMatchObject({
-    code: "call_chain_missing",
-  });
-  const savedFiles = { ...files, "prompts/notes.md": "Keep this draft" };
-  const saved = await store.save({
-    presetId: id,
-    name: "Incomplete",
-    files: savedFiles,
-  });
-  expect(saved.preset.draft?.files).toEqual(savedFiles);
-  const cold = new FileNativePlayPresetStore(root);
-  await cold.initialize();
-  expect(cold.recovery).toBeNull();
-  const reopened = (await cold.list()).presets.find(
-    (preset) => preset.id === id,
-  )!;
-  expect(reopened.files).toEqual(files);
-  expect(reopened.draft?.files).toEqual(savedFiles);
-});
 test("portable ordered play preserves identities, disabled text, and protects required entries", async () => {
   const root = await mkdtemp(join(tmpdir(), "ordered-play-"));
   roots.push(root);
   const store = new FileNativePlayPresetStore(root);
   await store.initialize();
   const files = {
-    ...legacyDefaultPlayPresetFilesForLocale("en"),
-    "preset.yaml": stringify({
-      format: "narraeon.play-preset/v2",
+    ...defaultPlayPresetFiles,
+    "orchestration.yaml": stringify({
+      format: "narraeon.orchestration/v1",
       name: "Ordered",
       callChain: "call-chain.yaml",
       mounts: [],
       extensions: [],
-      playPrompts: [
-        {
-          id: "custom",
-          kind: "user",
-          name: "My text",
-          enabled: false,
-          body: "Retain this text",
-        },
-        { id: "world", kind: "world" },
-        {
-          id: "mechanics",
-          kind: "builtin",
-          builtin: "play.mechanics",
-          enabled: true,
-        },
-      ],
+      playPrompts: customizePromptArrangement(
+        [
+          {
+            id: "custom",
+            kind: "user",
+            name: "My text",
+            enabled: false,
+            body: "Retain this text",
+          },
+          { id: "world", kind: "world" },
+          {
+            id: "mechanics",
+            kind: "builtin",
+            builtin: "play.mechanics",
+            enabled: true,
+          },
+        ] as OrderedPlayPrompt[],
+        builtinPlayPrompts("en"),
+      ),
     }),
   };
   const imported = await store.importPortable({ name: "Ordered", files });
@@ -152,9 +84,9 @@ test("portable ordered play preserves identities, disabled text, and protects re
       name: "Tampered",
       files: {
         ...files,
-        "preset.yaml": files["preset.yaml"].replace(
-          "enabled: true",
-          "enabled: false",
+        "orchestration.yaml": files["orchestration.yaml"].replace(
+          "builtin: play.mechanics",
+          "builtin: play.mechanics\n      enabled: false",
         ),
       },
     }),
@@ -179,43 +111,46 @@ test.each([
     const store = new FileNativePlayPresetStore(root);
     await store.initialize();
     const files = {
-      ...legacyDefaultPlayPresetFilesForLocale("en"),
-      "preset.yaml": stringify({
-        format: "narraeon.play-preset/v2",
+      ...defaultPlayPresetFiles,
+      "orchestration.yaml": stringify({
+        format: "narraeon.orchestration/v1",
         name: "Ordered",
         callChain: "call-chain.yaml",
         mounts: [],
         extensions: [],
-        playPrompts: [
-          {
-            id: "before",
-            kind: "user",
-            name: "Before",
-            enabled: true,
-            body: "BEFORE_WORLD",
-          },
-          { id: "world", kind: "world" },
-          {
-            id: "after",
-            kind: "user",
-            name: "After",
-            enabled: true,
-            body: "AFTER_WORLD",
-          },
-          {
-            id: "disabled",
-            kind: "user",
-            name: "Disabled",
-            enabled: false,
-            body: "DO_NOT_INJECT",
-          },
-          {
-            id: "mechanics",
-            kind: "builtin",
-            builtin: "play.mechanics",
-            enabled: true,
-          },
-        ],
+        playPrompts: customizePromptArrangement(
+          [
+            {
+              id: "before",
+              kind: "user",
+              name: "Before",
+              enabled: true,
+              body: "BEFORE_WORLD",
+            },
+            { id: "world", kind: "world" },
+            {
+              id: "after",
+              kind: "user",
+              name: "After",
+              enabled: true,
+              body: "AFTER_WORLD",
+            },
+            {
+              id: "disabled",
+              kind: "user",
+              name: "Disabled",
+              enabled: false,
+              body: "DO_NOT_INJECT",
+            },
+            {
+              id: "mechanics",
+              kind: "builtin",
+              builtin: "play.mechanics",
+              enabled: true,
+            },
+          ] as OrderedPlayPrompt[],
+          builtinPlayPrompts("en"),
+        ),
       }),
     };
     const imported = await store.importPortable({ name: "Ordered", files });
@@ -339,7 +274,6 @@ test.each([
 );
 
 import {
-  legacyDefaultPlayPresetFilesForLocale,
   applyPlayPresetStructuredEditor,
   builtinDefaultPlayPresetBinding,
   parsePlayPresetFiles,
@@ -350,69 +284,6 @@ import {
   defaultOrderedPlayPrompts,
 } from "../../src/shared/ordered-play-prompts.ts";
 import { builtinAuthorPrompts } from "../../src/shared/ordered-author-prompts.ts";
-test("legacy migration retains disabled copies and resources while frozen requests remain unchanged", async () => {
-  const root = await mkdtemp(join(tmpdir(), "ordered-migrate-"));
-  roots.push(root);
-  const store = new FileNativePlayPresetStore(root);
-  await store.initialize();
-  const files = legacyDefaultPlayPresetFilesForLocale("en");
-  files["blocks/style-horror.md"] =
-    "# My disabled original\n\nPreserve **every** word & punctuation.";
-  const imported = await store.importPortable({ name: "Legacy", files });
-  const before = await store.freeze({ presetId: imported.preset.id });
-  const input = createMinimalFileNativePreviewInput({
-    provider: "chat_completions",
-    modelId: "test",
-    contextWindowTokens: 32000,
-    maxOutputTokens: 2000,
-    playerInput: "Next",
-    playerInputPlacement: "append",
-  });
-  const compiler = new FileNativePromptCompiler();
-  const frozen = compiler.compilePlayCallChain(input, before);
-  const exactBefore = JSON.stringify(frozen);
-  const structure = imported.preset.structure!;
-  expect(before.definition.format).toBe("narraeon.orchestration/v1");
-  expect(
-    structure.playPrompts?.find(
-      (entry) => entry.kind === "user" && entry.name === "My disabled original",
-    ),
-  ).toMatchObject({
-    kind: "user",
-    name: "My disabled original",
-    enabled: false,
-    body: files["blocks/style-horror.md"],
-  });
-  // The choices are available, but legacy user policies stay in charge.
-  const builtinEntries = structure.playPrompts!.filter(
-    (entry) => entry.kind === "builtin",
-  );
-  expect(builtinEntries.map((entry) => entry.builtin).sort()).toEqual(
-    builtinPlayPrompts("en")
-      .map((item) => item.id)
-      .sort(),
-  );
-  expect(
-    builtinEntries.find((entry) => entry.builtin === "play.prose"),
-  ).toMatchObject({ enabled: false });
-
-  const saved = await store.save({
-    presetId: imported.preset.id,
-    name: "Legacy",
-    files: imported.preset.files,
-    structure,
-  });
-  expect(saved.preset.draft?.validation).toEqual({ status: "valid" });
-  await store.select(imported.preset.id);
-  expect((await store.bindCurrent()).files["blocks/style-horror.md"]).toBe(
-    files["blocks/style-horror.md"],
-  );
-  expect(await store.readRevision(imported.preset.id, before.revision)).toEqual(
-    before,
-  );
-  expect(JSON.stringify(frozen)).toBe(exactBefore);
-});
-
 test("current builtin resolution, fixed clones and saved request text have separate lifetimes", async () => {
   const root = await mkdtemp(join(tmpdir(), "ordered-builtin-"));
   roots.push(root);
@@ -635,50 +506,6 @@ test.each(["en", "zh-CN"] as const)(
     expect(references[1]).not.toContain("opening.md");
   },
 );
-
-test("a damaged legacy frame is rejected when creating a new orchestration", async () => {
-  const root = await mkdtemp(join(tmpdir(), "ordered-damaged-"));
-  roots.push(root);
-  const store = new FileNativePlayPresetStore(root);
-  await store.initialize();
-  const current = await store.bindCurrent();
-  const files = legacyDefaultPlayPresetFilesForLocale("en");
-  files["frame.yaml"] = "roles: { runtime_system: 123 }";
-  await expect(store.create("Repair me", files)).rejects.toMatchObject({
-    code: "orchestration_migration_required",
-  });
-  expect((await store.list()).presets).toHaveLength(1);
-  expect(await store.bindCurrent()).toEqual(current);
-});
-
-test("legacy derived names are bounded without truncating long or blank-heading originals", async () => {
-  const root = await mkdtemp(join(tmpdir(), "ordered-titles-"));
-  roots.push(root);
-  const store = new FileNativePlayPresetStore(root);
-  await store.initialize();
-  const files = legacyDefaultPlayPresetFilesForLocale("en");
-  files["blocks/style.md"] = `# ${"x".repeat(200)}\n\nExact original text.`;
-  files["blocks/style-noir.md"] = "#    \n\nExact disabled original.";
-  const imported = await store.importPortable({ name: "Legacy", files });
-  const structure = imported.preset.structure!;
-  const saved = await store.save({
-    presetId: imported.preset.id,
-    name: "Legacy",
-    files,
-    structure,
-  });
-  expect(saved.preset.draft?.validation.status).toBe("valid");
-  for (const path of ["blocks/style.md", "blocks/style-noir.md"])
-    expect(
-      structure.playPrompts?.some(
-        (entry) =>
-          entry.kind === "user" &&
-          entry.body === files[path] &&
-          entry.name.length <= 160 &&
-          entry.name.trim().length > 0,
-      ),
-    ).toBe(true);
-});
 
 test.each(["escaped-v2", "unknown"] as const)(
   "import rejects %s before creating a preset",

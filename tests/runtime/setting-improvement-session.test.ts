@@ -1,3 +1,4 @@
+import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import type { AppLocale } from "../../src/protocol/appPreferences.ts";
 import { continuationPrompt } from "../../src/runtime/model/AssistantPrefill.ts";
 import { canRetryAuthoringDispatch } from "../../src/runtime/authoring/AuthoringRetry.ts";
@@ -34,7 +35,6 @@ import {
 } from "../../src/runtime/model/ModelHost.ts";
 import {
   builtinDefaultPlayPresetBinding,
-  legacyDefaultPlayPresetFilesForLocale,
   parsePlayPresetFiles,
   revisionForPlayPresetFiles,
   presetHostBinding,

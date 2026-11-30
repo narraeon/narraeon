@@ -1,9 +1,9 @@
+import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import { describe, expect, test } from "vitest";
 
 import { type ArtifactProjectionItem } from "../../src/runtime/artifact/FileNativeArtifactStore.ts";
 import { projectArtifactForFrontend } from "../../src/runtime/extension/FrontendExtensionBundle.ts";
 import {
-  legacyDefaultPlayPresetFilesForLocale,
   parsePlayPresetFiles,
   type PlayPresetBinding,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";

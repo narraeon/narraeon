@@ -41,7 +41,7 @@ test("app preferences default to English and persist the selected locale", async
   });
 });
 
-test("app preferences migrate v1 locale and preserve it when reading controls save", async () => {
+test("schema 1 preferences retained by v1.0.0 read without writes and preserve locale on save", async () => {
   const root = await temporaryRoot();
   await writeFile(
     join(root, "preferences-v1.json"),
@@ -59,6 +59,9 @@ test("app preferences migrate v1 locale and preserve it when reading controls sa
     locale: "zh-CN",
     reading: defaultAppReadingPreferences,
   });
+  expect(await readFile(join(root, "preferences-v1.json"), "utf8")).toBe(
+    JSON.stringify({ schemaVersion: 1, locale: "zh-CN" }),
+  );
   await expect(store.save({ reading })).resolves.toEqual({
     locale: "zh-CN",
     reading,
@@ -110,6 +113,13 @@ test("v2 reading preferences retain typography, default to story mode and save a
     locale: "zh-CN",
     reading: expectedReading,
   });
+  expect(await readFile(path, "utf8")).toBe(
+    JSON.stringify({
+      schemaVersion: 2,
+      locale: "zh-CN",
+      reading: legacyReading,
+    }),
+  );
   await store.save({ locale: "en" });
   expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
     schemaVersion: 3,

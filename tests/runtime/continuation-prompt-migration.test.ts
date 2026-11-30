@@ -1,21 +1,14 @@
-import { parsePlayPresetFiles as parseEffectivePreset } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
-import { orderedListPresetFilesForLocale as defaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { parseDocument, stringify } from "yaml";
 import { afterEach, describe, expect, test } from "vitest";
 
 import {
   FileNativePromptCompiler,
   createMinimalFileNativePreviewInput,
 } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
-import {
-  FileNativePlayPresetStore,
-  revisionForPlayPresetFiles,
-} from "../../src/runtime/play/FileNativePlayPresetStore.ts";
-import { upgradeOrderedPromptFormat } from "../../src/runtime/play/OrderedPlayPrompts.ts";
+import { FileNativePlayPresetStore } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import {
   builtinPlayPrompts,
   defaultOrderedPlayPrompts,
@@ -23,80 +16,12 @@ import {
 import { defaultNarrationPromptForLocale } from "../../src/shared/default-play-prompts.ts";
 
 const roots: string[] = [];
-const libraryName = "file-native-play-presets.json";
 
 afterEach(async () => {
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   );
 });
-
-interface PromptEntry {
-  id: string;
-  kind: string;
-  builtin?: string;
-  enabled?: boolean;
-}
-
-function playList(files: Record<string, string>): PromptEntry[] {
-  if (
-    files["orchestration.yaml"] !== undefined ||
-    parseDocument(files["preset.yaml"]!).get("format") ===
-      "narraeon.play-preset/v3"
-  ) {
-    const parsed = parseEffectivePreset(files);
-    if (parsed.kind !== "valid") throw parsed.error;
-    return parsed.definition.playPrompts!;
-  }
-  return (
-    parseDocument(files["preset.yaml"]!).toJS() as {
-      playPrompts: PromptEntry[];
-    }
-  ).playPrompts;
-}
-
-/** Synthetic v2 behavior fixture without the continuation builtins; not release evidence. */
-function releasedFiles(
-  edit: (items: PromptEntry[]) => PromptEntry[] = (items) => items,
-): Record<string, string> {
-  const files = { ...defaultPlayPresetFilesForLocale("en") };
-  const preset = parseDocument(files["preset.yaml"]!);
-  const items = (preset.toJS() as { playPrompts: PromptEntry[] }).playPrompts;
-  preset.set(
-    "playPrompts",
-    edit(items.filter(({ id }) => !id.startsWith("play.continue-"))),
-  );
-  files["preset.yaml"] = stringify(preset.toJS());
-  return files;
-}
-
-async function libraryWith(files: Record<string, string>): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "continuation-migration-"));
-  roots.push(root);
-  const currentRevision = revisionForPlayPresetFiles(files);
-  await writeFile(
-    join(root, libraryName),
-    `${JSON.stringify(
-      {
-        schemaVersion: 1,
-        currentPresetId: "mine",
-        presets: [
-          {
-            id: "mine",
-            name: "Mine",
-            currentRevision,
-            revisions: { [currentRevision]: files },
-            enabled: true,
-            scriptsEnabled: true,
-          },
-        ],
-      },
-      null,
-      2,
-    )}\n`,
-  );
-  return root;
-}
 
 describe("continuation blocks", () => {
   test("the catalog offers staging and direct advancement after the person group, staging on by default", () => {
@@ -136,67 +61,9 @@ describe("continuation blocks", () => {
     expect(enabled["play.continue-advance"]).toBe(false);
   });
 
-  test("a stored preset without the blocks gains both after the person group, staging enabled", async () => {
-    const files = releasedFiles();
-    const root = await libraryWith(files);
-    const store = new FileNativePlayPresetStore(root);
-    await store.initialize();
-    const bound = await store.bindCurrent();
-    expect(bound.revision).not.toBe(revisionForPlayPresetFiles(files));
-    const before = playList(files);
-    const after = playList(bound.files);
-    expect(
-      after.filter(({ id }) => before.some((old) => old.id === id)),
-    ).toEqual(before);
-    const person = after.findIndex(({ id }) => id === "play.person-third");
-    expect(after.slice(person + 1, person + 3)).toEqual([
-      {
-        id: "play.continue-stage",
-        kind: "builtin",
-        builtin: "play.continue-stage",
-        enabled: true,
-      },
-      {
-        id: "play.continue-advance",
-        kind: "builtin",
-        builtin: "play.continue-advance",
-        enabled: false,
-      },
-    ]);
-    // The original revision remains available for frozen requests.
-    expect(
-      (await store.bindRevision("mine", revisionForPlayPresetFiles(files)))
-        .files,
-    ).toEqual(files);
-  });
-
-  test("a preset that already lists either block, or has no group anchors, is handled without duplicates", () => {
-    const swapped = releasedFiles((items) => {
-      const world = items.findIndex(({ kind }) => kind === "world");
-      items.splice(world, 0, {
-        id: "play.continue-advance",
-        kind: "builtin",
-        builtin: "play.continue-advance",
-        enabled: true,
-      });
-      return items;
-    });
-    const resolved = playList(upgradeOrderedPromptFormat(swapped));
-    expect(
-      resolved.find((item) => item.id === "play.continue-advance"),
-    ).toMatchObject({ enabled: true });
-    expect(new Set(resolved.map((item) => item.id)).size).toBe(resolved.length);
-
-    const noAnchors = releasedFiles((items) =>
-      items.filter(
-        ({ id }) => id !== "play.mechanics" && !id.startsWith("play.person-"),
-      ),
-    );
-    expect(parseEffectivePreset(noAnchors).kind).toBe("invalid");
-  });
-
   test("only the enabled continuation block reaches a fiction request, and swapping them swaps the prose rule", async () => {
-    const root = await libraryWith(releasedFiles());
+    const root = await mkdtemp(join(tmpdir(), "continuation-prompts-"));
+    roots.push(root);
     const store = new FileNativePlayPresetStore(root);
     await store.initialize();
     const compiler = new FileNativePromptCompiler({ locale: "en" });
