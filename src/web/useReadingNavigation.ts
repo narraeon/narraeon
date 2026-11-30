@@ -198,7 +198,7 @@ export function useReadingNavigation(
 
   return {
     collapsed,
-    reveal(focus: boolean) {
+    reveal: (focus: boolean) => {
       focusAfterRecall.current = focus;
       recall.current?.();
     },
