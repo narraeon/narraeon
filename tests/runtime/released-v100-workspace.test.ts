@@ -4,7 +4,11 @@ import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { expect, test } from "vitest";
 import { V1Runtime } from "../../src/runtime/V1Runtime.ts";
-import type { V1Request, V1WorldRevisionView } from "../../src/protocol/v1.ts";
+import type {
+  V1Request,
+  V1SettingImprovementView,
+  V1WorldRevisionView,
+} from "../../src/protocol/v1.ts";
 
 test("a workspace written by v1.0.0 reopens with its live conversations and play context", async () => {
   const fixture = JSON.parse(
@@ -33,34 +37,38 @@ test("a workspace written by v1.0.0 reopens with its live conversations and play
     const runtime = new V1Runtime({
       dataRoot: join(root, "data"),
       configRoot: join(root, "config"),
-      modelFetch: async () =>
-        Response.json({
-          choices: [
-            {
-              message: { role: "assistant", content: "A second bell rang." },
-              finish_reason: "stop",
-            },
-          ],
-        }),
+      modelFetch: () =>
+        Promise.resolve(
+          Response.json({
+            choices: [
+              {
+                message: { role: "assistant", content: "A second bell rang." },
+                finish_reason: "stop",
+              },
+            ],
+          }),
+        ),
     });
     await runtime.initialize();
     const send = async (request: V1Request) =>
       (await runtime.handle(request)).result;
-    const result = await send({
+    const result = (await send({
       type: "setting-improvement.message",
       packageId,
       message: "Listen again.",
       requestId: "new-setting",
       continuation: { kind: "continue_context", sessionId: settingId },
-    });
+    })) as V1SettingImprovementView;
     expect(result).toMatchObject({
       sessionId: settingId,
       runStatus: "ready",
-      messages: expect.arrayContaining([
-        expect.objectContaining({ text: "The clock is in the tower." }),
-        expect.objectContaining({ text: "A second bell rang." }),
-      ]),
     });
+    expect(result.messages.map(({ text }) => text)).toEqual(
+      expect.arrayContaining([
+        "The clock is in the tower.",
+        "A second bell rang.",
+      ]),
+    );
     const revision = (await send({
       type: "world.revision.message",
       worldId,
@@ -71,11 +79,10 @@ test("a workspace written by v1.0.0 reopens with its live conversations and play
     expect(revision).toMatchObject({
       sessionId: revisionId,
       runStatus: "ready",
-      messages: expect.arrayContaining([
-        expect.objectContaining({ text: "The tower is open." }),
-        expect.objectContaining({ text: "A second bell rang." }),
-      ]),
     });
+    expect(revision.messages.map(({ text }) => text)).toEqual(
+      expect.arrayContaining(["The tower is open.", "A second bell rang."]),
+    );
     await send({
       type: "world.revision.discard",
       worldId,
@@ -89,19 +96,24 @@ test("a workspace written by v1.0.0 reopens with its live conversations and play
       packageId,
       name: "Renamed after upgrade",
     });
-    expect(await send({ type: "content.export", packageId })).toMatchObject({
-      base64: expect.any(String),
-    });
+    const portablePackage = (await send({
+      type: "content.export",
+      packageId,
+    })) as { base64: string };
+    expect(
+      Buffer.from(portablePackage.base64, "base64").subarray(0, 2).toString(),
+    ).toBe("PK");
     await send({
       type: "play.rename",
       presetId,
       name: "Renamed orchestration",
     });
-    expect(await send({ type: "play.export", presetId })).toMatchObject({
-      files: expect.arrayContaining([
-        expect.objectContaining({ path: "orchestration.yaml" }),
-      ]),
-    });
+    const portablePreset = (await send({ type: "play.export", presetId })) as {
+      files: { path: string }[];
+    };
+    expect(portablePreset.files.map((file) => file.path)).toContain(
+      "orchestration.yaml",
+    );
     expect(
       await send({
         type: "play.chain.append",
@@ -125,16 +137,13 @@ test("a workspace written by v1.0.0 reopens with its live conversations and play
     expect(history.map((file) => file.contents.trim())).toEqual(
       expect.arrayContaining(["The clock rang once.", "A second bell rang."]),
     );
-    expect(
-      await send({
-        type: "world.archive.export",
-        worldId,
-        operationId: "v100-export",
-      }),
-    ).toMatchObject({
-      fileName: expect.stringMatching(/\.narraeon-world\.zip$/u),
-      bytes: expect.any(Number),
-    });
+    const archive = (await send({
+      type: "world.archive.export",
+      worldId,
+      operationId: "v100-export",
+    })) as { fileName: string; bytes: number };
+    expect(archive.fileName).toMatch(/\.narraeon-world\.zip$/u);
+    expect(archive.bytes).toBeGreaterThan(0);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
