@@ -4,6 +4,7 @@ import { ReadingRange } from "./ReadingRange.tsx";
 import { uiText } from "./i18n.ts";
 import type { WorldBackgrounds } from "./useWorldBackgrounds.ts";
 import styles from "./WorldStoryBackground.module.css";
+import { watchWorldSceneInk } from "./WorldSceneInk.ts";
 
 export function WorldPlaySurface({
   backgrounds,
@@ -20,7 +21,18 @@ export function WorldPlaySurface({
 }) {
   const image = backgrounds.imageFailed ? null : backgrounds.selected;
   const surface = useRef<HTMLDivElement>(null);
+  const photo = useRef<HTMLImageElement>(null);
+  const sceneInk = useRef<ReturnType<typeof watchWorldSceneInk> | null>(null);
   const { imageOpacity, textBackdropOpacity } = backgrounds.blend;
+  useLayoutEffect(() => {
+    const host = workspaceRoot ?? surface.current;
+    if (!host || !image || !photo.current) return;
+    sceneInk.current = watchWorldSceneInk(host, photo.current);
+    return () => {
+      sceneInk.current?.dispose();
+      sceneInk.current = null;
+    };
+  }, [workspaceRoot, image]);
   useLayoutEffect(() => {
     const host = workspaceRoot ?? surface.current;
     if (!host || !image) return;
@@ -30,6 +42,7 @@ export function WorldPlaySurface({
       "--world-text-backdrop-opacity",
       String(textBackdropOpacity / 100),
     );
+    sceneInk.current?.update(imageOpacity / 100, textBackdropOpacity / 100);
     return () => {
       host.style.removeProperty("--world-image-opacity");
       host.style.removeProperty("--world-text-backdrop-opacity");
@@ -38,6 +51,7 @@ export function WorldPlaySurface({
   const picture = image && (
     <img
       key={image.assetUrl}
+      ref={photo}
       className={styles.backdrop}
       src={image.assetUrl}
       alt=""

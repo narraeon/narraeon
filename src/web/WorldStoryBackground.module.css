@@ -10,14 +10,6 @@
     var(--surface) calc(var(--world-text-backdrop-opacity) * 100%),
     transparent
   );
-  --reading-ink-halo: rgb(
-    255 254 250 /
-      calc(
-        var(--world-image-opacity) * (1 - var(--world-text-backdrop-opacity))
-      )
-  );
-  --reading-ink-shadow:
-    0 0 1px var(--reading-ink-halo), 0 1px 1.5px var(--reading-ink-halo);
 }
 
 .backdrop {
@@ -42,22 +34,64 @@
       calc(var(--world-text-backdrop-opacity) * 100%),
     transparent
   );
-  --navigation-ink-halo: rgb(
-    15 21 24 / calc(1 - var(--world-text-backdrop-opacity))
-  );
 }
-:global(.workspace-shell):has(> .backdrop)
-  :global(.workspace-header)
-  :is(button, select) {
-  text-shadow:
-    0 0 1px var(--navigation-ink-halo),
-    0 1px 2px var(--navigation-ink-halo),
-    0 -1px 2px var(--navigation-ink-halo);
+
+/* Only exposed ink changes. Hover states and the menus' own paper keep their colors. */
+:global([data-scene-ink="dark"]) {
+  --scene-ink: var(--text);
 }
-:global(.workspace-shell):has(> .backdrop)
-  :global(.workspace-model-popover)
-  button {
-  text-shadow: none;
+:global([data-scene-ink="muted"]) {
+  --scene-ink: var(--muted);
+}
+:global([data-scene-ink="accent"]) {
+  --scene-ink: var(--accent);
+}
+:global([data-scene-ink="paper"]) {
+  --scene-ink: var(--surface);
+}
+:global([data-scene-ink="white"]) {
+  --scene-ink: white;
+}
+:global([data-scene-ink="black"]) {
+  --scene-ink: black;
+}
+:global(.workspace-shell):has(> .backdrop),
+.surface[data-has-background] {
+  &
+    :global(
+      [data-scene-ink]:not(
+        button:hover,
+        .is-current,
+        .workspace-navigation.is-open *,
+        [role="group"] > button
+      )
+    ) {
+    color: var(--scene-ink);
+  }
+  & :global(.workspace-locale-picker select[data-scene-ink="dark"]),
+  & :global(.workspace-locale-picker select[data-scene-ink="black"]) {
+    color-scheme: light;
+  }
+  &
+    :global(
+      .workspace-navigation-reveal[data-scene-ink]:not(:hover, :focus-visible)
+        span::before
+    ) {
+    border-color: currentColor;
+    filter: none;
+  }
+}
+.surface[data-has-background]
+  :global(.world-story-column article > header > [data-scene-ink]) {
+  opacity: 1;
+}
+.surface[data-has-background]
+  :global(.world-composer-dock :is(input, textarea)::placeholder) {
+  color: currentColor;
+  opacity: 1;
+}
+.surface[data-has-background] :global([data-story-markdown] code) {
+  color: var(--text);
 }
 
 .surface[data-has-background] :global(.world-reader-header) {
@@ -79,18 +113,6 @@
 .surface[data-has-background] :global(.world-floating-chrome) button {
   --muted: var(--text);
 }
-.surface[data-has-background]
-  :is(
-    :global(.world-floating-title),
-    :global(.world-floating-chrome button),
-    :global(.world-story-column),
-    :global(.world-composer-dock),
-    :global(.world-composer-dock textarea),
-    :global(.model-required-callout button:not(:hover))
-  ) {
-  text-shadow: var(--reading-ink-shadow);
-}
-
 .surface[data-has-background] :global(.world-composer-dock) {
   border-color: color-mix(
     in srgb,
