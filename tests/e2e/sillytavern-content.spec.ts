@@ -162,30 +162,14 @@ test("content import contains focus, respects pending work, and restores the fil
   await backToSource.focus();
   await page.keyboard.press("Enter");
   await expect(close).toBeFocused();
+  // Arm browser file-chooser interception before restoring keyboard focus.
+  const chooserOpened = page.waitForEvent("filechooser");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(picker).toBeFocused();
 
-  await page.evaluate(() => {
-    const events: string[] = [];
-    Object.assign(window, { pickerProbe: events });
-    for (const type of ["keydown", "keyup", "click", "focusin", "focusout"]) {
-      document.addEventListener(type, (event) => {
-        const target = event.target as HTMLElement;
-        const active = document.activeElement;
-        events.push(JSON.stringify({type, tag:target.tagName, label:target.getAttribute("aria-label"), text:target.textContent?.slice(0,50), active:active?.tagName, key:(event as KeyboardEvent).key, activated:navigator.userActivation.isActive, time:performance.now()}));
-      }, true);
-    }
-  });
-  page.on("console", m => console.log("browser-console", m.text().slice(0,200)));
-  await picker.focus();
-  const [chooser] = await Promise.all([
-    page.waitForEvent("filechooser", {timeout:5000}).catch(async error => {
-      console.log("PICKER_FAILURE",await page.evaluate(() => ({events:(window as unknown as {pickerProbe: string[]}).pickerProbe,active:document.activeElement?.outerHTML.slice(0,140),dialog:document.querySelector("dialog")?.open})));
-      throw error;
-    }),
-    page.keyboard.press("Enter"),
-  ]);
+  await page.keyboard.press("Enter");
+  const chooser = await chooserOpened;
   await chooser.setFiles(worldBookFile);
   await expect(dialog).toBeVisible();
   await close.click();
