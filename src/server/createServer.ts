@@ -186,6 +186,21 @@ export async function createServer(input: {
     done(null, payload);
   });
   registerConversationStream(server, input.runtime);
+  server.get<{ Params: { kind: string; ownerId: string; id: string } }>(
+    "/api/runtime/v1/backgrounds/:kind/:ownerId/:id",
+    async (request, reply) => {
+      const { kind, ownerId, id } = request.params;
+      if (kind === "package" || kind === "world") {
+        const asset = await input.runtime.backgrounds.open(kind, ownerId, id);
+        if (asset)
+          return reply
+            .type(asset.mediaType)
+            .header("Cross-Origin-Resource-Policy", "same-origin")
+            .send(asset.bytes);
+      }
+      return reply.code(404).send({ error: "Background image not found" });
+    },
+  );
   server.get<{ Params: { operationId: string } }>(
     "/api/runtime/v1/images/:operationId",
     async (request, reply) => {

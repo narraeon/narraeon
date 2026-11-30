@@ -7,6 +7,7 @@ import type {
   OrchestrationSurface,
 } from "./orchestrationSession.ts";
 import { maxPortableContentArchiveBase64Characters } from "./contentTree.ts";
+import type { BackgroundRequest } from "./backgrounds.ts";
 import type { ModelRetryEvidence } from "./modelRetry.ts";
 import type { ContentSelection } from "./sillyTavernContent.ts";
 import type { OrchestrationPreviewInput } from "./orchestrationPreview.ts";
@@ -70,6 +71,7 @@ interface SillyTavernPresetSelection {
 
 export type V1Request =
   | ImageRequest
+  | BackgroundRequest
   | { type: "object-preferences.read"; target: ObjectTarget }
   | {
       type: "object-preferences.set";

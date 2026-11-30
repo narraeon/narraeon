@@ -1,7 +1,8 @@
 import { crc32 } from "node:zlib";
+import { maxImageBytes } from "../../protocol/imageConnections.ts";
 import type { GeneratedImage } from "./ImageProvider.ts";
 
-export const maxImageBytes = 32 * 1024 * 1024;
+export { maxImageBytes };
 export const maxBase64Length = 4 * Math.ceil(maxImageBytes / 3);
 export class ImageBodyInterruptedError extends Error {}
 

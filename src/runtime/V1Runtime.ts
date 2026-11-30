@@ -1,3 +1,4 @@
+import type { BackgroundRequest } from "../protocol/backgrounds.ts";
 import type { FrozenConnectionRoute } from "./model/ModelHost.ts";
 import type { ObjectTarget } from "../protocol/objectPreferences.ts";
 import { ObjectConfiguration } from "./config/ObjectConfiguration.ts";
@@ -34,7 +35,12 @@ import { contentTreeFingerprint } from "./content/ContentTreeFingerprint.ts";
 import { FileNativeModelHost } from "./model/FileNativeModelAdapters.ts";
 import { type ModelHostBinding } from "./model/ModelHost.ts";
 import { ImageGeneration } from "./image/ImageGeneration.ts";
-import { ModelConnectionStore } from "./model/ModelConnectionStore.ts";
+import { BackgroundLibrary } from "./image/BackgroundLibrary.ts";
+import { suggestBackgroundPrompt } from "./image/BackgroundPrompt.ts";
+import {
+  ModelConnectionStore,
+  ModelConnectionUnavailableError,
+} from "./model/ModelConnectionStore.ts";
 import { fingerprintControl } from "./play/PlayDocumentTools.ts";
 import {
   PlayCallChain,
@@ -78,6 +84,8 @@ export class V1Runtime {
   readonly #artifacts: FileNativeArtifactStore;
   readonly #models: ModelConnectionStore;
   readonly images: ImageGeneration;
+  readonly backgrounds: BackgroundLibrary;
+  readonly #generationActivity: GenerationActivity | undefined;
   readonly #chatGptAccess = new AsyncLocalStorage<boolean>();
   readonly #modelFetch: typeof fetch;
   readonly #playCallChains: PlayCallChain;
@@ -105,6 +113,7 @@ export class V1Runtime {
     modelFetch?: typeof fetch;
   }) {
     this.images = new ImageGeneration(input);
+    this.#generationActivity = input.generationActivity;
     this.#preferences = new AppPreferencesStore(input.configRoot);
     this.#protagonistTemplates = new ProtagonistTemplateStore(input.configRoot);
     this.#content = new ContentWorkspace(input.dataRoot, {
@@ -114,6 +123,11 @@ export class V1Runtime {
       locale: () => this.#locale,
     });
     this.#worlds = new FileNativeWorldStore(input.dataRoot);
+    this.backgrounds = new BackgroundLibrary(
+      this.#content,
+      this.#worlds,
+      this.images,
+    );
     this.#artifacts = new FileNativeArtifactStore(input.dataRoot);
     this.#failureLog =
       input.logRoot === undefined
@@ -498,6 +512,11 @@ export class V1Runtime {
     request: V1Request,
     playCallChainObserver?: PlayCallChainObserver,
   ): Promise<unknown> {
+    if (
+      hasCommandPrefix(request, "content.backgrounds") ||
+      hasCommandPrefix(request, "world.backgrounds")
+    )
+      return this.#backgroundCommand(request);
     if (hasCommandPrefix(request, "orchestration"))
       return this.#orchestration.handle(request);
     if (
@@ -566,6 +585,52 @@ export class V1Runtime {
         return this.#protagonistTemplates.copy(request.id);
       case "protagonist-templates.delete":
         return this.#protagonistTemplates.delete(request.id);
+    }
+  }
+
+  async #backgroundCommand(request: BackgroundRequest): Promise<unknown> {
+    switch (request.type) {
+      case "world.backgrounds.list":
+        return this.backgrounds.listWorld(request.worldId);
+      case "content.backgrounds.list":
+        return this.backgrounds.listPackage(request.packageId);
+      case "content.backgrounds.add":
+        return this.backgrounds.add(
+          request.packageId,
+          request.title,
+          request.source,
+        );
+      case "content.backgrounds.remove":
+        return this.backgrounds.remove(request.packageId, request.id);
+      case "content.backgrounds.suggest": {
+        const id = request.packageId;
+        const [content, settings] = await Promise.all([
+          this.#content.readCurrentTreeContentPackage(id),
+          this.#objectConfiguration.preferences({ kind: "package", id }),
+        ]);
+        const host = await this.#modelHost(settings.connectionId).catch(
+          (cause: unknown) => {
+            if (cause instanceof ModelConnectionUnavailableError)
+              throw new V1ProtocolError(
+                "invalid_request",
+                this.#locale === "zh-CN"
+                  ? "请为内容包选择可用的文字模型，或直接填写图片描述。"
+                  : "Choose an available text model for this package or write your own image description.",
+                {
+                  cause,
+                  details: { reason: "background_prompt_connection_missing" },
+                },
+              );
+            throw cause;
+          },
+        );
+        const release = this.#generationActivity?.start();
+        try {
+          return await suggestBackgroundPrompt(content, host, this.#locale);
+        } finally {
+          release?.();
+        }
+      }
     }
   }
 

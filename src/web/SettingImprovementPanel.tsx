@@ -89,6 +89,7 @@ type AuthoringConfirmation =
 interface SettingImprovementPanelProps {
   target?: "content-package" | "world-revision";
   packageName: string;
+  playBackgrounds?: React.ReactNode;
   modelConfigured: boolean;
   objectSettings?: React.ReactNode;
   objectConfigurationIssue?: string | undefined;
@@ -211,6 +212,7 @@ function rememberTitleOffer({ key, baseTitle, handled }: TitleOffer): void {
 export function SettingImprovementPanel({
   target = "content-package",
   packageName,
+  playBackgrounds,
   modelConfigured,
   objectSettings,
   objectConfigurationIssue,
@@ -938,6 +940,7 @@ export function SettingImprovementPanel({
             >
               {uiText("文件")}
             </button>
+            {!revisingWorld && playBackgrounds}
             <button
               type="button"
               className={

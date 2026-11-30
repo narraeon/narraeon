@@ -14,6 +14,8 @@ import {
   type ContentTreeFile,
 } from "../content/ContentTreeFile.ts";
 
+import { isBackgroundPath } from "../image/BackgroundFiles.ts";
+
 // 世界轮账本：当前文件就是当前端点；每轮只记录它改动过的文件的修改前像。
 // 回退只追加一轮 rewind，它在读取时被视为逻辑上的空操作，被丢弃的轮不再可达。
 
@@ -1002,11 +1004,12 @@ async function collectFiles<File>(
   readCurrent: (path: string) => Promise<File | null>,
   readBefore: (path: string, before: string) => File,
 ): Promise<Map<string, File>> {
-  const wanted = new Set(paths);
+  const wanted = new Set(paths.filter((path) => !isBackgroundPath(path)));
   for (const dir of dirs)
     for (const path of await listFiles(root, dir)) wanted.add(path);
   const files = new Map<string, File>();
   for (const [path, before] of overlay) {
+    if (isBackgroundPath(path)) continue;
     if (wanted.has(path) || dirs.some((dir) => path.startsWith(`${dir}/`))) {
       wanted.delete(path);
       if (before !== null) files.set(path, readBefore(path, before));
@@ -1031,6 +1034,8 @@ async function listFiles(root: string, dir: string): Promise<string[]> {
     }
     for (const entry of entries) {
       const child = `${relative}/${entry.name}`;
+      // Immutable display files travel with the world and stay outside its text and turn ledger.
+      if (isBackgroundPath(child)) continue;
       if (entry.isDirectory()) {
         await visit(child);
       } else if (

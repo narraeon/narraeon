@@ -55,6 +55,14 @@ import {
   worldDocumentTextRequirement,
 } from "./FileNativeContentTree.ts";
 
+import {
+  backgroundFolder,
+  describeBackground,
+  isBackgroundPath,
+  portableFileLimit,
+  validateBackgroundBytes,
+} from "../image/BackgroundFiles.ts";
+
 const localIdPattern =
   /^package-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const localMetadataFileName = "local.json";
@@ -84,7 +92,7 @@ export interface EditableContentPackageSummary {
 }
 
 export interface EditableContentPackageDetail extends EditableContentPackageSummary {
-  /** Digest of the whole current tree; a save must name the revision it was based on. */
+  /** Digest of the editable files. Display-only backgrounds use independent operations. */
   treeRevision: string;
   files: ContentTreeFile[];
   documents: FileNativeContentDocument[];
@@ -167,7 +175,13 @@ export class InvalidContentTreeError extends RuntimeDomainError {
     super(message, {
       receipt: {
         code: "invalid_request",
-        commands: ["content.gameplay.set", "content.replace", "content.import"],
+        commands: [
+          "content.gameplay.set",
+          "content.replace",
+          "content.import",
+          "content.backgrounds.add",
+          "content.backgrounds.remove",
+        ],
       },
     });
     this.name = "InvalidContentTreeError";
@@ -283,7 +297,7 @@ export class CurrentTreeContentLibrary {
           return this.readPackage(copy.localId);
         }
       }
-      const source = await this.readPackage(localId);
+      const source = await this.readPackage(localId, true);
       options.signal?.throwIfAborted();
       const titles = [];
       for (const id of await this.#listPackageIds()) {
@@ -416,7 +430,7 @@ export class CurrentTreeContentLibrary {
   }
 
   async readPreferencesGameplay(localId: string): Promise<Gameplay> {
-    return (await this.#readPackageSnapshot(localId)).gameplay;
+    return (await this.#readPackageSnapshot(localId, false)).gameplay;
   }
 
   updatePreferences(
@@ -429,10 +443,14 @@ export class CurrentTreeContentLibrary {
     });
   }
 
-  async readPackage(localId: string): Promise<EditableContentPackageDetail> {
+  async readPackage(
+    localId: string,
+    includeBackgrounds = false,
+  ): Promise<EditableContentPackageDetail> {
     const lease = await this.#acquirePackageLease(localId, {
       wait: true,
       reading: true,
+      includeBackgrounds,
     });
     try {
       return lease.package;
@@ -443,6 +461,7 @@ export class CurrentTreeContentLibrary {
 
   async #readPackageSnapshot(
     localId: string,
+    includeBackgrounds = true,
   ): Promise<EditableContentPackageDetail> {
     const packageRoot = this.#packageRoot(localId);
     const metadata = await this.#readPackageMetadata(localId);
@@ -461,7 +480,16 @@ export class CurrentTreeContentLibrary {
     }
     let files: ContentTreeFile[];
     try {
-      files = normalizeCurrentContentTreeFiles(storedTree.files, this.#limits);
+      // Reading the editable text (including the workspace's library listing)
+      // does not decode and hash every gallery image. Full portable reads and
+      // writes validate the complete tree under the same package lease.
+      const input = includeBackgrounds
+        ? storedTree.files
+        : storedTree.files.filter(
+            (file) =>
+              typeof file?.path !== "string" || !isBackgroundPath(file.path),
+          );
+      files = normalizeCurrentContentTreeFiles(input, this.#limits);
     } catch (error: unknown) {
       throw new CurrentTreeContentLibraryError(
         "The content package's current tree is damaged",
@@ -596,14 +624,21 @@ export class CurrentTreeContentLibrary {
 
   async acquireOperationLease(
     localId: string,
-    options: { wait?: boolean } = {},
+    options: { wait?: boolean; includeBackgrounds?: boolean } = {},
   ): Promise<CurrentTreeContentPackageOperationLease> {
-    return this.#acquirePackageLease(localId, { wait: options.wait === true });
+    return this.#acquirePackageLease(localId, {
+      ...options,
+      wait: options.wait === true,
+    });
   }
 
   async #acquirePackageLease(
     localId: string,
-    options: { wait?: boolean; reading?: boolean },
+    options: {
+      wait?: boolean;
+      reading?: boolean;
+      includeBackgrounds?: boolean;
+    },
   ): Promise<CurrentTreeContentPackageOperationLease> {
     const packageRoot = this.#packageRoot(localId);
     await acquireInProcessPackageLease(
@@ -619,16 +654,33 @@ export class CurrentTreeContentLibrary {
       releaseInProcessPackageLease(packageRoot);
     };
     try {
-      let package_ = await this.#readPackageSnapshot(localId);
+      const includeBackgrounds = options.includeBackgrounds === true;
+      const readTextOnly = options.reading === true && !includeBackgrounds;
+      let package_ = await this.#readPackageSnapshot(localId, !readTextOnly);
       const lease: CurrentTreeContentPackageOperationLease = {
         get package() {
-          return copyPackageDetail(package_);
+          return copyPackageDetail(package_, includeBackgrounds);
         },
         replace: async (files, options = {}) => {
           if (released) throw new CurrentTreeContentPackageBusyError();
           options.signal?.throwIfAborted();
+          if (readTextOnly) package_ = await this.#readPackageSnapshot(localId);
+          if (
+            !includeBackgrounds &&
+            files.some(
+              (file) =>
+                typeof file?.path === "string" &&
+                isBackgroundPath(normalizeContentTreePath(file.path)),
+            )
+          )
+            throw new InvalidContentTreeError("请在游玩背景中添加或移除图片。");
           const normalized = normalizeCurrentContentTreeFiles(
-            files,
+            includeBackgrounds
+              ? files
+              : [
+                  ...files,
+                  ...package_.files.filter((f) => isBackgroundPath(f.path)),
+                ],
             this.#limits,
           );
           assertGameplayModeUnchanged(package_.files, normalized);
@@ -638,7 +690,7 @@ export class CurrentTreeContentLibrary {
             normalized,
             options.signal,
           );
-          return copyPackageDetail(package_);
+          return copyPackageDetail(package_, includeBackgrounds);
         },
         release,
       };
@@ -766,11 +818,13 @@ export class CurrentTreeContentLibrary {
         },
       );
     }
-    return detail(
-      localId,
-      title,
-      normalized,
-      inspectContentPackageCurrentTree(normalized),
+    return copyPackageDetail(
+      detail(
+        localId,
+        title,
+        normalized,
+        inspectContentPackageCurrentTree(normalized),
+      ),
     );
   }
 
@@ -815,7 +869,9 @@ function detail(
 ): EditableContentPackageDetail {
   return {
     ...summary(localId, title, readGameplay(files), inspection),
-    treeRevision: treeRevisionOf(files),
+    treeRevision: treeRevisionOf(
+      files.filter((file) => !isBackgroundPath(file.path)),
+    ),
     files: files.map((file) => ({ ...file })),
     documents: structuredClone(inspection.documents),
     issues: structuredClone(inspection.issues),
@@ -824,15 +880,17 @@ function detail(
   };
 }
 
-function copyPackageDetail({
-  files,
-  ...detail
-}: EditableContentPackageDetail): EditableContentPackageDetail {
+function copyPackageDetail(
+  { files, ...detail }: EditableContentPackageDetail,
+  includeBackgrounds = false,
+): EditableContentPackageDetail {
   // The file records contain only strings. Copying their objects isolates lease
   // callers without allocating another copy of the document text.
   return {
     ...structuredClone(detail),
-    files: files.map((file) => ({ ...file })),
+    files: files
+      .filter((file) => includeBackgrounds || !isBackgroundPath(file.path))
+      .map((file) => ({ ...file })),
   };
 }
 
@@ -893,6 +951,7 @@ export function normalizeCurrentContentTreeFiles(
   }
   const normalized: ContentTreeFile[] = [];
   const portableKeys = new Set<string>();
+  const backgroundIds = new Set<string>();
   let totalBytes = 0;
   for (const file of files) {
     if (
@@ -926,19 +985,44 @@ export function normalizeCurrentContentTreeFiles(
       );
     }
     portableKeys.add(portableKey);
-    const bytes =
+    const limit = portableFileLimit(path, limits);
+    if (
+      file.encoding === "base64" &&
+      file.contents.length > 4 * Math.ceil(limit / 3)
+    )
+      throw new InvalidContentTreeError(
+        `A content-package file exceeds the size limit: ${path}`,
+      );
+    const decoded =
       file.encoding === "base64"
-        ? decodeCanonicalBase64(file.contents, path).byteLength
-        : Buffer.byteLength(file.contents, "utf8");
-    if (bytes > limits.maxFileBytes) {
+        ? decodeCanonicalBase64(file.contents, path)
+        : undefined;
+    const bytes =
+      decoded?.byteLength ?? Buffer.byteLength(file.contents, "utf8");
+    if (bytes > limit) {
       throw new InvalidContentTreeError(
         `A content-package file exceeds the size limit: ${path}`,
       );
     }
+    if (isBackgroundPath(portableKey)) {
+      try {
+        const background = describeBackground(path);
+        if (!decoded || backgroundIds.has(background.id))
+          throw new Error(
+            "背景图片必须是独立的二进制图片，且内容标识不可重复。",
+          );
+        validateBackgroundBytes(background, decoded);
+        backgroundIds.add(background.id);
+      } catch (error) {
+        throw new InvalidContentTreeError(
+          error instanceof Error ? error.message : "无效的背景图片。",
+        );
+      }
+    }
     totalBytes += bytes;
     if (totalBytes > limits.maxTotalBytes) {
       throw new InvalidContentTreeError(
-        "The content package exceeds the total-size limit",
+        "The content package exceeds the total-size limit / 内容包总量超过上限，请移除大文件或缩小背景图片。",
       );
     }
     normalized.push({
@@ -947,6 +1031,10 @@ export function normalizeCurrentContentTreeFiles(
       ...(file.encoding === undefined ? {} : { encoding: file.encoding }),
     });
   }
+  if (backgroundIds.size && portableKeys.has(backgroundFolder))
+    throw new InvalidContentTreeError(
+      "已有名为 control/backgrounds 的普通文件，请先调整该文件的位置。",
+    );
   try {
     readGameplay(normalized);
   } catch (error: unknown) {
@@ -973,12 +1061,9 @@ function assertGameplayModeUnchanged(
 }
 
 function decodeCanonicalBase64(contents: string, path: string): Buffer {
-  if (
-    contents.length % 4 !== 0 ||
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(
-      contents,
-    )
-  ) {
+  // Re-encoding below validates alphabet, padding and discarded bits in one pass.
+  // A repeated four-character regex can exhaust the regex stack on large images.
+  if (contents.length % 4 !== 0) {
     throw new InvalidContentTreeError(
       `A binary content-package asset is not canonical Base64: ${path}`,
     );

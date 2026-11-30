@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { ImageOperationView } from "../protocol/imageConnections.ts";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type {
+  ImageOperationView,
+  ImageRequest,
+} from "../protocol/imageConnections.ts";
 import { browserUUID } from "./browser-uuid.ts";
 import { uiText } from "./i18n.ts";
 import type { RuntimeClient } from "./runtimeClient.ts";
@@ -15,32 +25,120 @@ const statusText: Record<ImageOperationView["status"], string> = {
   failed: "本次生图失败。",
 };
 
+interface PreviewDraft {
+  prompt: string;
+  operationId: string | null;
+}
+
+function readDraft(key: string | undefined): PreviewDraft | null {
+  if (!key) return null;
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    if (
+      stored &&
+      typeof stored === "object" &&
+      "prompt" in stored &&
+      typeof stored.prompt === "string" &&
+      "operationId" in stored &&
+      (stored.operationId === null || typeof stored.operationId === "string")
+    )
+      return { prompt: stored.prompt, operationId: stored.operationId };
+  } catch {
+    // A disabled browser store still allows a preview in the open page.
+  }
+  return null;
+}
+
 export function ImageGenerationPreview({
   client,
   connectionId,
   disabled,
+  draftKey,
+  heading,
+  suggestion,
+  children,
 }: {
   client: RuntimeClient;
-  connectionId: string;
+  connectionId: string | null;
   disabled: boolean;
+  /** An authoring surface recalls only its own request, independently of the selected connection. */
+  draftKey?: string;
+  heading?: string;
+  suggestion?: { enabled: boolean; request: () => Promise<string> };
+  children?: (result: ImageOperationView & { assetUrl: string }) => ReactNode;
 }): React.JSX.Element {
-  const [prompt, setPrompt] = useState("");
-  const [lookupId, setLookupId] = useState<string | null>(null);
+  const id = useId();
+  const [initial] = useState(() => readDraft(draftKey));
+  const [prompt, setPrompt] = useState(initial?.prompt ?? "");
+  const [lookupId, setLookupId] = useState(initial?.operationId ?? null);
+  const draft = useRef<PreviewDraft>(
+    initial ?? { prompt: "", operationId: null },
+  );
   const [operation, setOperation] = useState<ImageOperationView | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const sending = useRef(false);
-  const hasPrompt = useRef(false);
-  const load = useCallback(
-    () =>
-      client.request<ImageOperationView | null>(
-        lookupId === null
-          ? { type: "image.operation.latest", connectionId }
-          : { type: "image.operation.read", operationId: lookupId },
-      ),
-    [client, connectionId, lookupId],
-  );
+  const [suggesting, setSuggesting] = useState(false);
+  const suggestingRef = useRef(false);
+  const hasPrompt = useRef(initial !== null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  function remember(change: Partial<PreviewDraft>): void {
+    draft.current = { ...draft.current, ...change };
+    if (!draftKey) return;
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify(draft.current));
+    } catch {
+      // The mounted editor retains the draft if browser storage is unavailable.
+    }
+  }
+  function editPrompt(value: string): void {
+    hasPrompt.current = true;
+    remember({ prompt: value });
+    setPrompt(value);
+  }
+
+  async function suggest(): Promise<void> {
+    if (!suggestion?.enabled || suggestingRef.current) return;
+    suggestingRef.current = true;
+    setSuggesting(true);
+    setError("");
+    try {
+      const value = await suggestion.request();
+      if (mounted.current) editPrompt(value);
+    } catch (reason) {
+      if (mounted.current)
+        setError(
+          reason instanceof Error
+            ? runtimeErrorText(reason.message)
+            : uiText("拟写图片描述失败。"),
+        );
+    } finally {
+      suggestingRef.current = false;
+      if (mounted.current) setSuggesting(false);
+    }
+  }
+
+  const load = useCallback(() => {
+    if (lookupId !== null)
+      return client.request<ImageOperationView | null>({
+        type: "image.operation.read",
+        operationId: lookupId,
+      });
+    if (draftKey !== undefined || connectionId === null)
+      return Promise.resolve(null);
+    return client.request<ImageOperationView | null>({
+      type: "image.operation.latest",
+      connectionId,
+    });
+  }, [client, connectionId, draftKey, lookupId]);
   const apply = useCallback((result: ImageOperationView | null) => {
     if (result && !hasPrompt.current) {
       hasPrompt.current = true;
@@ -72,31 +170,50 @@ export function ImageGenerationPreview({
   }, [target, status, syncFailed]);
 
   async function generate(resume: boolean) {
-    if (sending.current || !loaded || disabled || status === "running") return;
+    if (
+      sending.current ||
+      suggestingRef.current ||
+      !loaded ||
+      disabled ||
+      status === "running"
+    )
+      return;
     if (resume && (!operation || status !== "recoverable")) return;
     if (!resume && !prompt.trim()) return;
     const operationId =
       resume && operation ? operation.operationId : browserUUID();
+    let request: ImageRequest;
+    if (resume) request = { type: "image.operation.resume", operationId };
+    else {
+      if (!connectionId) return;
+      request = {
+        type: "image.generate",
+        operationId,
+        connectionId,
+        prompt: prompt.trim(),
+      };
+    }
     sending.current = true;
     setSubmitting(true);
     setError("");
+    if (!resume) {
+      target.accept();
+      setOperation(null);
+    }
+    // Persist the identity before dispatch. Reopening can then read it even if the write receipt was lost.
+    remember({ operationId, prompt });
     try {
-      const result = await client.request<ImageOperationView>(
-        resume
-          ? { type: "image.operation.resume", operationId }
-          : {
-              type: "image.generate",
-              operationId,
-              connectionId,
-              prompt: prompt.trim(),
-            },
-      );
+      const result = await client.request<ImageOperationView>(request);
+      if (!mounted.current) return;
       target.accept();
       setLookupId(operationId);
       apply(result);
     } catch (reason) {
+      if (!mounted.current) return;
       setError(
-        reason instanceof Error ? reason.message : uiText("生图请求失败。"),
+        reason instanceof Error
+          ? runtimeErrorText(reason.message)
+          : uiText("生图请求失败。"),
       );
       target.accept();
       // A lost write receipt is recovered by its original ID using a read.
@@ -105,16 +222,16 @@ export function ImageGenerationPreview({
       else setLookupId(operationId);
     } finally {
       sending.current = false;
-      setSubmitting(false);
+      if (mounted.current) setSubmitting(false);
     }
   }
   const busy = submitting || status === "running";
   return (
     <section
       className="image-preview panel-card"
-      aria-labelledby="image-preview-title"
+      aria-labelledby={id + "-title"}
     >
-      <h3 id="image-preview-title">{uiText("试生成图片")}</h3>
+      <h3 id={id + "-title"}>{heading ?? uiText("试生成图片")}</h3>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -126,14 +243,31 @@ export function ImageGenerationPreview({
           <textarea
             rows={3}
             value={prompt}
-            onChange={(event) => {
-              hasPrompt.current = true;
-              setPrompt(event.target.value);
-            }}
+            disabled={suggesting}
+            onChange={(event) => editPrompt(event.target.value)}
             placeholder={uiText("例如，雾中的灯塔亮起了灯。")}
           />
         </label>
-        <p className="field-note" id="image-charge-note">
+        {suggestion && (
+          <div className="form-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={!suggestion.enabled || suggesting || submitting}
+              onClick={() => void suggest()}
+            >
+              {uiText(suggesting ? "正在拟写图片描述…" : "用文字模型拟写描述")}
+            </button>
+            <span className="field-note">
+              {uiText(
+                suggestion.enabled
+                  ? "文字模型会使用已保存的开场白和设定。"
+                  : "可直接写图片描述，也可以先为内容包配置文字模型。",
+              )}
+            </span>
+          </div>
+        )}
+        <p className="field-note" id={id + "-charge"}>
           {uiText("每次生成一张图片，服务商可能计费。")}
         </p>
         <div className="form-actions">
@@ -153,9 +287,15 @@ export function ImageGenerationPreview({
               status === "recoverable" ? "secondary-button" : "primary-button"
             }
             disabled={
-              disabled || !loaded || busy || syncFailed || !prompt.trim()
+              disabled ||
+              !connectionId ||
+              !loaded ||
+              busy ||
+              suggesting ||
+              syncFailed ||
+              !prompt.trim()
             }
-            aria-describedby="image-charge-note"
+            aria-describedby={id + "-charge"}
           >
             {uiText(
               status === "unknown" || status === "recoverable"
@@ -171,18 +311,40 @@ export function ImageGenerationPreview({
         onRead={() => target.recover()}
       />
       {error && <p role="alert">{error}</p>}
+      {submitting && !operation && (
+        <p role="status">{uiText("正在生成图片…")}</p>
+      )}
+      {draftKey &&
+        lookupId &&
+        loaded &&
+        !submitting &&
+        !operation &&
+        !syncFailed && (
+          <div className="form-actions">
+            <span className="field-note">
+              {uiText("还没读到上次的生图记录。")}
+            </span>
+            <button type="button" onClick={() => void target.recover()}>
+              {uiText("查询原任务")}
+            </button>
+          </div>
+        )}
       {operation && (
         <div className="image-result" aria-live="polite">
           <p role="status">{uiText(statusText[operation.status])}</p>
           {operation.error && (
             <p role="alert">{runtimeErrorText(operation.error)}</p>
           )}
-          {operation.status === "succeeded" && operation.assetUrl && (
-            <figure>
-              <img src={operation.assetUrl} alt={operation.prompt} />
-              <figcaption>{operation.prompt}</figcaption>
-            </figure>
-          )}
+          {operation.status === "succeeded" &&
+            operation.assetUrl &&
+            (children ? (
+              children({ ...operation, assetUrl: operation.assetUrl })
+            ) : (
+              <figure>
+                <img src={operation.assetUrl} alt={operation.prompt} />
+                <figcaption>{operation.prompt}</figcaption>
+              </figure>
+            ))}
         </div>
       )}
     </section>

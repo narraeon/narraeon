@@ -13,7 +13,7 @@ import {
 import type { CommandFor } from "./Command.ts";
 
 export async function handleContentCommand(
-  request: CommandFor<"content">,
+  request: Exclude<CommandFor<"content">, CommandFor<"content.backgrounds">>,
   content: ContentWorkspace,
   locale: AppLocale,
 ): Promise<unknown> {

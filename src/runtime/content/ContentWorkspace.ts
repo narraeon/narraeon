@@ -53,6 +53,11 @@ export type {
 export type { ContentTreeFile } from "./ContentTreeFile.ts";
 export type { ContentWorkspaceLimits } from "./ContentLimits.ts";
 
+import {
+  isBackgroundPath,
+  portableFileLimit,
+} from "../image/BackgroundFiles.ts";
+
 const portableTreeUtf8Decoder = new TextDecoder("utf-8", {
   fatal: true,
   ignoreBOM: true,
@@ -172,13 +177,13 @@ export class ContentWorkspace {
     return this.#currentTreeLibrary.scriptPermissions(localId, enabled);
   }
 
-  readCurrentTreeContentPackage(localId: string) {
-    return this.#currentTreeLibrary.readPackage(localId);
+  readCurrentTreeContentPackage(localId: string, includeBackgrounds = false) {
+    return this.#currentTreeLibrary.readPackage(localId, includeBackgrounds);
   }
 
   beginCurrentTreeContentPackageOperation(
     localId: string,
-    options: { wait?: boolean } = {},
+    options: { wait?: boolean; includeBackgrounds?: boolean } = {},
   ): Promise<CurrentTreeContentPackageOperationLease> {
     return this.#currentTreeLibrary.acquireOperationLease(localId, options);
   }
@@ -277,7 +282,10 @@ export class ContentWorkspace {
   ): Promise<PortableContentPackageExport> {
     return this.#mutate(async () => {
       options.signal?.throwIfAborted();
-      const package_ = await this.#currentTreeLibrary.readPackage(localId);
+      const package_ = await this.#currentTreeLibrary.readPackage(
+        localId,
+        true,
+      );
       if (package_.status !== "usable") {
         throw new InvalidContentTreeError(
           "Only a complete, valid content package can be exported; fix every validation issue first",
@@ -689,7 +697,8 @@ function parseZipArchiveAtEnd(
         "The content package exceeds the file-count limit",
       );
     }
-    if (uncompressedBytes > limits.maxFileBytes) {
+    const fileLimit = portableFileLimit(normalizedPath, limits);
+    if (uncompressedBytes > fileLimit) {
       throw new ContentPackageImportError(
         "limit_exceeded",
         `A content-package file exceeds the size limit: ${normalizedPath}`,
@@ -758,7 +767,7 @@ function parseZipArchiveAtEnd(
     } else {
       try {
         contents = inflateRawSync(compressed, {
-          maxOutputLength: limits.maxFileBytes + 1,
+          maxOutputLength: Math.max(1, uncompressedBytes),
         });
       } catch {
         throw invalidZip(
@@ -861,6 +870,12 @@ const crc32Table = Uint32Array.from({ length: 256 }, (_, index) => {
 });
 
 function toCurrentTreeFile(file: PackageFile): ContentTreeFile {
+  if (isBackgroundPath(file.path))
+    return {
+      path: file.path,
+      encoding: "base64",
+      contents: file.contents.toString("base64"),
+    };
   try {
     return {
       path: file.path,

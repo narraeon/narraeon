@@ -57,7 +57,7 @@ export class WorldCommands {
   async handle(
     request: Exclude<
       CommandFor<"world" | "artifacts">,
-      CommandFor<"world.revision" | "world.play-context">
+      CommandFor<"world.revision" | "world.play-context" | "world.backgrounds">
     >,
   ): Promise<unknown> {
     switch (request.type) {
@@ -72,6 +72,7 @@ export class WorldCommands {
         const [package_, packageScriptGrants, preferences] = await Promise.all([
           this.#services.content.readCurrentTreeContentPackage(
             request.packageId,
+            true,
           ),
           this.#services.content.readPackageScriptGrants(request.packageId),
           this.#services.content.readPreferences(request.packageId),
