@@ -1,3 +1,6 @@
+export { maxImageBytes as maxBackgroundImageBytes } from "./imageConnections.ts";
+export const maxBackgroundTitleBytes = 96;
+
 /** An image carried by a content package or its independent world copy. */
 export interface BackgroundImageView {
   id: string;

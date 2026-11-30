@@ -1,3 +1,5 @@
+export const maxImageBytes = 32 * 1024 * 1024;
+
 const openAI = "https://api.openai.com/v1";
 const openRouter = "https://openrouter.ai/api/v1";
 const gemini = "https://generativelanguage.googleapis.com/v1beta";
