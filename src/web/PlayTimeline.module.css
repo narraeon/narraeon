@@ -281,8 +281,15 @@
 
 @media (--world-reader-narrow) {
   .column .narratorWithMarginActions {
-    /* Keep the action and its outline inside the message row. */
-    margin-inline-end: var(--narrator-action-space);
+    /* Contain the float even when the reply is shorter than the button. */
+    display: flow-root;
+  }
+
+  .narratorMarginActions {
+    position: static;
+    float: inline-end;
+    margin-inline-start: var(--narrator-action-gap);
+    margin-block-end: 4px;
   }
 }
 

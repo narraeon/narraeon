@@ -31,7 +31,7 @@ const opening = [
   "",
 ].join("\n");
 
-const initial = `## 风暴继续\n\n${"The waves push against the hull.\n\n".repeat(65)}雨声越来越响。`;
+const initial = `${"船身随风浪起伏，**灯光**照着甲板，水手仍紧紧握着缆绳。".repeat(8)}\n\n## 风暴继续\n\n${"The waves push against the hull.\n\n".repeat(65)}雨声越来越响。`;
 const unclosed = "**窗";
 const codeLine = "Long_unbroken_code_".repeat(25);
 const remainder = `户**在抖。  \nThe ship wakes.\n\n\`inline\`\n\n\`\`\`text\n${codeLine}\n\`\`\``;
@@ -170,6 +170,7 @@ test("opening, streamed reply, and saved story keep Markdown readable and source
     });
     await expect(messageActions).toHaveCSS("width", "44px");
     await expect(messageActions).toHaveCSS("height", "44px");
+    await expectMobileMessageFlow(latest);
     await copyOriginal(page, latest, reply);
 
     await page.reload();
@@ -178,6 +179,7 @@ test("opening, streamed reply, and saved story keep Markdown readable and source
       latest.getByRole("heading", { name: "风暴继续" }),
     ).toBeVisible();
     await expect(latest.locator("pre code")).toHaveText(codeLine);
+    await expectMobileMessageFlow(latest);
     await copyOriginal(page, latest, reply);
     expect(externalRequests).toEqual([storyUrl]);
   } finally {
@@ -223,4 +225,31 @@ async function runtime<T>(page: Page, request: V1Request): Promise<T> {
   });
   expect(response.ok(), await response.text()).toBe(true);
   return ((await response.json()) as { result: T }).result;
+}
+
+async function expectMobileMessageFlow(message: Locator): Promise<void> {
+  const geometry = await message.evaluate((element) => {
+    const article = element.querySelector("article")!;
+    const body = article.querySelector(":scope > div")!;
+    const button = article.querySelector<HTMLButtonElement>("button")!;
+    const row = element.getBoundingClientRect();
+    const tail = body.querySelector("p:last-of-type")!.getBoundingClientRect();
+    const action = button.getBoundingClientRect();
+    const firstParagraph = body.querySelector("p")!;
+    const range = document.createRange();
+    range.selectNodeContents(firstParagraph);
+    const lines = [...range.getClientRects()];
+    const beside = lines.filter((rect) => rect.top < action.bottom);
+    const below = lines.filter((rect) => rect.top >= action.bottom);
+    return {
+      rightGap: row.right - tail.right,
+      lowerLineGap: row.right - Math.max(...below.map((rect) => rect.right)),
+      besideCount: beside.length,
+      overlaps: beside.filter((rect) => rect.right > action.left).length,
+    };
+  });
+  expect(geometry.rightGap).toBeLessThanOrEqual(1);
+  expect(geometry.besideCount).toBeGreaterThan(0);
+  expect(geometry.overlaps).toBe(0);
+  expect(geometry.lowerLineGap).toBeLessThan(20);
 }

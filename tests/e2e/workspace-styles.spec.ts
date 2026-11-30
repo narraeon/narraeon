@@ -405,6 +405,14 @@ for (const locale of ["zh-CN", "en"] as const) {
             .soft(button)
             .toHaveCSS("height", "44px", { timeout: 500 });
           await expectNarratorActionEdges(button);
+          if (viewportWidth === 375) {
+            const contained = await button.evaluate(
+              (node) =>
+                node.getBoundingClientRect().bottom <=
+                node.closest("article")!.getBoundingClientRect().bottom,
+            );
+            expect(contained).toBe(true);
+          }
           await button.tap();
           await expect(button).toHaveAttribute("aria-expanded", "true");
           await button.tap();
