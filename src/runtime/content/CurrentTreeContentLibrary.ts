@@ -429,7 +429,7 @@ export class CurrentTreeContentLibrary {
   }
 
   async readPreferencesGameplay(localId: string): Promise<Gameplay> {
-    return (await this.#readPackageSnapshot(localId)).gameplay;
+    return (await this.#readPackageSnapshot(localId, false)).gameplay;
   }
 
   updatePreferences(
@@ -460,6 +460,7 @@ export class CurrentTreeContentLibrary {
 
   async #readPackageSnapshot(
     localId: string,
+    includeBackgrounds = true,
   ): Promise<EditableContentPackageDetail> {
     const packageRoot = this.#packageRoot(localId);
     const metadata = await this.#readPackageMetadata(localId);
@@ -478,7 +479,16 @@ export class CurrentTreeContentLibrary {
     }
     let files: ContentTreeFile[];
     try {
-      files = normalizeCurrentContentTreeFiles(storedTree.files, this.#limits);
+      // Reading the editable text (including the workspace's library listing)
+      // does not decode and hash every gallery image. Full portable reads and
+      // writes validate the complete tree under the same package lease.
+      const input = includeBackgrounds
+        ? storedTree.files
+        : storedTree.files.filter(
+            (file) =>
+              typeof file?.path !== "string" || !isBackgroundPath(file.path),
+          );
+      files = normalizeCurrentContentTreeFiles(input, this.#limits);
     } catch (error: unknown) {
       throw new CurrentTreeContentLibraryError(
         "The content package's current tree is damaged",
@@ -643,8 +653,9 @@ export class CurrentTreeContentLibrary {
       releaseInProcessPackageLease(packageRoot);
     };
     try {
-      let package_ = await this.#readPackageSnapshot(localId);
       const includeBackgrounds = options.includeBackgrounds === true;
+      const readTextOnly = options.reading === true && !includeBackgrounds;
+      let package_ = await this.#readPackageSnapshot(localId, !readTextOnly);
       const lease: CurrentTreeContentPackageOperationLease = {
         get package() {
           return copyPackageDetail(package_, includeBackgrounds);
@@ -652,6 +663,7 @@ export class CurrentTreeContentLibrary {
         replace: async (files, options = {}) => {
           if (released) throw new CurrentTreeContentPackageBusyError();
           options.signal?.throwIfAborted();
+          if (readTextOnly) package_ = await this.#readPackageSnapshot(localId);
           if (
             !includeBackgrounds &&
             files.some(

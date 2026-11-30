@@ -3,8 +3,10 @@ import { maxBackgroundTitleBytes } from "../../protocol/backgrounds.ts";
 import { checkedImage, maxImageBytes } from "./ImageBytes.ts";
 
 export const backgroundFolder = "control/backgrounds";
-export const isBackgroundPath = (path: string) =>
-  path === backgroundFolder || path.startsWith(backgroundFolder + "/");
+/** Existing ordinary control/backgrounds files remain ordinary controls. */
+export function isBackgroundPath(path: string): boolean {
+  return /^control\/backgrounds\/[a-f0-9]{64}(?:\/|$)/u.test(path);
+}
 
 const extensions = {
   "image/png": "png",

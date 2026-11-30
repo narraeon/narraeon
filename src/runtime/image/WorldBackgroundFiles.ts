@@ -4,6 +4,7 @@ import { defaultPortableContentTreeLimits } from "../../protocol/contentTree.ts"
 import {
   backgroundFolder,
   describeBackground,
+  validBackgroundId,
   validateBackgroundBytes,
   type BackgroundFile,
 } from "./BackgroundFiles.ts";
@@ -18,6 +19,7 @@ export async function worldBackgrounds(
   const ids = new Set<string>();
   async function walk(dir: string, depth: number) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (depth === 0 && !validBackgroundId(entry.name)) continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory() && depth < 2) await walk(path, depth + 1);
       else if (entry.isFile()) {
