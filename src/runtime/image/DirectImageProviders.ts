@@ -6,6 +6,7 @@ import {
   type ImageProviderCall,
 } from "./ImageProvider.ts";
 import {
+  ImageServiceHttpError,
   imageProviderUrl,
   imageServiceJson,
   imageServiceRequest,
@@ -217,7 +218,14 @@ async function stability(call: ImageProviderCall) {
       headers: { ...bearer(call.connection.apiKey), Accept: "image/*" },
       body: form,
     },
-  );
+  ).catch((error: unknown) => {
+    if (error instanceof ImageServiceHttpError && error.status === 403)
+      throw new ImageServiceHttpError(
+        "Stability AI 因内容过滤拒绝了请求（HTTP 403）。",
+        403,
+      );
+    throw error;
+  });
   if (response.headers.get("finish-reason") === "CONTENT_FILTERED") {
     void response.body?.cancel().catch(() => undefined);
     filtered();

@@ -3,6 +3,8 @@ import type { AppLocale } from "../protocol/appPreferences.ts";
 // Saved image operations retain the Runtime's original message. Resolve it at
 // display time so reopening an operation also respects the current language.
 const messages = {
+  "Stability AI filtered this request (HTTP 403).":
+    "Stability AI 因内容过滤拒绝了请求（HTTP 403）。",
   "Choose an image provider and name the connection.":
     "请选择生图服务，并给连接起一个名字。",
   "Enter an API key for this image service.": "请输入这个生图服务的 API 密钥。",
