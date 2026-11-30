@@ -41,7 +41,10 @@ export const StoryMarkdown = memo(function StoryMarkdown({
   // Prioritize input and timeline updates once an in-flight reply is long.
   const deferredText = useDeferredValue(defer ? text : null);
   return (
-    <div className={className ? `${styles.body} ${className}` : styles.body}>
+    <div
+      data-story-markdown=""
+      className={className ? `${styles.body} ${className}` : styles.body}
+    >
       <MarkdownContent text={defer ? (deferredText ?? text) : text} />
     </div>
   );

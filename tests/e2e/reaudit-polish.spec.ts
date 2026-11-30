@@ -1,3 +1,7 @@
+import {
+  revealWorldTools,
+  worldToolsButton,
+} from "../support/worldHeaderTools.ts";
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { ModelConnectionLibraryView } from "../../src/protocol/modelConnections.ts";
 import type { V1Request } from "../../src/protocol/v1.ts";
@@ -165,6 +169,7 @@ for (const locale of ["zh-CN", "en"] as const) {
       const revision = kind === "revision";
       if (revision) {
         await page.goto(`/#/world/${worldId}`);
+        await revealWorldTools(page);
         await page
           .getByRole("button", { name: label("世界", "Worlds"), exact: true })
           .click();
@@ -371,11 +376,12 @@ for (const locale of ["zh-CN", "en"] as const) {
       await expect(card).toBeFocused();
 
       await page.goto(`/#/world/${worldId}`);
-      await expect.soft(manage).toHaveText("⋯", { timeout: 500 });
+      const headerMore = width <= 640 ? worldToolsButton(page) : manage;
+      await expect.soft(headerMore).toHaveText("⋯", { timeout: 500 });
       await expect(more).toHaveText("⋯");
-      await expect(manage).toBeInViewport({ ratio: 1 });
+      await expect(headerMore).toBeInViewport({ ratio: 1 });
       await expect(title).toBeVisible();
-      const openingBounds = (await manage.boundingBox())!;
+      const openingBounds = (await headerMore.boundingBox())!;
       expect(openingBounds.x + openingBounds.width).toBeLessThanOrEqual(width);
       const titleBounds = (await title.boundingBox())!;
       const nowBounds = (await now.boundingBox())!;
@@ -389,32 +395,27 @@ for (const locale of ["zh-CN", "en"] as const) {
           manage: openingBounds,
         }),
       });
-      if (width <= 640) {
-        expect(titleBounds.y).toBeGreaterThanOrEqual(
-          openingBounds.y + openingBounds.height,
-        );
-      } else {
-        expect(titleBounds.x).toBeGreaterThanOrEqual(
-          nowBounds.x + nowBounds.width,
-        );
-        expect(titleBounds.x + titleBounds.width).toBeLessThanOrEqual(
-          openingBounds.x,
-        );
-        expect(
-          Math.abs(
-            titleBounds.y +
-              titleBounds.height / 2 -
-              openingBounds.y -
-              openingBounds.height / 2,
-          ),
-        ).toBeLessThan(1);
-      }
+      expect(titleBounds.x).toBeGreaterThanOrEqual(
+        nowBounds.x + nowBounds.width,
+      );
+      expect(titleBounds.x + titleBounds.width).toBeLessThanOrEqual(
+        openingBounds.x,
+      );
+      expect(
+        Math.abs(
+          titleBounds.y +
+            titleBounds.height / 2 -
+            openingBounds.y -
+            openingBounds.height / 2,
+        ),
+      ).toBeLessThan(1);
+      await revealWorldTools(page, (button) => button.press("Enter"));
       await manage.press("Enter");
       await expect(dialog).toBeVisible();
       expect(await androidBack(page)).toBe(true);
       await expect(dialog).toHaveCount(0);
-      await expect(manage).toBeFocused();
-      expect(await manage.boundingBox()).toEqual(openingBounds);
+      await expect(headerMore).toBeFocused();
+      expect(await headerMore.boundingBox()).toEqual(openingBounds);
     }
 
     await more.press("Enter");

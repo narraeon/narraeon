@@ -452,6 +452,7 @@ const englishMessages: Record<string, string> = {
   "从当前草稿删除 {path}？": "Delete {path} from the current draft?",
   当前文件: "Current file",
   工作区导航: "Workspace navigation",
+  展开工作区导航: "Show workspace navigation",
   "此页有未保存的修改。要放弃修改并离开吗？":
     "This page has unsaved changes. Discard them and leave?",
   放弃并离开: "Discard and leave",
@@ -2613,6 +2614,7 @@ const playWorkspaceEnglishMessages: Record<string, string> = {
   "世界已在当前上下文之外更新；下一次行动会从新上下文开始。":
     "The world changed outside the current context. The next action will start from a fresh context.",
   世界阅读工具: "World reading tools",
+  更多世界工具: "More world tools",
   从全新上下文发送行动: "Send action from a fresh context",
   从当前世界重新编译材料: "Recompile materials from the current world",
   从这里开新分支: "Branch from here",
@@ -2812,7 +2814,7 @@ const playWorkspaceEnglishMessages: Record<string, string> = {
   阅读设置: "Reading settings",
   游玩背景: "Story background",
   背景图浓度: "Image opacity",
-  正文底色浓度: "Text backdrop opacity",
+  阅读底色浓度: "Reading backdrop opacity",
   无背景: "No background",
   "背景列表未能载入。": "Could not load the background list.",
   "这张背景图片未能载入。": "Could not load this background image.",

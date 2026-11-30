@@ -261,7 +261,7 @@ test("the image and the paper behind the words can be faded independently in eac
   const settings = page.getByRole("button", { name: "阅读设置", exact: true });
   const images = page.getByRole("combobox", { name: "游玩背景" });
   const image = page.getByRole("slider", { name: "背景图浓度" });
-  const paper = page.getByRole("slider", { name: "正文底色浓度" });
+  const paper = page.getByRole("slider", { name: "阅读底色浓度" });
   await page.goto("/#/world/" + empty);
   await settings.click();
   await expect(images).toHaveCount(0);
@@ -397,14 +397,24 @@ test("the image and the paper behind the words can be faded independently in eac
     page.getByRole("slider", { name: "Image opacity", exact: true }),
   ).toHaveValue(defaultImage);
   await expect(
-    page.getByRole("slider", { name: "Text backdrop opacity", exact: true }),
+    page.getByRole("slider", { name: "Reading backdrop opacity", exact: true }),
   ).toHaveValue(defaultPaper);
 });
 
-test("the chosen scenery continues around and below the action input", async ({
+test("the chosen scenery continues behind the world header and around the action input", async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await rpc(page, { type: "preferences.save", locale: "zh-CN" });
+  // Include the setup notice a player sees before connecting a model.
+  const { activeConnectionId, connections } =
+    await rpc<ModelConnectionLibraryView>(page, { type: "model.read" });
+  for (const { id } of connections) {
+    if (id !== activeConnectionId)
+      await rpc(page, { type: "model.delete", connectionId: id });
+  }
+  if (activeConnectionId)
+    await rpc(page, { type: "model.delete", connectionId: activeConnectionId });
   const pack = await rpc<{ localId: string }>(page, {
     type: "content.create-sample",
     locale: "zh-CN",
@@ -444,18 +454,27 @@ test("the chosen scenery continues around and below the action input", async ({
     await close.click();
     await image.evaluate((element: HTMLImageElement) => element.decode());
     const dock = (await page.locator(".world-composer-dock").boundingBox())!;
+    const setupNotice = (await page
+      .locator(".model-required-callout")
+      .boundingBox())!;
     const middle = Math.floor(dock.y + dock.height / 2);
     const points = [
       { x: 2, y: middle },
       { x: viewport.width - 5, y: middle },
       { x: Math.floor(viewport.width / 2), y: viewport.height - 3 },
+      { x: Math.floor(setupNotice.x + 10), y: Math.floor(setupNotice.y + 3) },
     ];
-    const sample = () =>
-      Promise.all(
-        points.map((point) =>
+    const sample = async () => {
+      const header = (await page
+        .locator(".world-reader-header")
+        .boundingBox())!;
+      const headerEdge = { x: 2, y: Math.floor(header.y + header.height / 2) };
+      return Promise.all(
+        [...points, headerEdge].map((point) =>
           page.screenshot({ clip: { ...point, width: 3, height: 3 } }),
         ),
       );
+    };
     const first = await sample();
     await settings.click();
     await picker.selectOption({ label: "B" });
@@ -466,8 +485,14 @@ test("the chosen scenery continues around and below the action input", async ({
     await opacity.press("Home");
     await close.click();
     const hidden = await sample();
-    for (const [index, point] of points.entries()) {
-      const location = `${viewport.width}px at (${point.x}, ${point.y})`;
+    for (const [index, label] of [
+      "left",
+      "right",
+      "bottom",
+      "model setup notice",
+      "header",
+    ].entries()) {
+      const location = `${viewport.width}px ${label}`;
       expect(second[index], location).not.toEqual(first[index]);
       expect(hidden[index], location).not.toEqual(second[index]);
     }

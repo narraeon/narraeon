@@ -1,3 +1,4 @@
+import { revealWorldTools } from "../support/worldHeaderTools.ts";
 import { createServer } from "node:http";
 import {
   expect,
@@ -215,6 +216,7 @@ for (const locale of appLocales) {
       await page.goto(worldUrl);
       const story = page.getByLabel(t("故事时间线", "Story timeline"));
       await expect(story).toContainText("The ferry waits at the quay.");
+      await revealWorldTools(page);
       await button(page, "世界管理", "World management").click();
       const dialog = page.getByRole("dialog", {
         name: t("世界管理", "World management"),

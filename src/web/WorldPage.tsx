@@ -200,6 +200,8 @@ export function WorldPage({
   onOpenWorld,
   onRecoverWorkspace,
   onNavigationProtectionChange,
+  onPlayReaderChange,
+  backgroundHost,
   onReadingPreferencesChange,
   initialReadingPreferences = defaultAppReadingPreferences,
   initialProtagonistCustomization,
@@ -216,6 +218,8 @@ export function WorldPage({
   usingChatGptPlan?: boolean;
   onBack: () => void;
   showWorkspaceBack?: boolean;
+  onPlayReaderChange?: (reader: HTMLElement | null) => void;
+  backgroundHost?: HTMLElement | null;
   onConfigureModel: () => void;
   onViewPromptOrder?:
     | ((surface: OrchestrationSurface, target?: PromptRoleOrderTarget) => void)
@@ -254,6 +258,7 @@ export function WorldPage({
   const [rightRailTab, setRightRailTab] =
     useState<WorldReadingRail>("documents");
   const rightRailId = useId();
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
   const documentsButtonRef = useRef<HTMLButtonElement>(null);
   const aiReadingButtonRef = useRef<HTMLButtonElement>(null);
   const rightRailCloseRef = useRef<HTMLButtonElement>(null);
@@ -272,7 +277,10 @@ export function WorldPage({
   function closeRightRail(): void {
     const trigger =
       rightRailTab === "documents" ? documentsButtonRef : aiReadingButtonRef;
-    trigger.current?.focus({ preventScroll: true });
+    const opener = moreButtonRef.current?.hasAttribute("aria-expanded")
+      ? moreButtonRef
+      : trigger;
+    opener.current?.focus({ preventScroll: true });
     setRightRailOpen(false);
   }
   useLayoutEffect(() => {
@@ -434,6 +442,13 @@ export function WorldPage({
     {},
   );
   const readerRef = useRef<HTMLElement>(null);
+  const attachPlayReader = useCallback(
+    (reader: HTMLElement | null) => {
+      readerRef.current = reader;
+      onPlayReaderChange?.(reader);
+    },
+    [onPlayReaderChange],
+  );
   const historyEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLElement>(null);
   const { ref: composerTextareaAttach, textareaRef: composerTextareaRef } =
@@ -2118,6 +2133,7 @@ export function WorldPage({
       >
         <WorldPlaySurface
           backgrounds={backgrounds}
+          workspaceRoot={backgroundHost ?? null}
           leftRailOpen={leftRailOpen}
           rightRailOpen={rightRailOpen}
         >
@@ -2127,6 +2143,7 @@ export function WorldPage({
             nowButtonRef={nowButtonRef}
             rightRail={rightRailOpen ? rightRailTab : null}
             rightRailId={rightRailId}
+            moreButtonRef={moreButtonRef}
             documentsButtonRef={documentsButtonRef}
             aiReadingButtonRef={aiReadingButtonRef}
             readingOpen={readingOpen}
@@ -2157,7 +2174,7 @@ export function WorldPage({
           />
 
           <section
-            ref={readerRef}
+            ref={attachPlayReader}
             className="world-reader-scroll"
             aria-label={uiText("世界游玩")}
           >

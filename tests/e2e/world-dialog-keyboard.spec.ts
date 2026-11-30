@@ -1,3 +1,4 @@
+import { revealWorldTools } from "../support/worldHeaderTools.ts";
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { V1Request } from "../../src/protocol/v1.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
@@ -127,6 +128,7 @@ test("世界管理从侧栏打开，关闭按钮和 Android 返回都恢复入�
   const { activate } = keyboard(page, browserName);
   await page.setViewportSize({ width: 390, height: 844 });
   const toolbar = page.getByRole("navigation", { name: "世界阅读工具" });
+  await revealWorldTools(page, activate);
   await activate(toolbar.getByRole("button", { name: "世界", exact: true }));
   const rail = page.getByRole("complementary", { name: "当前世界" });
   const opener = rail.getByRole("button", { name: "世界管理" });

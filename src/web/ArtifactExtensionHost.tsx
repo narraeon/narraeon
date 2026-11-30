@@ -17,11 +17,14 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { createClientId } from "./ClientId.ts";
 
@@ -1065,14 +1068,22 @@ export function SidebarFoldActions({
   );
 }
 
+interface OverlayLauncher {
+  container: HTMLElement | null;
+  closeMenu: () => void;
+  menuButton?: RefObject<HTMLButtonElement | null> | undefined;
+}
+
 export function ArtifactExtensionMount({
   mount,
   reply,
+  overlayLauncher,
   storyTimeline,
   preview = false,
 }: {
   mount: ArtifactMountName;
   reply?: StoryReply;
+  overlayLauncher?: OverlayLauncher;
   /** The story's single control also covers attachments on these loaded replies. */
   storyTimeline?: readonly V1PlayTimelineItem[] | undefined;
   preview?: boolean;
@@ -1285,13 +1296,19 @@ export function ArtifactExtensionMount({
     </div>
   );
   return mount === "overlay" ? (
-    <ArtifactOverlay>{content}</ArtifactOverlay>
+    <ArtifactOverlay launcher={overlayLauncher}>{content}</ArtifactOverlay>
   ) : (
     content
   );
 }
 
-function ArtifactOverlay({ children }: { children: ReactNode }) {
+function ArtifactOverlay({
+  children,
+  launcher,
+}: {
+  children: ReactNode;
+  launcher?: OverlayLauncher | undefined;
+}) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
@@ -1300,42 +1317,78 @@ function ArtifactOverlay({ children }: { children: ReactNode }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const label = uiText("浮层");
   function closeAndFocus() {
-    panelRef.current?.hidePopover();
-    triggerRef.current?.focus({ preventScroll: true });
+    setOpen(false);
+    (launcher?.menuButton?.current ?? triggerRef.current)?.focus({
+      preventScroll: true,
+    });
   }
   useAndroidBack(open, closeAndFocus);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    if (!open) {
+      if (panel.popover === "manual") panel.hidePopover?.();
+      return;
+    }
+    // Use the top layer where available. Older Android WebViews use the fixed panel.
+    panel.showPopover?.();
+    closeRef.current?.focus({ preventScroll: true });
+    function dismissOutside(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !panel?.contains(event.target) &&
+        !triggerRef.current?.contains(event.target)
+      )
+        setOpen(false);
+    }
+    document.addEventListener("pointerdown", dismissOutside, true);
+    return () =>
+      document.removeEventListener("pointerdown", dismissOutside, true);
+  }, [open]);
+
+  const trigger = (
+    <button
+      ref={triggerRef}
+      type="button"
+      aria-controls={id}
+      aria-expanded={open}
+      onClick={(event) => {
+        if (open) {
+          closeAndFocus();
+          return;
+        }
+        launcher?.closeMenu();
+        event.currentTarget.focus({ preventScroll: true });
+        setHasOpened(true);
+        setOpen(true);
+      }}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        popoverTarget={id}
-        aria-controls={id}
-        aria-expanded={open}
-        onClick={(event) => event.currentTarget.focus({ preventScroll: true })}
-      >
-        {label}
-      </button>
+      {launcher?.container
+        ? createPortal(trigger, launcher.container)
+        : trigger}
       <section
         ref={panelRef}
         className="artifact-overlay"
         id={id}
-        popover="auto"
+        popover={
+          typeof HTMLElement !== "undefined" &&
+          typeof HTMLElement.prototype.showPopover === "function"
+            ? "manual"
+            : undefined
+        }
+        hidden={!open}
         role="dialog"
         aria-labelledby={`${id}-title`}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.preventDefault();
           closeAndFocus();
-        }}
-        onToggle={(event) => {
-          const isOpen = event.newState === "open";
-          setOpen(isOpen);
-          if (isOpen) {
-            setHasOpened(true);
-            closeRef.current?.focus({ preventScroll: true });
-          }
         }}
       >
         <header>

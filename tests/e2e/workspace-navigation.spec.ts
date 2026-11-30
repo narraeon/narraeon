@@ -1,3 +1,4 @@
+import { revealWorldTools } from "../support/worldHeaderTools.ts";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { ContentTreeFile, V1Request } from "../../src/protocol/v1.ts";
 import { openFrameSource } from "../support/worldControlEditor.ts";
@@ -201,12 +202,14 @@ test("手机工作区从明确的内容包快捷创建世界，并保护编辑�
     page.locator(".world-overlay-rail-left"),
     "left",
   );
+  await revealWorldTools(page);
   await page.getByRole("button", { name: "世界", exact: true }).click();
   await expectStableBackdrop(
     page.locator(".world-panel-scrim"),
     page.locator(".world-overlay-rail-right"),
     "right",
   );
+  await revealWorldTools(page);
   await page.getByRole("button", { name: "世界", exact: true }).click();
   const worldRail = page.locator(".world-overlay-rail-right");
   const documentChooser = worldRail.getByRole("button", {
@@ -237,6 +240,7 @@ test("手机工作区从明确的内容包快捷创建世界，并保护编辑�
     "收起文件面板",
   );
   await page.getByRole("button", { name: "返回游玩", exact: true }).click();
+  await revealWorldTools(page);
   await page.getByRole("button", { name: "世界管理", exact: true }).click();
   const management = page.getByRole("dialog", { name: "世界管理" });
   await management.getByText("世界控制 · 高级编辑", { exact: true }).click();
