@@ -2768,6 +2768,11 @@ const playWorkspaceEnglishMessages: Record<string, string> = {
   "配置模型后可查看下次发送的预览。":
     "Configure a model to preview the next send.",
   阅读设置: "Reading settings",
+  游玩背景: "Story background",
+  无背景: "No background",
+  "背景列表未能载入。": "Could not load the background list.",
+  "这张背景图片未能载入。": "Could not load this background image.",
+  重新加载背景: "Reload background",
   阅读设置保存在本机: "Reading settings are saved locally",
   预览修订: "Preview revision",
 };

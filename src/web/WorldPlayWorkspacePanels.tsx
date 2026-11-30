@@ -1,3 +1,5 @@
+import { WorldBackgroundPicker } from "./WorldStoryBackground.tsx";
+import type { WorldBackgrounds } from "./useWorldBackgrounds.ts";
 import { WorldControlFilesEditor } from "./WorldControlFilesEditor.tsx";
 import { WorldPromptDiagnosticsPanel } from "./WorldPromptDiagnosticsPanel.tsx";
 import { WorldMaintenancePanel } from "./WorldMaintenancePanel.tsx";
@@ -450,6 +452,7 @@ export function ReadingPreferencesPopover({
   triggerRef,
   value,
   saving,
+  backgrounds,
   syncNotice,
   onChange,
   onClose,
@@ -459,6 +462,7 @@ export function ReadingPreferencesPopover({
   triggerRef: RefObject<HTMLButtonElement | null>;
   value: AppReadingPreferences;
   saving: boolean;
+  backgrounds: WorldBackgrounds;
   syncNotice: ReactNode;
   onChange: (value: AppReadingPreferences) => void;
   onClose: () => void;
@@ -583,6 +587,7 @@ export function ReadingPreferencesPopover({
           ))}
         </div>
       </div>
+      <WorldBackgroundPicker backgrounds={backgrounds} />
       <label className="world-reading-technical-toggle">
         <input
           type="checkbox"
@@ -596,7 +601,10 @@ export function ReadingPreferencesPopover({
       <button
         type="button"
         className="secondary-button world-reading-reset"
-        onClick={() => onChange({ ...defaultAppReadingPreferences })}
+        onClick={() => {
+          backgrounds.choose(null);
+          onChange({ ...defaultAppReadingPreferences });
+        }}
       >
         {uiText("恢复默认")}
       </button>

@@ -67,6 +67,166 @@ afterEach(() => {
 });
 
 describe("世界游玩页面", () => {
+  test("world background choices persist per browser world and support returning to plain reading", async () => {
+    const images = [
+      { id: "harbor", title: "码头", assetUrl: "/example/harbor.png" },
+      { id: "tower", title: "灯塔", assetUrl: "/example/tower.png" },
+    ];
+    let available = images;
+    const request = vi.fn((input: V1Request): Promise<unknown> => {
+      if (input.type === "world.backgrounds.list")
+        return Promise.resolve(available);
+      if (input.type === "world.read")
+        return Promise.resolve({ ...worldView(null), worldId: input.worldId });
+      return Promise.resolve([]);
+    });
+    const open = (worldId: string) =>
+      renderWorld({ request }, undefined, { worldId, modelConfigured: false });
+    let page = open("harbor-world");
+    const image = () =>
+      page.container.querySelector<HTMLImageElement>('img[aria-hidden="true"]');
+    const picker = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "阅读设置" }));
+      return await screen.findByRole<HTMLSelectElement>("combobox", {
+        name: "游玩背景",
+      });
+    };
+    await waitFor(() =>
+      expect(image()?.getAttribute("src")).toBe(images[0]!.assetUrl),
+    );
+    expect(image()?.alt).toBe("");
+    expect(
+      screen.getByRole("article", { name: "故事时间线" }).querySelector("img"),
+    ).toBeNull();
+    const select = await picker();
+    expect(Array.from(select.options, (option) => option.text)).toEqual([
+      "无背景",
+      "码头",
+      "灯塔",
+    ]);
+    fireEvent.change(select, { target: { value: "tower" } });
+    expect(image()?.getAttribute("src")).toBe(images[1]!.assetUrl);
+    expect(
+      request.mock.calls.filter(
+        ([input]) => input.type === "world.backgrounds.list",
+      ),
+    ).toHaveLength(1);
+    expect(
+      request.mock.calls.some(
+        ([input]) =>
+          input.type === "preferences.save" || input.type === "image.generate",
+      ),
+    ).toBe(false);
+
+    page.unmount();
+    page = open("harbor-world");
+    expect((await picker()).value).toBe("tower");
+    page.unmount();
+    page = open("second-world");
+    const second = await picker();
+    expect(second.value).toBe("harbor");
+    fireEvent.change(second, { target: { value: "" } });
+    expect(image()).toBeNull();
+    page.unmount();
+    page = open("second-world");
+    expect((await picker()).value).toBe("");
+    expect(image()).toBeNull();
+    page.unmount();
+    page = open("harbor-world");
+    expect((await picker()).value).toBe("tower");
+    page.unmount();
+    available = images.slice(0, 1);
+    page = open("harbor-world");
+    expect((await picker()).value).toBe("harbor");
+    page.unmount();
+    available = [];
+    page = open("old-world");
+    await screen.findByText("Alex says practice starts at eight tonight.");
+    fireEvent.click(screen.getByRole("button", { name: "阅读设置" }));
+    expect(screen.queryByLabelText("游玩背景")).toBeNull();
+    expect(image()).toBeNull();
+  });
+
+  test("a slow background list from the previous world cannot replace the visible world", async () => {
+    const delayed = Promise.withResolvers<unknown>();
+    const request = vi.fn((input: V1Request): Promise<unknown> => {
+      if (input.type === "world.backgrounds.list")
+        return input.worldId === "slow-world"
+          ? delayed.promise
+          : Promise.resolve([
+              { id: "present", title: "当前", assetUrl: "/present.png" },
+            ]);
+      if (input.type === "world.read")
+        return Promise.resolve({ ...worldView(null), worldId: input.worldId });
+      return Promise.resolve([]);
+    });
+    const open = (worldId: string) =>
+      renderWorld({ request }, undefined, { worldId });
+    const previous = open("slow-world");
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith({
+        type: "world.backgrounds.list",
+        worldId: "slow-world",
+      }),
+    );
+    previous.unmount();
+    const current = open("visible-world");
+    await waitFor(() =>
+      expect(
+        current.container.querySelector('img[src="/present.png"]'),
+      ).toBeTruthy(),
+    );
+    await act(async () => {
+      delayed.resolve([
+        { id: "previous", title: "先前", assetUrl: "/previous.png" },
+      ]);
+      await delayed.promise;
+    });
+    expect(
+      current.container.querySelector('img[src="/present.png"]'),
+    ).toBeTruthy();
+    expect(
+      current.container.querySelector('img[src="/previous.png"]'),
+    ).toBeNull();
+  });
+
+  test("background failures preserve the story and offer a read-only retry in reading settings", async () => {
+    const images = [
+      { id: "lighthouse", title: "灯塔", assetUrl: "/example/lighthouse.png" },
+    ];
+    const list = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(images);
+    const request = vi.fn(async (input: V1Request): Promise<unknown> => {
+      if (input.type === "world.backgrounds.list") return await list();
+      if (input.type === "world.read") return worldView(null);
+      return [];
+    });
+    const page = renderWorld({ request });
+    await screen.findByText("Alex says practice starts at eight tonight.");
+    fireEvent.click(screen.getByRole("button", { name: "阅读设置" }));
+    await screen.findByText("背景列表未能载入。");
+    fireEvent.click(screen.getByRole("button", { name: "重新加载背景" }));
+    const select = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "游玩背景",
+    });
+    expect(select.value).toBe("lighthouse");
+    const image = () =>
+      page.container.querySelector<HTMLImageElement>('img[aria-hidden="true"]');
+    fireEvent.error(image()!);
+    expect(screen.getByText("这张背景图片未能载入。")).toBeTruthy();
+    expect(image()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重新加载背景" }));
+    expect(image()?.getAttribute("src")).toBe(images[0]!.assetUrl);
+    expect(list).toHaveBeenCalledTimes(2);
+    select.focus();
+    fireEvent.keyDown(select, { key: "Escape" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "阅读设置" }),
+    );
+  });
+
   test("renders old transcript narration and leaves the original player action readable", async () => {
     const request = (input: V1Request): Promise<unknown> => {
       if (input.type === "world.read")
@@ -5238,6 +5398,7 @@ function renderWorld(
     Promise.resolve(),
   ),
   options: {
+    worldId?: string;
     onRenameWorld?: (name: string) => Promise<void>;
     initialReadingPreferences?: AppReadingPreferences;
     modelConfigured?: boolean;
@@ -5334,7 +5495,7 @@ function renderWorld(
   return render(
     createElement(WorldPage, {
       client: observedClient,
-      worldId: "world-one",
+      worldId: options.worldId ?? "world-one",
       worldTitle: "宿舍世界",
       onBack: vi.fn(),
       onConfigureModel: vi.fn(),
@@ -7612,7 +7773,11 @@ test.each([undefined, "观察服务暂时不可用"])(
     );
     expect(input.value).toBe("保留我的草稿");
     expect(
-      request.mock.calls.every(([input]) => input.type.endsWith(".read")),
+      request.mock.calls.every(
+        ([input]) =>
+          input.type.endsWith(".read") ||
+          input.type === "world.backgrounds.list",
+      ),
     ).toBe(true);
   },
 );
@@ -7662,6 +7827,9 @@ test("SSE decoration invalidation survives a short proxy outage without another 
   expect(screen.queryByText("暂时无法同步")).toBeNull();
   expect(input.value).toBe("保留我的行动草稿");
   expect(
-    request.mock.calls.every(([input]) => input.type.endsWith(".read")),
+    request.mock.calls.every(
+      ([input]) =>
+        input.type.endsWith(".read") || input.type === "world.backgrounds.list",
+    ),
   ).toBe(true);
 });
