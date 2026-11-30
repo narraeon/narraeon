@@ -222,7 +222,7 @@ export function HomeScreen({
                       </small>
                       <span className="home-world-card-activity">
                         {world.pendingUpgrade === true ? (
-                          <span>{uiText("待升级")}</span>
+                          <span>{uiText("请先用 v1.0.0 升级")}</span>
                         ) : world.lastActivityAt == null ? (
                           <span>{uiText("活动时间未记录")}</span>
                         ) : (
