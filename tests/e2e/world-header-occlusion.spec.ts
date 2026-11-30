@@ -1,3 +1,7 @@
+import {
+  revealWorldTools,
+  worldToolsButton,
+} from "../support/worldHeaderTools.ts";
 import { expect, type Page } from "@playwright/test";
 import { createServer } from "node:http";
 import { test } from "../support/isolatedRuntimeTest.ts";
@@ -182,7 +186,7 @@ for (const width of [1440, 375]) {
         expect(visibleStory.equals(hiddenStory)).toBe(true);
       }
 
-      const buttons = page.locator(".world-floating-chrome button");
+      const buttons = page.locator(".world-floating-chrome button:visible");
       for (const button of await buttons.all()) {
         expect(
           await button.evaluate((element) => {
@@ -197,7 +201,7 @@ for (const width of [1440, 375]) {
       }
       const now = page.getByRole("button", { name: "此刻", exact: true });
       const title = page.getByRole("heading", { name: worldName, exact: true });
-      for (const width of [641, 672, 1440]) {
+      for (const width of [320, 375, 390, 640, 641, 672, 1440]) {
         await page.setViewportSize({ width, height: 440 });
         await expect(title).toBeInViewport();
         await expect
@@ -213,6 +217,15 @@ for (const width of [1440, 375]) {
           .toBeLessThan(1);
       }
       await page.setViewportSize({ width, height: 844 });
+      if (width === 375) {
+        const center = await title.evaluate((heading) => {
+          const range = document.createRange();
+          range.selectNodeContents(heading);
+          const text = range.getBoundingClientRect();
+          return text.x + text.width / 2;
+        });
+        expect(center).toBeCloseTo(width / 2, 0);
+      }
       await now.press("Enter");
       await expect(now).toHaveAttribute("aria-pressed", "true");
       await expect(
@@ -225,7 +238,10 @@ for (const width of [1440, 375]) {
       await expect(
         page
           .getByRole("navigation", { name: "世界阅读工具" })
-          .getByRole("button", { name: "世界", exact: true }),
+          .getByRole("button", {
+            name: width <= 640 ? "阅读设置" : "世界",
+            exact: true,
+          }),
       ).toBeFocused();
 
       const settings = page.getByRole("button", { name: "阅读设置" });
@@ -277,6 +293,7 @@ for (const width of [1440, 375]) {
       await page.mouse.click(4, 220);
       await expect(settings).toBeFocused();
       await expect(settingsPanel).toHaveCount(0);
+      await revealWorldTools(page);
       await page.getByRole("button", { name: "世界管理", exact: true }).click();
       await expect(
         page.getByRole("dialog", { name: "世界管理" }),
@@ -288,6 +305,146 @@ for (const width of [1440, 375]) {
         ),
       );
     }
+  });
+}
+
+for (const locale of ["zh-CN", "en"] as const) {
+  test(`#492 mobile header centers the world title and keeps its tools reachable (${locale})`, async ({
+    page,
+    browserName,
+  }) => {
+    const zh = locale === "zh-CN";
+    const tab =
+      browserName === "webkit" && process.platform === "darwin"
+        ? "Alt+Tab"
+        : "Tab";
+    const worldName = zh
+      ? "潮汐信号站：".repeat(12)
+      : "The Tidal Signal Station ".repeat(4).trimEnd();
+    await runtime(page, { type: "preferences.save", locale });
+    const { localId } = await runtime<{ localId: string }>(page, {
+      type: "content.create",
+    });
+    await runtime(page, {
+      type: "content.rename",
+      packageId: localId,
+      name: worldName,
+    });
+    const { world } = await runtime<{ world: { worldId: string } }>(page, {
+      type: "world.create",
+      operationId: crypto.randomUUID(),
+      packageId: localId,
+    });
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto(`/#/world/${world.worldId}`);
+    const heading = page.getByRole("heading", {
+      name: worldName,
+      exact: true,
+      level: 1,
+    });
+    const toolbar = page.getByRole("navigation", {
+      name: zh ? "世界阅读工具" : "World reading tools",
+    });
+    const now = page.getByRole("button", {
+      name: zh ? "此刻" : "Now",
+      exact: true,
+    });
+    const settings = toolbar.getByRole("button", {
+      name: zh ? "阅读设置" : "Reading settings",
+    });
+    const docs = toolbar.getByRole("button", {
+      name: zh ? "世界" : "Worlds",
+      exact: true,
+    });
+    const ai = toolbar.getByRole("button", {
+      name: zh ? "AI 读取" : "Model reads",
+      exact: true,
+    });
+    const manage = toolbar.getByRole("button", {
+      name: zh ? "世界管理" : "World management",
+      exact: true,
+    });
+    const action = page.getByRole("textbox", {
+      name: zh ? "你的行动" : "Your action",
+    });
+    const more = worldToolsButton(page);
+    for (const width of [320, 375, 390, 640]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expect(heading).toHaveAttribute("title", worldName);
+      await expect(toolbar.getByRole("button")).toHaveCount(2);
+      await expect(heading).toHaveCSS("white-space", "nowrap");
+      await expect(heading).toHaveCSS("text-overflow", "ellipsis");
+      const [titleBox, left, right, menu] = await Promise.all(
+        [heading, now, settings, more].map((element) => element.boundingBox()),
+      );
+      expect(titleBox!.x + titleBox!.width / 2).toBeCloseTo(width / 2, 0);
+      expect(titleBox!.x).toBeGreaterThanOrEqual(left!.x + left!.width);
+      expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(right!.x);
+      for (const button of [left!, right!, menu!]) {
+        expect(button.width).toBeGreaterThanOrEqual(44);
+        expect(button.height).toBeGreaterThanOrEqual(44);
+        expect(button.y + button.height / 2).toBeCloseTo(
+          titleBox!.y + titleBox!.height / 2,
+          0,
+        );
+      }
+      expect(
+        await heading.evaluate(
+          (element) => element.scrollWidth > element.clientWidth,
+        ),
+      ).toBe(true);
+    }
+
+    await more.press("Enter");
+    await expect(docs).toBeFocused();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press(tab);
+    await expect(ai).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(docs).toBeHidden();
+    await expect(more).toBeFocused();
+    await more.click();
+    await expect(manage).toBeVisible();
+    await more.click();
+    await expect(more).toBeFocused();
+    await expect(manage).toBeHidden();
+    await more.click();
+    expect(
+      await page.evaluate(() =>
+        (
+          window as { narraeonAndroidBack?: () => boolean }
+        ).narraeonAndroidBack?.(),
+      ),
+    ).toBe(true);
+    await expect(more).toBeFocused();
+    await expect(docs).toBeHidden();
+    await more.click();
+    await expect(docs).toBeFocused();
+    await action.click();
+    await expect(docs).toBeHidden();
+    await expect(action).toBeFocused();
+
+    await more.press("Enter");
+    await expect(docs).toBeFocused();
+    await page.setViewportSize({ width: 641, height: 720 });
+    await expect(manage).toBeFocused();
+    await expect(more).toBeHidden();
+    await expect(docs).toBeVisible();
+    await expect(ai).toBeVisible();
+    await ai.focus();
+    await page.setViewportSize({ width: 640, height: 720 });
+    await expect(more).toBeFocused();
+    await expect(ai).toBeHidden();
+    await more.press("Enter");
+    await manage.press("Enter");
+    const dialog = page.getByRole("dialog", {
+      name: zh ? "世界管理" : "World management",
+    });
+    await expect(dialog).toBeVisible();
+    await page.setViewportSize({ width: 1024, height: 720 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(manage).toBeFocused();
   });
 }
 

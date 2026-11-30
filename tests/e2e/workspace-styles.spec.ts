@@ -1,3 +1,7 @@
+import {
+  revealWorldTools,
+  worldToolsButton,
+} from "../support/worldHeaderTools.ts";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 
@@ -109,16 +113,18 @@ for (const locale of ["zh-CN", "en"] as const) {
         await reader.evaluate((element) => element.scrollTo(0, 0));
         await expect(action).toBeInViewport();
         await expect(more).toBeInViewport();
-        await expect(manage).toBeInViewport();
+        const headerMore = width <= 640 ? worldToolsButton(page) : manage;
+        await expect(headerMore).toBeInViewport();
         await expectInsideViewport(page, ".world-composer-dock");
         await expectHit(action);
         await expectHit(more);
-        await expectHit(manage);
+        await expectHit(headerMore);
         await page.screenshot({
           path: testInfo.outputPath(`world-${width}.png`),
           animations: "disabled",
         });
 
+        await revealWorldTools(page);
         await openRail.click();
         const rail = page.locator(".world-overlay-rail-right");
         await expect(rail).toHaveClass(/is-open/u);
@@ -150,8 +156,8 @@ for (const locale of ["zh-CN", "en"] as const) {
         }
         await expect(rail).not.toHaveClass(/is-open/u);
 
-        await manage.focus();
-        await page.keyboard.press("Enter");
+        await revealWorldTools(page, (button) => button.press("Enter"));
+        await manage.press("Enter");
         const dialog = page.getByRole("dialog", {
           name: t("世界管理", "World management"),
         });
@@ -167,7 +173,7 @@ for (const locale of ["zh-CN", "en"] as const) {
           animations: "disabled",
         });
         await page.keyboard.press("Escape");
-        await expect(manage).toBeFocused();
+        await expect(headerMore).toBeFocused();
       }
 
       const debug = story.getByRole("region", {
@@ -433,6 +439,7 @@ for (const locale of ["zh-CN", "en"] as const) {
     }) => {
       await page.setViewportSize({ width: 375, height: 440 });
       await openWorld(page, locale);
+      await revealWorldTools(page);
       await page
         .getByRole("button", { name: t("世界", "Worlds"), exact: true })
         .click();

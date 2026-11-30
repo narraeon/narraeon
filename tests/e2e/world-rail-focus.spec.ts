@@ -1,4 +1,8 @@
-import { expect, type Page } from "@playwright/test";
+import {
+  revealWorldTools,
+  worldToolsButton,
+} from "../support/worldHeaderTools.ts";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import type { ContentTreeFile, V1Request } from "../../src/protocol/v1.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
@@ -18,6 +22,18 @@ for (const locale of ["en", "zh-CN"] as const) {
         ? { width: 390, height: 844 }
         : { width: 1440, height: 900 },
     });
+    async function enterTab(page: Page, tab: Locator, pointer = false) {
+      const activate = (button: Locator) =>
+        pointer
+          ? touch
+            ? button.tap()
+            : button.click()
+          : button.press("Enter");
+      await revealWorldTools(page, activate);
+      await activate(tab);
+    }
+    const returnTarget = (page: Page, tab: Locator) =>
+      touch ? worldToolsButton(page) : tab;
     test.beforeEach(async ({ page }) => {
       await openWorld(page, locale);
     });
@@ -74,26 +90,24 @@ for (const locale of ["en", "zh-CN"] as const) {
       const toolbar = page.getByRole("navigation", {
         name: label("World reading tools", "世界阅读工具"),
       });
-      const worlds = toolbar.getByRole("button", {
-        name: label("Worlds", "世界"),
+      const worlds = toolbar.getByText(label("Worlds", "世界"), {
         exact: true,
       });
-      const modelReads = toolbar.getByRole("button", {
-        name: label("Model reads", "AI 读取"),
+      const modelReads = toolbar.getByText(label("Model reads", "AI 读取"), {
         exact: true,
       });
       const rail = page.locator(".world-overlay-rail-right");
       const close = rail.getByRole("button", {
         name: label("Close world panel", "收起世界栏"),
       });
-      await worlds.press("Enter");
+      await enterTab(page, worlds);
       await expect(rail).toHaveAttribute("aria-hidden", "false");
       await close.focus();
       await page.keyboard.press("Escape");
       await expect(rail).toHaveAttribute("aria-hidden", "true");
-      await expect(worlds).toBeFocused();
+      await expect(returnTarget(page, worlds)).toBeFocused();
 
-      await worlds.press("Enter");
+      await enterTab(page, worlds);
       await expect(close).toBeFocused();
       await expect(worlds).toHaveAttribute("aria-expanded", "true");
       await expect(modelReads).toHaveAttribute("aria-expanded", "false");
@@ -101,15 +115,15 @@ for (const locale of ["en", "zh-CN"] as const) {
         "aria-controls",
         (await rail.getAttribute("id")) ?? "missing",
       );
-      await (touch ? modelReads.tap() : modelReads.click());
+      await enterTab(page, modelReads, true);
       await expect(worlds).toHaveAttribute("aria-expanded", "false");
       await expect(modelReads).toHaveAttribute("aria-expanded", "true");
       await expect(close).toBeFocused();
       await (touch ? close.tap() : close.click());
       await expect(rail).toHaveAttribute("aria-hidden", "true");
-      await expect(modelReads).toBeFocused();
+      await expect(returnTarget(page, modelReads)).toBeFocused();
 
-      await modelReads.press("Enter");
+      await enterTab(page, modelReads);
       if (!touch) {
         const action = page.getByRole("textbox", { name: "Your action" });
         await expect(rail).toHaveCSS("opacity", "1");
@@ -123,9 +137,9 @@ for (const locale of ["en", "zh-CN"] as const) {
         await expect(action).toHaveValue("Read and write side by side");
         await expect(modelReads).toHaveAttribute("aria-expanded", "true");
       }
-      await (touch ? modelReads.tap() : modelReads.click());
+      await enterTab(page, modelReads, true);
       await expect(rail).toHaveAttribute("aria-hidden", "true");
-      await expect(modelReads).toBeFocused();
+      await expect(returnTarget(page, modelReads)).toBeFocused();
       await expect(modelReads).toHaveAttribute("aria-expanded", "false");
 
       const now = page.getByRole("button", {
@@ -133,7 +147,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         exact: true,
       });
       await now.press("Enter");
-      await modelReads.press("Enter");
+      await enterTab(page, modelReads);
       const openReadingDialog = rail.getByRole("button", {
         name: label("Open the complete read record", "展开完整读取记录"),
       });
@@ -148,13 +162,13 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(modelReads).toHaveAttribute("aria-expanded", "true");
       expect(await androidBack(page)).toBe(true);
       await expect(modelReads).toHaveAttribute("aria-expanded", "false");
-      await expect(modelReads).toBeFocused();
+      await expect(returnTarget(page, modelReads)).toBeFocused();
       await expect(now).toHaveAttribute("aria-pressed", "true");
       expect(await androidBack(page)).toBe(true);
       await expect(now).toHaveAttribute("aria-pressed", "false");
       await expect(now).toBeFocused();
 
-      await modelReads.press("Enter");
+      await enterTab(page, modelReads);
       const railWorlds = rail.getByRole("button", {
         name: label("Worlds", "世界"),
         exact: true,
@@ -164,7 +178,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(worlds).toHaveAttribute("aria-expanded", "true");
       await expect(modelReads).toHaveAttribute("aria-expanded", "false");
       await page.keyboard.press("Escape");
-      await expect(worlds).toBeFocused();
+      await expect(returnTarget(page, worlds)).toBeFocused();
     });
 
     test("the document chooser dismisses on outside activation and before its rail (#448)", async ({
@@ -173,11 +187,10 @@ for (const locale of ["en", "zh-CN"] as const) {
       const toolbar = page.getByRole("navigation", {
         name: label("World reading tools", "世界阅读工具"),
       });
-      const worlds = toolbar.getByRole("button", {
-        name: label("Worlds", "世界"),
+      const worlds = toolbar.getByText(label("Worlds", "世界"), {
         exact: true,
       });
-      await worlds.press("Enter");
+      await enterTab(page, worlds);
       const rail = page.getByRole("complementary", {
         name: label("Current world", "当前世界"),
       });
@@ -251,18 +264,18 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(chooser).toBeFocused();
       await expect(rail).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(worlds).toBeFocused();
+      await expect(returnTarget(page, worlds)).toBeFocused();
       await expect(rail).toBeHidden();
 
-      await worlds.press("Enter");
+      await enterTab(page, worlds);
       await chooser.press("Enter");
       expect(await androidBack(page)).toBe(true);
       await expect(chooser).toBeFocused();
       await expect(chooser).toHaveAttribute("aria-expanded", "false");
       expect(await androidBack(page)).toBe(true);
       await expect(rail).toBeHidden();
-      await expect(worlds).toBeFocused();
-      await worlds.press("Enter");
+      await expect(returnTarget(page, worlds)).toBeFocused();
+      await enterTab(page, worlds);
       await expect(chooser).toHaveAttribute("aria-expanded", "false");
       const revise = rail.getByRole("button", {
         name: label("Revise current world", "修订当前世界"),
@@ -278,7 +291,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       await page
         .getByRole("button", { name: label("Return to play", "返回游玩") })
         .click();
-      await worlds.press("Enter");
+      await enterTab(page, worlds);
       await expect(chooser).toHaveAttribute("aria-expanded", "false");
       await rail
         .getByRole("button", { name: label("Revise", "修订"), exact: true })

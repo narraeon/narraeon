@@ -1,3 +1,7 @@
+import {
+  revealWorldTools,
+  worldToolsButton,
+} from "../support/worldHeaderTools.ts";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -43,6 +47,17 @@ for (const locale of ["en", "zh-CN"] as const) {
         ? { width: 320, height: 844 }
         : { width: 1280, height: 760 },
     });
+    if (narrow) {
+      // The bundled Android 14 emulator uses WebView 113, before the Popover API.
+      await context.addInitScript(() => {
+        for (const method of ["showPopover", "hidePopover"]) {
+          Object.defineProperty(HTMLElement.prototype, method, {
+            configurable: true,
+            value: undefined,
+          });
+        }
+      });
+    }
     const page = await context.newPage();
     const activate = async (control: Locator) => {
       if (narrow) await control.tap();
@@ -76,10 +91,13 @@ for (const locale of ["en", "zh-CN"] as const) {
         type: "world.read",
         worldId,
       })) as { head: string };
-      const trigger = page.getByRole("button", {
-        name: t("Overlay", "浮层"),
-        exact: true,
-      });
+      const overlayEntry = page
+        .locator(".world-reader-header button")
+        .filter({ hasText: new RegExp("^" + t("Overlay", "浮层") + "$", "u") });
+      const openOverlay = async () => {
+        await revealWorldTools(page, activate);
+        await activate(overlayEntry);
+      };
       const popup = page.getByRole("dialog", { name: t("Overlay", "浮层") });
       const overlayFrame = itemFrames("overlay").first().contentFrame();
       const close = popup.getByRole("button", {
@@ -90,7 +108,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(
         timeline.getByText(replyText, { exact: true }),
       ).toBeVisible();
-      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      await expect(overlayEntry).toHaveAttribute("aria-expanded", "false");
       await expect(popup).toHaveCount(0);
       await expect(
         page.locator('iframe[title="authored_overlay"]'),
@@ -224,13 +242,15 @@ for (const locale of ["en", "zh-CN"] as const) {
         await activate(groupToggle(atMount(mount)));
       }
 
-      if (narrow) await trigger.tap();
-      else {
-        await trigger.focus();
-        await trigger.press("Enter");
+      if (narrow) {
+        await revealWorldTools(page, activate);
+        await overlayEntry.press("Escape");
+        await expect(worldToolsButton(page)).toBeFocused();
+        await expect(overlayEntry).toBeHidden();
       }
+      await openOverlay();
       await expect(popup).toBeVisible();
-      await expect(trigger).toHaveAttribute("aria-expanded", "true");
+      await expect(overlayEntry).toHaveAttribute("aria-expanded", "true");
       await expect(close).toBeFocused();
       const header = page.locator(".world-reader-header");
       const viewport = page.viewportSize()!;
@@ -309,28 +329,35 @@ for (const locale of ["en", "zh-CN"] as const) {
         await page.keyboard.press("Escape");
       }
       await expect(popup).toHaveCount(0);
-      await expect(trigger).toBeFocused();
-      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      await expect(
+        narrow ? worldToolsButton(page) : overlayEntry,
+      ).toBeFocused();
+      await expect(overlayEntry).toHaveAttribute("aria-expanded", "false");
       await expect(
         page.locator('iframe[title="authored_overlay"]'),
       ).toHaveCount(2);
 
-      await trigger.click();
+      await openOverlay();
       await verifyFold(
-        trigger,
+        overlayEntry,
         itemFrames("overlay").first(),
         itemFrames("overlay").last(),
         itemToggle(atMount("overlay")).last(),
-        activate,
+        async (control) => {
+          if (narrow && control === overlayEntry) {
+            if (await popup.isVisible()) await activate(close);
+            else await openOverlay();
+          } else await activate(control);
+        },
       );
       await expect(popup).toBeVisible();
       await action.click();
       await expect(action).toBeFocused();
       await expect(popup).toHaveCount(0);
       await action.fill("Mark the route in my notebook.");
-      await trigger.click();
+      await openOverlay();
       await expect(popup).toBeVisible();
-      await expect(trigger).toHaveAttribute("aria-expanded", "true");
+      await expect(overlayEntry).toHaveAttribute("aria-expanded", "true");
       await expect
         .poll(() =>
           page.evaluate(() =>
@@ -351,7 +378,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         name: t("Show technical information", "显示技术信息"),
         exact: true,
       });
-      await trigger.click();
+      await openOverlay();
       await expect(popup).toBeVisible();
       await readingSettings.click();
       await expect(popup).toHaveCount(0);

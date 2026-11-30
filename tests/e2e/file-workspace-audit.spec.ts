@@ -1,3 +1,4 @@
+import { revealWorldTools } from "../support/worldHeaderTools.ts";
 import { expect, type Page } from "@playwright/test";
 
 import type { ContentTreeFile, V1Request } from "../../src/protocol/v1.ts";
@@ -178,6 +179,7 @@ test("the file workbench shows titles and protects single-file deletion (#436)",
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/#/world/${worldId}`);
+  await revealWorldTools(page);
   await page.getByRole("button", { name: "Worlds", exact: true }).click();
   await page
     .getByRole("button", { name: "Revise current world", exact: true })

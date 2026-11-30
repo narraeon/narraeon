@@ -1,3 +1,4 @@
+import { revealWorldTools } from "../support/worldHeaderTools.ts";
 import { expect, test } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -46,6 +47,7 @@ test("a long file list leaves the selected document available in both authoring 
           : `/#/world/${worldId}`,
       );
       if (target === "world") {
+        await revealWorldTools(page);
         await page.getByRole("button", { name: "Worlds", exact: true }).click();
         await page
           .getByRole("button", { name: "Revise current world", exact: true })
