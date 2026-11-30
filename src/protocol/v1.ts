@@ -25,6 +25,7 @@ import type {
 } from "./modelConnections.ts";
 import type { AppLocale, AppReadingPreferences } from "./appPreferences.ts";
 import type { SampleContentPackageId } from "./sampleContentPackages.ts";
+import type { ImageRequest } from "./imageConnections.ts";
 import type { ModelUsage } from "./modelUsage.ts";
 import type { FreshContextReason, PlayFailureKind } from "./playFailure.ts";
 import { isV1RequestType, validateV1Request } from "./v1RequestValidation.ts";
@@ -68,6 +69,7 @@ interface SillyTavernPresetSelection {
 }
 
 export type V1Request =
+  | ImageRequest
   | { type: "object-preferences.read"; target: ObjectTarget }
   | {
       type: "object-preferences.set";

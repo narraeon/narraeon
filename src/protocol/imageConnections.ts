@@ -93,6 +93,12 @@ export const imageProviderPresets = {
 
 export type ImageProviderId = keyof typeof imageProviderPresets;
 
+export function isImageProviderId(value: unknown): value is ImageProviderId {
+  return (
+    typeof value === "string" && Object.hasOwn(imageProviderPresets, value)
+  );
+}
+
 export interface ImageComfyWorkflow {
   workflow: Record<string, unknown>;
   promptNode: string;
@@ -111,7 +117,7 @@ export interface ImageConnectionSettings {
 
 export interface SaveImageConnectionInput extends ImageConnectionSettings {
   connectionId?: string;
-  /** Omit to reuse a saved credential at the same origin. An empty string clears it. */
+  /** Omit to reuse a saved credential for the same provider and origin. An empty string clears it. */
   apiKey?: string;
 }
 
@@ -138,18 +144,14 @@ export interface ImageOperationView {
 export type ImageRequest =
   | { type: "image.connections.read" }
   | { type: "image.connections.save"; connection: SaveImageConnectionInput }
-  | {
-      type: "image.connections.select" | "image.connections.delete";
-      connectionId: string;
-    }
+  | { type: "image.connections.select"; connectionId: string }
+  | { type: "image.connections.delete"; connectionId: string }
   | {
       type: "image.generate";
       operationId: string;
       connectionId: string;
       prompt: string;
     }
-  | {
-      type: "image.operation.read" | "image.operation.resume";
-      operationId: string;
-    }
+  | { type: "image.operation.read"; operationId: string }
+  | { type: "image.operation.resume"; operationId: string }
   | { type: "image.operation.latest"; connectionId: string };

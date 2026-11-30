@@ -33,6 +33,7 @@ import { ContentWorkspace } from "./content/ContentWorkspace.ts";
 import { contentTreeFingerprint } from "./content/ContentTreeFingerprint.ts";
 import { FileNativeModelHost } from "./model/FileNativeModelAdapters.ts";
 import { type ModelHostBinding } from "./model/ModelHost.ts";
+import { ImageGeneration } from "./image/ImageGeneration.ts";
 import { ModelConnectionStore } from "./model/ModelConnectionStore.ts";
 import { fingerprintControl } from "./play/PlayDocumentTools.ts";
 import {
@@ -76,6 +77,7 @@ export class V1Runtime {
   readonly #worlds: FileNativeWorldStore;
   readonly #artifacts: FileNativeArtifactStore;
   readonly #models: ModelConnectionStore;
+  readonly images: ImageGeneration;
   readonly #chatGptAccess = new AsyncLocalStorage<boolean>();
   readonly #modelFetch: typeof fetch;
   readonly #playCallChains: PlayCallChain;
@@ -102,6 +104,7 @@ export class V1Runtime {
     chatGptAuth?: ChatGptAuth;
     modelFetch?: typeof fetch;
   }) {
+    this.images = new ImageGeneration(input);
     this.#preferences = new AppPreferencesStore(input.configRoot);
     this.#protagonistTemplates = new ProtagonistTemplateStore(input.configRoot);
     this.#content = new ContentWorkspace(input.dataRoot, {
@@ -515,6 +518,7 @@ export class V1Runtime {
       return this.#worldCommands.handle(request);
     if (hasCommandPrefix(request, "content"))
       return handleContentCommand(request, this.#content, this.#locale);
+    if (hasCommandPrefix(request, "image")) return this.images.handle(request);
     if (hasCommandPrefix(request, "model"))
       return handleModelCommand(request, this.#models, this.#locale);
     switch (request.type) {

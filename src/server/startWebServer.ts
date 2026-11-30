@@ -63,9 +63,9 @@ export async function startWebServer(
         : { mobileStartupKey: input.mobileStartupKey }),
       ...(input.logger === undefined ? {} : { logger: input.logger }),
     });
-    server.addHook("onClose", (_server, done) => {
+    server.addHook("onClose", async () => {
       chatGptAuth.close();
-      done();
+      await runtime.images.close();
     });
     await server.listen({ host: input.host, port: input.port });
     return server;
