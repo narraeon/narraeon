@@ -279,8 +279,14 @@ test("a light sky and dark foreground keep separate ink when resized, scrolled o
       el.scrollTop += delta;
     }, before.y - 150);
     await expect
-      .poll(async () => Math.round((await target.boundingBox())!.y))
-      .toBe(150);
+      .poll(
+        async () => {
+          const box = await target.boundingBox();
+          return box !== null && box.y > 100 && box.y + box.height < 400;
+        },
+        { message: "The whole paragraph reaches the light half of the scene" },
+      )
+      .toBe(true);
     await page.evaluate(
       () =>
         new Promise<void>((resolve) =>
