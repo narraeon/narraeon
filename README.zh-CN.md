@@ -150,6 +150,14 @@ ssh my-server 'docker start narraeon'
 
 「试发一条消息」也会使用套餐额度。OpenAI 的订阅通道不接受每次请求的最大输出参数。行动建议等后置请求由编排方案和当前世界的扩展开关控制。每项启用的后置请求都会在剧情回复后额外调用一次模型，使用套餐额度。场景生图需要支持图像生成的独立连接。[OpenAI 开源应用接入说明](https://developers.openai.com/siwc/token-sharing-open-source)
 
+### 连接生图服务
+
+在「模型连接」中打开「生图连接」，选择服务，填入服务地址、模型和凭据，点击「保存生图连接」。在「图片描述」里写下想画的内容，点击「生成一张图」。云服务可能按次计费，生成的图片保存在运行 Narraeon 的设备上。
+
+使用 ComfyUI 时，把它导出的 API 格式工作流粘贴进设置，指定接收提示词的节点 ID、输入字段和保存图片的输出节点 ID。使用 AUTOMATIC1111 时，先用 `--api` 启动 WebUI。两者的服务地址都从 Runtime 所在设备访问。
+
+刷新页面可以查看原任务或已保存的图片。出现「继续取图」时，点击会查询原任务或重试下载。服务商是否接单无法确定时，页面会提示再次生成可能再次计费。[支持的接口](docs/specs/model-providers-and-resilience.md#8-独立生图连接)
+
 ### 试用叙事文风
 
 - [下载简体中文叙事文风试用包](https://raw.githubusercontent.com/narraeon/narraeon/refs/heads/main/docs/orchestrations/chinese-prose-trial.orchestration.json)

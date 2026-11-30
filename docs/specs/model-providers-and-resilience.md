@@ -221,6 +221,35 @@ Prompt Preview 必须直接调用生产编译器与协议编码器，不得调�
 - **编码与实报 Usage 对照**：展示每次运行首次派发的无凭据实际编码、JSON 前缀、内容块、显式缓存断点与 `prompt_cache_key`，以及 Provider 实际返回的 `cache read`、`cache write` 与 `uncached input`（缺失值标未报告）。
 - **边界声明**：逻辑文本公共字节与 JSON 公共字节均不等于 Provider 可命中的 token 前缀；相邻请求 usage 并非受控收益实验，不能直接宣称缓存节省比例。
 
+## 8. 独立生图连接
+
+玩家或作者在「模型连接 → 生图连接」保存服务地址、协议、模型和凭据。每次点击「生成一张图」才发送一条文生图请求。生图连接库与文本连接库各自选择当前连接，服务地址从运行 Narraeon 的设备访问。
+
+| 接口 | 设置中可选的服务或格式 |
+| --- | --- |
+| Images JSON | OpenAI Images、火山方舟 Seedream、千问 OpenAI 兼容层、Gemini OpenAI 兼容层、智谱 GLM-Image、xAI Grok、硅基流动 |
+| 多模态和工具调用 | OpenRouter Images 和 Chat Completions、OpenAI Responses 生图工具、Gemini Interactions 和 generateContent |
+| 云端原生接口与任务队列 | 百炼 DashScope 同步、新版异步、旧版异步，xAI 延迟模式，fal 队列、Replicate 官方模型、Black Forest Labs |
+| 图像服务与本地工作流 | Stability AI Stable Image Core、NovelAI、AUTOMATIC1111 WebUI、ComfyUI |
+
+调用方先用 `image.connections.read` 取得 `selectedConnectionId`，为一次点击分配一个新的操作 ID，再向 `POST /api/runtime/v1` 提交生成请求。下面的 `connectionId` 应换成所选连接的 ID。
+
+```json
+{
+  "protocol": "narraeon.runtime/v1",
+  "request": {
+    "type": "image.generate",
+    "operationId": "illustration-001",
+    "connectionId": "3a836fd2-bbdc-4b99-87a9-446ec480689a",
+    "prompt": "海边的灯塔在黄昏亮起。"
+  }
+}
+```
+
+同一 ID、连接和提示词的重复请求沿用原操作。用 `image.operation.read` 查询同一个 `operationId`。当 `result.status` 为 `succeeded` 时，读取 `result.assetUrl` 就能取得本机图片。取得服务商任务号或临时图片地址后，Runtime 保存取图进度。状态为 `recoverable` 时可用 `image.operation.resume` 继续取图。浏览器始终从 Runtime 读取图片。支持 PNG、JPEG、WebP 和 GIF，每张最多 32 MiB。临时链接和服务凭据留在 Runtime。
+
+运行中刷新页面可查看同一次生成。「继续取图」只查询已有任务或下载其结果。若提交后断线且服务商尚未交回任务号，页面提示结果未知，重新生成由用户决定。各家模型的路径、鉴权和返回格式见[接口调研](https://github.com/narraeon/narraeon/issues/390#issuecomment-7277231487)。
+
 ## 相关文档
 
 - [产品基础](../product-foundation.md)

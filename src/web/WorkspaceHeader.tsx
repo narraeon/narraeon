@@ -15,6 +15,7 @@ export type WorkspaceScreen =
   | "content"
   | "plays"
   | "model"
+  | "images"
   | "create"
   | "preview"
   | "world";

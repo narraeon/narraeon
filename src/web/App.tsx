@@ -54,6 +54,7 @@ import {
   type HomeWorld,
   type HomeContentPackage,
 } from "./HomeScreen.tsx";
+import { ImageConnectionScreen } from "./ImageConnectionScreen.tsx";
 import { ModelConnectionScreen } from "./ModelConnectionScreen.tsx";
 import { PlayPresetScreen } from "./PlayPresetScreen.tsx";
 import type { OrchestrationSurface } from "../protocol/orchestrationSession.ts";
@@ -1816,10 +1817,20 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             onNavigationProtectionChange={setPlayPresetNavigation}
           />
         )}
+        {screen === "images" && (
+          <ImageConnectionScreen
+            client={client}
+            onBack={() => navigate("model")}
+            onProtectionChange={setChildNavigation}
+          />
+        )}
         {screen === "model" && (
           <ModelConnectionScreen
             client={client}
             library={workspace.model}
+            {...(modelVisit === null
+              ? { onOpenImages: () => navigate("images") }
+              : {})}
             {...(modelVisit?.worldDraft === undefined
               ? {}
               : {

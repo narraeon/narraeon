@@ -168,6 +168,14 @@ Narraeon stores the world on your host and sends the story context needed for ea
 
 Sending a test message also uses plan allowance. OpenAI's plan route does not accept a per-request output token cap. The orchestration and current world's extension settings control follow-up requests such as suggested actions. Each enabled follow-up adds a model call after the story reply and uses plan allowance. Scene illustrations require a separate connection that supports image generation. [OpenAI guide for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source)
 
+### Connect an image service
+
+Open **Model connections → Image connections**, choose a service, enter its URL, model and credentials, and select **Save image connection**. Enter an image description and select **Generate one image**. Cloud providers may charge per generation. Narraeon saves the finished image on the device running the Runtime.
+
+For ComfyUI, paste a workflow exported in API format and enter the prompt node ID, its text input field and the output node that saves the image. For AUTOMATIC1111, start WebUI with `--api` enabled. Use a service URL reachable from the Runtime device.
+
+Reloading the page opens the existing job or its saved image. **Resume this image** checks the same job or retries its download. If the provider may already have accepted a request, Narraeon flags the possibility of a second charge before you start another generation. [Supported image APIs](docs/specs/model-providers-and-resilience.md#8-独立生图连接)
+
 ### Try a narrative style
 
 - [Download the Simplified Chinese narrative style trial](https://raw.githubusercontent.com/narraeon/narraeon/refs/heads/main/docs/orchestrations/chinese-prose-trial.orchestration.json)
