@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import type { V1Request } from "../../src/protocol/v1.ts";
+import { mayChangeUserState } from "../../src/protocol/requestEffect.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
 
 test.use({ runtimeScope: "sync-feedback" });
@@ -57,8 +58,7 @@ for (const surface of ["world composer", "model settings"] as const) {
         });
       }
       if (request.type !== failedType || !faultEnabled) {
-        if (!request.type.endsWith(".read") && !request.type.endsWith(".page"))
-          writes++;
+        if (mayChangeUserState(request.type)) writes++;
         return route.continue();
       }
       reads++;
