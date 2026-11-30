@@ -490,6 +490,131 @@ for (const locale of ["zh-CN", "en"] as const) {
   });
 }
 
+test("#496 player text stays close to its heading and clear of the menu hit target", async ({
+  page,
+  browser,
+}) => {
+  await openWorld(page, "zh-CN");
+  const short = "我走到窗边，望向海面。";
+  const long = short.repeat(6) + "\n再往前走。";
+  for (const [index, text] of [short, long].entries()) {
+    await page.getByLabel("你的行动", { exact: true }).fill(text);
+    await page.locator(".world-composer-send").click();
+    await expect(
+      page.locator(".call-chain-assistant.is-completed"),
+    ).toHaveCount(index + 1);
+  }
+  const players = (tab: Page) => tab.locator(".call-chain-player > article");
+  await expect(players(page).first().getByText("全新上下文")).toBeVisible();
+  await expectPlayerHeading(players(page).first(), 32, true);
+  await players(page).first().locator("p").click({ clickCount: 3 });
+  expect(await page.evaluate(() => getSelection()?.toString().trim())).toBe(
+    short,
+  );
+
+  const phone = await browser.newContext({
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const mobile = await phone.newPage();
+    await mobile.goto(page.url());
+    await mobile.getByRole("button", { name: "阅读设置", exact: true }).click();
+    await mobile.getByRole("checkbox", { name: "显示技术信息" }).uncheck();
+    await mobile.keyboard.press("Escape");
+    await expectPlayerHeading(players(mobile).first(), 44, true);
+    await expectPlayerHeading(players(mobile).last(), 44, false);
+    const menu = players(mobile)
+      .first()
+      .getByRole("button", { name: "玩家消息操作" });
+    await menu.tap({ position: { x: 41, y: 41 } });
+    await expect(
+      players(mobile).first().getByRole("button", { name: "修改" }),
+    ).toBeVisible();
+    await mobile.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
+
+    // Earlier worlds can supply committed messages without a paged timeline or an active chain.
+    await mobile.route("**/api/runtime/v1/events*", (route) =>
+      route.fulfill({ status: 204 }),
+    );
+    await mobile.route("**/api/runtime/v1", async (route) => {
+      const { request } = route.request().postDataJSON() as {
+        request: V1Request;
+      };
+      if (request.type !== "world.read") return route.fallback();
+      const response = await route.fetch();
+      const data = (await response.json()) as {
+        result: Record<string, unknown>;
+      };
+      delete data.result.playTimeline;
+      data.result.playCallChain = null;
+      data.result.committedMessages = [
+        { role: "player", exactText: short, head: "commit:1" },
+      ];
+      await route.fulfill({ response, json: data });
+    });
+    await mobile.reload();
+    const legacy = mobile.locator(".player-message > article");
+    await expectPlayerHeading(legacy, 44, true);
+    await legacy.getByRole("button", { name: "玩家消息操作" }).tap();
+    await expect(
+      legacy.getByRole("button", { name: "创建分叉" }),
+    ).toBeVisible();
+  } finally {
+    await phone.close();
+  }
+});
+
+async function expectPlayerHeading(
+  card: Locator,
+  targetSize: number,
+  singleLine: boolean,
+) {
+  await card.scrollIntoViewIfNeeded();
+  const layout = await card.evaluate((article) => {
+    const header = article.querySelector("header")!.getBoundingClientRect();
+    const paragraph = article.querySelector("p")!;
+    const button = article
+      .querySelector("header button")!
+      .getBoundingClientRect();
+    const dots = article
+      .querySelector("header button > span")!
+      .getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents(paragraph);
+    const lines = Array.from(text.getClientRects()).filter(
+      (line) => line.width > 0,
+    );
+    return {
+      height: article.getBoundingClientRect().height,
+      heading: header.height,
+      gap: paragraph.getBoundingClientRect().top - header.bottom,
+      dotsOffset: Math.abs(
+        dots.top + dots.height / 2 - header.top - header.height / 2,
+      ),
+      target: [button.width, button.height],
+      lines: lines.length,
+      clearOfButton: lines.every(
+        (line) => line.right <= button.left || line.top >= button.bottom,
+      ),
+    };
+  });
+  expect(layout.heading).toBeLessThan(22);
+  expect(layout.gap).toBeGreaterThanOrEqual(0);
+  expect(layout.gap).toBeLessThan(5);
+  expect(layout.dotsOffset).toBeLessThan(6);
+  for (const side of layout.target)
+    expect(side).toBeGreaterThanOrEqual(targetSize);
+  expect(layout.clearOfButton).toBe(true);
+  if (singleLine) {
+    expect(layout.lines).toBe(1);
+    expect(layout.height).toBeLessThan(65);
+  } else {
+    expect(layout.lines).toBeGreaterThan(2);
+  }
+}
+
 async function openWorld(page: Page, locale: "zh-CN" | "en") {
   await runtime(page, {
     type: "preferences.save",
