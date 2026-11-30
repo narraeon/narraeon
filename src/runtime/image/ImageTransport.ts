@@ -14,6 +14,15 @@ import {
   type ImageProviderCall,
 } from "./ImageProvider.ts";
 
+export class ImageServiceHttpError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export function imageProviderUrl(baseUrl: string, suffix: string): URL {
   const url = validHttpUrl(baseUrl);
   const path = url.pathname.replace(/\/+$/u, "");
@@ -91,7 +100,10 @@ export async function imageServiceRequest(
         : status >= 300 && status < 400
           ? "生成请求不跟随重定向，请检查服务地址。"
           : "";
-  throw new Error(`生图服务拒绝请求（HTTP ${status}）。${reason}`);
+  throw new ImageServiceHttpError(
+    `生图服务拒绝请求（HTTP ${status}）。${reason}`,
+    status,
+  );
 }
 
 export async function imageServiceJson(
