@@ -49,9 +49,9 @@
 
 ### 2.3 v1.0.0 编排库与便携格式的升级切点
 
-Runtime 读取 `file-native-orchestrations.json`。若旁边仍有 v1.0.0 留下的旧库，忽略旧库并保留其字节。若仅有 `file-native-play-presets.json`，在创建默认库前拒绝操作，并提示先使用 v1.0.0 或导入受支持的便携备份。
+Runtime 读取 `file-native-orchestrations.json`。若旁边仍有 v1.0.0 留下的旧库，忽略旧库并保留其字节。若仅有 `file-native-play-presets.json`，在创建默认库前拒绝操作，并提示先使用 v1.0.0 或导入受支持的便携备份。当现有新库本身损坏时，Runtime 将原字节保存至 `.unreadable-*.json`，显示备份位置并重建默认库。
 
-创建、保存新的编排及便携交换使用 `orchestration.yaml`、`narraeon.orchestration/v1` 和 `narraeon.play-call-chain/v2`。旧 `preset.yaml`、`narraeon.play-preset/v1–v3` 与 `narraeon.play-call-chain/v1` 文件经 v1.0.0 转成当前格式后导入。历史修订、冻结请求及 v1.0.0 已发布到新库的原样记录仍可按原绑定读取。v1.0.0 因体积上限而保留的旧修订可在工作台缩短正文，保存并应用后再导出。
+创建、保存新的编排及便携交换使用 `orchestration.yaml`、`narraeon.orchestration/v1` 和 `narraeon.play-call-chain/v2`。旧 `preset.yaml`、`narraeon.play-preset/v1–v3` 与 `narraeon.play-call-chain/v1` 文件经 v1.0.0 转成当前格式后导入。历史修订、冻结请求及 v1.0.0 已发布到新库的原样记录仍可按原绑定读取。v1.0.0 因体积上限而保留的旧修订可在工作台缩短正文，保存并应用后再导出。草稿须应用才会切换有效修订。已冻结的请求、资源与 Provider 原生续传沿用原快照。
 
 ### 2.4 编排工作台 AI 会话与持久草稿
 
