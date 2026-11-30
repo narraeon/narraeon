@@ -239,3 +239,164 @@ test("a player chooses between authored backgrounds in an independently imported
     });
   }
 });
+
+test("the image and the paper behind the words can be faded independently in each world", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await rpc(page, { type: "preferences.save", locale: "zh-CN" });
+  const pack = await rpc<{ localId: string }>(page, {
+    type: "content.create-sample",
+    locale: "zh-CN",
+  });
+  const createWorld = async () =>
+    (
+      await rpc<{ world: { worldId: string } }>(page, {
+        type: "world.create",
+        packageId: pack.localId,
+        operationId: crypto.randomUUID(),
+      })
+    ).world.worldId;
+  const empty = await createWorld();
+  const settings = page.getByRole("button", { name: "阅读设置", exact: true });
+  const images = page.getByRole("combobox", { name: "游玩背景" });
+  const image = page.getByRole("slider", { name: "背景图浓度" });
+  const paper = page.getByRole("slider", { name: "正文底色浓度" });
+  await page.goto("/#/world/" + empty);
+  await settings.click();
+  await expect(images).toHaveCount(0);
+  await expect(image).toHaveCount(0);
+  await expect(paper).toHaveCount(0);
+
+  for (const [title, base64] of [
+    ["A", uploaded],
+    ["B", generated],
+  ] as const)
+    await rpc(page, {
+      type: "content.backgrounds.add",
+      packageId: pack.localId,
+      title,
+      source: { kind: "upload", base64 },
+    });
+  const first = await createWorld();
+  const other = await createWorld();
+  async function enter(worldId: string) {
+    await page.goto("/#/world/" + worldId);
+    const artwork = page.locator(
+      'img[src*="/backgrounds/world/' + worldId + '/"]',
+    );
+    await artwork.evaluate((element: HTMLImageElement) => element.decode());
+    await settings.click();
+  }
+  await enter(first);
+  await expect(image).toBeVisible();
+  const defaultImage = await image.inputValue();
+  const defaultPaper = await paper.inputValue();
+  for (const value of [defaultImage, defaultPaper]) {
+    expect(Number(value)).toBeGreaterThan(0);
+    expect(Number(value)).toBeLessThan(100);
+  }
+
+  // Sample one patch of the actual picture and another inside the reading column.
+  const column = (await page.locator(".world-story-column").boundingBox())!;
+  const reader = (await page
+    .getByRole("region", { name: "世界游玩" })
+    .boundingBox())!;
+  const patch = (x: number) =>
+    page.screenshot({
+      clip: {
+        x: Math.round(x),
+        y: Math.round(column.y + 30),
+        width: 8,
+        height: 8,
+      },
+      animations: "disabled",
+    });
+  const outside = reader.x + 12;
+  const inside = column.x + column.width / 3;
+  await paper.press("Home");
+  await image.press("Home");
+  const storyText = page
+    .getByRole("article", { name: "故事时间线" })
+    .locator("p")
+    .first();
+  expect(
+    await storyText.evaluate((element) => {
+      for (
+        let parent: Element | null = element;
+        parent;
+        parent = parent.parentElement
+      )
+        if (Number(getComputedStyle(parent).opacity) < 1) return false;
+      return true;
+    }),
+  ).toBe(true);
+  const faded = await patch(outside);
+
+  // Keep the mouse down until the new pixels are visible.
+  const track = (await image.boundingBox())!;
+  await page.mouse.move(track.x + 1, track.y + track.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2, {
+    steps: 6,
+  });
+  await expect
+    .poll(async () => Number(await image.inputValue()))
+    .toBeGreaterThan(0);
+  expect(await patch(outside)).not.toEqual(faded);
+  await page.mouse.up();
+  await image.press("End");
+  await expect(image).toHaveValue("100");
+  const original = await patch(outside);
+  const behindWords = await patch(inside);
+  await paper.press("End");
+  await expect(paper).toHaveValue("100");
+  expect(await patch(inside)).not.toEqual(behindWords);
+  expect(await patch(outside)).toEqual(original);
+
+  await paper.press("ArrowLeft");
+  await expect(paper).toHaveValue("99");
+  await images.selectOption({ label: "B" });
+  await images.selectOption({ label: "无背景" });
+  await expect(image).toHaveCount(0);
+  await expect(paper).toHaveCount(0);
+  await images.selectOption({ label: "B" });
+  await expect(image).toHaveValue("100");
+  await expect(paper).toHaveValue("99");
+  await page.reload();
+  await settings.click();
+  await expect(images.locator("option:checked")).toHaveText("B");
+  await expect(image).toHaveValue("100");
+  await expect(paper).toHaveValue("99");
+  await enter(other);
+  await expect(image).toHaveValue(defaultImage);
+  await expect(paper).toHaveValue(defaultPaper);
+  await enter(first);
+  await page.getByRole("button", { name: "恢复默认", exact: true }).click();
+  await expect(images.locator("option:checked")).toHaveText("A");
+  await page.reload();
+  await settings.click();
+  await expect(image).toHaveValue(defaultImage);
+  await expect(paper).toHaveValue(defaultPaper);
+  await settings.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settings.click();
+  await expect(image).toBeInViewport();
+  await expect(paper).toBeInViewport();
+  const panel = page.getByRole("complementary", { name: "阅读设置" });
+  const firstParagraph = (await storyText.boundingBox())!;
+  expect((await panel.boundingBox())!.y).toBeGreaterThan(
+    firstParagraph.y + firstParagraph.height,
+  );
+  await rpc(page, { type: "preferences.save", locale: "en" });
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Reading settings", exact: true })
+    .click();
+  await expect(
+    page.getByRole("slider", { name: "Image opacity", exact: true }),
+  ).toHaveValue(defaultImage);
+  await expect(
+    page.getByRole("slider", { name: "Text backdrop opacity", exact: true }),
+  ).toHaveValue(defaultPaper);
+});
