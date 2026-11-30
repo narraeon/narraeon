@@ -34,11 +34,14 @@ jobs:
           node-version: "24"
           package-manager-cache: false
 
+      - name: Select an unpublished rehearsal version for the npm dry-run
+        run: npm version 1.0.1-ci.486 --no-git-tag-version --ignore-scripts
+
       - name: Verify the release source and metadata
         id: release
         env:
-          RELEASE_IS_PRERELEASE: "false"
-          RELEASE_TAG: v1.0.0
+          RELEASE_IS_PRERELEASE: "true"
+          RELEASE_TAG: v1.0.1-ci.486
         run: |
           git merge-base --is-ancestor v1.0.0 HEAD && git merge-base --is-ancestor v1.0.0 refs/remotes/origin/main || {
             echo "Release tag must point to a commit contained in origin/main." >&2
