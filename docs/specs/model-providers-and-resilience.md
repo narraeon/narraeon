@@ -232,7 +232,21 @@ Prompt Preview 必须直接调用生产编译器与协议编码器，不得调�
 | 云端原生接口与任务队列 | 百炼 DashScope 同步、新版异步、旧版异步，xAI 延迟模式，fal 队列、Replicate 官方模型、Black Forest Labs |
 | 图像服务与本地工作流 | Stability AI Stable Image Core、NovelAI、AUTOMATIC1111 WebUI、ComfyUI |
 
-Runtime 为一次生成分配一个操作 ID。同一 ID 的重复请求沿用原操作。取得任务号或临时图片地址后，Runtime 保存取图进度，完成后将图片写入本地。浏览器始终从 Runtime 读取图片。支持 PNG、JPEG、WebP 和 GIF，每张最多 32 MiB。临时链接和服务凭据留在 Runtime。
+调用方先用 `image.connections.read` 取得 `selectedConnectionId`，为一次点击分配一个新的操作 ID，再向 `POST /api/runtime/v1` 提交生成请求。下面的 `connectionId` 应换成所选连接的 ID。
+
+```json
+{
+  "protocol": "narraeon.runtime/v1",
+  "request": {
+    "type": "image.generate",
+    "operationId": "illustration-001",
+    "connectionId": "3a836fd2-bbdc-4b99-87a9-446ec480689a",
+    "prompt": "海边的灯塔在黄昏亮起。"
+  }
+}
+```
+
+同一 ID、连接和提示词的重复请求沿用原操作。用 `image.operation.read` 查询同一个 `operationId`。当 `result.status` 为 `succeeded` 时，读取 `result.assetUrl` 就能取得本机图片。取得服务商任务号或临时图片地址后，Runtime 保存取图进度。状态为 `recoverable` 时可用 `image.operation.resume` 继续取图。浏览器始终从 Runtime 读取图片。支持 PNG、JPEG、WebP 和 GIF，每张最多 32 MiB。临时链接和服务凭据留在 Runtime。
 
 运行中刷新页面可查看同一次生成。「继续取图」只查询已有任务或下载其结果。若提交后断线且服务商尚未交回任务号，页面提示结果未知，重新生成由用户决定。各家模型的路径、鉴权和返回格式见[接口调研](https://github.com/narraeon/narraeon/issues/390#issuecomment-7277231487)。
 
