@@ -401,9 +401,10 @@ test("the image and the paper behind the words can be faded independently in eac
   ).toHaveValue(defaultPaper);
 });
 
-test("the chosen scenery continues around and below the action input", async ({
+test("the chosen scenery continues behind the world header and around the action input", async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await rpc(page, { type: "preferences.save", locale: "zh-CN" });
   const pack = await rpc<{ localId: string }>(page, {
     type: "content.create-sample",
@@ -450,12 +451,17 @@ test("the chosen scenery continues around and below the action input", async ({
       { x: viewport.width - 5, y: middle },
       { x: Math.floor(viewport.width / 2), y: viewport.height - 3 },
     ];
-    const sample = () =>
-      Promise.all(
-        points.map((point) =>
+    const sample = async () => {
+      const header = (await page
+        .locator(".world-reader-header")
+        .boundingBox())!;
+      const headerEdge = { x: 2, y: Math.floor(header.y + header.height / 2) };
+      return Promise.all(
+        [...points, headerEdge].map((point) =>
           page.screenshot({ clip: { ...point, width: 3, height: 3 } }),
         ),
       );
+    };
     const first = await sample();
     await settings.click();
     await picker.selectOption({ label: "B" });
@@ -466,8 +472,13 @@ test("the chosen scenery continues around and below the action input", async ({
     await opacity.press("Home");
     await close.click();
     const hidden = await sample();
-    for (const [index, point] of points.entries()) {
-      const location = `${viewport.width}px at (${point.x}, ${point.y})`;
+    for (const [index, label] of [
+      "left",
+      "right",
+      "bottom",
+      "header",
+    ].entries()) {
+      const location = `${viewport.width}px ${label}`;
       expect(second[index], location).not.toEqual(first[index]);
       expect(hidden[index], location).not.toEqual(second[index]);
     }
