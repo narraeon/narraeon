@@ -17,6 +17,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1069,6 +1070,7 @@ export function SidebarFoldActions({
 
 interface OverlayLauncher {
   container: HTMLElement | null;
+  closeMenu: () => void;
   menuButton?: RefObject<HTMLButtonElement | null> | undefined;
 }
 
@@ -1315,28 +1317,50 @@ function ArtifactOverlay({
   const closeRef = useRef<HTMLButtonElement>(null);
   const label = uiText("浮层");
   function closeAndFocus() {
-    panelRef.current?.hidePopover();
+    setOpen(false);
     (launcher?.menuButton?.current ?? triggerRef.current)?.focus({
       preventScroll: true,
     });
   }
   useAndroidBack(open, closeAndFocus);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    if (!open) {
+      if (panel.popover === "manual") panel.hidePopover?.();
+      return;
+    }
+    // Use the top layer where available. Older Android WebViews use the fixed panel.
+    panel.showPopover?.();
+    closeRef.current?.focus({ preventScroll: true });
+    function dismissOutside(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !panel?.contains(event.target) &&
+        !triggerRef.current?.contains(event.target)
+      )
+        setOpen(false);
+    }
+    document.addEventListener("pointerdown", dismissOutside, true);
+    return () =>
+      document.removeEventListener("pointerdown", dismissOutside, true);
+  }, [open]);
 
   const trigger = (
     <button
       ref={triggerRef}
       type="button"
-      popoverTarget={launcher?.menuButton ? undefined : id}
       aria-controls={id}
       aria-expanded={open}
       onClick={(event) => {
-        if (launcher?.menuButton) {
-          launcher.container?.hidePopover();
-          launcher.menuButton.current?.focus({ preventScroll: true });
-          panelRef.current?.showPopover();
-        } else {
-          event.currentTarget.focus({ preventScroll: true });
+        if (open) {
+          closeAndFocus();
+          return;
         }
+        launcher?.closeMenu();
+        event.currentTarget.focus({ preventScroll: true });
+        setHasOpened(true);
+        setOpen(true);
       }}
     >
       {label}
@@ -1352,21 +1376,19 @@ function ArtifactOverlay({
         ref={panelRef}
         className="artifact-overlay"
         id={id}
-        popover="auto"
+        popover={
+          typeof HTMLElement !== "undefined" &&
+          typeof HTMLElement.prototype.showPopover === "function"
+            ? "manual"
+            : undefined
+        }
+        hidden={!open}
         role="dialog"
         aria-labelledby={`${id}-title`}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.preventDefault();
           closeAndFocus();
-        }}
-        onToggle={(event) => {
-          const isOpen = event.newState === "open";
-          setOpen(isOpen);
-          if (isOpen) {
-            setHasOpened(true);
-            closeRef.current?.focus({ preventScroll: true });
-          }
         }}
       >
         <header>

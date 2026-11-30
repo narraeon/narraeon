@@ -59,7 +59,7 @@ export function WorldHeaderChrome({
   const [toolsOpen, setToolsOpen] = useState(false);
 
   function closeTools() {
-    if (tools?.popover === "auto") tools.hidePopover();
+    setToolsOpen(false);
   }
   function dismissTools() {
     closeTools();
@@ -74,13 +74,28 @@ export function WorldHeaderChrome({
       if (tools?.contains(document.activeElement)) {
         moreButtonRef.current?.focus({ preventScroll: true });
       }
-      if (tools?.popover === "auto") tools.hidePopover();
       setToolsOpen(false);
       setCompact(media.matches);
     };
     media.addEventListener?.("change", change);
     return () => media.removeEventListener?.("change", change);
   }, [moreButtonRef, tools]);
+
+  useLayoutEffect(() => {
+    if (!toolsOpen) return;
+    documentsButtonRef.current?.focus({ preventScroll: true });
+    function dismissOutside(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !tools?.contains(event.target) &&
+        !moreButtonRef.current?.contains(event.target)
+      )
+        setToolsOpen(false);
+    }
+    document.addEventListener("pointerdown", dismissOutside, true);
+    return () =>
+      document.removeEventListener("pointerdown", dismissOutside, true);
+  }, [toolsOpen, tools, moreButtonRef, documentsButtonRef]);
 
   useLayoutEffect(() => {
     const header = headerRef.current;
@@ -158,17 +173,10 @@ export function WorldHeaderChrome({
         <div
           ref={setTools}
           id={toolsId}
-          className={styles.tools}
-          popover={compact ? "auto" : undefined}
+          className={compact ? styles.menu : styles.tools}
+          hidden={compact && !toolsOpen}
           role={compact ? "group" : undefined}
           aria-label={compact ? uiText("更多世界工具") : undefined}
-          onToggle={(event) => {
-            if (!compact || event.target !== event.currentTarget) return;
-            const open = event.newState === "open";
-            setToolsOpen(open);
-            if (open)
-              documentsButtonRef.current?.focus({ preventScroll: true });
-          }}
           onKeyDown={(event) => {
             if (compact && event.key === "Escape" && !event.defaultPrevented) {
               event.preventDefault();
@@ -221,6 +229,7 @@ export function WorldHeaderChrome({
           overlayLauncher={{
             container: tools,
             menuButton: compact ? moreButtonRef : undefined,
+            closeMenu: closeTools,
           }}
         />
         <button
@@ -241,9 +250,9 @@ export function WorldHeaderChrome({
           aria-label={compact ? uiText("更多世界工具") : uiText("世界管理")}
           aria-controls={compact ? toolsId : undefined}
           aria-expanded={compact ? toolsOpen : undefined}
-          popoverTarget={compact ? toolsId : undefined}
           onClick={(event) => {
-            if (!compact) onManage(event.currentTarget);
+            if (compact) setToolsOpen(!toolsOpen);
+            else onManage(event.currentTarget);
           }}
         >
           ⋯

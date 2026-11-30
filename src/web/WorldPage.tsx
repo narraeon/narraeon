@@ -273,7 +273,7 @@ export function WorldPage({
   function closeRightRail(): void {
     const trigger =
       rightRailTab === "documents" ? documentsButtonRef : aiReadingButtonRef;
-    const opener = trigger.current?.closest("[popover]")
+    const opener = moreButtonRef.current?.hasAttribute("aria-expanded")
       ? moreButtonRef
       : trigger;
     opener.current?.focus({ preventScroll: true });
