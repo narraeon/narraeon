@@ -67,17 +67,21 @@ test("a relaunched WebView restores its world choice even with fresh site storag
         requests.push(message);
         const [, world, ...value] = message.split(":");
         if (!world) throw new Error("Missing world ID");
+        const setting = value[0] === "blend" ? world + ":blend" : world;
         if (message.startsWith("save-world-background:"))
-          native.set(world, value.join(":"));
+          native.set(
+            setting,
+            (setting === world ? value : value.slice(1)).join(":"),
+          );
         else
           queueMicrotask(() =>
             events.dispatchEvent(
               new MessageEvent("message", {
                 data:
                   "world-background:" +
-                  world +
+                  setting +
                   ":" +
-                  (native.get(world) ?? "default"),
+                  (native.get(setting) ?? "default"),
               }),
             ),
           );
@@ -95,13 +99,37 @@ test("a relaunched WebView restores its world choice even with fresh site storag
   let page = open("first-world");
   await waitFor(() => expect(page.result.current.selected?.id).toBe("first"));
   act(() => page.result.current.choose("second"));
+  act(() => {
+    page.result.current.adjustBlend("imageOpacity", 25);
+    page.result.current.adjustBlend("imageOpacity", 30);
+    page.result.current.adjustBlend("textBackdropOpacity", 93);
+  });
+  expect(
+    requests.filter((message) =>
+      message.startsWith("save-world-background:first-world:blend:"),
+    ),
+  ).toEqual([]);
+  act(() => page.result.current.finishBlend());
+  expect(
+    requests.filter((message) =>
+      message.startsWith("save-world-background:first-world:blend:"),
+    ),
+  ).toEqual(["save-world-background:first-world:blend:30,93"]);
   page.unmount();
   launch();
   page = open("first-world");
   await waitFor(() => expect(page.result.current.selected?.id).toBe("second"));
+  expect(page.result.current.blend).toEqual({
+    imageOpacity: 30,
+    textBackdropOpacity: 93,
+  });
   page.unmount();
   page = open("another-world");
   await waitFor(() => expect(page.result.current.selected?.id).toBe("first"));
+  expect(page.result.current.blend).toEqual({
+    imageOpacity: 65,
+    textBackdropOpacity: 40,
+  });
   act(() => page.result.current.choose(""));
   page.unmount();
   launch();

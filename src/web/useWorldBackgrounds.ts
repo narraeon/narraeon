@@ -1,23 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BackgroundImageView } from "../protocol/backgrounds.ts";
 import type { WorldPageClient } from "./WorldPlayStore.ts";
 import { isResponseRecord } from "./RuntimeResponse.ts";
 import {
-  readAndroidWorldBackground,
-  saveAndroidWorldBackground,
-} from "./androidBridge.ts";
-
-function preferenceKey(worldId: string): string {
-  return "narraeon.world-background.v1:" + encodeURIComponent(worldId);
-}
-
-function readChoice(worldId: string): string | null {
-  try {
-    return window.localStorage.getItem(preferenceKey(worldId));
-  } catch {
-    return null;
-  }
-}
+  defaultWorldBackgroundBlend,
+  readWorldBackgroundPreferences,
+  saveWorldBackgroundBlend,
+  saveWorldBackgroundChoice,
+  type WorldBackgroundBlend,
+} from "./WorldBackgroundPreferences.ts";
 
 function isBackground(value: unknown): value is BackgroundImageView {
   if (
@@ -43,12 +34,39 @@ interface WorldBackgroundList {
   images: BackgroundImageView[];
   choice: string | null;
   listFailed: boolean;
+  blend: WorldBackgroundBlend;
 }
 
 export function useWorldBackgrounds(client: WorldPageClient, worldId: string) {
   const [list, setList] = useState<WorldBackgroundList>();
   const [failedImage, setFailedImage] = useState<BackgroundImageView>();
   const [reload, setReload] = useState(0);
+  const pendingBlend = useRef<{
+    worldId: string;
+    value: WorldBackgroundBlend;
+    timer: number;
+  } | null>(null);
+
+  const finishBlend = useCallback(() => {
+    const pending = pendingBlend.current;
+    if (pending === null) return;
+    window.clearTimeout(pending.timer);
+    pendingBlend.current = null;
+    saveWorldBackgroundBlend(pending.worldId, pending.value);
+  }, []);
+
+  useEffect(() => {
+    const saveWhenHidden = () => {
+      if (document.hidden) finishBlend();
+    };
+    window.addEventListener("pagehide", finishBlend);
+    document.addEventListener("visibilitychange", saveWhenHidden);
+    return () => {
+      window.removeEventListener("pagehide", finishBlend);
+      document.removeEventListener("visibilitychange", saveWhenHidden);
+      finishBlend();
+    };
+  }, [worldId, finishBlend]);
 
   useEffect(() => {
     let current = true;
@@ -63,20 +81,20 @@ export function useWorldBackgrounds(client: WorldPageClient, worldId: string) {
         if (!Array.isArray(images) || !images.every(isBackground))
           throw new Error("Invalid world background list");
         if (!current) return;
-        const nativeChoice = images.length
-          ? await readAndroidWorldBackground(worldId)
-          : undefined;
+        const preferences = images.length
+          ? await readWorldBackgroundPreferences(worldId)
+          : { choice: null, blend: defaultWorldBackgroundBlend };
+        if (current)
+          setList({ worldId, images, ...preferences, listFailed: false });
+      } catch {
         if (current)
           setList({
             worldId,
-            images,
-            choice:
-              nativeChoice === undefined ? readChoice(worldId) : nativeChoice,
-            listFailed: false,
+            images: [],
+            choice: null,
+            blend: defaultWorldBackgroundBlend,
+            listFailed: true,
           });
-      } catch {
-        if (current)
-          setList({ worldId, images: [], choice: null, listFailed: true });
       }
     }
     queueMicrotask(() => void load());
@@ -94,21 +112,48 @@ export function useWorldBackgrounds(client: WorldPageClient, worldId: string) {
       : (images.find((image) => image.id === current?.choice) ?? images[0]);
 
   function choose(choice: string | null) {
-    saveAndroidWorldBackground(worldId, choice);
-    try {
-      if (choice === null)
-        window.localStorage.removeItem(preferenceKey(worldId));
-      else window.localStorage.setItem(preferenceKey(worldId), choice);
-    } catch {
-      // The current reader keeps the choice when browser storage is unavailable.
-    }
+    saveWorldBackgroundChoice(worldId, choice);
     setList((previous) =>
       previous?.worldId === worldId ? { ...previous, choice } : previous,
     );
     setFailedImage(undefined);
   }
 
+  function adjustBlend(field: keyof WorldBackgroundBlend, opacity: number) {
+    if (!current || !Number.isInteger(opacity) || opacity < 0 || opacity > 100)
+      return;
+    const pending = pendingBlend.current;
+    const previous =
+      pending?.worldId === worldId ? pending.value : current.blend;
+    if (previous[field] === opacity) return;
+    const value = { ...previous, [field]: opacity };
+    if (pending) window.clearTimeout(pending.timer);
+    // Also handles assistive controls that dispatch input without a pointer or key release.
+    const timer = window.setTimeout(finishBlend, 350);
+    pendingBlend.current = { worldId, value, timer };
+    setList((state) =>
+      state?.worldId === worldId ? { ...state, blend: value } : state,
+    );
+  }
+
+  function reset() {
+    choose(null);
+    const pending = pendingBlend.current;
+    if (pending) window.clearTimeout(pending.timer);
+    pendingBlend.current = null;
+    saveWorldBackgroundBlend(worldId, null);
+    setList((state) =>
+      state?.worldId === worldId
+        ? { ...state, blend: defaultWorldBackgroundBlend }
+        : state,
+    );
+  }
+
   return {
+    blend: current?.blend ?? defaultWorldBackgroundBlend,
+    adjustBlend,
+    finishBlend,
+    reset,
     images,
     selected,
     listFailed: current?.listFailed ?? false,
