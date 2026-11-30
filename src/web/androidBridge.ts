@@ -90,10 +90,12 @@ export function rememberAndroidCheckpoint(key: string): void {
 /** The Android WebView may receive a new localhost port after a cold start. */
 export async function readAndroidWorldBackground(
   worldId: string,
+  setting: "choice" | "blend" = "choice",
 ): Promise<string | null | undefined> {
   const bridge = androidBridge();
   if (!bridge) return undefined;
-  const world = encodeURIComponent(worldId);
+  const world =
+    encodeURIComponent(worldId) + (setting === "blend" ? ":blend" : "");
   const prefix = "world-background:" + world + ":";
   return new Promise((resolve) => {
     function finish(value?: string | null) {
@@ -105,6 +107,7 @@ export async function readAndroidWorldBackground(
       if (typeof data !== "string" || !data.startsWith(prefix)) return;
       const value = data.slice(prefix.length);
       if (value === "default") finish(null);
+      else if (setting === "blend") finish(value);
       else if (value.startsWith("choice:")) {
         try {
           finish(decodeURIComponent(value.slice("choice:".length)));
@@ -126,10 +129,15 @@ export async function readAndroidWorldBackground(
 export function saveAndroidWorldBackground(
   worldId: string,
   choice: string | null,
+  setting: "choice" | "blend" = "choice",
 ): void {
   try {
     const value =
-      choice === null ? "default" : "choice:" + encodeURIComponent(choice);
+      setting === "blend"
+        ? "blend:" + (choice ?? "default")
+        : choice === null
+          ? "default"
+          : "choice:" + encodeURIComponent(choice);
     androidBridge()?.postMessage(
       "save-world-background:" + encodeURIComponent(worldId) + ":" + value,
     );
