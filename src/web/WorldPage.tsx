@@ -201,6 +201,7 @@ export function WorldPage({
   onRecoverWorkspace,
   onNavigationProtectionChange,
   onPlayReaderChange,
+  backgroundHost,
   onReadingPreferencesChange,
   initialReadingPreferences = defaultAppReadingPreferences,
   initialProtagonistCustomization,
@@ -218,6 +219,7 @@ export function WorldPage({
   onBack: () => void;
   showWorkspaceBack?: boolean;
   onPlayReaderChange?: (reader: HTMLElement | null) => void;
+  backgroundHost?: HTMLElement | null;
   onConfigureModel: () => void;
   onViewPromptOrder?:
     | ((surface: OrchestrationSurface, target?: PromptRoleOrderTarget) => void)
@@ -2131,6 +2133,7 @@ export function WorldPage({
       >
         <WorldPlaySurface
           backgrounds={backgrounds}
+          workspaceRoot={backgroundHost ?? null}
           leftRailOpen={leftRailOpen}
           rightRailOpen={rightRailOpen}
         >

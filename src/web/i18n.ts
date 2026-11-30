@@ -2814,7 +2814,7 @@ const playWorkspaceEnglishMessages: Record<string, string> = {
   阅读设置: "Reading settings",
   游玩背景: "Story background",
   背景图浓度: "Image opacity",
-  正文底色浓度: "Text backdrop opacity",
+  阅读底色浓度: "Reading backdrop opacity",
   无背景: "No background",
   "背景列表未能载入。": "Could not load the background list.",
   "这张背景图片未能载入。": "Could not load this background image.",

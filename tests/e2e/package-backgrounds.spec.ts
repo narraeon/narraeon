@@ -261,7 +261,7 @@ test("the image and the paper behind the words can be faded independently in eac
   const settings = page.getByRole("button", { name: "阅读设置", exact: true });
   const images = page.getByRole("combobox", { name: "游玩背景" });
   const image = page.getByRole("slider", { name: "背景图浓度" });
-  const paper = page.getByRole("slider", { name: "正文底色浓度" });
+  const paper = page.getByRole("slider", { name: "阅读底色浓度" });
   await page.goto("/#/world/" + empty);
   await settings.click();
   await expect(images).toHaveCount(0);
@@ -397,7 +397,7 @@ test("the image and the paper behind the words can be faded independently in eac
     page.getByRole("slider", { name: "Image opacity", exact: true }),
   ).toHaveValue(defaultImage);
   await expect(
-    page.getByRole("slider", { name: "Text backdrop opacity", exact: true }),
+    page.getByRole("slider", { name: "Reading backdrop opacity", exact: true }),
   ).toHaveValue(defaultPaper);
 });
 
