@@ -14,7 +14,7 @@ status: accepted
 
 **清除直接写状态，并记录清除它的尝试。** 清除把匹配记录改为 `cleared`，并在记录上保存 `clearedBy`（operation、request、attempt 与清除前的状态）。同一 operation 中同一请求的更高 attempt 注册时，把这些记录恢复为清除前状态。这保留了 v0.6.0 中"失败的尝试不能留下清除"的语义，而不需要事件日志。清除不做幂等身份检查：过期清除只返回忽略结果，不写任何账本。
 
-**旧布局一次性迁移。** v0.6.0 的 `artifact-store/` 布局（[ADR-0034](0034-released-storage-formats-require-atomic-migrations.md)）由 `LegacyArtifactStoreMigration` 在世界首次访问时折叠：在同一份事件回放规则下算出每条记录的状态与端点，写入 `artifacts/`，然后删除旧记录、事件与 operation 文件。`runtime/artifact-fork.json` 未展开的分叉快照同样作为迁移来源。所有世界迁走后删除 `artifact-store/`。迁移是可重入的：源在输出完整写入之前不删除。夹具 `tests/runtime/fixtures/artifact-store-v060/` 由 v0.6.0（`34b97c0`）的代码生成，迁移后的读取结果必须与它逐项一致。
+**版本边界。** v1.0.0 是最后一个将外置产物事件和未展开的分叉快照转换为世界目录内状态化记录的版本。 升级路径见 [ADR-0034](0034-released-storage-formats-require-atomic-migrations.md)。
 
 **依据。** [ADR-0044](0044-runtime-is-single-process-and-recovers-by-retry.md) 删除了 Provider 结果重放，事件日志唯一的用途——重放派生状态与幂等地补写事件——随之消失。[ADR-0045](0045-world-history-is-current-files-plus-a-turn-ledger.md) 把世界定义为一个目录，产物外置只是为了让分叉需要暂存。产物跟随目录后，分叉与备份不再需要特殊路径。
 

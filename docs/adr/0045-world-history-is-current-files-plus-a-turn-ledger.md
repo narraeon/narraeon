@@ -18,7 +18,7 @@ status: accepted
 
 **分叉与备份使用独立文件。** 创建分叉按目标端点复制仍需保留的文件和轮记录到暂存区，用前像恢复受影响的文件，并校验与修复当前投影。分到更早端点时仍追加 `rewind` 序号，防止续玩重用被丢弃轮的编号。失败时丢弃整个暂存区，因此这条 `rewind` 记录无需保存被丢弃文件的前像。重新分配世界身份后一次 rename 发布，不用 hardlink 或 reflink。备份导出就是分叉到导出暂存区后打包；导入解压到隔离区、做路径安全、体积与账本结构校验后以分叉发布，不再逐轮审计。
 
-**旧布局按 ADR-0034 一次性迁移。** 首次打开 Authority V3 世界时，从 genesis 逐提交恢复端点、按相邻差异生成每轮前像记录，写出当前文件和 head，再删除 `authority-v3/`。迁移保持 `commit:N` 编号与历史消息身份不变。更早的 V1/V2 格式不再由当前 Runtime 迁移（#85）：由 v0.2.0 及更早版本创建的世界须先用 v0.3.0–v0.6.0 打开一次（见 [ADR-0034](0034-released-storage-formats-require-atomic-migrations.md) 的迁移链约定）。
+**版本边界。** v1.0.0 是最后一个将 Authority V3 转换为轮账本的版本。当前 Runtime 使用已发布的轮账本，保留提交编号与历史消息身份。 升级路径见 [ADR-0034](0034-released-storage-formats-require-atomic-migrations.md)。
 
 被拒绝的方案：
 

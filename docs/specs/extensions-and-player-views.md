@@ -6,7 +6,7 @@
 
 ### 1.1 编排方案内后置编排
 
-后置编排与纯界面扩展随 `orchestration.yaml` 和资源文件组成同一修订。旧库迁移保留历史后置定义及资源，使冻结请求和旧产物继续使用原绑定。当前格式的后置顺序由 `narraeon.play-call-chain/v2` 的 `followupItems` 保存。
+后置编排与纯界面扩展随 `orchestration.yaml` 和资源文件组成同一修订。v1.0.0 迁移后的编排库保留历史后置定义及资源，使冻结请求和旧产物继续使用原绑定。当前格式的后置顺序由 `narraeon.play-call-chain/v2` 的 `followupItems` 保存。
 
 
 - 后置请求在游玩提示编排分隔线下独立排序（支持拖拽、上移／下移与 `Alt` + 方向键）；请求提示词、多产物声明、显示位置、模板／脚本／资源与保存策略集中在右侧编辑，普通新增正文与渲染资源由编辑器分配路径。
@@ -15,7 +15,7 @@
   - **系统场景回顾示例**：正文跟随应用最新版，完整定义只读不可删除，可关闭、排序或克隆为独立用户定义；对旧编排方案默认关闭，不自动增加模型调用。
   - **内置扩展**：行动选项、Markdown / HTML 面板和产物调试器示例在每份编排中固定可见，初始均关闭。可逐项设置方案默认、排序或复制成可编辑的独立请求。每项在主叙事提交后额外派发一次模型请求；启用本身不派发。旧文件中保存的完整推荐编排继续按原有用户条目运行。缺少内置条目的旧文件会把它们显示为关闭，冻结绑定保持原样。
   - **内容包后置组占位（`package:followups`）**：不可删除或编辑正文，可关闭与排序；无来源声明时为空组。
-- **格式演进**（[ADR-0034](../adr/0034-released-storage-formats-require-atomic-migrations.md)）：`narraeon.play-call-chain/v1` 保持原解析以恢复历史绑定；工作台投影为默认启用的用户项、默认关闭的系统示例与空内容包组（包组位于原用户项之后），显式保存后升级为 `narraeon.play-call-chain/v2` 的有序 `followupItems` 引用。系统和内容包占位使用含冒号的保留作用域，避免与用户 ASCII 身份碰撞；已升级方案禁止降级移除只读项。
+- **格式演进**：历史绑定按快照里的后置定义与资源读取。当前方案以 `narraeon.play-call-chain/v2` 的 `followupItems` 表示有序后置；系统和内容包占位使用含冒号的保留作用域，保存时保留只读项。旧方案先通过 v1.0.0 转换。
 
 ### 1.2 内容包后置请求（`control/followups.yaml`）
 
@@ -87,10 +87,9 @@
 3. 逐文件删除其余记录与 operation 文件，并将保留记录与 operation 的 `worldId` 改写为目标世界身份、`operationId` 改写为 `artifact-fork:<targetWorldId>:<sha256(原 operationId)>` 并重算记录指纹。
 4. 目标世界随一次原子 `rename` 发布，完全自足，删除来源世界不影响该闭包，且不新增 Authority 提交。
 
-### 4.5 旧布局一次性迁移
+### 4.5 外置产物的升级
 
-- v0.6.0 外置 `artifact-store/` 布局，以及旧版未展开的 `runtime/artifact-fork.json` 分叉快照，统一由 `LegacyArtifactStoreMigration`（`LegacyArtifactStoreMigration.ts:28`）在世界首次访问时执行一次性可重入迁移（[ADR-0034](../adr/0034-released-storage-formats-require-atomic-migrations.md)）。
-- 迁移按原事件回放规则折叠算出每条记录的最终状态与端点，写入世界目录 `artifacts/` 后再删除旧记录、事件、`runtime/artifact-fork.json` 与 operation 文件；全部世界迁走后删除旧 `artifact-store/` 目录。目标未写完前不删旧源。
+当前世界的产物随世界目录中的 `artifacts/` 保存与分叉。外置 `artifact-store/` 记录和未展开的 `runtime/artifact-fork.json` 需先由 v1.0.0 打开世界完成迁移。后续版本保留原文件并提示升级。
 
 ## 5. 工作台资源编辑、克隆闭包与正则／JSON 契约
 

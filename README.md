@@ -258,7 +258,12 @@ Every Runtime request that fails, every play call that ends interrupted, and eve
 
 ## Upgrading worlds
 
-Worlds written by v0.3.0 through v0.6.0 upgrade automatically the first time a current version opens them. Worlds written by v0.2.0 or earlier are not upgraded directly: open each one once with v0.3.0–v0.6.0, then open it with the current version. A world that cannot be upgraded is shown as unavailable and is not modified.
+**v1.0.0 is the last release that upgrades pre-1.0 local storage.** If you are coming from an older release, choose one of these paths before opening your data in a newer version.
+
+1. Open your workspace in v1.0.0. Open each world, content package and authoring session you want to keep so its on-demand upgrade finishes. Then switch to the newer version. For worlds created with v0.2.0 or earlier, first open them once in v0.3.0–v0.6.0.
+2. In the original version, export the items you need in a supported portable format, then import them into the newer version. These formats include world archives (`.narraeon-world.zip`), content package ZIPs and orchestrations (`.orchestration.json`). If your version exports an older format such as `.play-preset.json`, use v1.0.0 to import it and export a current copy.
+
+Later releases leave unconverted local data in place and show upgrade instructions. A world archive carries the world's story and history. To retain local authoring conversations and workspace settings as well, use the first path.
 
 ## Development
 

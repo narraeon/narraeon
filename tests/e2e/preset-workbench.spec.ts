@@ -2,7 +2,6 @@ import { openWorkspaceCreationTool } from "../support/workspaceNavigation.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { gunzipSync } from "node:zlib";
 import type { V1Request } from "../../src/protocol/v1.ts";
 import type { FileNativePlayPresetLibrary } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 
@@ -659,17 +658,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
     await new Promise<void>((resolve) => provider.close(() => resolve()));
   }
 });
-test("旧便携文件后缀导入后创建独立的编排方案", async ({ page }) => {
-  const fixture = JSON.parse(
-    gunzipSync(
-      await readFile(
-        new URL(
-          "../fixtures/orchestrations-v090-preview3.json.gz",
-          import.meta.url,
-        ),
-      ),
-    ).toString("utf8"),
-  ) as { current: { files: Record<string, string> } };
+test("旧预设导入显示升级指引并保留现有编排方案", async ({ page }) => {
   await page.goto("/");
   await runtime(page, { type: "preferences.save", locale: "zh-CN" });
   const before = await runtime<FileNativePlayPresetLibrary>(page, {
@@ -681,27 +670,16 @@ test("旧便携文件后缀导入后创建独立的编排方案", async ({ page 
     name: "旧方案.play-preset.json",
     mimeType: "application/json",
     buffer: Buffer.from(
-      JSON.stringify(
-        Object.entries(fixture.current.files).map(([path, contents]) => ({
-          path,
-          contents,
-        })),
-      ),
+      JSON.stringify([
+        { path: "preset.yaml", contents: "format: narraeon.play-preset/v3\n" },
+      ]),
     ),
   });
-  await expect(page.getByText(/编排方案已导入为独立副本/u)).toBeVisible();
+  await expect(page.getByText(/请先使用 v1\.0\.0/u)).toBeVisible();
   const after = await runtime<FileNativePlayPresetLibrary>(page, {
     type: "play.read",
   });
-  expect(after.currentPresetId).toBe(before.currentPresetId);
-  const copy = after.presets.find(({ name }) => name === "旧方案");
-  expect(copy?.files["orchestration.yaml"]).toContain(
-    "narraeon.orchestration/v1",
-  );
-  expect(copy?.files["assets/v3-extra.txt"]).toBe(
-    fixture.current.files["assets/v3-extra.txt"],
-  );
-  expect(copy?.scriptsEnabled).toBe(false);
+  expect(after).toEqual(before);
 });
 
 async function runtime<T = unknown>(

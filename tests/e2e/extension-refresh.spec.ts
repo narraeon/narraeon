@@ -542,7 +542,12 @@ function presetFiles(): Record<string, string> {
     ...defaultPlayPresetFiles,
     "orchestration.yaml":
       "format: narraeon.orchestration/v1\nname: panels\ncallChain: call-chain.yaml\nplayPrompts: {}\nmounts:\n  panel: story\n  suggestions: composer_above\n  failed-panel: sidebar\nextensions: [renderers/actions.html]\n",
-    "call-chain.yaml": `format: narraeon.play-call-chain/v1
+    "call-chain.yaml": `format: narraeon.play-call-chain/v2
+followupItems:
+  - { kind: user, id: first, enabled: true }
+  - { kind: user, id: second, enabled: true }
+  - { kind: builtin, id: "builtin:summary", enabled: false }
+  - { kind: content-package, id: "package:followups", enabled: true }
 narrative:
   - markdown: prompts/narrate.md
 followups:

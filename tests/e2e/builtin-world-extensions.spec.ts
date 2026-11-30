@@ -15,10 +15,8 @@ import type { WorldExtensionsView } from "../../src/protocol/worldExtensions.ts"
 import { FileNativeArtifactStore } from "../../src/runtime/artifact/FileNativeArtifactStore.ts";
 import { ScriptedModelHost } from "../../src/runtime/model/ModelHost.ts";
 import {
-  legacyDefaultPlayPresetFilesForLocale,
-  parsePlayPresetFiles,
+  builtinDefaultPlayPresetBinding,
   presetHostBinding,
-  revisionForPlayPresetFiles,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { PlayCallChain } from "../../src/runtime/play/PlayCallChain.ts";
 import { FileNativeWorldStore } from "../../src/runtime/world/FileNativeWorldStore.ts";
@@ -595,17 +593,7 @@ async function playLayout(page: Page) {
 
 async function seedWorlds(dataRoot: string, locale: AppLocale) {
   const worlds = new FileNativeWorldStore(dataRoot);
-  const files = legacyDefaultPlayPresetFilesForLocale(locale);
-  const parsed = parsePlayPresetFiles(files);
-  if (parsed.kind === "invalid") throw parsed.error;
-  const preset = {
-    id: "builtin-default",
-    name: "default",
-    revision: revisionForPlayPresetFiles(files),
-    files,
-    definition: parsed.definition,
-    scriptsEnabled: true,
-  };
+  const preset = builtinDefaultPlayPresetBinding(locale);
   const sample = sampleContentPackageForLocale(locale);
   async function create(id: string, name: string) {
     const result = await worlds.createFromContentPackage({

@@ -895,7 +895,7 @@ export function PlayPresetScreen({
       const result = await request<PlayPresetReceipt>({
         type: "play.import",
         name:
-          file.name.replace(/\.(?:orchestration|play-preset)\.json$/iu, "") ||
+          file.name.replace(/\.orchestration\.json$/iu, "") ||
           uiText("导入的编排方案"),
         files: parsed as { path: string; contents: string }[],
       });

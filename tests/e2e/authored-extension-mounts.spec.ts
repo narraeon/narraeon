@@ -7,10 +7,8 @@ import type { V1Request } from "../../src/protocol/v1.ts";
 import { FileNativeArtifactStore } from "../../src/runtime/artifact/FileNativeArtifactStore.ts";
 import { ScriptedModelHost } from "../../src/runtime/model/ModelHost.ts";
 import {
-  legacyDefaultPlayPresetFilesForLocale,
-  parsePlayPresetFiles,
+  builtinDefaultPlayPresetBinding,
   presetHostBinding,
-  revisionForPlayPresetFiles,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { PlayCallChain } from "../../src/runtime/play/PlayCallChain.ts";
 import { FileNativeWorldStore } from "../../src/runtime/world/FileNativeWorldStore.ts";
@@ -438,17 +436,7 @@ async function verifyFold(
 async function seedWorld(dataRoot: string, extensionOnly: boolean) {
   const worlds = new FileNativeWorldStore(dataRoot);
   const sample = sampleContentPackageForLocale("en");
-  const files = legacyDefaultPlayPresetFilesForLocale("en");
-  const parsed = parsePlayPresetFiles(files);
-  if (parsed.kind === "invalid") throw parsed.error;
-  const preset = {
-    id: "builtin-default",
-    name: "default",
-    revision: revisionForPlayPresetFiles(files),
-    files,
-    definition: parsed.definition,
-    scriptsEnabled: true,
-  };
+  const preset = builtinDefaultPlayPresetBinding("en");
   const { world } = await worlds.createFromContentPackage({
     operationId: "seed-authored-mounts",
     sourcePackageId: "authored-mounts",
