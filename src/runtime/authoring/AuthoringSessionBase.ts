@@ -356,33 +356,3 @@ export function finishInterruptedAuthoringRun(
     : message;
   session.updatedAt = Date.now();
 }
-
-/** Reconstructs a retry marker only from a saved request and a complete transcript boundary. */
-export function recoverLegacyGoogleDispatch(
-  session: ModelToolConversationState,
-  enableRetrySchema: () => void,
-): boolean {
-  const lastItem = session.modelItems.at(-1);
-  if (
-    session.pendingSettlement !== null ||
-    session.modelBinding.provider !== "google_interactions" ||
-    session.runStatus !== "interrupted" ||
-    session.googleOutcomeUnknown === false ||
-    session.retryDispatch !== undefined ||
-    (lastItem?.kind !== "user" && lastItem?.kind !== "tool")
-  )
-    return false;
-  if (session.requests?.at(-1) !== undefined) {
-    enableRetrySchema();
-    checkpointNextAuthoringDispatch(session, "retryable");
-    session.googleOutcomeUnknown = false;
-    session.lastFailure =
-      "The previous model response was incomplete; retry from the last settled step.";
-  } else {
-    session.googleOutcomeUnknown = true;
-    session.lastFailure =
-      "The saved request is unavailable; start a fresh model context.";
-  }
-  session.updatedAt = Date.now();
-  return true;
-}

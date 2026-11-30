@@ -504,92 +504,33 @@ describe("YAML/Markdown 内容包当前树", () => {
     ).toBe(before.title);
   });
 
-  test("旧内容包第一次读取时把原显示名固化为独立标题", async () => {
-    const root = await temporaryRoot();
-    const dataRoot = join(root, "data");
-    const first = new ContentWorkspace(dataRoot);
-    const created = await first.createCurrentTreeContentPackage();
-    const metadataPath = join(
-      dataRoot,
-      "content",
-      "packages",
-      created.localId,
-      "local.json",
-    );
-    await writeFile(
-      metadataPath,
-      `${JSON.stringify({ schemaVersion: 1, localId: created.localId })}\n`,
-      "utf8",
-    );
-
-    const restarted = new ContentWorkspace(dataRoot);
-    const before = await restarted.readCurrentTreeContentPackage(
-      created.localId,
-    );
-    expect(JSON.parse(await readFile(metadataPath, "utf8")) as unknown).toEqual(
-      {
-        schemaVersion: 2,
-        localId: created.localId,
-        title: before.title,
-      },
-    );
-    await restarted.replaceCurrentTreeContentPackage(
-      created.localId,
-      [
-        ...before.files.filter(
-          ({ path }) => path !== "world/current-situation.yaml",
-        ),
-        {
-          path: "world/current-situation.yaml",
-          contents: currentSituation().replace(
-            "title: 当前情境",
-            "title: 暴雨中的码头",
-          ),
-        },
-      ],
-      {
-        baseTreeRevision: (
-          await restarted.readCurrentTreeContentPackage(created.localId)
-        ).treeRevision,
-      },
-    );
-
-    expect(
-      (await restarted.readCurrentTreeContentPackage(created.localId)).title,
-    ).toBe(before.title);
-    const migratedMetadata: unknown = JSON.parse(
-      await readFile(metadataPath, "utf8"),
-    );
-    expect(migratedMetadata).toEqual({
-      schemaVersion: 2,
-      localId: created.localId,
-      title: before.title,
-    });
-
-    await writeFile(
-      metadataPath,
-      `${JSON.stringify({
-        schemaVersion: 1,
-        localId: created.localId,
-        name: "旧包标题",
-      })}\n`,
-      "utf8",
-    );
-    expect(
-      (
-        await new ContentWorkspace(dataRoot).readCurrentTreeContentPackage(
-          created.localId,
-        )
-      ).title,
-    ).toBe("旧包标题");
-    expect(JSON.parse(await readFile(metadataPath, "utf8")) as unknown).toEqual(
-      {
-        schemaVersion: 2,
-        localId: created.localId,
-        title: "旧包标题",
-      },
-    );
-  });
+  test.each([{}, { name: "旧包标题" }])(
+    "旧内容包外壳拒绝打开或改名，并保留原始字节 %j",
+    async (fields) => {
+      const root = await temporaryRoot();
+      const workspace = new ContentWorkspace(root);
+      const created = await workspace.createCurrentTreeContentPackage();
+      const directory = join(root, "content", "packages", created.localId);
+      const path = join(directory, "local.json");
+      const tree = join(directory, "current-tree.json");
+      const originalTree = await readFile(tree);
+      const bytes = JSON.stringify(
+        { schemaVersion: 1, localId: created.localId, ...fields },
+        null,
+        2,
+      );
+      await writeFile(path, bytes);
+      const cold = new ContentWorkspace(root);
+      await expect(
+        cold.readCurrentTreeContentPackage(created.localId),
+      ).rejects.toThrow(/v1\.0\.0/u);
+      await expect(
+        cold.renameCurrentTreeContentPackage(created.localId, "New title"),
+      ).rejects.toThrow(/v1\.0\.0/u);
+      expect(await readFile(path, "utf8")).toBe(bytes);
+      expect(await readFile(tree)).toEqual(originalTree);
+    },
+  );
 
   test("内容包改名只动本地外壳，不碰世界文档，也不随内容漂移", async () => {
     const root = await temporaryRoot();

@@ -30,7 +30,7 @@
   "apply": {
     "operationId": "world-revision-revision-c58e9520-40e7-48b5-a219-e6a7cb801d35",
     "expectedRevision": "f3f570027b7545b3baef9f6dc0c142d043a35c1583ab196bf019724dbd2fd580",
-    "phase": "control_published",
+    "phase": "committed",
     "committedHead": "head-1"
   },
   "createdAt": 1790000000000,

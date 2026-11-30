@@ -608,22 +608,6 @@ export function isResponseCorrection(
   );
 }
 
-export function recoverPausedAuthoringCorrection(
-  session: ModelToolConversationState,
-): boolean {
-  // Earlier runtimes left the dispatch flag set when the budget ended on a
-  // known invalid response. The saved correction notice proves it returned.
-  if (
-    session.runStatus !== "paused" ||
-    session.modelBinding.provider !== "google_interactions" ||
-    session.googleOutcomeUnknown !== true ||
-    !isResponseCorrection(session.modelItems.at(-1))
-  )
-    return false;
-  session.googleOutcomeUnknown = false;
-  return true;
-}
-
 export function requiredAuthoringMessage(message: string): string {
   if (message.trim().length === 0)
     throw new Error("An authoring message cannot be empty");

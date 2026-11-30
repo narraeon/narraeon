@@ -1,3 +1,4 @@
+import { preOneUpgradeRequired } from "../shared/preOneUpgradeRequired.ts";
 import { validOptionalConnectionFingerprint } from "../model/ModelHost.ts";
 import {
   decodeSettingSession,
@@ -10,11 +11,8 @@ import {
 import {
   validPromptCompilation,
   validLogicalMessages,
-  validPromptTools,
-  validPlayFollowup,
   validProviderKind,
   validCacheStrategy,
-  validToolStrategy,
 } from "../prompt/PromptCompilationCodec.ts";
 import {
   validAuthoringRequests,
@@ -35,19 +33,16 @@ import {
   rm,
   stat,
 } from "node:fs/promises";
-import { linkExclusive } from "../FileNativeExclusiveLink.ts";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import type { AppLocale } from "../../protocol/appPreferences.ts";
-import { fictionGameplay } from "../../protocol/gameplay.ts";
 import type { ModelUsage } from "../../protocol/modelUsage.ts";
 import { validGoogleInteractionsSteps } from "../model/ProviderExchangeState.ts";
 import {
   hasDamagedGoogleSteps,
   withoutDamagedGoogleSteps,
 } from "../authoring/DamagedGoogleContinuation.ts";
-import { ContentWorkspace } from "../content/ContentWorkspace.ts";
 import type { CurrentTreeContentPackageOperationLease } from "../content/CurrentTreeContentLibrary.ts";
 import type { ContentTreeFile } from "../content/ContentTreeFile.ts";
 import { contentTreeFingerprint } from "../content/ContentTreeFingerprint.ts";
@@ -59,14 +54,8 @@ import {
   isPlayPresetBinding,
   type PlayPresetBinding,
 } from "../play/FileNativePlayPresetStore.ts";
+import { type PromptCompilation } from "../prompt/FileNativePromptCompiler.ts";
 import {
-  compileSettingImprovementLegacyCurrentTreeBootstrap,
-  type PromptCompilation,
-  type PromptPreview,
-} from "../prompt/FileNativePromptCompiler.ts";
-import {
-  settingImprovementToolDefinitions,
-  type SettingAuthoringReview,
   type SettingAuthoringAuthorization,
   type SettingAuthoringDiff,
   type SettingAuthoringToolResult,
@@ -108,48 +97,6 @@ export interface StoredLegacySettingDraft {
   outcome:
     "applied" | "discarded" | "unapplied_dropped" | "apply_outcome_unknown";
   changes: SettingAuthoringDiff[];
-}
-
-interface LegacySettingDraftState {
-  files: ContentTreeFile[];
-  readWorldDocumentIds: string[];
-  readableDamagedWorldPaths: string[];
-  readOpaquePaths: string[];
-}
-
-type LegacySettingApplyRequest = null | {
-  expectedDraftVersion: number;
-  draftFingerprint: string;
-};
-
-interface LegacySettingImprovementSession {
-  schemaVersion: 1;
-  sessionId: string;
-  packageId: string;
-  contentPackageTitle?: string;
-  locale: AppLocale;
-  lifecycle: "open" | "applied" | "discarded";
-  runStatus: "ready" | "running" | "paused" | "interrupted";
-  createdAt: number;
-  updatedAt: number;
-  baseFingerprint: string;
-  baseFiles: ContentTreeFile[];
-  draftVersion: number;
-  draft: LegacySettingDraftState;
-  review: SettingAuthoringReview;
-  bootstrap: PromptCompilation;
-  modelBinding: ModelHostBinding;
-  playPreset?: PlayPresetBinding;
-  modelItems: ModelHostAppendItem[];
-  messages: SettingConversationMessage[];
-  usage: ModelUsage;
-  exchange: number;
-  toolCalls: number;
-  activeRequestId: string | null;
-  completedRequestIds: string[];
-  lastFailure: string | null;
-  applyRequest: LegacySettingApplyRequest;
-  appliedAt: number | null;
 }
 
 /**
@@ -210,7 +157,7 @@ export interface StoredSettingImprovementSession {
   authorization: SettingAuthoringAuthorization | null;
   /** Crash boundary between a complete Provider tool step and its publication. */
   pendingSettlement: StoredSettingPendingSettlement | null;
-  /** Audit-only projection retained when a schema-v1 isolated draft is read. */
+  /** Audit-only projection written by v1.0.0 when it opened an isolated draft. */
   legacyDraft: StoredLegacySettingDraft | null;
 }
 
@@ -235,10 +182,6 @@ export interface StoredSettingImprovementSummary {
 const sessionFilePattern = /^setting-[0-9a-f-]{36}\.json$/u;
 
 export class FileNativeSettingImprovementStore {
-  readonly #content: Pick<
-    ContentWorkspace,
-    "beginCurrentTreeContentPackageOperation"
-  >;
   readonly #sessionsRoot: string;
   #mutationTail: Promise<void> = Promise.resolve();
   #summaryIndex: Map<string, StoredSettingImprovementSummary> | null = null;
@@ -250,16 +193,7 @@ export class FileNativeSettingImprovementStore {
   #latestByPackage = new Map<string, StoredSettingImprovementSummary>();
   #packageRevisions = new Map<string, string>();
 
-  constructor(
-    dataRoot: string,
-    options: {
-      content?: Pick<
-        ContentWorkspace,
-        "beginCurrentTreeContentPackageOperation"
-      >;
-    } = {},
-  ) {
-    this.#content = options.content ?? new ContentWorkspace(dataRoot);
+  constructor(dataRoot: string) {
     this.#sessionsRoot = join(dataRoot, "setting-improvements", "sessions");
   }
 
@@ -449,12 +383,7 @@ export class FileNativeSettingImprovementStore {
       throw new Error(
         "Cannot recover the conversation edit because the content package changed; no further changes were made",
       );
-    // A valid v6 intent can embed a v5 replacement. Publish it in the current
-    // disk format without inventing any binding, retry checkpoint or evidence.
-    const next =
-      session.schemaVersion === 6 && pending.next.schemaVersion === 5
-        ? { ...pending.next, schemaVersion: 6 as const }
-        : pending.next;
+    const next = pending.next;
     await this.#publishSession(next);
     await rm(this.#pendingEditPath(session.packageId), { force: true });
     await this.#recordSavedSession(next);
@@ -491,10 +420,8 @@ export class FileNativeSettingImprovementStore {
         recursive: true,
         force: true,
       });
-      await rm(join(this.#sessionsRoot, `${sessionId}.schema-v1.json`), {
-        force: true,
-      });
-      for (const version of [2, 3, 4, 5, 6])
+      // Explicit deletion also removes the source copies v1.0.0 kept for this conversation.
+      for (const version of [1, 2, 3, 4, 5, 6])
         await rm(
           join(this.#sessionsRoot, `${sessionId}.schema-v${version}.json`),
           { force: true },
@@ -702,11 +629,9 @@ export class FileNativeSettingImprovementStore {
 
   async #read(sessionId: string): Promise<StoredSettingImprovementSession> {
     assertSessionId(sessionId);
-    let source: string;
     let value: unknown;
     try {
-      source = await readFile(this.#path(sessionId), "utf8");
-      value = JSON.parse(source);
+      value = JSON.parse(await readFile(this.#path(sessionId), "utf8"));
     } catch (error: unknown) {
       if (isNodeError(error) && error.code === "ENOENT")
         throw new Error("Setting-improvement conversation does not exist", {
@@ -714,8 +639,6 @@ export class FileNativeSettingImprovementStore {
         });
       throw error;
     }
-    if (isRecord(value) && value.schemaVersion === 1)
-      return this.#migrateLegacy(sessionId, source, value);
     const session = validateStoredSession(decodeSettingSession(value));
     if (session.sessionId !== sessionId)
       throw new Error(
@@ -742,94 +665,30 @@ export class FileNativeSettingImprovementStore {
   async #publishSession(
     session: StoredSettingImprovementSession,
   ): Promise<void> {
-    await this.#preservePreviousSchema(session);
-    await publishJson(
-      this.#path(session.sessionId),
-      encodeSettingSession(session),
-    );
-  }
-
-  async #preservePreviousSchema(
-    next: StoredSettingImprovementSession,
-  ): Promise<void> {
-    if (next.schemaVersion < 4) return;
-    let source: string;
-    try {
-      source = await readFile(this.#path(next.sessionId), "utf8");
-    } catch (error: unknown) {
-      if (isNodeError(error) && error.code === "ENOENT") return;
+    const path = this.#path(session.sessionId);
+    const existing = await readFile(path, "utf8").catch((error: unknown) => {
+      if (isNodeError(error) && error.code === "ENOENT") return null;
       throw error;
+    });
+    if (existing !== null) {
+      const previous = validateStoredSession(
+        decodeSettingSession(JSON.parse(existing)),
+      );
+      if (previous.sessionId !== session.sessionId)
+        throw new Error(
+          "Setting-improvement conversation identity does not match its file",
+        );
+      if (previous.requests !== undefined && session.requests === undefined)
+        throw new Error("Cannot drop setting-improvement request history");
     }
-    const raw: unknown = JSON.parse(source);
-    const previous = validateStoredSession(decodeSettingSession(raw));
-    const diskVersion =
-      isRecord(raw) && raw.schemaVersion === 7 ? 7 : previous.schemaVersion;
-    const targetVersion = next.schemaVersion === 6 ? 7 : next.schemaVersion;
-    if (previous.sessionId !== next.sessionId)
-      throw new Error(
-        "Setting-improvement conversation identity does not match its file",
-      );
-    if (diskVersion === targetVersion) return;
-    if (diskVersion > targetVersion)
-      throw new Error("Cannot downgrade a setting-improvement conversation");
-    await publishImmutableSource(
-      join(this.#sessionsRoot, `${next.sessionId}.schema-v${diskVersion}.json`),
-      source,
+    // v1.0.0 also writes snapshotless schema 2 when resuming an older paused conversation.
+    // A new user turn captures the first real request and can use the current compact format.
+    const version = session.requests === undefined ? 2 : 6;
+    await publishJson(
+      path,
+      encodeSettingSession({ ...session, schemaVersion: version }),
     );
-  }
-
-  async #migrateLegacy(
-    sessionId: string,
-    source: string,
-    value: Record<string, unknown>,
-  ): Promise<StoredSettingImprovementSession> {
-    if (!validLegacySession(value))
-      throw new Error("Legacy setting-improvement conversation is damaged");
-    if (value.sessionId !== sessionId)
-      throw new Error(
-        "Legacy setting-improvement conversation identity does not match its file",
-      );
-    if (value.applyRequest === null)
-      return this.#publishLegacyMigration(
-        sessionId,
-        source,
-        migrateLegacySession(value),
-      );
-
-    const lease = await this.#content.beginCurrentTreeContentPackageOperation(
-      value.packageId,
-    );
-    try {
-      const currentFingerprint = contentTreeFingerprint(lease.package.files);
-      const applyOutcome =
-        currentFingerprint === value.applyRequest.draftFingerprint
-          ? "applied"
-          : currentFingerprint === value.baseFingerprint
-            ? "unapplied_dropped"
-            : "apply_outcome_unknown";
-      return await this.#publishLegacyMigration(
-        sessionId,
-        source,
-        migrateLegacySession(value, applyOutcome),
-      );
-    } finally {
-      lease.release();
-    }
-  }
-
-  async #publishLegacyMigration(
-    sessionId: string,
-    source: string,
-    session: StoredSettingImprovementSession,
-  ): Promise<StoredSettingImprovementSession> {
-    await publishImmutableSource(
-      join(this.#sessionsRoot, `${sessionId}.schema-v1.json`),
-      source,
-    );
-    // This schema-v2 endpoint is the durable marker; the immutable source is
-    // already synced, so an interrupted migration can restart from it.
-    await publishJson(this.#path(sessionId), session);
-    return session;
+    session.schemaVersion = version;
   }
 
   async #mutate<T>(operation: () => Promise<T>): Promise<T> {
@@ -971,6 +830,8 @@ function assertSessionId(sessionId: string): void {
 function validateStoredSession(
   value: unknown,
 ): StoredSettingImprovementSession {
+  if (isRecord(value) && value.schemaVersion === 1)
+    throw preOneUpgradeRequired();
   if (
     !isRecord(value) ||
     !hasExactKeys(
@@ -1226,96 +1087,6 @@ function validPendingEdit(
   }
 }
 
-function migrateLegacySession(
-  value: Record<string, unknown>,
-  applyOutcome?: "applied" | "unapplied_dropped" | "apply_outcome_unknown",
-): StoredSettingImprovementSession {
-  if (!validLegacySession(value))
-    throw new Error("Legacy setting-improvement conversation is damaged");
-  assertSessionId(value.sessionId);
-  if (value.applyRequest !== null && applyOutcome === undefined)
-    throw new Error("Legacy Apply migration requires a current-tree outcome");
-  const legacyChanges = value.review.diff.map((diff) => structuredClone(diff));
-  const modelItems = value.modelItems.map((item) => {
-    const cloned = structuredClone(item);
-    return cloned.kind === "tool" ? { ...cloned, changes: [] } : cloned;
-  }) as StoredSettingModelItem[];
-  const last = modelItems.at(-1);
-  const pendingLegacyTools =
-    last?.kind === "assistant" && last.toolCalls.length > 0;
-  if (pendingLegacyTools && last.kind === "assistant") {
-    for (const call of last.toolCalls)
-      modelItems.push({
-        kind: "tool",
-        toolCallId: call.id,
-        markdown:
-          "# Legacy tool step not replayed\n\nThe isolated draft tool step was not applied during migration. The content package current tree was left unchanged; read the current tree again before editing.",
-        isError: true,
-        changes: [],
-      });
-  }
-  const interruptedRequestId = value.activeRequestId;
-  const completedRequestIds = [...value.completedRequestIds];
-  if (
-    (pendingLegacyTools || value.runStatus === "running") &&
-    interruptedRequestId !== null &&
-    !completedRequestIds.includes(interruptedRequestId)
-  )
-    completedRequestIds.push(interruptedRequestId);
-  return {
-    schemaVersion: 2,
-    sessionId: value.sessionId,
-    packageId: value.packageId,
-    ...(value.contentPackageTitle === undefined
-      ? {}
-      : { contentPackageTitle: value.contentPackageTitle }),
-    locale: value.locale,
-    runStatus:
-      pendingLegacyTools ||
-      value.runStatus === "running" ||
-      applyOutcome === "apply_outcome_unknown"
-        ? "interrupted"
-        : value.runStatus,
-    createdAt: value.createdAt,
-    updatedAt: value.updatedAt,
-    creationRequestId: `legacy:${value.sessionId}`,
-    bootstrap: compileSettingImprovementLegacyCurrentTreeBootstrap(
-      structuredClone(value.bootstrap),
-      value.locale,
-      // Released sessions predate gameplay, and a package's mode is fixed, so they are fiction.
-      settingImprovementToolDefinitions(value.locale, fictionGameplay),
-    ),
-    modelBinding: structuredClone(value.modelBinding),
-    ...(value.playPreset === undefined
-      ? {}
-      : { playPreset: structuredClone(value.playPreset) }),
-    modelItems,
-    messages: structuredClone(value.messages),
-    usage: structuredClone(value.usage),
-    exchange: value.exchange,
-    toolCalls: value.toolCalls,
-    activeRequestId: null,
-    completedRequestIds,
-    lastFailure:
-      pendingLegacyTools || value.runStatus === "running"
-        ? "This conversation was interrupted while its legacy isolated draft was being processed. That pending step was not applied; continue from the content package current tree."
-        : applyOutcome === "apply_outcome_unknown"
-          ? "The legacy Apply receipt was preserved, but the current tree matches neither its base nor its draft. Whether that old draft was once applied cannot be proven; no content was changed during migration."
-          : value.lastFailure,
-    authorization: null,
-    pendingSettlement: null,
-    legacyDraft: {
-      outcome:
-        value.lifecycle === "applied"
-          ? "applied"
-          : value.lifecycle === "discarded"
-            ? "discarded"
-            : (applyOutcome ?? "unapplied_dropped"),
-      changes: legacyChanges,
-    },
-  };
-}
-
 function validOptionalTitle(value: unknown): boolean {
   return (
     value === undefined ||
@@ -1349,18 +1120,7 @@ function validMessage(value: unknown): boolean {
   );
 }
 
-function validLegacyModelItem(value: unknown): value is ModelHostAppendItem {
-  return validModelItemShape(value, false);
-}
-
 function validModelItem(value: unknown): boolean {
-  return validModelItemShape(value, true);
-}
-
-function validModelItemShape(
-  value: unknown,
-  storedToolChanges: boolean,
-): boolean {
   if (!isRecord(value) || typeof value.kind !== "string") return false;
   if (value.kind === "runtime_notice")
     return (
@@ -1407,118 +1167,17 @@ function validModelItemShape(
       value.toolCalls.every(validModelToolCall)
     );
   if (value.kind !== "tool") return false;
-  const required = storedToolChanges
-    ? ["kind", "toolCallId", "markdown", "changes"]
-    : ["kind", "toolCallId", "markdown"];
   return (
-    hasExactKeys(value, required, ["isError"]) &&
+    hasExactKeys(
+      value,
+      ["kind", "toolCallId", "markdown", "changes"],
+      ["isError"],
+    ) &&
     typeof value.toolCallId === "string" &&
     typeof value.markdown === "string" &&
     (value.isError === undefined || typeof value.isError === "boolean") &&
-    (!storedToolChanges ||
-      (Array.isArray(value.changes) && value.changes.every(validDiff)))
-  );
-}
-
-function validLegacySession(
-  value: unknown,
-): value is LegacySettingImprovementSession {
-  if (
-    !isRecord(value) ||
-    !hasExactKeys(
-      value,
-      [
-        "schemaVersion",
-        "sessionId",
-        "packageId",
-        "locale",
-        "lifecycle",
-        "runStatus",
-        "createdAt",
-        "updatedAt",
-        "baseFingerprint",
-        "baseFiles",
-        "draftVersion",
-        "draft",
-        "review",
-        "bootstrap",
-        "modelBinding",
-        "modelItems",
-        "messages",
-        "usage",
-        "exchange",
-        "toolCalls",
-        "activeRequestId",
-        "completedRequestIds",
-        "lastFailure",
-        "applyRequest",
-        "appliedAt",
-      ],
-      ["contentPackageTitle", "playPreset"],
-    ) ||
-    value.schemaVersion !== 1 ||
-    typeof value.sessionId !== "string" ||
-    typeof value.packageId !== "string" ||
-    !validOptionalTitle(value.contentPackageTitle) ||
-    (value.locale !== "en" && value.locale !== "zh-CN") ||
-    (value.lifecycle !== "open" &&
-      value.lifecycle !== "applied" &&
-      value.lifecycle !== "discarded") ||
-    !validRunStatus(value.runStatus) ||
-    !validFiniteNumber(value.createdAt) ||
-    !validFiniteNumber(value.updatedAt) ||
-    typeof value.baseFingerprint !== "string" ||
-    !validContentTreeFiles(value.baseFiles) ||
-    !validCount(value.draftVersion) ||
-    !validLegacyDraftState(value.draft) ||
-    !validSettingReview(value.review) ||
-    !validPromptCompilation(value.bootstrap) ||
-    !validModelBinding(value.modelBinding) ||
-    (value.playPreset !== undefined &&
-      !isPlayPresetBinding(value.playPreset)) ||
-    !Array.isArray(value.modelItems) ||
-    !value.modelItems.every(validLegacyModelItem) ||
-    !Array.isArray(value.messages) ||
-    !value.messages.every(validMessage) ||
-    !validModelUsage(value.usage) ||
-    !validCount(value.exchange) ||
-    !validCount(value.toolCalls) ||
-    (value.activeRequestId !== null &&
-      typeof value.activeRequestId !== "string") ||
-    !validStringArray(value.completedRequestIds) ||
-    (value.lastFailure !== null && typeof value.lastFailure !== "string") ||
-    !validLegacyApplyRequest(value.applyRequest) ||
-    (value.appliedAt !== null && !validFiniteNumber(value.appliedAt))
-  )
-    return false;
-  if (value.baseFingerprint !== contentTreeFingerprint(value.baseFiles))
-    return false;
-  if (
-    value.applyRequest !== null &&
-    (value.lifecycle !== "open" ||
-      value.applyRequest.expectedDraftVersion !== value.draftVersion ||
-      value.applyRequest.draftFingerprint !==
-        contentTreeFingerprint(value.draft.files))
-  )
-    return false;
-  return true;
-}
-
-function validLegacyDraftState(
-  value: unknown,
-): value is LegacySettingDraftState {
-  return (
-    isRecord(value) &&
-    hasExactKeys(value, [
-      "files",
-      "readWorldDocumentIds",
-      "readableDamagedWorldPaths",
-      "readOpaquePaths",
-    ]) &&
-    validContentTreeFiles(value.files) &&
-    validStringArray(value.readWorldDocumentIds) &&
-    validStringArray(value.readableDamagedWorldPaths) &&
-    validStringArray(value.readOpaquePaths)
+    Array.isArray(value.changes) &&
+    value.changes.every(validDiff)
   );
 }
 
@@ -1533,206 +1192,6 @@ function validContentTreeFile(value: unknown): value is ContentTreeFile {
     typeof value.path === "string" &&
     typeof value.contents === "string" &&
     (value.encoding === undefined || value.encoding === "base64")
-  );
-}
-
-function validSettingReview(value: unknown): value is SettingAuthoringReview {
-  return (
-    isRecord(value) &&
-    hasExactKeys(
-      value,
-      ["status", "diff", "diagnostics", "preview"],
-      ["playCoverage"],
-    ) &&
-    (value.status === "usable" || value.status === "needs_repair") &&
-    Array.isArray(value.diff) &&
-    value.diff.every(validDiff) &&
-    Array.isArray(value.diagnostics) &&
-    value.diagnostics.every(validSettingDiagnostic) &&
-    (value.preview === null || validPromptPreview(value.preview)) &&
-    (value.playCoverage === undefined ||
-      value.playCoverage === null ||
-      validSettingPlayCoverage(value.playCoverage))
-  );
-}
-
-function validSettingDiagnostic(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    hasExactKeys(value, ["code", "path", "message"]) &&
-    typeof value.code === "string" &&
-    typeof value.path === "string" &&
-    typeof value.message === "string"
-  );
-}
-
-function validSettingPlayCoverage(value: unknown): boolean {
-  if (
-    !isRecord(value) ||
-    !hasExactKeys(value, ["totals", "changed"]) ||
-    !isRecord(value.totals) ||
-    !hasExactKeys(value.totals, [
-      "fullInjected",
-      "nodeInjected",
-      "catalogSummary",
-      "referencedFromInjected",
-      "onDemand",
-    ]) ||
-    !Object.values(value.totals).every(validCount) ||
-    !Array.isArray(value.changed)
-  )
-    return false;
-  return value.changed.every(
-    (change) =>
-      isRecord(change) &&
-      hasExactKeys(change, ["path", "access", "detail"]) &&
-      typeof change.path === "string" &&
-      validSettingPlayAccess(change.access) &&
-      typeof change.detail === "string",
-  );
-}
-
-function validSettingPlayAccess(value: unknown): boolean {
-  return [
-    "full_injected",
-    "node_injected",
-    "catalog_summary",
-    "referenced_from_injected",
-    "on_demand",
-    "opening_genesis",
-    "play_control",
-    "unused_control",
-    "player_view",
-    "removed",
-  ].includes(String(value));
-}
-
-function validPromptPreview(value: unknown): value is PromptPreview {
-  return (
-    isRecord(value) &&
-    hasExactKeys(
-      value,
-      ["diagnosticBinding", "compilation", "leakage"],
-      ["initialAppend", "playPreset"],
-    ) &&
-    validDiagnosticBinding(value.diagnosticBinding) &&
-    validPromptCompilation(value.compilation) &&
-    (value.initialAppend === undefined ||
-      validInitialAppend(value.initialAppend)) &&
-    (value.playPreset === undefined ||
-      validPlayPresetPreview(value.playPreset)) &&
-    isRecord(value.leakage) &&
-    hasExactKeys(value.leakage, ["status", "checkedFields"]) &&
-    value.leakage.status === "clean" &&
-    validStringArray(value.leakage.checkedFields)
-  );
-}
-
-function validDiagnosticBinding(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    hasExactKeys(
-      value,
-      ["endpoint", "commit", "hostPresetId", "controlFingerprint", "modelId"],
-      ["playPresetId", "playPresetRevision"],
-    ) &&
-    typeof value.endpoint === "string" &&
-    typeof value.commit === "string" &&
-    typeof value.hostPresetId === "string" &&
-    typeof value.controlFingerprint === "string" &&
-    typeof value.modelId === "string" &&
-    (value.playPresetId === undefined ||
-      typeof value.playPresetId === "string") &&
-    (value.playPresetRevision === undefined ||
-      typeof value.playPresetRevision === "string")
-  );
-}
-
-function validNoticeAppend(value: unknown): boolean {
-  return (
-    value === undefined ||
-    (isRecord(value) &&
-      hasExactKeys(value, ["logical", "provider"]) &&
-      validLegacyModelItem(value.logical) &&
-      isRecord(value.provider) &&
-      hasExactKeys(value.provider, ["role", "content"]) &&
-      value.provider.role === "user" &&
-      typeof value.provider.content === "string")
-  );
-}
-
-function validInitialAppend(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    hasExactKeys(
-      value,
-      ["logical", "provider"],
-      ["beforePlayer", "afterPlayer"],
-    ) &&
-    validNoticeAppend(value.beforePlayer) &&
-    validNoticeAppend(value.afterPlayer) &&
-    isRecord(value.logical) &&
-    hasExactKeys(value.logical, ["kind", "text"]) &&
-    value.logical.kind === "player" &&
-    typeof value.logical.text === "string" &&
-    isRecord(value.provider) &&
-    hasExactKeys(value.provider, ["role", "content"]) &&
-    value.provider.role === "user" &&
-    typeof value.provider.content === "string"
-  );
-}
-
-function validPlayPresetPreview(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    hasExactKeys(value, [
-      "id",
-      "name",
-      "revision",
-      "callChainPath",
-      "mounts",
-      "extensionRefs",
-      "toolUniverse",
-      "toolStrategy",
-      "bootstrap",
-      "followups",
-      "cache",
-    ]) &&
-    typeof value.id === "string" &&
-    typeof value.name === "string" &&
-    typeof value.revision === "string" &&
-    typeof value.callChainPath === "string" &&
-    Array.isArray(value.mounts) &&
-    value.mounts.every(validPlayPresetMount) &&
-    validStringArray(value.extensionRefs) &&
-    validPromptTools(value.toolUniverse) &&
-    validToolStrategy(value.toolStrategy) &&
-    validPromptCompilation(value.bootstrap) &&
-    Array.isArray(value.followups) &&
-    value.followups.every(validPlayFollowup) &&
-    isRecord(value.cache) &&
-    hasExactKeys(value.cache, [
-      "stablePrefixFingerprint",
-      "toolDefinitionBoundary",
-    ]) &&
-    typeof value.cache.stablePrefixFingerprint === "string" &&
-    value.cache.toolDefinitionBoundary === "stable"
-  );
-}
-
-function validPlayPresetMount(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    hasExactKeys(value, ["channel", "mount"]) &&
-    typeof value.channel === "string" &&
-    [
-      "story",
-      "sidebar",
-      "composer_above",
-      "composer_below",
-      "overlay",
-      "debug",
-    ].includes(String(value.mount))
   );
 }
 
@@ -1857,18 +1316,6 @@ function validModelUsage(value: unknown): value is ModelUsage {
     ["provider", "unavailable", "derived_provider_fields"].includes(
       String(provenance[field]),
     ),
-  );
-}
-
-function validLegacyApplyRequest(
-  value: unknown,
-): value is LegacySettingApplyRequest {
-  return (
-    value === null ||
-    (isRecord(value) &&
-      hasExactKeys(value, ["expectedDraftVersion", "draftFingerprint"]) &&
-      validCount(value.expectedDraftVersion) &&
-      typeof value.draftFingerprint === "string")
   );
 }
 
@@ -2024,34 +1471,6 @@ async function publishJson(path: string, value: unknown): Promise<void> {
       await handle.close();
     }
     await rename(temporary, path);
-  } finally {
-    await rm(temporary, { force: true });
-  }
-}
-
-async function publishImmutableSource(
-  path: string,
-  contents: string,
-): Promise<void> {
-  const temporary = `${path}.${randomUUID()}.tmp`;
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  try {
-    const handle = await open(temporary, "wx", 0o600);
-    try {
-      await handle.writeFile(contents, "utf8");
-    } finally {
-      await handle.close();
-    }
-    try {
-      await linkExclusive(temporary, path);
-    } catch (error: unknown) {
-      if (!isNodeError(error) || error.code !== "EEXIST") throw error;
-      if ((await readFile(path, "utf8")) !== contents)
-        throw new Error(
-          "Legacy setting-improvement migration source does not match its preserved copy",
-          { cause: error },
-        );
-    }
   } finally {
     await rm(temporary, { force: true });
   }

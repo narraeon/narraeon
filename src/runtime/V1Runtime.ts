@@ -174,9 +174,7 @@ export class V1Runtime {
       ...generation,
       changed: (id, durable) =>
         this.#conversationChanges.publish(`setting:${id}`, durable),
-      store: new FileNativeSettingImprovementStore(input.dataRoot, {
-        content: this.#content,
-      }),
+      store: new FileNativeSettingImprovementStore(input.dataRoot),
       content: this.#content,
       compiler: this.#compiler,
       locale: () => this.#locale,

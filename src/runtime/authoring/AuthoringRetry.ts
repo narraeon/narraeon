@@ -1,8 +1,4 @@
-import {
-  compatibleModelHostContinuation,
-  isModelHostTokenLimitFailure,
-  ModelHostFailureError,
-} from "../model/ModelHost.ts";
+import { compatibleModelHostContinuation } from "../model/ModelHost.ts";
 import type { FreshContextReason } from "../../protocol/playFailure.ts";
 import { canContinueAuthoringPartial } from "../model/AssistantPrefill.ts";
 import { validAuthoringNativeContinuation } from "../model/FileNativeModelAdapters.ts";
@@ -82,34 +78,6 @@ export function recoverAuthoringDispatch(session: RetryState): void {
     session.retryDispatch?.state === "retryable"
   )
     session.googleOutcomeUnknown = false;
-}
-
-/** Releases before #195 kept length failures blocked even with a complete dispatch checkpoint. */
-export function recoverLegacyLengthLimit(session: RetryState): boolean {
-  const saved = session.retryDispatch;
-  if (
-    session.runStatus !== "interrupted" ||
-    saved?.state !== "blocked" ||
-    session.pendingSettlement !== null ||
-    session.settlementConflict ||
-    !session.lastFailure ||
-    saved.modelItemCount !== session.modelItems.length ||
-    saved.requestId !== session.requests?.at(-1)?.requestId
-  )
-    return false;
-  const message = session.lastFailure;
-  if (
-    !isModelHostTokenLimitFailure(new ModelHostFailureError(message)) &&
-    !message.startsWith(
-      "The model response reached the output token limit before completion.",
-    ) &&
-    !message.startsWith("Google Interactions context limit exceeded")
-  )
-    return false;
-  saved.state = "retryable";
-  if (session.modelBinding.provider === "google_interactions")
-    session.googleOutcomeUnknown = false;
-  return true;
 }
 
 export function canRetryAuthoringDispatch(session: RetryState): boolean {
