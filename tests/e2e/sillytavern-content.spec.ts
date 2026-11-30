@@ -162,15 +162,14 @@ test("content import contains focus, respects pending work, and restores the fil
   await backToSource.focus();
   await page.keyboard.press("Enter");
   await expect(close).toBeFocused();
+  // Arm browser file-chooser interception before restoring keyboard focus.
+  const chooserOpened = page.waitForEvent("filechooser");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(picker).toBeFocused();
 
-  await picker.focus();
-  const [chooser] = await Promise.all([
-    page.waitForEvent("filechooser"),
-    page.keyboard.press("Enter"),
-  ]);
+  await page.keyboard.press("Enter");
+  const chooser = await chooserOpened;
   await chooser.setFiles(worldBookFile);
   await expect(dialog).toBeVisible();
   await close.click();
