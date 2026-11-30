@@ -176,7 +176,7 @@ describe("世界游玩页面", () => {
       screen.getByRole<HTMLInputElement>("slider", { name });
     let select = await open();
     let image = range("背景图浓度"),
-      text = range("正文底色浓度");
+      text = range("阅读底色浓度");
     expect([select.value, image.value, text.value]).toEqual([
       "two",
       "65",
@@ -211,17 +211,17 @@ describe("世界游玩页面", () => {
     fireEvent.change(select, { target: { value: "" } });
     expect(screen.queryByRole("slider", { name: "背景图浓度" })).toBeNull();
     fireEvent.change(select, { target: { value: "one" } });
-    expect([range("背景图浓度").value, range("正文底色浓度").value]).toEqual([
+    expect([range("背景图浓度").value, range("阅读底色浓度").value]).toEqual([
       "0",
       "100",
     ]);
-    fireEvent.input(range("正文底色浓度"), { target: { value: "18" } });
-    fireEvent.keyUp(range("正文底色浓度"), { key: "ArrowLeft" });
+    fireEvent.input(range("阅读底色浓度"), { target: { value: "18" } });
+    fireEvent.keyUp(range("阅读底色浓度"), { key: "ArrowLeft" });
     page.unmount();
     page = renderWorld({ request }, undefined, { modelConfigured: false });
     select = await open();
     image = range("背景图浓度");
-    text = range("正文底色浓度");
+    text = range("阅读底色浓度");
     expect([select.value, image.value, text.value]).toEqual(["one", "0", "18"]);
     fireEvent.input(image, { target: { value: "95" } });
     fireEvent.click(screen.getByRole("button", { name: "恢复默认" }));

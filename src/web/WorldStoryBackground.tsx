@@ -1,4 +1,5 @@
-import { useId, type CSSProperties, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ReadingRange } from "./ReadingRange.tsx";
 import { uiText } from "./i18n.ts";
 import type { WorldBackgrounds } from "./useWorldBackgrounds.ts";
@@ -6,42 +7,56 @@ import styles from "./WorldStoryBackground.module.css";
 
 export function WorldPlaySurface({
   backgrounds,
+  workspaceRoot,
   leftRailOpen,
   rightRailOpen,
   children,
 }: {
   backgrounds: WorldBackgrounds;
+  workspaceRoot: HTMLElement | null;
   leftRailOpen: boolean;
   rightRailOpen: boolean;
   children: ReactNode;
 }) {
   const image = backgrounds.imageFailed ? null : backgrounds.selected;
+  const surface = useRef<HTMLDivElement>(null);
+  const { imageOpacity, textBackdropOpacity } = backgrounds.blend;
+  useLayoutEffect(() => {
+    const host = workspaceRoot ?? surface.current;
+    if (!host || !image) return;
+    // The same values style the navigation above the reader and the surfaces inside it.
+    host.style.setProperty("--world-image-opacity", String(imageOpacity / 100));
+    host.style.setProperty(
+      "--world-text-backdrop-opacity",
+      String(textBackdropOpacity / 100),
+    );
+    return () => {
+      host.style.removeProperty("--world-image-opacity");
+      host.style.removeProperty("--world-text-backdrop-opacity");
+    };
+  }, [workspaceRoot, image, imageOpacity, textBackdropOpacity]);
+  const picture = image && (
+    <img
+      key={image.assetUrl}
+      className={styles.backdrop}
+      src={image.assetUrl}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      onError={() => backgrounds.markFailed(image)}
+    />
+  );
   return (
     <div
+      ref={surface}
       className={`world-reader-shell ${styles.surface}`}
       data-left-rail-open={leftRailOpen}
       data-right-rail-open={rightRailOpen}
-      style={
-        image
-          ? ({
-              "--world-image-opacity": backgrounds.blend.imageOpacity / 100,
-              "--world-text-backdrop-opacity":
-                backgrounds.blend.textBackdropOpacity / 100,
-            } as CSSProperties)
-          : undefined
-      }
+      data-has-background={image ? true : undefined}
     >
-      {image && (
-        <img
-          key={image.assetUrl}
-          className={styles.backdrop}
-          src={image.assetUrl}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          onError={() => backgrounds.markFailed(image)}
-        />
-      )}
+      {picture && workspaceRoot
+        ? createPortal(picture, workspaceRoot)
+        : picture}
       {children}
     </div>
   );
@@ -88,7 +103,7 @@ export function WorldBackgroundPicker({
             onCommit={backgrounds.finishBlend}
           />
           <ReadingRange
-            label={uiText("正文底色浓度")}
+            label={uiText("阅读底色浓度")}
             value={backgrounds.blend.textBackdropOpacity}
             min={0}
             max={100}

@@ -7,6 +7,7 @@
   padding: 0;
 }
 .workspace-header {
+  --workspace-navigation-color: #252b2d;
   position: relative;
   z-index: var(--z-workspace-header);
   height: var(--workspace-header-height);
@@ -15,7 +16,7 @@
   gap: 26px;
   margin: 0;
   padding: 0 24px;
-  background: #252b2d;
+  background: var(--workspace-navigation-color);
   color: #f4f1e9;
 }
 .workspace-header button,
@@ -278,15 +279,20 @@
   width: 2.5rem;
   height: 0.72rem;
   border-radius: 0 0 0.6rem 0.6rem;
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
-  box-shadow: 0 1px 3px rgb(37 49 59 / 28%);
+}
+.workspace-navigation-reveal:hover:not(:disabled) {
+  background: transparent;
+}
+.workspace-navigation-reveal:is(:hover, :focus-visible) span {
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
 }
 .workspace-navigation-reveal span::before {
   width: 0.38rem;
   height: 0.38rem;
   transform: rotate(45deg);
-  border: solid var(--muted);
+  border: solid var(--text);
   border-width: 0 1.5px 1.5px 0;
+  filter: drop-shadow(0 1px 1px rgb(255 254 250 / 85%));
   content: "";
 }
 @media (prefers-reduced-motion: reduce) {

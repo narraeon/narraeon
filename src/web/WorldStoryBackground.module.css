@@ -1,8 +1,29 @@
 @import "./breakpoints.css";
 
+:global(.workspace-shell):has(> .backdrop),
+.surface:has(> .backdrop) {
+  position: relative;
+  isolation: isolate;
+  background: var(--surface);
+  --reading-paper: color-mix(
+    in srgb,
+    var(--surface) calc(var(--world-text-backdrop-opacity) * 100%),
+    transparent
+  );
+  --reading-ink-halo: rgb(
+    255 254 250 /
+      calc(
+        var(--world-image-opacity) * (1 - var(--world-text-backdrop-opacity))
+      )
+  );
+  --reading-ink-shadow:
+    0 0 1px var(--reading-ink-halo), 0 1px 2px var(--reading-ink-halo),
+    0 -1px 2px var(--reading-ink-halo);
+}
+
 .backdrop {
   position: absolute;
-  grid-area: 1 / 1 / -1 / -1;
+  z-index: -1;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -12,42 +33,95 @@
   user-select: none;
 }
 
-.surface:has(> .backdrop) :global(.world-reader-header) {
-  position: relative;
+:global(.workspace-shell):has(> .backdrop) :global(.world-reader-page) {
   background: transparent;
 }
-.surface:has(> .backdrop) :global(.world-floating-title),
-.surface:has(> .backdrop) :global(.world-floating-chrome) {
-  max-width: 100%;
-  border-radius: 0.45rem;
-  background: color-mix(in srgb, var(--surface) 89%, transparent);
+:global(.workspace-shell):has(> .backdrop) > :global(.workspace-header) {
+  background: color-mix(
+    in srgb,
+    var(--workspace-navigation-color)
+      calc(var(--world-text-backdrop-opacity) * 100%),
+    transparent
+  );
+  --navigation-ink-halo: rgb(
+    15 21 24 / calc(1 - var(--world-text-backdrop-opacity))
+  );
 }
-.surface:has(> .backdrop) :global(.world-floating-title) {
-  justify-self: center;
-  padding: 0.12rem 0.55rem;
+:global(.workspace-shell):has(> .backdrop)
+  :global(.workspace-header)
+  :is(button, select) {
+  text-shadow:
+    0 0 1px var(--navigation-ink-halo),
+    0 1px 2px var(--navigation-ink-halo),
+    0 -1px 2px var(--navigation-ink-halo);
 }
-.surface:has(> .backdrop) :global(.world-floating-chrome-left) {
-  justify-self: start;
-}
-.surface:has(> .backdrop) :global(.world-floating-chrome-right) {
-  justify-self: end;
+:global(.workspace-shell):has(> .backdrop)
+  :global(.workspace-model-popover)
+  button {
+  text-shadow: none;
 }
 
-.surface:has(> .backdrop) :global(.world-composer-dock) {
+.surface[data-has-background] :global(.world-reader-header) {
+  position: relative;
+  /* The bottom edge feathers at intermediate settings and becomes solid at 100%. */
+  --header-edge: max(
+    0%,
+    calc((2 * var(--world-text-backdrop-opacity) - 1) * 100%)
+  );
+  background: linear-gradient(
+    to bottom,
+    var(--reading-paper) 60%,
+    color-mix(in srgb, var(--surface) var(--header-edge), transparent)
+  );
+}
+.surface[data-has-background] :global(.world-floating-chrome) {
+  background: transparent;
+}
+.surface[data-has-background] :global(.world-floating-chrome) button {
+  --muted: var(--text);
+}
+.surface[data-has-background]
+  :is(
+    :global(.world-floating-title),
+    :global(.world-floating-chrome button),
+    :global(.world-story-column),
+    :global(.world-composer-dock),
+    :global(.world-composer-dock textarea)
+  ) {
+  text-shadow: var(--reading-ink-shadow);
+}
+
+.surface[data-has-background] :global(.world-composer-dock) {
+  border-color: color-mix(
+    in srgb,
+    var(--border) calc(var(--world-text-backdrop-opacity) * 100%),
+    transparent
+  );
   border-radius: 0.85rem;
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
-  box-shadow: 0 4px 20px rgb(37 49 59 / 18%);
+  background: var(--reading-paper);
+  box-shadow: 0 4px 20px
+    rgb(37 49 59 / calc(0.18 * var(--world-text-backdrop-opacity)));
 }
-
-.surface:has(> .backdrop) :global(.world-story-column) {
+.surface[data-has-background]
+  :global(.world-composer-mode > summary:not(:hover)) {
+  color: var(--text);
+  background: transparent;
+}
+.surface[data-has-background] :global(.world-story-column) {
   position: relative;
   isolation: isolate;
   min-height: 0;
   margin-block: clamp(1rem, 5vh, 3rem);
   padding-block: clamp(0.8rem, 2vh, 1.5rem);
 }
+.surface[data-has-background]
+  :global(.world-story-column)
+  :is(:global(.call-chain-player), :global(.player-message))
+  > article {
+  background: transparent;
+}
 
-.surface:has(> .backdrop) :global(.world-story-column)::before {
+.surface[data-has-background] :global(.world-story-column)::before {
   --feather-x: min(7vw, calc((1 - var(--world-text-backdrop-opacity)) * 5rem));
   --feather-y: min(5vh, calc((1 - var(--world-text-backdrop-opacity)) * 3rem));
   position: absolute;
@@ -79,7 +153,7 @@
 }
 
 @media (--world-reader-narrow) {
-  .surface:has(> .backdrop) :global(.world-story-column) {
+  .surface[data-has-background] :global(.world-story-column) {
     --story-inline-inset: clamp(0.75rem, 3vw, 1rem);
   }
 }

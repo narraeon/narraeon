@@ -219,6 +219,9 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   const packageDetail = authoring.target?.packageDetail ?? null;
   const [worldId, setWorldId] = useState("");
   const [playReader, setPlayReader] = useState<HTMLElement | null>(null);
+  const [workspaceRoot, setWorkspaceRoot] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [newProtagonist, setNewProtagonist] = useState<{
     worldId: string;
     customization: ProtagonistCustomization;
@@ -1503,6 +1506,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       <WorldPage
         showWorkspaceBack={false}
         onPlayReaderChange={setPlayReader}
+        backgroundHost={workspaceRoot}
         {...(newProtagonist?.worldId === worldId
           ? { initialProtagonistCustomization: newProtagonist.customization }
           : {})}
@@ -1640,7 +1644,11 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     ) : null;
 
   return (
-    <div className="workspace-shell" data-screen={screen}>
+    <div
+      className="workspace-shell"
+      data-screen={screen}
+      ref={setWorkspaceRoot}
+    >
       <WorkspaceHeader
         screen={screen}
         playReader={screen === "world" ? playReader : null}
