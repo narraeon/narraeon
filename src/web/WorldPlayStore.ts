@@ -267,7 +267,7 @@ export function useWorldPlayStore({
   useEffect(() => {
     if (openedWorldId === worldId)
       void (decorationRevision > 0
-        ? decorationTarget.recover()
+        ? decorationTarget.refresh()
         : decorationTarget.read());
   }, [decorationTarget, openedWorldId, worldId, decorationRevision]);
 
@@ -465,7 +465,7 @@ export function useWorldPlayStore({
               pendingHydration = undefined;
               worldTarget.accept({ complete: false });
             }
-            void worldTarget.recover();
+            void worldTarget.refresh();
           }
         }
       },

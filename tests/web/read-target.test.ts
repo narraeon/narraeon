@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import { RuntimeRequestError } from "../../src/web/RuntimeResponse.ts";
 import { ReadTarget } from "../../src/web/ReadTarget.ts";
 
 test("overlapping faults read again after an older read and never replay a command", async () => {
@@ -223,4 +224,194 @@ test("a fault arriving as a read settles still gets a new read", async () => {
   await fault.promise;
   expect(await recovery).toBe("after fault");
   expect(load).toHaveBeenCalledTimes(2);
+});
+
+test("a 150ms proxy outage heals on the bounded automatic read instead of exhausting both attempts", async () => {
+  vi.useFakeTimers();
+  try {
+    const started = Date.now();
+    const load = vi.fn(() =>
+      Date.now() - started < 150
+        ? Promise.reject(
+            new RuntimeRequestError("Proxy unavailable", {
+              kind: "http",
+              status: 503,
+            }),
+          )
+        : Promise.resolve("restored"),
+    );
+    const target = new ReadTarget({
+      load,
+      apply: vi.fn(),
+      onSyncFailure: vi.fn(),
+    });
+    const read = target.read();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(load).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await read).toBe("restored");
+    expect(load).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each(["dispose", "accept", "manual"] as const)(
+  "a delayed automatic read responds to %s",
+  async (action) => {
+    vi.useFakeTimers();
+    try {
+      const load = vi
+        .fn<() => Promise<string>>()
+        .mockRejectedValueOnce(
+          new RuntimeRequestError("offline", { kind: "connection" }),
+        )
+        .mockResolvedValue("restored");
+      const apply = vi.fn();
+      const target = new ReadTarget({ load, apply, onSyncFailure: vi.fn() });
+      const first = target.read();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(load).toHaveBeenCalledTimes(1);
+      if (action === "dispose") target.dispose();
+      if (action === "accept") target.accept();
+      if (action === "manual") {
+        const manual = target.recover();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(await manual).toBe("restored");
+        expect(load).toHaveBeenCalledTimes(2);
+      }
+      await vi.advanceTimersByTimeAsync(500);
+      await first;
+      expect(load).toHaveBeenCalledTimes(action === "manual" ? 2 : 1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+test("background refresh retries a transient outage once and coalesces invalidations during its wait", async () => {
+  vi.useFakeTimers();
+  try {
+    const load = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValue(
+        new RuntimeRequestError("Proxy offline", { kind: "http", status: 502 }),
+      );
+    const sync = vi.fn();
+    const target = new ReadTarget({
+      load,
+      apply: vi.fn(),
+      onSyncFailure: sync,
+    });
+    const refresh = target.refresh();
+    await vi.advanceTimersByTimeAsync(20);
+    const another = target.refresh();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await refresh).toBeNull();
+    await another;
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(sync).toHaveBeenLastCalledWith(
+      true,
+      expect.any(RuntimeRequestError),
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(load).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("explicit recovery and commands stay immediate and never retry themselves", async () => {
+  vi.useFakeTimers();
+  try {
+    const load = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValue(
+        new RuntimeRequestError("Proxy offline", { kind: "http", status: 504 }),
+      );
+    const target = new ReadTarget({
+      load,
+      apply: vi.fn(),
+      onSyncFailure: vi.fn(),
+    });
+    expect(await target.recover()).toBeNull();
+    expect(load).toHaveBeenCalledTimes(1);
+    const send = vi.fn().mockRejectedValue(new Error("write response lost"));
+    await expect(target.command(send)).rejects.toThrow("write response lost");
+    expect(send).toHaveBeenCalledOnce();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([
+  ["connection", undefined, true],
+  ["http", 502, true],
+  ["http", 503, true],
+  ["http", 504, true],
+  ["unreadable_response", 503, true],
+  ["http", 400, false],
+  ["runtime", 503, false],
+  ["protocol", 200, false],
+] as const)(
+  "automatic recovery delay eligibility: %s / %s",
+  async (kind, status, delayed) => {
+    vi.useFakeTimers();
+    try {
+      const load = vi
+        .fn<() => Promise<string>>()
+        .mockRejectedValueOnce(
+          new RuntimeRequestError("read failed", {
+            kind,
+            ...(status === undefined ? {} : { status }),
+          }),
+        )
+        .mockResolvedValue("fresh");
+      const target = new ReadTarget({
+        load,
+        apply: vi.fn(),
+        onSyncFailure: vi.fn(),
+      });
+      const read = target.read();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(load).toHaveBeenCalledTimes(delayed ? 1 : 2);
+      await vi.advanceTimersByTimeAsync(450);
+      expect(await read).toBe("fresh");
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+test("a background invalidation queued before the first failure shares its one recovery budget", async () => {
+  vi.useFakeTimers();
+  try {
+    const first = Promise.withResolvers<string>();
+    const load = vi
+      .fn<() => Promise<string>>()
+      .mockReturnValueOnce(first.promise)
+      .mockRejectedValue(
+        new RuntimeRequestError("Proxy offline", { kind: "http", status: 503 }),
+      );
+    const target = new ReadTarget({
+      load,
+      apply: vi.fn(),
+      onSyncFailure: vi.fn(),
+    });
+    const read = target.read();
+    await vi.advanceTimersByTimeAsync(0);
+    const refresh = target.refresh();
+    first.reject(
+      new RuntimeRequestError("Proxy offline", { kind: "http", status: 503 }),
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    await Promise.all([read, refresh]);
+    expect(load).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

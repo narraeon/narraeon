@@ -104,6 +104,100 @@ for (const surface of ["world composer", "model settings"] as const) {
   });
 }
 
+for (const surface of ["workspace", "world decorations"] as const) {
+  test(`${surface} survives a 150ms HTTP proxy outage without a manual reload`, async ({
+    page,
+    runtimeUrl,
+  }) => {
+    await runtime(page, runtimeUrl, {
+      type: "preferences.save",
+      locale: "zh-CN",
+    });
+    const pack = await runtime<{ localId: string }>(page, runtimeUrl, {
+      type: "content.create-sample",
+      locale: "zh-CN",
+    });
+    const { world } = await runtime<{ world: { worldId: string } }>(
+      page,
+      runtimeUrl,
+      {
+        type: "world.create",
+        packageId: pack.localId,
+        operationId: crypto.randomUUID(),
+      },
+    );
+    const type =
+      surface === "workspace"
+        ? "workspace.read"
+        : "world.play-decorations.read";
+    let outageStart: number | undefined;
+    const reads: number[] = [];
+    await page.route("**/api/runtime/v1", async (route) => {
+      const input = (route.request().postDataJSON() as { request: V1Request })
+        .request;
+      if (input.type !== type) return route.continue();
+      outageStart ??= Date.now();
+      reads.push(Date.now() - outageStart);
+      if (Date.now() - outageStart < 150)
+        return route.fulfill({
+          status: 503,
+          json: { message: "Proxy temporarily unavailable" },
+        });
+      return route.continue();
+    });
+    await page.goto(`/#/world/${world.worldId}`);
+    await expect(page.getByLabel("你的行动", { exact: true })).toBeVisible();
+    await expect.poll(() => reads.some((time) => time >= 400)).toBe(true);
+    await expect(page.getByText("暂时无法同步", { exact: true })).toHaveCount(
+      0,
+    );
+    expect(reads.length).toBeLessThanOrEqual(4);
+    if (surface === "workspace") expect(reads).toHaveLength(2);
+  });
+}
+
+test("leaving a world cancels its delayed decoration read", async ({
+  page,
+  runtimeUrl,
+}) => {
+  await runtime(page, runtimeUrl, {
+    type: "preferences.save",
+    locale: "zh-CN",
+  });
+  const pack = await runtime<{ localId: string }>(page, runtimeUrl, {
+    type: "content.create-sample",
+    locale: "zh-CN",
+  });
+  const { world } = await runtime<{ world: { worldId: string } }>(
+    page,
+    runtimeUrl,
+    {
+      type: "world.create",
+      packageId: pack.localId,
+      operationId: crypto.randomUUID(),
+    },
+  );
+  let reads = 0;
+  await page.route("**/api/runtime/v1", async (route) => {
+    const input = (route.request().postDataJSON() as { request: V1Request })
+      .request;
+    if (input.type !== "world.play-decorations.read") return route.continue();
+    reads++;
+    return route.fulfill({
+      status: 503,
+      json: { message: "Proxy temporarily unavailable" },
+    });
+  });
+  await page.goto(`/#/world/${world.worldId}`);
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "我的世界", exact: true }).click();
+  const atNavigation = reads;
+  // Wait beyond the bounded retry window to detect leaked requests after leaving.
+  await page.waitForTimeout(650);
+  expect(reads).toBe(atNavigation);
+  await expect(page).toHaveURL(/#\/$/u);
+});
+
 async function runtime<T>(
   page: Page,
   url: string,

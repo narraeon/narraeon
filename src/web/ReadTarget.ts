@@ -1,3 +1,5 @@
+import { RuntimeRequestError } from "./RuntimeResponse.ts";
+
 interface ReadTargetOptions<T> {
   load: () => Promise<T>;
   apply: (value: T) => void;
@@ -11,6 +13,8 @@ export class ReadTarget<T> {
   private disposed = false;
   private inFlight: Promise<T | null> | null = null;
   private recoveryNeeded = false;
+  private automaticRecoveryNeeded = false;
+  private wakeRecovery: (() => void) | undefined;
 
   private readonly options: ReadTargetOptions<T>;
 
@@ -28,17 +32,37 @@ export class ReadTarget<T> {
     if (this.disposed) return Promise.resolve(null);
     if (this.inFlight !== null) {
       this.recoveryNeeded = true;
+      this.automaticRecoveryNeeded = false;
+      this.wakeRecovery?.();
       return this.inFlight;
     }
     return this.start(true);
+  }
+
+  /** Background invalidations may retry a transient transport failure once. */
+  refresh(): Promise<T | null> {
+    if (this.disposed) return Promise.resolve(null);
+    // A scheduled post-fault read already covers another background invalidation.
+    if (this.wakeRecovery !== undefined && this.inFlight !== null)
+      return this.inFlight;
+    if (this.inFlight !== null) {
+      this.recoveryNeeded = true;
+      this.automaticRecoveryNeeded = true;
+      return this.inFlight;
+    }
+    return this.start(false, true);
   }
 
   /** Supersede older reads and failures. A partial receipt still needs a full in-flight read replaced. */
   accept({ complete = true }: { complete?: boolean } = {}): void {
     if (this.disposed) return;
     this.version++;
-    if (complete) this.options.onSyncFailure(false);
-    else if (this.inFlight !== null) this.recoveryNeeded = true;
+    if (complete) {
+      this.recoveryNeeded = false;
+      this.automaticRecoveryNeeded = false;
+      this.wakeRecovery?.();
+      this.options.onSyncFailure(false);
+    } else if (this.inFlight !== null) this.recoveryNeeded = true;
   }
 
   /** Retire this scope without closing the boundary shared by its callers. */
@@ -56,10 +80,12 @@ export class ReadTarget<T> {
 
   dispose(): void {
     this.disposed = true;
+    this.wakeRecovery?.();
     this.lifetime++;
     this.version++;
     this.inFlight = null;
     this.recoveryNeeded = false;
+    this.automaticRecoveryNeeded = false;
   }
 
   async command<R>(send: () => Promise<R>): Promise<R> {
@@ -71,7 +97,19 @@ export class ReadTarget<T> {
     }
   }
 
-  private start(recovery: boolean): Promise<T | null> {
+  private pauseRecovery(): Promise<void> {
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        if (this.wakeRecovery === finish) this.wakeRecovery = undefined;
+        resolve();
+      };
+      const timer = setTimeout(finish, 450);
+      this.wakeRecovery = finish;
+    });
+  }
+
+  private start(recovery: boolean, background = false): Promise<T | null> {
     if (this.disposed) return Promise.resolve(null);
     // Defer the loader until inFlight is assigned, even for a synchronous throw.
     const lifetime = this.lifetime;
@@ -94,13 +132,19 @@ export class ReadTarget<T> {
             }
           } catch (reason) {
             if (current() && version === this.version) {
-              if (recovering) this.options.onSyncFailure(true, reason);
+              if (recovering || (background && !isTransientReadFailure(reason)))
+                this.options.onSyncFailure(true, reason);
               else {
                 this.recoveryNeeded = true;
+                // The post-failure read also serves any queued background invalidation.
+                this.automaticRecoveryNeeded = false;
+                if (isTransientReadFailure(reason)) await this.pauseRecovery();
               }
             }
           }
-          recovering = true;
+          recovering = !this.automaticRecoveryNeeded;
+          if (this.automaticRecoveryNeeded) background = true;
+          this.automaticRecoveryNeeded = false;
         } while (current() && this.recoveryNeeded);
         return result;
       } finally {
@@ -113,4 +157,15 @@ export class ReadTarget<T> {
     this.inFlight = pending;
     return pending;
   }
+}
+
+function isTransientReadFailure(reason: unknown): boolean {
+  return (
+    reason instanceof RuntimeRequestError &&
+    (reason.kind === "connection" ||
+      ((reason.kind === "http" || reason.kind === "unreadable_response") &&
+        (reason.status === 502 ||
+          reason.status === 503 ||
+          reason.status === 504)))
+  );
 }

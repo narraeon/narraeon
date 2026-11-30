@@ -41,7 +41,13 @@ function FailedSyncNotice({
   }
   return (
     <div role="status" className="sync-notice">
-      <p>
+      <p
+        role={
+          reason instanceof RuntimeRequestError && reason.kind === "runtime"
+            ? "alert"
+            : undefined
+        }
+      >
         {reason instanceof RuntimeRequestError
           ? reason.message
           : uiText(

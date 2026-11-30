@@ -7616,3 +7616,52 @@ test.each([undefined, "观察服务暂时不可用"])(
     ).toBe(true);
   },
 );
+
+test("SSE decoration invalidation survives a short proxy outage without another event or manual retry", async () => {
+  let connection: Parameters<ObserveConversation>[2];
+  const outage = { started: undefined as number | undefined };
+  const outageReads: number[] = [];
+  const request = vi.fn(async (input: V1Request): Promise<unknown> => {
+    if (input.type === "world.read")
+      return await Promise.resolve(worldView(null));
+    if (input.type === "world.play-decorations.read") {
+      if (outage.started !== undefined) {
+        outageReads.push(Date.now() - outage.started);
+        if (Date.now() - outage.started < 150)
+          throw new RuntimeRequestError("Proxy temporarily unavailable", {
+            kind: "http",
+            status: 503,
+          });
+      }
+      return { artifacts: [], debug: [] };
+    }
+    throw new Error(input.type);
+  });
+  renderWorld({
+    request,
+    observeConversation: (_target, _receive, notify) => {
+      connection = notify;
+      return () => undefined;
+    },
+  });
+  const input = await screen.findByRole<HTMLTextAreaElement>("textbox", {
+    name: "你的行动",
+  });
+  await waitFor(() =>
+    expect(
+      request.mock.calls.some(
+        ([input]) => input.type === "world.play-decorations.read",
+      ),
+    ).toBe(true),
+  );
+  fireEvent.change(input, { target: { value: "保留我的行动草稿" } });
+  outage.started = Date.now();
+  act(() => connection?.("synchronized"));
+  await waitFor(() => expect(outageReads).toHaveLength(2));
+  expect(outageReads[1]).toBeGreaterThanOrEqual(400);
+  expect(screen.queryByText("暂时无法同步")).toBeNull();
+  expect(input.value).toBe("保留我的行动草稿");
+  expect(
+    request.mock.calls.every(([input]) => input.type.endsWith(".read")),
+  ).toBe(true);
+});
