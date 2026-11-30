@@ -273,7 +273,8 @@ for (const locale of ["zh-CN", "en"] as const)
       requestId: "req-487",
     });
     const message = (error as Error).message;
-    expect(message).toContain("requestId=req-487");
+    expect(message).toContain("req-487");
+    expect(message).not.toContain("reason=");
     expect(message).not.toContain("private-world-content");
     if (locale === "en") expect(message).not.toMatch(/\p{Script=Han}/u);
     else expect(message).toMatch(/\p{Script=Han}/u);
@@ -313,4 +314,46 @@ test("an untrusted request identifier is excluded from the safe diagnostic", asy
   const error = await requestFailure();
   expect(error).toMatchObject({ requestId: undefined });
   expect((error as Error).message).not.toContain("private world text");
+});
+
+for (const locale of ["zh-CN", "en"] as const)
+  test(`an unknown write outcome keeps diagnostics without suggesting retry (${locale})`, async () => {
+    setWebLocale(locale);
+    respondWith(
+      new Response("<html>unavailable</html>", {
+        status: 503,
+        headers: { "x-narraeon-request-id": "write-487" },
+      }),
+    );
+    const failure = await new RuntimeClient()
+      .request({ type: "content.create" })
+      .catch((error: unknown) => error);
+    expect(failure).toMatchObject({
+      reason: "html_body",
+      requestType: "content.create",
+      requestId: "write-487",
+    });
+    const message = (failure as Error).message;
+    expect(message).toContain("content.create");
+    expect(message).toContain("write-487");
+    expect(message).toContain("503");
+    expect(message).toMatch(
+      locale === "en" ? /Check the current record/ : /请先核对当前记录/u,
+    );
+    expect(message).not.toMatch(/请稍后重试|Try again|reason=/iu);
+  });
+
+test("valid protocol JSON remains readable when incorrectly labeled as HTML", async () => {
+  respondWith(
+    new Response(
+      JSON.stringify({
+        protocol: "narraeon.runtime/v1",
+        result: "valid story",
+      }),
+      { headers: { "content-type": "text/html" } },
+    ),
+  );
+  expect(await new RuntimeClient().request({ type: "workspace.read" })).toBe(
+    "valid story",
+  );
 });

@@ -216,6 +216,8 @@ const englishMessages: Record<string, string> = {
     "The Narraeon service is temporarily unavailable (HTTP {status}) and may be restarting. Try again shortly.",
   "Narraeon 服务响应无法读取（HTTP {status}），请稍后重试。":
     "The Narraeon service response could not be read (HTTP {status}). Try again shortly.",
+  "操作：{type}": "Operation: {type}",
+  "请求编号：{id}": "Request ID: {id}",
   响应正文传输中断: "Response body transfer interrupted",
   响应正文为空: "Response body is empty",
   "响应正文是 HTML": "Response body is HTML",
