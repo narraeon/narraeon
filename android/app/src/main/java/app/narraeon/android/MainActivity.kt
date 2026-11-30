@@ -50,6 +50,13 @@ class MainActivity : AppCompatActivity() {
     private val rendererCrashes = ArrayDeque<Long>()
     private val fileSaver = WebFileSaver(this, NodeService.backendIdentity)
     private val checkpointPreferences by lazy { CheckpointPreferences(this) }
+    private val worldBackgrounds by lazy {
+        val preferences = getSharedPreferences("world-backgrounds-v1", MODE_PRIVATE)
+        WorldBackgroundPreferences({ world -> preferences.getString(world, null) }) { world, choice ->
+            // Finish this explicit choice before a cold shutdown can discard the pending disk write.
+            preferences.edit().putString(world, choice).commit()
+        }
+    }
     private var pendingFileChooser: ValueCallback<Array<Uri>>? = null
     private val fileChooserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
@@ -192,6 +199,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 when {
                     data == EXPORT_LOGS_MESSAGE -> LogExport.share(this)
+                    data.startsWith(WorldBackgroundPreferences.READ) ->
+                        worldBackgrounds.reply(data.removePrefix(WorldBackgroundPreferences.READ))?.let { reply.postMessage(it) }
+                    data.startsWith(WorldBackgroundPreferences.SAVE) ->
+                        worldBackgrounds.save(data.removePrefix(WorldBackgroundPreferences.SAVE))
                     data == CheckpointPreferences.READ -> reply.postMessage(checkpointPreferences.snapshotMessage())
                     data.startsWith(CheckpointPreferences.REMEMBER) ->
                         checkpointPreferences.remember(data.removePrefix(CheckpointPreferences.REMEMBER))

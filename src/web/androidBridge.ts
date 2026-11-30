@@ -87,6 +87,57 @@ export function rememberAndroidCheckpoint(key: string): void {
   }
 }
 
+/** The Android WebView may receive a new localhost port after a cold start. */
+export async function readAndroidWorldBackground(
+  worldId: string,
+): Promise<string | null | undefined> {
+  const bridge = androidBridge();
+  if (!bridge) return undefined;
+  const world = encodeURIComponent(worldId);
+  const prefix = "world-background:" + world + ":";
+  return new Promise((resolve) => {
+    function finish(value?: string | null) {
+      clearTimeout(timeout);
+      bridge?.removeEventListener("message", receive);
+      resolve(value);
+    }
+    function receive({ data }: { data: unknown }) {
+      if (typeof data !== "string" || !data.startsWith(prefix)) return;
+      const value = data.slice(prefix.length);
+      if (value === "default") finish(null);
+      else if (value.startsWith("choice:")) {
+        try {
+          finish(decodeURIComponent(value.slice("choice:".length)));
+        } catch {
+          finish();
+        }
+      }
+    }
+    const timeout = setTimeout(finish, 2_000);
+    try {
+      bridge.addEventListener("message", receive);
+      bridge.postMessage("read-world-background:" + world);
+    } catch {
+      finish();
+    }
+  });
+}
+
+export function saveAndroidWorldBackground(
+  worldId: string,
+  choice: string | null,
+): void {
+  try {
+    const value =
+      choice === null ? "default" : "choice:" + encodeURIComponent(choice);
+    androidBridge()?.postMessage(
+      "save-world-background:" + encodeURIComponent(worldId) + ":" + value,
+    );
+  } catch {
+    // Browser storage still covers this local origin if the bridge went away.
+  }
+}
+
 export function isAndroidApp(): boolean {
   return androidBridge() !== undefined;
 }

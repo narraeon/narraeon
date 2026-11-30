@@ -1,0 +1,120 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  readAndroidWorldBackground,
+  saveAndroidWorldBackground,
+} from "../../src/web/androidBridge.ts";
+import { useWorldBackgrounds } from "../../src/web/useWorldBackgrounds.ts";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+test("the Android bridge distinguishes the default, no background and an encoded image choice", async () => {
+  const messages = new EventTarget();
+  const postMessage = vi.fn();
+  vi.stubGlobal("NarraeonAndroid", {
+    addEventListener: messages.addEventListener.bind(messages),
+    removeEventListener: messages.removeEventListener.bind(messages),
+    postMessage,
+  });
+  const reply = (data: string) =>
+    messages.dispatchEvent(new MessageEvent("message", { data }));
+  const selected = readAndroidWorldBackground("world:1");
+  expect(postMessage).toHaveBeenLastCalledWith(
+    "read-world-background:world%3A1",
+  );
+  reply("world-background:elsewhere:default");
+  reply("world-background:world%3A1:choice:image%3A2");
+  await expect(selected).resolves.toBe("image:2");
+  for (const [value, wire] of [
+    [null, "default"],
+    ["", "choice:"],
+    ["image:2", "choice:image%3A2"],
+  ] as const) {
+    saveAndroidWorldBackground("world:1", value);
+    expect(postMessage).toHaveBeenLastCalledWith(
+      "save-world-background:world%3A1:" + wire,
+    );
+    const reread = readAndroidWorldBackground("world:1");
+    reply("world-background:world%3A1:" + wire);
+    await expect(reread).resolves.toBe(value);
+  }
+  vi.useFakeTimers();
+  const unavailable = readAndroidWorldBackground("world:1");
+  await vi.advanceTimersByTimeAsync(2000);
+  await expect(unavailable).resolves.toBeUndefined();
+});
+
+test("a relaunched WebView restores its world choice even with fresh site storage", async () => {
+  const native = new Map<string, string>();
+  const requests: string[] = [];
+  function launch() {
+    const events = new EventTarget();
+    const local = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => local.get(key) ?? null,
+      setItem: (key: string, value: string) => local.set(key, value),
+      removeItem: (key: string) => local.delete(key),
+    });
+    vi.stubGlobal("NarraeonAndroid", {
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+      postMessage: (message: string) => {
+        requests.push(message);
+        const [, world, ...value] = message.split(":");
+        if (!world) throw new Error("Missing world ID");
+        if (message.startsWith("save-world-background:"))
+          native.set(world, value.join(":"));
+        else
+          queueMicrotask(() =>
+            events.dispatchEvent(
+              new MessageEvent("message", {
+                data:
+                  "world-background:" +
+                  world +
+                  ":" +
+                  (native.get(world) ?? "default"),
+              }),
+            ),
+          );
+      },
+    });
+  }
+  const images = [
+    { id: "first", title: "First", assetUrl: "/first.png" },
+    { id: "second", title: "Second", assetUrl: "/second.png" },
+  ];
+  const client = { request: () => Promise.resolve(images) };
+  const open = (world: string) =>
+    renderHook(() => useWorldBackgrounds(client, world));
+  launch();
+  let page = open("first-world");
+  await waitFor(() => expect(page.result.current.selected?.id).toBe("first"));
+  act(() => page.result.current.choose("second"));
+  page.unmount();
+  launch();
+  page = open("first-world");
+  await waitFor(() => expect(page.result.current.selected?.id).toBe("second"));
+  page.unmount();
+  page = open("another-world");
+  await waitFor(() => expect(page.result.current.selected?.id).toBe("first"));
+  act(() => page.result.current.choose(""));
+  page.unmount();
+  launch();
+  page = open("another-world");
+  await waitFor(() => expect(page.result.current.images).toHaveLength(2));
+  expect(page.result.current.selected).toBeUndefined();
+  page.unmount();
+  const before = requests.length;
+  const empty = { request: () => Promise.resolve([]) };
+  const old = renderHook(() => useWorldBackgrounds(empty, "old-world"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(old.result.current.images).toHaveLength(0);
+  expect(requests).toHaveLength(before);
+});

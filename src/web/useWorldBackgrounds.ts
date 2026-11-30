@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import type { BackgroundImageView } from "../protocol/backgrounds.ts";
 import type { WorldPageClient } from "./WorldPlayStore.ts";
 import { isResponseRecord } from "./RuntimeResponse.ts";
+import {
+  readAndroidWorldBackground,
+  saveAndroidWorldBackground,
+} from "./androidBridge.ts";
 
 function preferenceKey(worldId: string): string {
   return "narraeon.world-background.v1:" + encodeURIComponent(worldId);
@@ -58,11 +62,16 @@ export function useWorldBackgrounds(client: WorldPageClient, worldId: string) {
         });
         if (!Array.isArray(images) || !images.every(isBackground))
           throw new Error("Invalid world background list");
+        if (!current) return;
+        const nativeChoice = images.length
+          ? await readAndroidWorldBackground(worldId)
+          : undefined;
         if (current)
           setList({
             worldId,
             images,
-            choice: readChoice(worldId),
+            choice:
+              nativeChoice === undefined ? readChoice(worldId) : nativeChoice,
             listFailed: false,
           });
       } catch {
@@ -85,6 +94,7 @@ export function useWorldBackgrounds(client: WorldPageClient, worldId: string) {
       : (images.find((image) => image.id === current?.choice) ?? images[0]);
 
   function choose(choice: string | null) {
+    saveAndroidWorldBackground(worldId, choice);
     try {
       if (choice === null)
         window.localStorage.removeItem(preferenceKey(worldId));
