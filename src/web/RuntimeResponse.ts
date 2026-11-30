@@ -4,6 +4,13 @@ import {
   runtimeUnreadableResponseText,
 } from "./RuntimeErrorText.ts";
 
+export type ResponseFailureReason =
+  | "body_interrupted"
+  | "empty_body"
+  | "html_body"
+  | "invalid_json"
+  | "invalid_envelope";
+
 type RuntimeFailureKind =
   "connection" | "unreadable_response" | "protocol" | "http" | "runtime";
 
@@ -13,6 +20,9 @@ export class RuntimeRequestError extends Error {
   readonly status: number | undefined;
   readonly protocolCode: string | undefined;
   readonly details: unknown;
+  readonly reason: ResponseFailureReason | undefined;
+  readonly requestType: string | undefined;
+  readonly requestId: string | undefined;
 
   constructor(
     message: string,
@@ -22,6 +32,9 @@ export class RuntimeRequestError extends Error {
       protocolCode?: string | undefined;
       details?: unknown;
       cause?: unknown;
+      reason?: ResponseFailureReason;
+      requestType?: string;
+      requestId?: string;
     } = {},
   ) {
     super(message, { cause: options.cause });
@@ -31,6 +44,9 @@ export class RuntimeRequestError extends Error {
     this.status = options.status;
     this.protocolCode = options.protocolCode;
     this.details = options.details;
+    this.reason = options.reason;
+    this.requestType = options.requestType;
+    this.requestId = options.requestId;
   }
 }
 
@@ -74,4 +90,43 @@ export function httpResponseError(
         : undefined,
     details: failure.details,
   });
+}
+
+/** Only bounded transport metadata is shown; never include response contents or input. */
+export function rpcResponseError(
+  response: Response,
+  requestType: string,
+  reason: ResponseFailureReason,
+  cause?: unknown,
+): RuntimeRequestError {
+  const rawId = response.headers.get("x-narraeon-request-id");
+  const requestId =
+    rawId !== null && /^[a-zA-Z0-9_-]{1,80}$/.test(rawId) ? rawId : undefined;
+  const explanations: Record<ResponseFailureReason, string> = {
+    body_interrupted: uiText("响应正文传输中断"),
+    empty_body: uiText("响应正文为空"),
+    html_body: uiText("响应正文是 HTML"),
+    invalid_json: uiText("响应正文不是有效 JSON"),
+    invalid_envelope: uiText("响应缺少有效协议字段"),
+  };
+  const receipt = requestId === undefined ? "" : `; requestId=${requestId}`;
+  const summary =
+    response.status === 502 ||
+    response.status === 503 ||
+    response.status === 504
+      ? runtimeUnreadableResponseText(response.status)
+      : uiText("Narraeon 服务响应无法读取（HTTP {status}），请稍后重试。", {
+          status: response.status,
+        });
+  return new RuntimeRequestError(
+    `${summary} ${explanations[reason]} (request=${requestType}; reason=${reason}${receipt})`,
+    {
+      kind: "unreadable_response",
+      status: response.status,
+      reason,
+      requestType,
+      ...(requestId === undefined ? {} : { requestId }),
+      cause,
+    },
+  );
 }

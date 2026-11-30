@@ -214,6 +214,13 @@ const englishMessages: Record<string, string> = {
     "Cannot reach the Narraeon service. Make sure it is running and your network connection works.",
   "Narraeon 服务暂时不可用（HTTP {status}），可能正在重启，请稍后重试。":
     "The Narraeon service is temporarily unavailable (HTTP {status}) and may be restarting. Try again shortly.",
+  "Narraeon 服务响应无法读取（HTTP {status}），请稍后重试。":
+    "The Narraeon service response could not be read (HTTP {status}). Try again shortly.",
+  响应正文传输中断: "Response body transfer interrupted",
+  响应正文为空: "Response body is empty",
+  "响应正文是 HTML": "Response body is HTML",
+  "响应正文不是有效 JSON": "Response body is not valid JSON",
+  响应缺少有效协议字段: "Response has invalid protocol fields",
   "Narraeon 服务返回了无法识别的响应（HTTP {status}）。请稍后重试；如果使用了反向代理，请检查代理配置。":
     "The Narraeon service returned an unreadable response (HTTP {status}). Try again shortly; if you use a reverse proxy, check its configuration.",
   "模型正在生成，请等它完成或先取消，再进行这项操作。":
