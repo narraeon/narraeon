@@ -1,3 +1,4 @@
+import { RuntimeRequestRejection } from "../RuntimeRequestRejection.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
@@ -329,7 +330,7 @@ export class WorldArchives {
               );
             throw error;
           }
-          // Discard any incoming machine-local display cache before storage migration or reads.
+          // Discard any incoming machine-local display cache before reading or validating the world.
           await rm(join(sourceRoot, "runtime", "activity.json"), {
             force: true,
           });
@@ -348,6 +349,7 @@ export class WorldArchives {
               throw new Error("Archive head mismatch");
             await authority.verifyStructure();
           } catch (error) {
+            if (error instanceof RuntimeRequestRejection) throw error;
             throw new WorldArchiveError(
               "integrity_failed",
               "Archive Authority failed its complete audit",

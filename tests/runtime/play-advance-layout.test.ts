@@ -35,7 +35,7 @@ afterEach(async () => {
   );
 });
 
-test("upgrading a world removes released advance records, keeps the in-progress marker, and restart still reports the chain interrupted", async () => {
+test("restart keeps a v1.0.0 in-progress marker and reports the chain interrupted", async () => {
   const label = "advance-layout-interrupted";
   const { worlds, worldId, root } = await createWorld(label);
   const dispatched: ModelHostExchange[] = [];
@@ -64,7 +64,6 @@ test("upgrading a world removes released advance records, keeps the in-progress 
   const chainRoot = advanceChainRoot(root, worldId, label);
   const marker = join(chainRoot, "in-progress.json");
   const markerBefore = await readFile(marker);
-  await writeReleasedRecords(chainRoot);
 
   await new FileNativeWorldStore(root).ensureCurrentStorage(worldId);
 
@@ -78,54 +77,16 @@ test("upgrading a world removes released advance records, keeps the in-progress 
   });
 });
 
-test("a chain with only released records loses its whole directory on upgrade", async () => {
-  const { worldId, root } = await createWorld("advance-layout-legacy-only");
+test("a released advance directory is rejected with every record and pointer intact", async () => {
+  const { worldId, root } = await createWorld("advance-layout-old");
   const chainRoot = advanceChainRoot(root, worldId, "released-chain");
   await writeReleasedRecords(chainRoot);
+  const before = await snapshotTree(root);
 
-  await new FileNativeWorldStore(root).ensureCurrentStorage(worldId);
-
-  expect(await exists(chainRoot)).toBe(false);
-});
-
-test("an upgrade that stopped partway resumes: a chain whose records are already gone keeps its marker, and a chain still holding current.json is finished", async () => {
-  const { worldId, root } = await createWorld("advance-layout-resume");
-  const worldRoot = join(root, "worlds-file-native", worldId);
-  // State left by an upgrade that removed the first chain's records and stopped.
-  const finished = advanceChainRoot(root, worldId, "chain-finished");
-  await mkdir(finished, { recursive: true });
-  await writeFile(
-    join(finished, "in-progress.json"),
-    '{"kind":"in-progress"}\n',
-  );
-  const partial = advanceChainRoot(root, worldId, "chain-partial");
-  await writeReleasedRecords(partial);
-
-  await new FileNativeWorldStore(root).ensureCurrentStorage(worldId);
-
-  expect(await readdir(finished)).toEqual(["in-progress.json"]);
-  expect(await readFile(join(finished, "in-progress.json"), "utf8")).toBe(
-    '{"kind":"in-progress"}\n',
-  );
-  expect(await exists(partial)).toBe(false);
-  expect(
-    await exists(join(worldRoot, "runtime", "play-advance-layout.json")),
-  ).toBe(true);
-});
-
-test("an upgraded world writes nothing when it is opened again", async () => {
-  const { worldId, root } = await createWorld("advance-layout-reopen");
-  const worldRoot = join(root, "worlds-file-native", worldId);
-  const chainRoot = advanceChainRoot(root, worldId, "released-chain");
-  await writeReleasedRecords(chainRoot);
-
-  await new FileNativeWorldStore(root).ensureCurrentStorage(worldId);
-  expect(await exists(chainRoot)).toBe(false);
-  const before = await snapshotTree(worldRoot);
-
-  await new FileNativeWorldStore(root).ensureCurrentStorage(worldId);
-
-  expect(await snapshotTree(worldRoot)).toEqual(before);
+  await expect(
+    new FileNativeWorldStore(root).ensureCurrentStorage(worldId),
+  ).rejects.toThrow(/v1\.0\.0.*便携备份/u);
+  expect(await snapshotTree(root)).toEqual(before);
 });
 
 test("a world without released advance records is not marked or written when it is opened", async () => {
@@ -176,18 +137,17 @@ function digest(value: string): string {
 
 async function snapshotTree(
   directory: string,
-): Promise<Record<string, { size: number; mtimeMs: number }>> {
-  const snapshot: Record<string, { size: number; mtimeMs: number }> = {};
+): Promise<Record<string, string>> {
+  const snapshot: Record<string, string> = {};
   const visit = async (current: string): Promise<void> => {
     for (const name of await readdir(current)) {
       const path = join(current, name);
       const info = await stat(path);
       if (info.isDirectory()) await visit(path);
       else
-        snapshot[path.slice(directory.length)] = {
-          size: info.size,
-          mtimeMs: info.mtimeMs,
-        };
+        snapshot[path.slice(directory.length)] = (
+          await readFile(path)
+        ).toString("base64");
     }
   };
   await visit(directory);

@@ -2835,7 +2835,6 @@ test.each([
       "sessions",
       `${interrupted.sessionId}.json`,
     );
-    let originalLegacy: string | undefined;
     if (mode.startsWith("legacy")) {
       // Simulate the precise v2 pending-settlement shape to exercise recovery migration.
       const stored = JSON.parse(await readFile(sessionPath, "utf8")) as Record<
@@ -2849,8 +2848,7 @@ test.each([
       }
       delete stored.retryDispatch;
       delete stored.editReceipts;
-      originalLegacy = JSON.stringify(stored);
-      await writeFile(sessionPath, originalLegacy);
+      await writeFile(sessionPath, JSON.stringify(stored));
     }
     publish.mockImplementationOnce(async (input) => {
       if (mode.endsWith("after")) await originalPublish(input);
@@ -2867,19 +2865,6 @@ test.each([
       ).pendingSettlement,
     ).not.toBeNull();
     const overview = await service.overview(worldId);
-    if (originalLegacy !== undefined)
-      expect(
-        await readFile(
-          join(
-            root,
-            "world-revisions",
-            "sessions",
-            ".legacy",
-            `${interrupted.sessionId}.json`,
-          ),
-          "utf8",
-        ),
-      ).toBe(originalLegacy);
     expect(
       overview.epoch?.files.find((file) => file.path === path)?.contents,
     ).toContain("地点: recovered");

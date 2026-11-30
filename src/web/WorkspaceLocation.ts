@@ -134,7 +134,6 @@ export function parseWorkspaceHash(hash: string): WorkspaceLocation | null {
       return { screen: "preview" };
     case "#/models":
       return { screen: "model" };
-    case "#/presets": // Pre-1.0 bookmark alias.
     case "#/orchestrations":
       return { screen: "plays" };
     case "#/content":
@@ -142,9 +141,7 @@ export function parseWorkspaceHash(hash: string): WorkspaceLocation | null {
     case "#/world":
       return { screen: "world", worldId: "" };
   }
-  const match = /^#\/(world|content|orchestrations|presets)\/([^/]+)$/u.exec(
-    hash,
-  );
+  const match = /^#\/(world|content|orchestrations)\/([^/]+)$/u.exec(hash);
   if (match === null) return null;
   let id: string;
   try {

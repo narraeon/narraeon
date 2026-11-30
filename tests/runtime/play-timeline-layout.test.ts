@@ -29,7 +29,6 @@ import {
   type PlayPresetBinding,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { PlayCallChain } from "../../src/runtime/play/PlayCallChain.ts";
-import { decodePlayPromptRun } from "../../src/runtime/play/PlayPromptRun.ts";
 import { V1Runtime } from "../../src/runtime/V1Runtime.ts";
 import { FileNativeWorldStore } from "../../src/runtime/world/FileNativeWorldStore.ts";
 
@@ -40,6 +39,7 @@ interface ReleasedFixture {
     chainId: string;
     head: string;
     prefixDiagnostics: unknown;
+    retryRequestSha256: string;
   };
 }
 
@@ -47,7 +47,7 @@ const released = JSON.parse(
   gunzipSync(
     readFileSync(
       new URL(
-        "./fixtures/play-timeline-layout/released-v071.json.gz",
+        "./fixtures/storage-v100/upgraded-timeline.json.gz",
         import.meta.url,
       ),
     ),
@@ -62,35 +62,14 @@ afterEach(async () => {
   );
 });
 
-test("released v0.7.1 layout migrates in place: requests move into their contexts, snapshots become references, and every read value is unchanged", async () => {
-  const { root, worldRoot, context } = await restoreReleasedWorld();
+test("a v1.0.0-upgraded timeline retains its frozen request, page, diagnostics and exact retry", async () => {
+  const { root, context } = await restoreReleasedWorld();
   const state = await readJson(join(context, "state.json"));
-  const continuation = await readJson(
-    join(context, "continuations", `${String(state.continuationDigest)}.json`),
-  );
-  const digest = continuation.lastRequestDigest as string;
-  const legacyRequest = await readFile(
-    join(worldRoot, "runtime", "play-requests", `${digest}.json`),
-  );
-  const legacyRuns = await readLegacyRuns(
-    join(context, "prompt-runs"),
-    state.promptRunCount as number,
-  );
-  expect(legacyRuns.length).toBeGreaterThan(1);
-
   const worlds = new FileNativeWorldStore(root);
   await worlds.ensureCurrentStorage(released.worldId);
-
-  expect(await exists(join(worldRoot, "runtime", "play-requests"))).toBe(false);
-  expect(await readdir(join(context, "requests"))).toEqual([`${digest}.json`]);
-  expect(await readFile(join(context, "requests", `${digest}.json`))).toEqual(
-    legacyRequest,
-  );
-  const migrated = await worlds.playTimeline.readCurrent(released.worldId);
-  expect(migrated?.value.promptRuns).toEqual(legacyRuns);
-  expect(migrated?.value.lastRequest).toEqual(
-    JSON.parse(legacyRequest.toString("utf8")),
-  );
+  const request = (await worlds.playTimeline.readCurrent(released.worldId))!
+    .value.lastRequest!;
+  expect(requestDigest(request)).toBe(released.golden.retryRequestSha256);
 
   const chains = new PlayCallChain(worlds);
   const reading = await chains.inspectReading(
@@ -117,28 +96,7 @@ test("released v0.7.1 layout migrates in place: requests move into their context
     modelHost: scriptedHost(sent, binding),
   });
   expect(sent).toHaveLength(1);
-  expect(sent[0]).toEqual(JSON.parse(legacyRequest.toString("utf8")));
-});
-
-test("a migration that stopped after copying a request resumes and removes the legacy directory", async () => {
-  const { root, worldRoot, context } = await restoreReleasedWorld();
-  const state = await readJson(join(context, "state.json"));
-  const continuation = await readJson(
-    join(context, "continuations", `${String(state.continuationDigest)}.json`),
-  );
-  const digest = continuation.lastRequestDigest as string;
-  const legacyRequest = await readFile(
-    join(worldRoot, "runtime", "play-requests", `${digest}.json`),
-  );
-  await mkdir(join(context, "requests"), { recursive: true });
-  await writeFile(join(context, "requests", `${digest}.json`), legacyRequest);
-
-  await new FileNativeWorldStore(root).ensureCurrentStorage(released.worldId);
-  expect(await exists(join(worldRoot, "runtime", "play-requests"))).toBe(false);
-  expect(await readdir(join(context, "requests"))).toEqual([`${digest}.json`]);
-  expect(await readFile(join(context, "requests", `${digest}.json`))).toEqual(
-    legacyRequest,
-  );
+  expect(sent[0]).toEqual(request);
 });
 
 test("consecutive sends with an unchanged preset store later prompt snapshots as references, and a changed preset writes one new full snapshot", async () => {
@@ -453,19 +411,6 @@ async function readPromptRunRecords(
       return { kind: String(record.kind) };
     }),
   );
-}
-
-async function readLegacyRuns(directory: string, count: number) {
-  const runs = [];
-  for (let index = 1; index <= count; index += 1)
-    runs.push(
-      decodePlayPromptRun(await readJson(join(directory, numbered(index)))),
-    );
-  return runs;
-}
-
-function numbered(index: number): string {
-  return `${String(index).padStart(10, "0")}.json`;
 }
 
 async function readJson(path: string): Promise<Record<string, unknown>> {

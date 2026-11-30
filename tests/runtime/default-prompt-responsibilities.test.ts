@@ -1,3 +1,4 @@
+import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import { rm } from "node:fs/promises";
 
 import { afterEach, describe, expect, test } from "vitest";
@@ -6,7 +7,6 @@ import { minimalFileNativeContentScaffold } from "../../src/runtime/content/Cont
 import { inspectContentPackageCurrentTree } from "../../src/runtime/content/FileNativeContentTree.ts";
 import {
   builtinDefaultPlayPresetBinding as orderedDefaultPlayPresetBinding,
-  legacyDefaultPlayPresetFilesForLocale,
   parsePlayPresetFiles,
   presetHostBinding,
   validatePlayPresetFiles,

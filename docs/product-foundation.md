@@ -88,7 +88,7 @@ content-package 的本地标题 -> 新世界的初始本地名称
 - **本轮提示（`turn_guide`）**：游玩主链每次派发按序拼装启用条目的尾部行（内置默认／覆盖、用户块、独立尾部条目、世界 `instructions[].turnGuide`）并末尾接玩家单行「本轮临时要求」（`player:turn`），带固定 Runtime 抬头发送；仅属本次派发与冻结请求，不入 transcript、Authority 或历史。
 - **逻辑 Role 与 Prompt Preview**：编译产出稳定逻辑 role（`runtime_system`、`author_instruction`、`world_context`、`player_input`、`assistant`、`tool`），正文用 Markdown，条目可自选 `System`／`User`／`Assistant` 发送角色与相邻合并开关。Prompt Preview 必须复用真实编译器与协议编码器，展示脱敏真实请求与 DTO 泄漏扫描，不调模型、不改世界。
 
-本地库 `file-native-orchestrations.json`、便携导出 `.orchestration.json`、旧 v1–v3 一次性迁移、旧四块退役映射与维护 schema 见 [`docs/specs/prompt-orchestration-and-presets.md`](specs/prompt-orchestration-and-presets.md)。
+本地库 `file-native-orchestrations.json`、便携导出 `.orchestration.json`、v1.0.0 升级切点、旧四块退役映射与维护 schema 见 [`docs/specs/prompt-orchestration-and-presets.md`](specs/prompt-orchestration-and-presets.md)。
 
 ---
 
@@ -155,7 +155,7 @@ Runtime 是唯一提交者（[ADR-0001](adr/0001-runtime-is-the-sole-committer.m
 | `FileNativeArtifactStore` | 世界目录内状态化产物记录、清除恢复、分叉闭包与活动投影 |
 | `ModelHost` & Adapters / `Runtime` | 协议编码、流式与续传 / 协调全部深模块的唯一业务权威 |
 
-**持久格式升级原则（[ADR-0034](adr/0034-released-storage-formats-require-atomic-migrations.md)）**：已发布格式在首次访问时执行一次性幂等原子迁移，保留旧源直至完成标记发布，完成后只读写当前格式、拒绝长期双读／双写。v0.3.0–v0.6.0 世界自动升级至当前格式；v0.1.x（V1）与 v0.2.0（V2）已停止直接迁移（须经 v0.3.0–v0.6.0 中转）；未知、损坏或不可升级记录一律 **fail closed** 且不改写原数据。
+**持久格式升级原则（[ADR-0034](adr/0034-released-storage-formats-require-atomic-migrations.md)）**：v1.0.0 是迁移 1.0 以前本地格式的最后一个版本。之后的 Runtime 接受该版本新建或已完成迁移的数据，保留其合法历史记录。遇到未迁移的旧布局时保留原文件，提示先在 v1.0.0 打开或从原版本导出受支持的便携备份后导入。后续已发布格式变更继续要求幂等、原子迁移。
 
 ---
 
@@ -166,9 +166,9 @@ Runtime 是唯一提交者（[ADR-0001](adr/0001-runtime-is-the-sole-committer.m
 | 专题规格 | 对应代码模块 | 核心契约范围 |
 | --- | --- | --- |
 | [模型 Provider 协议、容错与可观测性](specs/model-providers-and-resilience.md) | `runtime/model/`、`runtime/play/` | 四协议编码、不透明续传、三正交推理意图、参数／后缀修复、`allowed_tools`、缓存与 7 项 usage、64 步暂停、429 退避、续写矩阵、Prompt Preview 与「AI 读取」 |
-| [提示词编排、编排方案与世界控制框架](specs/prompt-orchestration-and-presets.md) | `runtime/prompt/`、`runtime/config/` | `narraeon.orchestration/v1` 叠加与种子所有权、旧四块退役映射、旧库迁移、`playPrompts`/`authorPrompts`、选项组与本轮提示、`frame.yaml` 与 `maintenance` schema、SillyTavern 导入 |
+| [提示词编排、编排方案与世界控制框架](specs/prompt-orchestration-and-presets.md) | `runtime/prompt/`、`runtime/config/` | `narraeon.orchestration/v1` 叠加与种子所有权、旧四块退役映射、旧库升级边界、`playPrompts`/`authorPrompts`、选项组与本轮提示、`frame.yaml` 与 `maintenance` schema、SillyTavern 导入 |
 | [游玩调用链、历史导航与世界生命周期](specs/play-history-and-world-lifecycle.md) | `runtime/play/`、`history/`、`world/`、`archive/` | 调用链时序、内存精读授权与重启重放、`world_patch`（1–32 `edits`）、`history_*` 与历史背景、检查点、跑团内存种子与重掷、四类去重、三种世界外修改对照、世界归档与故事导出 |
-| [玩法扩展、后置请求、玩家视图与产物持久化](specs/extensions-and-player-views.md) | `runtime/artifact/`、`runtime/extension/` | 后置编排与 `followups.yaml`、`extension-controls.json`、来源脚本授权、世界目录产物与 `forkArtifactClosure` 分叉发布（含旧迁移）、资源闭包与正则／JSON 校验、玩家视图与预览 |
+| [玩法扩展、后置请求、玩家视图与产物持久化](specs/extensions-and-player-views.md) | `runtime/artifact/`、`runtime/extension/` | 后置编排与 `followups.yaml`、`extension-controls.json`、来源脚本授权、世界目录产物与 `forkArtifactClosure` 分叉发布、资源闭包与正则／JSON 校验、玩家视图与预览 |
 | [内容包创作、主角模板、设定完善与世界修订](specs/authoring-and-world-revision.md) | `runtime/content/`、`setting/`、`world-revision/`、`authoring/`、`config/` | 内容包身份／ZIP／脚手架／示例、应用级主角模板（`protagonist-templates-v1.json`）定制契约、设定完善当前树事务与 `setting_patch`（单 `op`）、游玩读取覆盖、世界修订独占 epoch 与跨 epoch 会话 |
 | [Web 工作区、路由、对话观察与前端状态同步](specs/web-workspace-and-observation.md) | `src/web/`、`src/server/` | Hash 路由与草稿保护、双视图与首屏 40 项边界、`runtime/activity.json`、统一 SSE 观察与 90s 提示、「本段调用详情」与 85% 窗口提示、快捷键与命令／读取同步 |
 

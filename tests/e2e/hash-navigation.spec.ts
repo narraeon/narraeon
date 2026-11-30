@@ -138,7 +138,7 @@ test("世界、内容包、编排方案刷新恢复，书签直接打开世界�
   await page.goForward();
   await expect(page.getByLabel("切换编排方案")).toHaveValue(data.presets[1]!);
   await page.evaluate((id) => {
-    window.location.hash = `#/presets/${id}`;
+    window.location.hash = `#/orchestrations/${id}`;
   }, data.presets[0]!);
   await expect(page.getByLabel("切换编排方案")).toHaveValue(data.presets[0]!);
   await expect(page).toHaveURL(
@@ -146,9 +146,9 @@ test("世界、内容包、编排方案刷新恢复，书签直接打开世界�
   );
 });
 
-test("旧列表书签替换为新地址，并按界面语言显示编排方案", async ({ page }) => {
+test("列表书签按界面语言显示编排方案", async ({ page }) => {
   await runtime(page, { type: "preferences.save", locale: "en" });
-  await page.goto("/#/presets");
+  await page.goto("/#/orchestrations");
   await expect(page).toHaveURL(/#\/orchestrations$/u);
   const tools = page.getByRole("button", {
     name: "Creation tools",
@@ -437,6 +437,8 @@ test("无效、缺少身份或已删除的地址回首页且不会新建内容�
     [`#/world/${data.worldId}`, "找不到该世界。"],
     ["#/world/not-a-world", "找不到该世界。"],
     ["#/orchestrations/missing", "找不到该编排方案。"],
+    ["#/presets", "找不到该页面。"],
+    [`#/presets/${data.presets[0]}`, "找不到该页面。"],
     ["#/unknown", "找不到该页面。"],
   ];
   for (const [hash, message] of addresses) {

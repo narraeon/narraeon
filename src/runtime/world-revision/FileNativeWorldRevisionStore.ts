@@ -1,3 +1,4 @@
+import { preOneUpgradeRequired } from "../shared/preOneUpgradeRequired.ts";
 import { validOptionalConnectionFingerprint } from "../model/ModelHost.ts";
 import { isAppLocale } from "../../protocol/appPreferences.ts";
 import {
@@ -5,7 +6,6 @@ import {
   type PartialAuthoringResponse,
 } from "../model/AssistantPrefill.ts";
 import { validLogicalMessages } from "../prompt/PromptCompilationCodec.ts";
-import { upgradeLegacyEpochs } from "./LegacyWorldRevisionEpochUpgrade.ts";
 import { isPackageFollowupControlPath } from "../content/PackageFollowups.ts";
 import {
   validAuthoringRequests,
@@ -18,7 +18,6 @@ import {
   type GoogleHopEvidence,
 } from "../model/ModelHost.ts";
 import {
-  lstat,
   mkdir,
   open,
   readFile,
@@ -176,30 +175,11 @@ const treeRevisionPattern = /^[0-9a-f]{64}$/u;
 const epochName = new RegExp(`^revision-${uuidV4Pattern}\\.json$`, "u");
 const sessionName = new RegExp(`^world-session-${uuidV4Pattern}\\.json$`, "u");
 
-/**
- * A world holds an apply that v0.7.4 interrupted after its state commit but
- * before control was published. Current code cannot finish it without replaying
- * the operation, so the world must be opened once with v0.7.4.
- */
-export class UnsupportedLegacyWorldRevisionError extends Error {
-  readonly code = "unsupported_legacy_world_revision";
-
-  constructor(worldId: string) {
-    super(
-      `World ${worldId} has a world-revision apply interrupted by v0.7.4; open it once with v0.7.4 to finish the apply`,
-    );
-    this.name = "UnsupportedLegacyWorldRevisionError";
-  }
-}
-
 /** File-native persistence for revision worktrees and their conversations. */
 export class FileNativeWorldRevisionStore {
   readonly #epochsRoot: string;
   readonly #sessionsRoot: string;
   #mutationTail: Promise<void> = Promise.resolve();
-  /** Epoch ID → world ID for v0.7.4 epochs that cannot be upgraded here. */
-  #legacyUpgrade: Promise<Map<string, string>> | null = null;
-
   constructor(dataRoot: string) {
     const root = join(resolve(dataRoot), "world-revisions");
     this.#epochsRoot = join(root, "epochs");
@@ -241,12 +221,7 @@ export class FileNativeWorldRevisionStore {
   }
 
   readEpoch(epochId: string): Promise<StoredWorldRevisionEpoch> {
-    return this.#afterMutations(async () => {
-      const blocked = (await this.#upgradeLegacyEpochs()).get(epochId);
-      if (blocked !== undefined)
-        throw new UnsupportedLegacyWorldRevisionError(blocked);
-      return this.#readEpoch(epochId);
-    });
+    return this.#afterMutations(() => this.#readEpoch(epochId));
   }
 
   async readEpochIfPresent(
@@ -263,14 +238,15 @@ export class FileNativeWorldRevisionStore {
   saveEpoch(epoch: StoredWorldRevisionEpoch): Promise<void> {
     return this.#mutate(async () => {
       validateEpoch(epoch);
+      await this.#readEpoch(epoch.epochId).catch((error: unknown) => {
+        if (!isNodeError(error) || error.code !== "ENOENT") throw error;
+      });
       await publishJson(this.#epochPath(epoch.epochId), epoch);
     });
   }
 
   async listEpochs(worldId: string): Promise<StoredWorldRevisionEpoch[]> {
     return this.#afterMutations(async () => {
-      if ([...(await this.#upgradeLegacyEpochs()).values()].includes(worldId))
-        throw new UnsupportedLegacyWorldRevisionError(worldId);
       const epochs: StoredWorldRevisionEpoch[] = [];
       for (const epochId of await epochIds(this.#epochsRoot)) {
         // Only this world's epochs are validated, so a damaged epoch elsewhere does not fail it.
@@ -311,49 +287,21 @@ export class FileNativeWorldRevisionStore {
     return this.#mutate(async () => {
       validateSession(session);
       const path = this.#sessionPath(session.sessionId);
-      {
-        const source = await readFile(path).catch((error: unknown) => {
-          if (isNodeError(error) && error.code === "ENOENT") return null;
-          throw error;
-        });
-        if (source !== null) {
-          const old = validateSession(
-            JSON.parse(source.toString("utf8")) as unknown,
+      const source = await readFile(path, "utf8").catch((error: unknown) => {
+        if (isNodeError(error) && error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (source !== null) {
+        const old = validateSession(JSON.parse(source) as unknown);
+        if (old.requests !== undefined && session.requests === undefined)
+          throw new Error("Cannot drop world-revision request history");
+        if (old.sessionId !== session.sessionId)
+          throw new Error(
+            "World-revision conversation identity does not match its file",
           );
-          if (old.schemaVersion > session.schemaVersion)
-            throw new Error(
-              "Cannot downgrade a migrated world-revision session",
-            );
-          if (
-            old.schemaVersion <= 2 ||
-            old.schemaVersion !== session.schemaVersion
-          ) {
-            const backup = join(
-              this.#sessionsRoot,
-              ".legacy",
-              old.schemaVersion <= 2
-                ? `${session.sessionId}.json`
-                : `${session.sessionId}.schema-v${old.schemaVersion}.json`,
-            );
-            // Session saves are serialized in the single Runtime. Publish the
-            // complete backup atomically and keep any previously published copy.
-            const existingBackup = await lstat(backup).catch(
-              (error: unknown) => {
-                if (isNodeError(error) && error.code === "ENOENT") return null;
-                throw error;
-              },
-            );
-            if (existingBackup === null) await publishFile(backup, source);
-            else if (!(await readFile(backup)).equals(source))
-              throw new Error(
-                "World-revision legacy source backup does not match the original bytes",
-              );
-            if (session.schemaVersion <= 2) session.schemaVersion = 3;
-            validateSession(session);
-          }
-        }
       }
-      await publishJson(path, session);
+      await publishJson(path, { ...session, schemaVersion: 4 });
+      session.schemaVersion = 4;
     });
   }
 
@@ -478,25 +426,6 @@ export class FileNativeWorldRevisionStore {
     return epochFromValue(epochId, value);
   }
 
-  /**
-   * Runs once per store before its first epoch read or list, and is shared
-   * after that. Every v0.7.4 epoch is upgraded in place; others are untouched.
-   */
-  #upgradeLegacyEpochs(): Promise<Map<string, string>> {
-    this.#legacyUpgrade ??= this.#mutate(async () =>
-      upgradeLegacyEpochs({
-        epochsRoot: this.#epochsRoot,
-        epochIds: await epochIds(this.#epochsRoot),
-        validate: validateEpoch,
-        publish: publishJson,
-      }),
-    ).catch((error: unknown) => {
-      this.#legacyUpgrade = null;
-      throw error;
-    });
-    return this.#legacyUpgrade;
-  }
-
   async #readSession(sessionId: string): Promise<StoredWorldRevisionSession> {
     assertSessionId(sessionId);
     const value = JSON.parse(
@@ -615,6 +544,13 @@ function epochFromValue(
 }
 
 function validateEpoch(value: unknown): StoredWorldRevisionEpoch {
+  if (
+    isRecord(value) &&
+    isRecord(value.apply) &&
+    (value.apply.phase === "state_committed" ||
+      value.apply.phase === "control_published")
+  )
+    throw preOneUpgradeRequired();
   if (
     !isRecord(value) ||
     !hasExactKeys(value, [
@@ -1346,19 +1282,12 @@ function assertSessionId(value: string): void {
 }
 
 async function publishJson(path: string, value: unknown): Promise<void> {
-  await publishFile(path, `${JSON.stringify(value, null, 2)}\n`);
-}
-
-async function publishFile(
-  path: string,
-  contents: string | Buffer,
-): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     const handle = await open(temporary, "wx", 0o600);
     try {
-      await handle.writeFile(contents);
+      await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`, "utf8");
     } finally {
       await handle.close();
     }

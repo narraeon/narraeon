@@ -1,3 +1,4 @@
+import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import { fictionGameplay } from "../../src/protocol/gameplay.ts";
 import { playerInputText } from "../../src/shared/turn-guide.ts";
 import { describe, expect, test } from "vitest";
@@ -6,7 +7,6 @@ import { minimalFileNativeContentScaffold } from "../../src/runtime/content/Cont
 import { defaultPresetHostFiles } from "../../src/shared/default-preset-host.ts";
 import {
   builtinDefaultPlayPresetBinding,
-  legacyDefaultPlayPresetFilesForLocale,
   parsePlayPresetFiles,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { FileNativePlayDocuments } from "../../src/runtime/play/PlayDocumentTools.ts";

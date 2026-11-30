@@ -1,3 +1,4 @@
+import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { fictionGameplay } from "../../src/protocol/gameplay.ts";
 import { tmpdir } from "node:os";
@@ -19,7 +20,6 @@ import { FileNativePromptCompiler } from "../../src/runtime/prompt/FileNativePro
 import {
   builtinDefaultPlayPresetBinding,
   defaultPlayPresetFilesForLocale,
-  legacyDefaultPlayPresetFilesForLocale,
   parsePlayPresetFiles,
   type PlayPresetBinding,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";

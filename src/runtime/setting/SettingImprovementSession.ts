@@ -8,7 +8,6 @@ import {
   beginAuthoringRequest,
   captureAuthoringRequestPreview,
   finishInterruptedAuthoringRun,
-  recoverLegacyGoogleDispatch,
   resumeAuthoringRequest,
   type AuthoringContinuation,
 } from "../authoring/AuthoringSessionBase.ts";
@@ -24,7 +23,6 @@ import {
   authoringRecovery,
   checkpointNextAuthoringDispatch,
   recoverAuthoringDispatch,
-  recoverLegacyLengthLimit,
 } from "../authoring/AuthoringRetry.ts";
 import { authoringActiveBinding } from "../authoring/AuthoringRequestSnapshot.ts";
 import { readGameplay } from "../../protocol/gameplay.ts";
@@ -64,7 +62,6 @@ import {
   ModelToolConversation,
   type ModelToolConversationStreaming,
   isResponseCorrection,
-  recoverPausedAuthoringCorrection,
 } from "../authoring/ModelToolConversation.ts";
 import {
   summarizeStoredSettingImprovementSession,
@@ -840,10 +837,7 @@ export class SettingImprovementSession {
           "The setting-improvement response was cancelled. Complete tool responses already published to the current tree were retained.",
         interrupted: "The setting-improvement response was interrupted",
       },
-      retrySupported:
-        session.schemaVersion === 4 ||
-        session.schemaVersion === 5 ||
-        session.schemaVersion === 6,
+      retrySupported: session.requests?.at(-1) !== undefined,
     });
   }
 
@@ -904,12 +898,7 @@ export class SettingImprovementSession {
         }
       }
       this.#finalizeSettlement(session, prepared);
-      if (
-        session.schemaVersion === 4 ||
-        session.schemaVersion === 5 ||
-        session.schemaVersion === 6
-      )
-        checkpointNextAuthoringDispatch(session, "dispatching");
+      checkpointNextAuthoringDispatch(session, "dispatching");
       session.updatedAt = Date.now();
       await this.#store.save(session);
       return { revision: afterFingerprint, transaction };
@@ -978,13 +967,6 @@ export class SettingImprovementSession {
     }
     let expected = original;
     const session = structuredClone(original);
-    if (
-      recoverLegacyLengthLimit(session) ||
-      recoverPausedAuthoringCorrection(session)
-    ) {
-      if (await this.#store.saveIfUnchanged(expected, session)) return session;
-      return this.#recoverIfNeeded(await this.#store.read(session.sessionId));
-    }
     const pendingAssistant = lastPendingAssistant(session);
     if (
       session.runStatus === "running" &&
@@ -1118,14 +1100,7 @@ export class SettingImprovementSession {
       return session;
     }
 
-    if (
-      !recoverLegacyGoogleDispatch(session, () => {
-        session.schemaVersion = 6;
-      })
-    )
-      return session;
-    if (await this.#store.saveIfUnchanged(expected, session)) return session;
-    return this.#recoverIfNeeded(await this.#store.read(session.sessionId));
+    return session;
   }
 
   #finalizeUnconfirmedToolResponse(

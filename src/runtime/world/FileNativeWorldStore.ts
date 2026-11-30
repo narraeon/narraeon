@@ -16,7 +16,8 @@ import {
   FileNativeArtifactStore,
   forkArtifactClosure,
 } from "../artifact/FileNativeArtifactStore.ts";
-import { migrateLegacyArtifactStore } from "../artifact/LegacyArtifactStoreMigration.ts";
+import { hasCurrentWorldStorage } from "./WorldStorageFormat.ts";
+import { preOneUpgradeRequired } from "../shared/preOneUpgradeRequired.ts";
 import { WorldExtensionRequests } from "../extension/WorldExtensionRequests.ts";
 import {
   WorldExtensionControls,
@@ -84,10 +85,6 @@ import {
 import { FileNativePlayTimelineStore } from "../play/FileNativePlayTimelineStore.ts";
 import { FileNativePlayAdvanceStore } from "../play/FileNativePlayAdvanceStore.ts";
 import {
-  FileNativeWorldStorageMigrator,
-  UnsupportedLegacyStorageError,
-} from "./FileNativeWorldStorageMigrator.ts";
-import {
   isCorrectionCommit,
   WorldAuthorityError,
   WorldLedgerAuthority,
@@ -113,7 +110,6 @@ import {
   projectHistoryBackgrounds,
   historyBackgroundRecord,
 } from "./FileNativeHistoryProjection.ts";
-import { LegacyAuthorityV3Reader } from "./LegacyAuthorityV3Reader.ts";
 
 const publicationFile = "publication.json";
 const localMetadataFile = "local.json";
@@ -358,8 +354,7 @@ export class FileNativeWorldStore {
   readonly operations: FileNativeWorldOperationCoordinator;
   readonly playTimeline: FileNativePlayTimelineStore;
   readonly playAdvances: FileNativePlayAdvanceStore;
-  readonly #storageMigrator: FileNativeWorldStorageMigrator;
-  readonly #storageMigrations = new Map<string, Promise<void>>();
+  readonly #openingStorage = new Map<string, Promise<void>>();
   readonly #currentStorage = new Set<string>();
 
   constructor(
@@ -376,12 +371,10 @@ export class FileNativeWorldStore {
       this.currentHead(worldId),
     );
     this.playAdvances = new FileNativePlayAdvanceStore(root);
-    this.#storageMigrator = new FileNativeWorldStorageMigrator(root);
   }
 
   /**
-   * Open a world for this process: upgrade an Authority V3 world to the current
-   * ledger layout, then recover any turn that did not finish before the process
+   * Open a current-format world and recover any turn that did not finish before the process
    * stopped (ADR-0045). Runs once per world in the world's queue slot, so no
    * in-process advance can interleave with recovery. Concurrent callers share one
    * in-process promise.
@@ -389,19 +382,19 @@ export class FileNativeWorldStore {
   async ensureCurrentStorage(worldId: string): Promise<void> {
     assertIdentity(worldId, "World ID");
     if (this.#currentStorage.has(worldId)) return;
-    // A shared migration may be queued behind this caller; when the caller
-    // already holds the world, run the migration inline instead of awaiting it.
+    // A shared open may be queued behind this caller; when the caller
+    // already holds the world, open inline instead of awaiting it.
     if (this.operations.isWorldHeld(worldId))
       return this.#ensureCurrentStorageSerialized(worldId);
-    const existing = this.#storageMigrations.get(worldId);
+    const existing = this.#openingStorage.get(worldId);
     if (existing !== undefined) return existing;
-    const migration = this.#ensureCurrentStorageSerialized(worldId);
-    this.#storageMigrations.set(worldId, migration);
+    const opening = this.#ensureCurrentStorageSerialized(worldId);
+    this.#openingStorage.set(worldId, opening);
     try {
-      await migration;
+      await opening;
     } finally {
-      if (this.#storageMigrations.get(worldId) === migration)
-        this.#storageMigrations.delete(worldId);
+      if (this.#openingStorage.get(worldId) === opening)
+        this.#openingStorage.delete(worldId);
     }
   }
 
@@ -412,25 +405,22 @@ export class FileNativeWorldStore {
         // A caller queued behind the first open finds the world already open.
         if (this.#currentStorage.has(worldId)) return;
         const authority = new WorldLedgerAuthority(root);
-        if (
-          !(await authority.exists()) ||
-          !(await this.playTimeline.layoutCurrent(worldId)) ||
-          !(await this.playAdvances.layoutCurrent(worldId))
-        ) {
-          await this.#storageMigrator.migrate(worldId);
-          await migrateLegacyArtifactStore(dirname(this.#worldsRoot), worldId);
+        if (!(await hasCurrentWorldStorage(root))) {
+          // Distinguish an unpublished/missing world from an older directory.
+          await stat(root);
+          throw preOneUpgradeRequired();
         }
-        // Recovery follows migration; a world with no unfinished turn writes nothing.
         await recoverIncomplete(root, true);
         await authority.readHead();
         this.#currentStorage.add(worldId);
       });
     } catch (error: unknown) {
-      if (error instanceof FileNativeWorldCreationError) throw error;
       if (
-        error instanceof UnsupportedLegacyStorageError ||
-        (isNodeError(error) && error.code === "ENOENT")
-      ) {
+        error instanceof FileNativeWorldCreationError ||
+        error instanceof RuntimeRequestRejection
+      )
+        throw error;
+      if (isNodeError(error) && error.code === "ENOENT") {
         const root = await stat(join(this.#worldsRoot, worldId)).catch(
           (statError: unknown) => {
             if (isNodeError(statError) && statError.code === "ENOENT")
@@ -444,13 +434,7 @@ export class FileNativeWorldStore {
       if (error instanceof WorldOperationBusyError)
         throw new FileNativeWorldCreationError(
           "operation_conflict",
-          "World storage is being upgraded by another durable operation",
-          { cause: error },
-        );
-      if (error instanceof UnsupportedLegacyStorageError)
-        throw new FileNativeWorldCreationError(
-          "world_corrupt",
-          "This world was created by v0.2.0 or earlier; open it once with v0.3.0–v0.6.0 before upgrading",
+          "World storage is busy with another operation",
           { cause: error },
         );
       if (error instanceof WorldTurnLedgerError)
@@ -459,7 +443,7 @@ export class FileNativeWorldStore {
         });
       throw new FileNativeWorldCreationError(
         "world_corrupt",
-        "World storage could not be migrated to the current format",
+        "World storage could not be opened",
         error instanceof Error ? { cause: error } : undefined,
       );
     }
@@ -558,7 +542,7 @@ export class FileNativeWorldStore {
     });
   }
 
-  /** Open a published history snapshot without migration or recovery writes. */
+  /** Open a published history snapshot without recovery writes. */
   async openHistoryQuery(worldId: string): Promise<HistoryQuery> {
     assertIdentity(worldId, "World ID");
     const root = join(this.#worldsRoot, worldId);
@@ -571,25 +555,7 @@ export class FileNativeWorldStore {
     }
 
     const authority = new WorldLedgerAuthority(root);
-    if (!(await authority.exists())) {
-      const legacy = new LegacyAuthorityV3Reader(root);
-      if (await legacy.exists()) {
-        try {
-          const history = await legacy.recoverCommittedHistory();
-          return createHistoryQuery(worldId, committedHistoryEntries(history));
-        } catch (error: unknown) {
-          // The desktop migrator publishes head.json before removing V3 files.
-          if (
-            !isNodeError(error) ||
-            error.code !== "ENOENT" ||
-            !(await authority.exists())
-          )
-            throw error;
-        }
-      } else if (!(await authority.exists())) {
-        throw new UnsupportedLegacyStorageError(worldId);
-      }
-    }
+    if (!(await hasCurrentWorldStorage(root))) throw preOneUpgradeRequired();
     const { history, historyVersion } =
       await authority.recoverCommittedHistory();
     return createHistoryQuery(
@@ -603,6 +569,7 @@ export class FileNativeWorldStore {
     assertIdentity(worldId, "World ID", RuntimeRequestRejection);
     const root = join(this.#worldsRoot, worldId);
     await readPublicationAt(root);
+    await this.ensureCurrentStorage(worldId);
     return readObjectPreferences(root);
   }
 
@@ -636,6 +603,7 @@ export class FileNativeWorldStore {
           throw new FileNativeWorldNotFoundError({ cause: error });
         throw error;
       }
+      await this.ensureCurrentStorage(worldId);
       await publishJson(join(root, localMetadataFile), {
         schemaVersion: 1,
         worldId,

@@ -1,3 +1,4 @@
+import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import { describe, expect, test } from "vitest";
 
 import type { AppLocale } from "../../src/protocol/appPreferences.ts";
@@ -8,7 +9,6 @@ import type {
 import { FileNativePromptCompiler } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
 import {
   builtinDefaultPlayPresetBinding,
-  legacyDefaultPlayPresetFilesForLocale,
   parsePlayPresetFiles,
   type PlayPresetBinding,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";

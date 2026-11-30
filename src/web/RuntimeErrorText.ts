@@ -1,4 +1,5 @@
-import { uiText } from "./i18n.ts";
+import { storageUpgradeGuidance } from "../shared/storage-upgrade-guidance.ts";
+import { getWebLocale, uiText } from "./i18n.ts";
 
 /**
  * Player-facing text for Runtime failures the player can act on. The Runtime
@@ -70,6 +71,11 @@ const runtimeErrorTexts: readonly [RegExp, string][] = [
 ];
 
 export function runtimeErrorText(message: string): string {
+  if (
+    message === storageUpgradeGuidance["zh-CN"] ||
+    message === storageUpgradeGuidance.en
+  )
+    return storageUpgradeGuidance[getWebLocale()];
   for (const [pattern, text] of runtimeErrorTexts)
     if (pattern.test(message)) return uiText(text);
   return message;

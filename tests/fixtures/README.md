@@ -21,3 +21,19 @@ release dependencies, then run
 `node scripts/generate-v0710-preset-fixture.mjs /absolute/release/root /tmp/fixture.json`.
 Compress the generated JSON with `gzip -cn /tmp/fixture.json` to the fixture path.
 The script checks the historical source hashes before importing any code.
+
+## Final pre-1.0 migration release
+
+`orchestrations-v100.json.gz` contains the exact current library and revision
+archive bytes published by `FileNativePlayPresetStore.initialize()` at tag
+`v1.0.0` (commit `5bab88d8701009de3c675426661cb149769a1237`). The input
+was the `library` string from `orchestrations-v090-preview3.json.gz`, written
+to `file-native-play-presets.json`. The test restores that retained input
+beside the published files, including a valid pending draft and an invalid one.
+
+`orchestrations-v100-retained.json.gz` contains a library written by the same
+tag with the released v0.4.0 fixture from that checkout
+(`tests/runtime/fixtures/released-v040/storage.json.gz`) and
+`limits.maxFileBytes` set to 8000. Its selected frame-based preset fit the
+file limit before conversion, but would have exceeded it after inlining the
+text. The resulting endpoint remains playable and explicitly editable.

@@ -7,7 +7,6 @@ import {
   beginAuthoringRequest,
   captureAuthoringRequestPreview,
   finishInterruptedAuthoringRun,
-  recoverLegacyGoogleDispatch,
   resumeAuthoringRequest,
   type AuthoringContinuation,
 } from "../authoring/AuthoringSessionBase.ts";
@@ -23,7 +22,6 @@ import {
   authoringRecovery,
   checkpointNextAuthoringDispatch,
   recoverAuthoringDispatch,
-  recoverLegacyLengthLimit,
 } from "../authoring/AuthoringRetry.ts";
 import { authoringActiveBinding } from "../authoring/AuthoringRequestSnapshot.ts";
 import { createHash } from "node:crypto";
@@ -44,7 +42,6 @@ import {
   ModelToolConversation,
   type ModelToolConversationStreaming,
   isResponseCorrection,
-  recoverPausedAuthoringCorrection,
 } from "../authoring/ModelToolConversation.ts";
 import { contentTreeFingerprint } from "../content/ContentTreeFingerprint.ts";
 import type {
@@ -844,8 +841,7 @@ export class WorldRevisionSession {
         );
       },
       view: (next) => this.#view(next),
-      retrySupported:
-        session.schemaVersion === 3 || session.schemaVersion === 4,
+      retrySupported: session.requests?.at(-1) !== undefined,
       failure: {
         cancelled:
           "The world-revision response was cancelled. Settled worktree changes were retained.",
@@ -952,8 +948,7 @@ export class WorldRevisionSession {
       toolResults,
     });
     finalizeSettlement(session, prepared);
-    if (session.schemaVersion === 3 || session.schemaVersion === 4)
-      checkpointNextAuthoringDispatch(session, "dispatching");
+    checkpointNextAuthoringDispatch(session, "dispatching");
     session.updatedAt = Date.now();
     await this.#store.saveSession(session);
     return { revision: afterRevision, transaction };
@@ -1039,23 +1034,8 @@ export class WorldRevisionSession {
       return session;
     await this.#workspace.active(session.worldId);
     session = await this.#store.readSession(session.sessionId);
-    if (
-      recoverLegacyLengthLimit(session) ||
-      recoverPausedAuthoringCorrection(session)
-    ) {
-      await this.#store.saveSession(session);
-      return session;
-    }
     if (session.runStatus === "running") delete session.partialResponse;
     const lastItem = session.modelItems.at(-1);
-    if (
-      recoverLegacyGoogleDispatch(session, () => {
-        session.schemaVersion = 4;
-      })
-    ) {
-      await this.#store.saveSession(session);
-      return session;
-    }
     if (
       session.pendingSettlement === null &&
       lastItem?.kind === "assistant" &&

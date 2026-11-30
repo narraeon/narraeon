@@ -9,7 +9,6 @@ import {
 import type { ModelHostExchange } from "../../src/runtime/model/ModelHost.ts";
 import { builtinDefaultPlayPresetBinding } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import {
-  compileSettingImprovementLegacyCurrentTreeBootstrap,
   createMinimalFileNativePreviewInput,
   FileNativePromptCompiler,
   retargetFrozenCompilation,
@@ -440,40 +439,6 @@ test.each(["chat_completions", "openai_responses"] as const)(
     const disabled = retargetRequestForRetry(retried, managed.host);
     expect(disabled.bootstrap.cache.breakpoints).toEqual([]);
     expect(cacheMarkerCount(await managed.send(disabled))).toBe(0);
-  },
-);
-
-test.each([
-  "anthropic_messages",
-  "chat_completions",
-  "openai_responses",
-] as const)(
-  "%s attributes the last marked block in a migrated authoring prefix to Runtime",
-  async (provider) => {
-    const { host, send } = captureHost(provider, {
-      dialect: "cliproxyapi",
-      ...(provider === "openai_responses"
-        ? { responsesCacheControl: true }
-        : {}),
-    });
-    const original = compileSettingImprovementLegacyCurrentTreeBootstrap(
-      authorBootstrap(provider, "provider_managed", "system"),
-      "en",
-      [],
-    );
-    const retried = retargetRequestForRetry(requestFor(original), host);
-    const body = await send(retried);
-    const lastSystem =
-      provider === "anthropic_messages"
-        ? body.system?.at(-1)
-        : (body.messages ?? body.input)?.at(-2);
-
-    expect(lastSystem?.text ?? lastSystem?.content).toContain(
-      "Runtime system contract replaces",
-    );
-    expect(lastSystem?.cache_control).toEqual({ type: "ephemeral" });
-    expect(cacheMarkerCount(body)).toBe(1);
-    expect(retried.bootstrap.cache.breakpoints).toEqual(["runtime_system"]);
   },
 );
 

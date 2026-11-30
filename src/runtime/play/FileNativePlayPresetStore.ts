@@ -1,3 +1,4 @@
+import { preOneUpgradeRequired } from "../shared/preOneUpgradeRequired.ts";
 import type { PromptSwitch } from "../../protocol/objectPreferences.ts";
 import { isPromptSwitches } from "../config/ObjectPreferencesFile.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
@@ -35,8 +36,7 @@ import {
   parseReleasedOrderedPrompts,
   releasedPromptRequiredIdentities,
   parsePromptArrangement,
-  migrateLegacyPlayPrompts,
-  upgradeOrderedPromptFormat,
+  projectRetainedFramePrompts,
 } from "./OrderedPlayPrompts.ts";
 import {
   builtinPlayPrompts,
@@ -48,11 +48,18 @@ import {
   retiredBuiltinReplacements,
 } from "../../shared/prompt-arrangement.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { parseDocument, visit, isAlias, isScalar } from "yaml";
+import { parseDocument, visit, isAlias } from "yaml";
 
 import {
   defaultPortableContentTreeLimits,
@@ -64,8 +71,6 @@ import {
   defaultAppLocale,
   type AppLocale,
 } from "../../protocol/appPreferences.ts";
-import { defaultNarrationPromptForLocale } from "../../shared/default-play-prompts.ts";
-import { defaultPresetHostFilesForLocale } from "../../shared/default-preset-host.ts";
 import {
   defaultSettingImprovementPromptForLocale,
   defaultSettingImprovementPromptPath,
@@ -560,30 +565,6 @@ export class FileNativePlayPresetError extends RuntimeDomainError {
   }
 }
 
-export function legacyDefaultPlayPresetFilesForLocale(
-  locale: AppLocale,
-): Record<string, string> {
-  return {
-    "preset.yaml": `format: narraeon.play-preset/v1
-name: ${locale === "zh-CN" ? "系统推荐" : "System recommended"}
-callChain: call-chain.yaml
-settingImprovement:
-  markdown: prompts/setting-improvement.md
-mounts: []
-extensions: []
-`,
-    "call-chain.yaml": `format: narraeon.play-call-chain/v1
-narrative:
-  - markdown: prompts/narrate.md
-followups: []
-`,
-    ...defaultPresetHostFilesForLocale(locale),
-    "prompts/narrate.md": defaultNarrationPromptForLocale(locale),
-    [defaultSettingImprovementPromptPath]:
-      defaultSettingImprovementPromptForLocale(locale),
-  };
-}
-
 export function defaultPlayPresetFilesForLocale(
   locale: AppLocale,
 ): Record<string, string> {
@@ -729,7 +710,6 @@ const localeSeedRevisions = appLocales.map((locale) =>
  */
 export class FileNativePlayPresetStore {
   readonly #path: string;
-  readonly #legacyPath: string;
   readonly #root: string;
   readonly #limits: PortableContentTreeLimits;
   readonly #locale: () => AppLocale;
@@ -752,7 +732,6 @@ export class FileNativePlayPresetStore {
   ) {
     this.#root = root;
     this.#path = join(root, orchestrationLibraryFilename);
-    this.#legacyPath = join(root, legacyLibraryFilename);
     this.#sillyTavernSources = new SillyTavernSourceStore(root);
     this.#orchestrationProvenance = new OrchestrationProvenanceStore(root);
     this.#limits = {
@@ -763,7 +742,7 @@ export class FileNativePlayPresetStore {
   }
 
   /**
-   * Startup is the only place that upgrades stored presets. Reads never write:
+   * Startup synchronizes the application-owned seed. Reads never write:
    * list, bind and freeze observe the library as it was last saved.
    */
   async initialize(): Promise<void> {
@@ -1054,11 +1033,20 @@ export class FileNativePlayPresetStore {
     stored: StoredPreset,
     input: { files: Record<string, string>; structure?: unknown },
   ): Record<string, string> {
+    // v1.0.0 could retain an oversized old endpoint. Its owner may shorten the
+    // prompts in the editor and explicitly save a current-format revision.
     let files = cloneFiles(input.files);
     const previous = parsePlayPresetFiles(
       stored.revisions[stored.currentRevision]!,
     );
     if (input.structure !== undefined) {
+      if (
+        !isDeepStrictEqual(
+          input.files,
+          stored.revisions[stored.draftRevision ?? stored.currentRevision],
+        )
+      )
+        assertWritableFormat(input.files, this.#locale());
       const structure = parsePlayPresetStructuredEditor(input.structure);
       if (previous.kind === "valid") {
         for (const key of ["playPrompts", "authorPrompts"] as const) {
@@ -1071,35 +1059,8 @@ export class FileNativePlayPresetStore {
       }
       files = applyPlayPresetStructuredEditor(input.files, structure);
     }
-    const repairLegacyDraft =
-      stored.draftRevision !== undefined &&
-      presetManifest(stored.revisions[stored.draftRevision]!) ===
-        legacyManifest;
+    assertWritableFormat(files, this.#locale());
     const candidate = parsePlayPresetFiles(files, this.#limits);
-    if (
-      candidate.kind === "valid" &&
-      presetManifest(files) === legacyManifest &&
-      previous.kind === "valid" &&
-      previous.definition.format === orchestrationFormat &&
-      !repairLegacyDraft
-    )
-      throw new FileNativePlayPresetError(
-        "readonly_prompt_removed",
-        "An orchestration cannot be replaced with a legacy orchestration",
-      );
-    if (
-      candidate.kind === "valid" &&
-      previous.kind === "valid" &&
-      previous.definition.followupItems !== undefined &&
-      candidate.definition.followupItems === undefined &&
-      !repairLegacyDraft
-    ) {
-      throw new FileNativePlayPresetError(
-        "readonly_followup_removed",
-        "Ordered follow-ups cannot be replaced with the legacy format",
-      );
-    }
-    files = upgradeValidOrchestration(files, this.#limits);
     if (
       candidate.kind === "valid" &&
       previous.kind === "valid" &&
@@ -1408,10 +1369,8 @@ export class FileNativePlayPresetStore {
   async exportPortable(id: string): Promise<ContentTreeFile[]> {
     await this.#tail;
     const stored = findStored(await this.#read(), id);
-    const files = upgradeValidOrchestration(
-      stored.revisions[stored.draftRevision ?? stored.currentRevision]!,
-      this.#limits,
-    );
+    const files =
+      stored.revisions[stored.draftRevision ?? stored.currentRevision]!;
     const locale = this.#locale();
     assertCurrentOrchestration(files, this.#limits, locale);
     const portable = Object.keys(files)
@@ -1435,11 +1394,8 @@ export class FileNativePlayPresetStore {
     name: string;
     files: readonly ContentTreeFile[] | Record<string, string>;
   }): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
-    // A released preset gains the current builtins at import, as at upgrade.
-    const files = upgradeValidOrchestration(
-      toFileMap(input.files, this.#limits),
-      this.#limits,
-    );
+    const files = toFileMap(input.files, this.#limits);
+    assertWritableFormat(files, this.#locale());
     assertCurrentOrchestration(files, this.#limits, this.#locale());
     return this.#change(async () => {
       const document = await this.#read();
@@ -1863,7 +1819,7 @@ export class FileNativePlayPresetStore {
       this.#validated = { raw, document: structuredClone(document) };
       return document;
     } catch (error: unknown) {
-      await this.#quarantine(this.#path, orchestrationLibraryFilename, error);
+      await this.#quarantine(error);
       const document = this.#defaultDocument();
       await this.#write(document);
       return document;
@@ -1871,53 +1827,29 @@ export class FileNativePlayPresetStore {
   }
 
   async #openMissingLibrary(): Promise<StoredDocument> {
-    let raw: Buffer | undefined;
+    // v1.0.0 leaves this file beside the new library after a successful upgrade.
+    // Only its presence without the published library indicates a skipped upgrade.
     try {
-      raw = await readFile(this.#legacyPath);
-    } catch (error: unknown) {
+      await lstat(join(this.#root, legacyLibraryFilename));
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-    let document: StoredDocument | undefined;
-    if (raw !== undefined) {
-      try {
-        const json = new TextDecoder("utf-8", {
-          fatal: true,
-          ignoreBOM: true,
-        }).decode(raw);
-        document = parseStoredDocument(
-          JSON.parse(json),
-          this.#limits,
-          "legacy",
-        );
-      } catch (error: unknown) {
-        await this.#quarantine(this.#legacyPath, legacyLibraryFilename, error);
-      }
-    }
-    if (document === undefined) {
-      document = this.#defaultDocument();
+      const document = this.#defaultDocument();
       await this.#write(document);
-    } else {
-      this.#migrateEndpoints(document);
-      this.#synchronizeBuiltinDefault(document);
-      await this.#write(document, { verify: true });
+      return document;
     }
-    return document;
+    throw preOneUpgradeRequired(this.#locale());
   }
 
   /**
    * Move the unreadable library aside rather than overwriting it. The user
    * keeps the original bytes and can hand-repair or discard them.
    */
-  async #quarantine(
-    path: string,
-    filename: string,
-    error: unknown,
-  ): Promise<void> {
+  async #quarantine(error: unknown): Promise<void> {
     const target = join(
       this.#root,
-      `${filename.slice(0, -5)}.unreadable-${Date.now()}-${randomUUID()}.json`,
+      `${orchestrationLibraryFilename.slice(0, -5)}.unreadable-${Date.now()}-${randomUUID()}.json`,
     );
-    await rename(path, target);
+    await rename(this.#path, target);
     this.recovery = {
       quarantinedPath: target,
       message:
@@ -1941,30 +1873,6 @@ export class FileNativePlayPresetStore {
     };
   }
 
-  /**
-   * Convert the live endpoints of a released library once.
-   * Original revisions remain immutable. Current and valid draft endpoints
-   * advance together in one atomic library replacement; invalid drafts retain
-   * their original bytes for repair.
-   */
-  #migrateEndpoints(document: StoredDocument): void {
-    const migrate = (stored: StoredPreset, revision: string): string => {
-      const files = stored.revisions[revision]!;
-      const migrated = upgradeValidOrchestration(files, this.#limits);
-      if (migrated === files) return revision;
-      const next = revisionForFiles(migrated, this.#limits);
-      stored.revisions[next] = migrated;
-      return next;
-    };
-    for (const stored of document.presets) {
-      stored.currentRevision = migrate(stored, stored.currentRevision);
-      if (stored.draftRevision === undefined) continue;
-      const draft = migrate(stored, stored.draftRevision);
-      if (draft === stored.currentRevision) delete stored.draftRevision;
-      else stored.draftRevision = draft;
-    }
-  }
-
   #synchronizeBuiltinDefault(document: StoredDocument): boolean {
     const preset = document.presets.find(
       ({ builtinDefault }) => builtinDefault === true,
@@ -1986,12 +1894,10 @@ export class FileNativePlayPresetStore {
   #stored(
     id: string,
     rawName: string,
-    rawFiles: Record<string, string>,
+    files: Record<string, string>,
   ): StoredPreset {
     const name = normalizeName(rawName);
-    const files = upgradeValidOrchestration(rawFiles, this.#limits);
-    if (Object.hasOwn(files, legacyManifest))
-      assertCurrentOrchestration(files, this.#limits, this.#locale());
+    assertWritableFormat(files, this.#locale());
     const revision = revisionForFiles(files, this.#limits);
     return {
       id,
@@ -2149,10 +2055,7 @@ export class FileNativePlayPresetStore {
     }
   }
 
-  async #write(
-    document: StoredDocument,
-    options?: { verify: true },
-  ): Promise<void> {
+  async #write(document: StoredDocument): Promise<void> {
     for (const preset of document.presets) {
       if (preset.legacySillyTavernRevision === undefined) {
         const revision = originalLegacySourceRevision(preset);
@@ -2178,11 +2081,6 @@ export class FileNativePlayPresetStore {
         flag: "wx",
         mode: 0o600,
       });
-      if (options?.verify)
-        parseStoredDocument(
-          JSON.parse(await readFile(temporary, "utf8")),
-          this.#limits,
-        );
       await rename(temporary, this.#path);
       this.#validated = { raw, document: structuredClone(document) };
     } catch (error) {
@@ -2260,7 +2158,7 @@ export function toPlayPresetStructuredEditor(
     ),
     playPrompts: structuredClone(
       definition.playPrompts === undefined
-        ? migrateLegacyPlayPrompts(
+        ? projectRetainedFramePrompts(
             definition.files,
             definition.narrativePrompts,
             [
@@ -2302,7 +2200,7 @@ export function applyPlayPresetStructuredEditor(
   files: Record<string, string>,
   input: PlayPresetStructuredEditor,
 ): Record<string, string> {
-  const next = cloneFiles(upgradeValidOrchestration(files, defaultLimits));
+  const next = cloneFiles(files);
   const path = presetManifest(next);
   const presetSource = next[path];
   const callChainSource = next[input.callChainPath];
@@ -2637,7 +2535,7 @@ export function parsePlayPresetFiles(
     )
       invalid(
         "call_chain_format_invalid",
-        "call-chain.yaml format must be narraeon.play-call-chain/v1",
+        "call-chain.yaml format must be narraeon.play-call-chain/v2",
         callChainPath,
       );
     // The host preset already carries the general narrative criteria, so a
@@ -4313,7 +4211,10 @@ function assertCurrentOrchestration(
 ): PlayPresetDefinition {
   const parsed = parsePlayPresetFiles(files, limits);
   if (parsed.kind === "invalid") throw parsed.error;
-  if (parsed.definition.format !== orchestrationFormat)
+  if (
+    parsed.definition.format !== orchestrationFormat ||
+    parsed.definition.followupItems === undefined
+  )
     throw new FileNativePlayPresetError(
       "orchestration_migration_required",
       legacyOrchestrationMigrationNotice(locale),
@@ -4321,91 +4222,30 @@ function assertCurrentOrchestration(
   return parsed.definition;
 }
 
-/** One-way conversion for live revisions and portable imports. Invalid input stays inspectable. */
-function upgradeValidOrchestration(
+/** Frozen bindings and archived revisions retain their original bytes. New
+ * inputs must use the orchestration manifest and the ordered followup format. */
+function assertWritableFormat(
   files: Record<string, string>,
-  limits: PortableContentTreeLimits,
-): Record<string, string> {
-  const parsed = parsePlayPresetFiles(files, limits);
-  if (parsed.kind === "invalid") return files;
-  const { definition } = parsed;
+  locale: AppLocale,
+): void {
+  if (Object.hasOwn(files, legacyManifest)) throw preOneUpgradeRequired(locale);
+  const source = files["call-chain.yaml"];
   if (
-    definition.format === orchestrationFormat &&
-    definition.followupItems !== undefined
+    source !== undefined &&
+    parseDocument(source).get("format") === "narraeon.play-call-chain/v1"
   )
-    return files;
-  const next = { ...files };
-  if (definition.format !== orchestrationFormat) {
-    const ordered = upgradeOrderedPromptFormat(files);
-    if (definition.format === "narraeon.play-preset/v2" && ordered === files)
-      return files;
-    const source = ordered[legacyManifest]!;
-    const manifest = parseDocument(source);
-    if (definition.format === "narraeon.play-preset/v1") {
-      // A broken old frame has no reliable ordering. Keep the original for repair.
-      let structure: PlayPresetStructuredEditor;
-      try {
-        structure = toPlayPresetStructuredEditor(definition);
-      } catch {
-        return files;
-      }
-      manifest.set("format", orchestrationFormat);
-      manifest.set(
-        "playPrompts",
-        customizePromptArrangement(
-          structure.playPrompts!,
-          builtinPlayPrompts("en"),
-        ),
-      );
-      manifest.set(
-        "authorPrompts",
-        customizePromptArrangement(
-          structure.authorPrompts!,
-          builtinAuthorPrompts("en"),
-          false,
-        ),
-      );
-      next[orchestrationManifest] = manifest.toString();
-    } else {
-      // Change only the format scalar of the sparse overlay, preserving inline
-      // custom prompt bodies, comments, and line endings in the manifest.
-      const format = manifest.get("format", true);
-      if (!isScalar(format) || !format.range) return files;
-      const [start, end] = format.range;
-      next[orchestrationManifest] =
-        source.slice(0, start) + orchestrationFormat + source.slice(end);
-    }
-    delete next[legacyManifest];
-  }
-  if (definition.followupItems === undefined) {
-    const chain = parseDocument(files[definition.callChainPath]!);
-    chain.set("format", "narraeon.play-call-chain/v2");
-    chain.set("followupItems", defaultFollowupItems(definition.followups));
-    next[definition.callChainPath] = chain.toString();
-  }
-  const result = parsePlayPresetFiles(next, limits);
-  if (result.kind === "invalid") {
-    // Inline conversion can exceed a portable limit even when each legacy
-    // Markdown file fit on its own. Keep that v1 revision usable as written.
-    if (definition.format === "narraeon.play-preset/v1") return files;
-    throw result.error;
-  }
-  return next;
+    throw preOneUpgradeRequired(locale);
 }
 
 function parseStoredDocument(
   value: unknown,
   limits: PortableContentTreeLimits = defaultLimits,
-  source?: "legacy",
 ): StoredDocument {
-  const selectionKey =
-    source === "legacy" ? "currentPresetId" : "currentOrchestrationId";
-  const libraryKey = source === "legacy" ? "presets" : "orchestrations";
   if (
     !isRecord(value) ||
     !hasExactKeys(
       value,
-      ["schemaVersion", selectionKey, libraryKey],
+      ["schemaVersion", "currentOrchestrationId", "orchestrations"],
       ["sillyTavernImports"],
     ) ||
     value.schemaVersion !== 1
@@ -4414,8 +4254,8 @@ function parseStoredDocument(
       "store_invalid",
       "File-native orchestration library has an invalid or unsupported schema",
     );
-  const selected = value[selectionKey];
-  const records = value[libraryKey];
+  const selected = value.currentOrchestrationId;
+  const records = value.orchestrations;
   if (
     typeof selected !== "string" ||
     selected.trim() === "" ||

@@ -21,9 +21,7 @@ import {
 
 const preferencesFileName = "preferences-v1.json";
 
-type AppPreferencesDocument =
-  | { schemaVersion: 1; locale: AppPreferences["locale"] }
-  | ({ schemaVersion: 3 } & AppPreferences);
+type AppPreferencesDocument = { schemaVersion: 3 } & AppPreferences;
 
 export class AppPreferencesStore {
   readonly #configRoot: string;
@@ -115,6 +113,8 @@ export class AppPreferencesStore {
   }
 }
 
+/** v1.0.0 reads schemas 1 and 2 without rewriting the file. Keep their read
+ * projection for those workspaces. An explicit save always publishes schema 3. */
 function validateDocument(value: unknown): AppPreferencesDocument {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw new Error("App preferences file does not match a supported schema");
@@ -127,7 +127,11 @@ function validateDocument(value: unknown): AppPreferencesDocument {
       (key) => key === "schemaVersion" || key === "locale",
     )
   )
-    return { schemaVersion: 1, locale: value.locale };
+    return {
+      schemaVersion: 3,
+      locale: value.locale,
+      reading: structuredClone(defaultAppReadingPreferences),
+    };
   if (
     "schemaVersion" in value &&
     (value.schemaVersion === 2 || value.schemaVersion === 3) &&
@@ -169,10 +173,7 @@ function isLegacyReadingPreferences(
 function toView(document: AppPreferencesDocument): AppPreferences {
   return {
     locale: document.locale,
-    reading:
-      document.schemaVersion === 1
-        ? structuredClone(defaultAppReadingPreferences)
-        : structuredClone(document.reading),
+    reading: structuredClone(document.reading),
   };
 }
 

@@ -485,7 +485,7 @@ describe("世界工作区主页", () => {
       "zh-CN",
     );
   });
-  test("待升级的世界只显示待升级，不显示回合数", () => {
+  test("待升级的世界显示中转版本，并隐藏回合数", () => {
     render(
       createElement(HomeScreen, {
         currentPresetName: "克制叙事",
@@ -527,7 +527,7 @@ describe("世界工作区主页", () => {
       }),
     );
 
-    expect(screen.getByText("待升级")).toBeTruthy();
+    expect(screen.getByText("请先用 v1.0.0 升级")).toBeTruthy();
     expect(screen.queryByText("0 回合")).toBeNull();
     expect(screen.queryByText("活动时间未记录")).toBeNull();
   });

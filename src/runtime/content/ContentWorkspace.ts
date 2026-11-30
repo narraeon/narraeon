@@ -119,9 +119,7 @@ export class ContentWorkspace {
       limits: this.#limits,
       ...options.currentTree,
     });
-    const recovery = new FileNativeSettingImprovementStore(dataRoot, {
-      content: this,
-    });
+    const recovery = new FileNativeSettingImprovementStore(dataRoot);
     this.#currentTreeLibrary.setBeforeLease((id, lease) =>
       recovery.recoverPendingEdits(id, lease),
     );

@@ -8,6 +8,7 @@ import {
   conversationConnectionText,
   observeConversation,
 } from "../../src/web/ConversationObserver.ts";
+import { preOneUpgradeRequired } from "../../src/runtime/shared/preOneUpgradeRequired.ts";
 import { setWebLocale } from "../../src/web/i18n.ts";
 import { runtimeErrorText } from "../../src/web/RuntimeErrorText.ts";
 import {
@@ -96,6 +97,7 @@ test("网络断开时说明无法连接服务", async () => {
 
 test("常见 Runtime 错误都有中英文提示", () => {
   const samples = [
+    preOneUpgradeRequired().message,
     "A model request is still running; wait for it to return before revising committed history.",
     "Another operation has advanced the current world; use a fresh context.",
     "Timeline editing is locked while a world revision is open",

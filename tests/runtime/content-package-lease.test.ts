@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -28,46 +27,6 @@ function edited(
     file.path === path ? { ...file, contents } : file,
   );
 }
-
-function legacyLockMarker(pid: number): string {
-  return `${JSON.stringify({ schemaVersion: 1, pid, token: randomUUID() })}\n`;
-}
-
-describe("内容包操作租约只在进程内互斥", () => {
-  test("旧版本遗留的 pid 锁文件（pid 等于当前进程）不阻止新的库实例保存，并删除该目录", async () => {
-    const content = new ContentWorkspace(root);
-    const created = await content.createCurrentTreeContentPackage();
-    const base = await content.readCurrentTreeContentPackage(created.localId);
-    const locksRoot = join(root, "content", ".package-locks");
-    await mkdir(locksRoot, { recursive: true });
-    await writeFile(
-      join(locksRoot, `${created.localId}.mutation`),
-      legacyLockMarker(process.pid),
-    );
-    await writeFile(
-      join(locksRoot, `${created.localId}.reclaim`),
-      legacyLockMarker(process.pid),
-    );
-
-    const restarted = new ContentWorkspace(root);
-    const saved = await restarted.replaceCurrentTreeContentPackage(
-      created.localId,
-      edited(base.files, "control/frame.yaml", "after restart"),
-      { baseTreeRevision: base.treeRevision, waitForLease: false },
-    );
-    expect(
-      saved.files.find((file) => file.path === "control/frame.yaml"),
-    ).toMatchObject({ contents: "after restart" });
-
-    const again = await restarted.replaceCurrentTreeContentPackage(
-      created.localId,
-      edited(saved.files, "control/frame.yaml", "waiting save"),
-      { baseTreeRevision: saved.treeRevision },
-    );
-    expect(again.treeRevision).not.toBe(saved.treeRevision);
-    await expect(stat(locksRoot)).rejects.toMatchObject({ code: "ENOENT" });
-  });
-});
 
 describe("同一进程内同一内容包的租约互斥", () => {
   test.each(["package", "workspace", "script permissions"] as const)(

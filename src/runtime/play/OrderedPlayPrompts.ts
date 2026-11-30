@@ -1,13 +1,11 @@
-import { builtinAuthorPrompts } from "../../shared/ordered-author-prompts.ts";
 import {
   expandRetiredPrompts,
-  customizePromptArrangement,
   resolvePromptArrangement,
   retiredBuiltinReplacements,
   withModelPrompt,
 } from "../../shared/prompt-arrangement.ts";
 import { createHash } from "node:crypto";
-import { isMap, parseDocument } from "yaml";
+import { parseDocument } from "yaml";
 import {
   builtinPlayPrompts,
   isPromptMessageRole,
@@ -123,8 +121,7 @@ export function parseOrderedPlayPrompts(
       ];
     // A frozen list (an old preset revision, or the preset a stored author
     // session captured) may still name a retired composite builtin. It reads
-    // as the single-rule blocks that replaced it, exactly as the stored
-    // library migrates it, so old bindings keep parsing and compiling.
+    // as the single-rule blocks that replaced it, so saved bindings keep their original semantics.
     const retired =
       item.kind === "builtin" && typeof item.builtin === "string"
         ? retiredBuiltinReplacements[item.builtin]
@@ -214,62 +211,6 @@ export function parseReleasedOrderedPrompts(
     catalog.map((item) => ({ ...item, required: required.includes(item.id) })),
     worldRequired,
   );
-}
-
-function orderedPresetDocument(files: Record<string, string>) {
-  const source = files["preset.yaml"];
-  if (source === undefined) return undefined;
-  const document = parseDocument(source, { uniqueKeys: true });
-  if (
-    document.errors.length > 0 ||
-    document.warnings.length > 0 ||
-    !isMap(document.contents) ||
-    document.get("format") !== "narraeon.play-preset/v2"
-  )
-    return undefined;
-  return document;
-}
-
-export const retiredPlayBuiltins = Object.keys(retiredBuiltinReplacements);
-
-/** One-time released v2 -> v3 encoding conversion, never a catalog migration. */
-export function upgradeOrderedPromptFormat(
-  files: Record<string, string>,
-): Record<string, string> {
-  const document = orderedPresetDocument(files);
-  if (!document) return files;
-  try {
-    const source = document.toJS() as {
-      playPrompts: unknown;
-      authorPrompts?: unknown;
-    };
-    document.set(
-      "playPrompts",
-      customizePromptArrangement(
-        parseReleasedOrderedPrompts(source.playPrompts),
-        builtinPlayPrompts("en"),
-      ),
-    );
-    const author = document.get("authorPrompts");
-    if (author !== undefined)
-      document.set(
-        "authorPrompts",
-        customizePromptArrangement(
-          parseReleasedOrderedPrompts(
-            source.authorPrompts,
-            builtinAuthorPrompts("en"),
-            false,
-          ),
-          builtinAuthorPrompts("en"),
-          false,
-        ),
-      );
-    document.set("format", "narraeon.play-preset/v3");
-    return { ...files, "preset.yaml": document.toString() };
-  } catch {
-    // Invalid drafts stay repairable, without dropping their original bytes.
-    return files;
-  }
 }
 
 /** Decode portable customizations through the same resolver used by every caller. */
@@ -391,8 +332,9 @@ export function parsePromptArrangement(
   );
 }
 
-/** Recognized v1 content becomes user text, never a locked builtin inferred from a path. */
-export function migrateLegacyPlayPrompts(
+/** Read-only editor projection for the oversized frame-based endpoints v1.0.0
+ * published unchanged. A user can shorten their prompts and save explicitly. */
+export function projectRetainedFramePrompts(
   files: Record<string, string>,
   narrative: { path: string }[],
   excludedPaths: string[] = [],

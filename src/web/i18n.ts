@@ -395,7 +395,7 @@ const englishMessages: Record<string, string> = {
   "世界操作：{title}": "World actions: {title}",
   刚刚: "Just now",
   活动时间未记录: "Activity time not recorded",
-  待升级: "Upgrade pending",
+  "请先用 v1.0.0 升级": "Open in v1.0.0 to upgrade",
   "1 回合": "1 turn",
   "{count} 回合": "{count} turns",
   "先新建或导入一份内容包，再完善开场与世界设定。":

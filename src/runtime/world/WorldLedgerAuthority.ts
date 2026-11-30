@@ -6,7 +6,6 @@ import {
   readdir,
   rename,
   rm,
-  stat,
   writeFile,
 } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
@@ -127,7 +126,7 @@ export class WorldAuthorityError extends Error {
 const genesisFile = join("runtime", "genesis.json");
 const materialsFile = "runtime/additional-materials.json";
 
-function headName(position: number): string {
+export function headName(position: number): string {
   return position === 0 ? "genesis" : `commit:${String(position)}`;
 }
 
@@ -157,16 +156,6 @@ export class WorldLedgerAuthority {
 
   constructor(worldRoot: string) {
     this.#root = worldRoot;
-  }
-
-  async exists(): Promise<boolean> {
-    try {
-      await stat(join(this.#root, "runtime", "head.json"));
-      return true;
-    } catch (error) {
-      if (isNodeError(error) && error.code === "ENOENT") return false;
-      throw error;
-    }
   }
 
   async initialize(): Promise<void> {

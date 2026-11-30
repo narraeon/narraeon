@@ -1,3 +1,4 @@
+import { preOneUpgradeRequired } from "../shared/preOneUpgradeRequired.ts";
 import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import {
   readObjectPreferences,
@@ -66,12 +67,6 @@ interface StoredLocalMetadata {
   schemaVersion: 2;
   localId: string;
   title: string;
-}
-
-interface LegacyStoredLocalMetadata {
-  schemaVersion: 1;
-  localId: string;
-  name?: string;
 }
 
 interface StoredCurrentTree {
@@ -184,14 +179,12 @@ export class InvalidContentTreeError extends RuntimeDomainError {
  * single replaceable envelope so saving cannot expose half of two file sets.
  */
 export class CurrentTreeContentLibrary {
-  readonly #legacyLocksRoot: string;
   readonly #packagesRoot: string;
   readonly #stagingRoot: string;
   readonly #limits: ContentWorkspaceLimits;
   readonly #beforePackagePublish: (() => void | Promise<void>) | undefined;
   readonly #beforeCurrentTreeReplace: (() => void | Promise<void>) | undefined;
   #mutationTail: Promise<void> = Promise.resolve();
-  #legacyLocksRemoval: Promise<void> | undefined;
   #beforeLease:
     | ((
         localId: string,
@@ -212,7 +205,6 @@ export class CurrentTreeContentLibrary {
     dataRoot: string,
     options: CurrentTreeContentLibraryOptions = {},
   ) {
-    this.#legacyLocksRoot = join(dataRoot, "content", ".package-locks");
     this.#packagesRoot = join(dataRoot, "content", "packages");
     this.#stagingRoot = join(dataRoot, "content", ".package-staging");
     this.#limits = normalizeLimits(options.limits);
@@ -295,12 +287,7 @@ export class CurrentTreeContentLibrary {
       options.signal?.throwIfAborted();
       const titles = [];
       for (const id of await this.#listPackageIds()) {
-        const metadata = await this.#readPackageMetadata(id);
-        titles.push(
-          metadata.schemaVersion === 2
-            ? metadata.title
-            : (metadata.name ?? (await this.readPackage(id)).title),
-        );
+        titles.push((await this.#readPackageMetadata(id)).title);
       }
       return this.#publishNewPackage(
         source.files,
@@ -429,7 +416,7 @@ export class CurrentTreeContentLibrary {
   }
 
   async readPreferencesGameplay(localId: string): Promise<Gameplay> {
-    return (await this.#readPackageSnapshot(localId)).package.gameplay;
+    return (await this.#readPackageSnapshot(localId)).gameplay;
   }
 
   updatePreferences(
@@ -448,22 +435,15 @@ export class CurrentTreeContentLibrary {
       reading: true,
     });
     try {
-      const package_ = lease.package;
-      await ensureStoredPackageTitle(
-        this.#packageRoot(localId),
-        localId,
-        package_.title,
-      );
-      return package_;
+      return lease.package;
     } finally {
       lease.release();
     }
   }
 
-  async #readPackageSnapshot(localId: string): Promise<{
-    metadata: StoredLocalMetadata | LegacyStoredLocalMetadata;
-    package: EditableContentPackageDetail;
-  }> {
+  async #readPackageSnapshot(
+    localId: string,
+  ): Promise<EditableContentPackageDetail> {
     const packageRoot = this.#packageRoot(localId);
     const metadata = await this.#readPackageMetadata(localId);
     const storedTree = await readJsonFile(
@@ -491,26 +471,18 @@ export class CurrentTreeContentLibrary {
       );
     }
     const inspection = inspectContentPackageCurrentTree(files);
-    return {
-      metadata,
-      package: detail(
-        localId,
-        effectivePackageTitle(metadata, inspection),
-        files,
-        inspection,
-      ),
-    };
+    return detail(localId, metadata.title, files, inspection);
   }
 
-  async #readPackageMetadata(
-    localId: string,
-  ): Promise<StoredLocalMetadata | LegacyStoredLocalMetadata> {
+  async #readPackageMetadata(localId: string): Promise<StoredLocalMetadata> {
     const metadata = await readJsonFile(
       join(this.#packageRoot(localId), localMetadataFileName),
       () => new CurrentTreeContentPackageNotFoundError(),
       "The local content-package envelope is damaged",
     );
-    if (!isStoredMetadata(metadata) || metadata.localId !== localId)
+    if (isPlainObject(metadata) && metadata.schemaVersion === 1)
+      throw preOneUpgradeRequired();
+    if (!isStoredLocalMetadata(metadata) || metadata.localId !== localId)
       throw new CurrentTreeContentLibraryError(
         "The local content-package envelope is damaged",
       );
@@ -634,7 +606,6 @@ export class CurrentTreeContentLibrary {
     options: { wait?: boolean; reading?: boolean },
   ): Promise<CurrentTreeContentPackageOperationLease> {
     const packageRoot = this.#packageRoot(localId);
-    await this.#removeLegacyPackageLocks();
     await acquireInProcessPackageLease(
       packageRoot,
       options.wait === true,
@@ -648,7 +619,7 @@ export class CurrentTreeContentLibrary {
       releaseInProcessPackageLease(packageRoot);
     };
     try {
-      let package_ = (await this.#readPackageSnapshot(localId)).package;
+      let package_ = await this.#readPackageSnapshot(localId);
       const lease: CurrentTreeContentPackageOperationLease = {
         get package() {
           return copyPackageDetail(package_);
@@ -679,18 +650,6 @@ export class CurrentTreeContentLibrary {
     }
   }
 
-  /**
-   * Lock files written by versions that leased packages across processes. No
-   * code reads them any more, so the first lease in a library removes them.
-   */
-  #removeLegacyPackageLocks(): Promise<void> {
-    this.#legacyLocksRemoval ??= rm(this.#legacyLocksRoot, {
-      recursive: true,
-      force: true,
-    }).catch(() => undefined);
-    return this.#legacyLocksRemoval;
-  }
-
   async #replaceNormalizedCurrentTree(
     localId: string,
     title: string,
@@ -705,7 +664,6 @@ export class CurrentTreeContentLibrary {
     const previousPath = join(packageRoot, currentTreePreviousFileName);
     try {
       signal?.throwIfAborted();
-      await ensureStoredPackageTitle(packageRoot, localId, title);
       await writeDurableNewFile(
         temporaryPath,
         serializeCurrentTree(normalized),
@@ -1088,34 +1046,6 @@ function normalizeLimits(
   return limits;
 }
 
-async function ensureStoredPackageTitle(
-  packageRoot: string,
-  localId: string,
-  title: string,
-): Promise<void> {
-  const metadata = await readJsonFile(
-    join(packageRoot, localMetadataFileName),
-    () => new CurrentTreeContentPackageNotFoundError(),
-    "The local content-package envelope is damaged",
-  );
-  if (!isStoredMetadata(metadata) || metadata.localId !== localId)
-    throw new CurrentTreeContentLibraryError(
-      "The local content-package envelope is damaged",
-    );
-  if (metadata.schemaVersion === 2) {
-    if (metadata.title !== title)
-      throw new CurrentTreeContentLibraryError(
-        "The content-package title changed while its current tree was locked",
-      );
-    return;
-  }
-  await writeStoredLocalMetadata(packageRoot, {
-    schemaVersion: 2,
-    localId,
-    title,
-  });
-}
-
 async function writeStoredLocalMetadata(
   packageRoot: string,
   metadata: StoredLocalMetadata,
@@ -1172,12 +1102,6 @@ async function readJsonFile(
   }
 }
 
-function isStoredMetadata(
-  value: unknown,
-): value is StoredLocalMetadata | LegacyStoredLocalMetadata {
-  return isStoredLocalMetadata(value) || isLegacyStoredLocalMetadata(value);
-}
-
 function isStoredLocalMetadata(value: unknown): value is StoredLocalMetadata {
   return (
     isPlainObject(value) &&
@@ -1187,38 +1111,6 @@ function isStoredLocalMetadata(value: unknown): value is StoredLocalMetadata {
     localIdPattern.test(value.localId) &&
     typeof value.title === "string" &&
     validPackageTitle(value.title)
-  );
-}
-
-function isLegacyStoredLocalMetadata(
-  value: unknown,
-): value is LegacyStoredLocalMetadata {
-  return (
-    isPlainObject(value) &&
-    Object.keys(value).length === (value.name === undefined ? 2 : 3) &&
-    value.schemaVersion === 1 &&
-    typeof value.localId === "string" &&
-    localIdPattern.test(value.localId) &&
-    (value.name === undefined ||
-      (typeof value.name === "string" && validPackageTitle(value.name)))
-  );
-}
-
-function effectivePackageTitle(
-  metadata: StoredLocalMetadata | LegacyStoredLocalMetadata,
-  inspection: FileNativeContentInspection,
-): string {
-  if (metadata.schemaVersion === 2) return metadata.title;
-  return metadata.name ?? legacyContentDerivedTitle(inspection);
-}
-
-function legacyContentDerivedTitle(
-  inspection: FileNativeContentInspection,
-): string {
-  return (
-    inspection.documents.find(({ id }) => id === "situation.current")?.title ??
-    inspection.documents[0]?.title ??
-    "Untitled content package"
   );
 }
 

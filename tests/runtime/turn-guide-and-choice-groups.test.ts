@@ -1,24 +1,17 @@
 import { parsePlayPresetFiles as parseEffectivePreset } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { orderedListPresetFilesForLocale as defaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 import { parseDocument, stringify } from "yaml";
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import type { AppLocale } from "../../src/protocol/appPreferences.ts";
 import {
-  FileNativePlayPresetStore,
   isPlayPresetBinding,
   parsePlayPresetFiles,
   revisionForPlayPresetFiles,
   type PlayPresetBinding,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
-import {
-  retiredPlayBuiltins,
-  upgradeOrderedPromptFormat,
-} from "../../src/runtime/play/OrderedPlayPrompts.ts";
+import { retiredBuiltinReplacements } from "../../src/shared/prompt-arrangement.ts";
 import {
   FileNativePromptCompiler,
   createMinimalFileNativePreviewInput,
@@ -47,13 +40,6 @@ interface Entry {
   turnGuide?: string;
   messageRole?: string;
 }
-
-const roots: string[] = [];
-afterEach(async () => {
-  await Promise.all(
-    roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
-  );
-});
 
 function members(group: PromptGroup): string[] {
   return builtinPlayPrompts("en")
@@ -605,102 +591,6 @@ describe("restructure migration", () => {
     ]);
   }
 
-  test("retired composite blocks are replaced in place, inheriting enabled state and message role", () => {
-    const files = composedFiles();
-    const migrated = upgradeOrderedPromptFormat(files);
-    const list = playList(migrated);
-    expect(list.map(({ id }) => id)).toEqual([
-      "play.mechanics",
-      "play.model-prompt",
-      "play.prose",
-      "play.scene",
-      "play.person-second",
-      "play.person-first",
-      "play.person-third",
-      "play.agency-default",
-      "play.agency-strict",
-      "play.agency-open",
-      "play.facts",
-      "play.npc",
-      "play.stop-beat",
-      "play.stop-scene",
-      "play.ending",
-      "play.output",
-      "play.continue-stage",
-      "play.continue-advance",
-      "play.save-timing",
-      "play.ownership",
-      "play.situation",
-      "play.checkpoint-policy",
-      ...builtinPlayPrompts("en")
-        .filter((item) => item.category === "style")
-        .map((item) => item.id),
-      "play.tabletop",
-      "world",
-    ]);
-    const byId = Object.fromEntries(list.map((entry) => [entry.id, entry]));
-    expect(byId["play.prose"]).toEqual({
-      id: "play.prose",
-      kind: "builtin",
-      builtin: "play.prose",
-      enabled: true,
-      messageRole: "user",
-    });
-    expect(byId["play.scene"]).toMatchObject({
-      enabled: true,
-      messageRole: "user",
-    });
-    // A disabled composite leaves every successor off, including the
-    // alternatives that would otherwise start disabled anyway.
-    for (const id of [
-      "play.agency-default",
-      "play.agency-strict",
-      "play.agency-open",
-      "play.facts",
-      "play.npc",
-    ])
-      expect(byId[id]).toMatchObject({ enabled: false });
-    expect(byId[id("play.agency-default")]).not.toHaveProperty("messageRole");
-    expect(byId["play.stop-beat"]).toMatchObject({ enabled: true });
-    expect(byId["play.stop-scene"]).toMatchObject({ enabled: false });
-    expect(byId["play.ending"]).toMatchObject({ enabled: true });
-    for (const retired of retiredPlayBuiltins)
-      expect(byId[retired]).toBeUndefined();
-    // Idempotent, and a successor already listed is not duplicated.
-    expect(upgradeOrderedPromptFormat(migrated)).toBe(migrated);
-    const withProse = composedFiles([
-      {
-        id: "play.prose",
-        kind: "builtin",
-        builtin: "play.prose",
-        enabled: false,
-      },
-    ]);
-    const ids = playList(upgradeOrderedPromptFormat(withProse)).map(
-      ({ id }) => id,
-    );
-    expect(ids.filter((entry) => entry === "play.prose")).toHaveLength(1);
-    expect(ids.slice(0, 4)).toEqual([
-      "play.mechanics",
-      "play.model-prompt",
-      "play.prose",
-      "play.scene",
-    ]);
-
-    // The combined migration yields a valid preset that compiles without
-    // any retired source.
-    const current = upgradeOrderedPromptFormat(files);
-    const binding = bindingFrom(current);
-    const sources = compile("en", binding).logicalMessages.flatMap(
-      ({ blocks }) => blocks.map(({ source }) => source),
-    );
-    for (const retired of retiredPlayBuiltins)
-      expect(sources).not.toContain(`runtime:ordered/${retired}`);
-    expect(sources).toContain("runtime:ordered/play.prose");
-    expect(sources).toContain("runtime:ordered/play.stop-beat");
-    expect(sources).not.toContain("runtime:ordered/play.agency-default");
-  });
-
   test("a frozen binding captured before the restructure still validates and compiles as its successors", () => {
     const files = composedFiles();
     const parsed = parsePlayPresetFiles(files);
@@ -727,64 +617,8 @@ describe("restructure migration", () => {
       ({ blocks }) => blocks.map(({ source }) => source),
     );
     expect(sources).toContain("runtime:ordered/play.prose");
-    for (const retired of retiredPlayBuiltins)
+    for (const retired of Object.keys(retiredBuiltinReplacements))
       expect(sources).not.toContain(`runtime:ordered/${retired}`);
-  });
-
-  test("the store migrates a stored composed preset on load and keeps the original revision", async () => {
-    const files = composedFiles();
-    const root = await mkdtemp(join(tmpdir(), "restructure-migration-"));
-    roots.push(root);
-    const currentRevision = revisionForPlayPresetFiles(files);
-    await writeFile(
-      join(root, "file-native-play-presets.json"),
-      `${JSON.stringify(
-        {
-          schemaVersion: 1,
-          currentPresetId: "mine",
-          presets: [
-            {
-              id: "mine",
-              name: "Mine",
-              currentRevision,
-              revisions: { [currentRevision]: files },
-              enabled: true,
-              scriptsEnabled: true,
-            },
-          ],
-        },
-        null,
-        2,
-      )}\n`,
-    );
-    const store = new FileNativePlayPresetStore(root);
-    await store.initialize();
-    // The library is neither quarantined nor replaced by the seed preset.
-    expect(store.recovery).toBeNull();
-    const bound = await store.bindCurrent();
-    expect(bound.id).toBe("mine");
-    expect(bound.revision).not.toBe(currentRevision);
-    const ids = playList(bound.files).map(({ id }) => id);
-    for (const retired of retiredPlayBuiltins)
-      expect(ids).not.toContain(retired);
-    expect(ids.slice(0, 4)).toEqual([
-      "play.mechanics",
-      "play.model-prompt",
-      "play.prose",
-      "play.scene",
-    ]);
-    expect(bound.definition.format).toBe("narraeon.orchestration/v1");
-    expect(bound.definition.playPrompts).toEqual(
-      playList(upgradeOrderedPromptFormat(files)),
-    );
-    // The old revision stays readable for frozen requests: its bytes are kept
-    // as written and its retired entries parse as their successors.
-    const old = await store.bindRevision("mine", currentRevision);
-    expect(old.revision).toBe(currentRevision);
-    expect(old.files).toEqual(files);
-    expect(
-      old.definition.playPrompts?.map((entry) => entry.id).slice(0, 3),
-    ).toEqual(["play.mechanics", "play.prose", "play.scene"]);
   });
 });
 
@@ -821,7 +655,3 @@ describe("Batch 1 prompt cleanup invariants (#245)", () => {
     });
   }
 });
-
-function id(value: string): string {
-  return value;
-}
