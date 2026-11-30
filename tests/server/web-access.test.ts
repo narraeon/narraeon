@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +33,7 @@ async function startCli(environment: NodeJS.ProcessEnv = {}) {
   });
   if (result.kind !== "started") throw new Error("Expected a new local server");
   cleanup.push(() => result.server.close());
-  return port;
+  return { port, root };
 }
 
 async function startProxy(backendPort: number) {
@@ -101,7 +101,7 @@ function status(
 }
 
 test("Runtime 校验所有 HTTP 入口的 Host，并允许回环浏览器和原生客户端", async () => {
-  const port = await startCli();
+  const { port } = await startCli();
   const local = `127.0.0.1:${port}`;
   const json = { "content-type": "application/json" };
   const unsupported = { host: "unconfigured.example" };
@@ -166,7 +166,7 @@ test("Runtime 校验所有 HTTP 入口的 Host，并允许回环浏览器和原�
 });
 
 test("容器监听保留回环访问，代理使用显式配置的外部地址", async () => {
-  const port = await startCli({
+  const { port } = await startCli({
     NARRAEON_HOST: "0.0.0.0",
     NARRAEON_TRUSTED_ORIGINS: "https://narraeon.example, http://127.0.0.1:8080",
   });
@@ -198,4 +198,43 @@ test("容器监听保留回环访问，代理使用显式配置的外部地址",
       "x-forwarded-host": "narraeon.example",
     }),
   ).toBe(403);
+});
+
+test("服务运行中重新构建网页后，刷新读取当前 HTML 和对应的 CSS、JS", async () => {
+  const { port, root } = await startCli();
+  const origin = `http://127.0.0.1:${port}`;
+  const assets = join(root, "assets");
+  await mkdir(assets);
+  const builds = [
+    { css: "first", js: "first" },
+    { css: "second", js: "second" },
+    { css: "third", js: "second" },
+  ];
+  for (const build of builds) {
+    // Vite replaces the asset directory on each build, including CSS-only builds.
+    await rm(assets, { recursive: true });
+    await mkdir(assets);
+    const cssPath = `/assets/index-${build.css}.css`;
+    const jsPath = `/assets/index-${build.js}.js`;
+    const html = `<link rel="stylesheet" href="${cssPath}"><script type="module" src="${jsPath}"></script>`;
+    await writeFile(join(root, cssPath), `body { color: ${build.css}; }`);
+    await writeFile(join(root, jsPath), `console.log("${build.js}");`);
+    await writeFile(join(root, "index.html"), html);
+    for (const path of ["/", "/index.html"]) {
+      const response = await fetch(`${origin}${path}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-cache");
+      const servedHtml = await response.text();
+      expect(servedHtml).toBe(html);
+      for (const match of servedHtml.matchAll(/(?:href|src)="([^"]+)"/g)) {
+        const asset = await fetch(`${origin}${match[1]}`);
+        expect(asset.status).toBe(200);
+        expect(await asset.text()).toBe(
+          match[1] === cssPath
+            ? `body { color: ${build.css}; }`
+            : `console.log("${build.js}");`,
+        );
+      }
+    }
+  }
 });

@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { AppErrorBoundary } from "./AppErrorBoundary.tsx";
 import { loadCheckpointPreferences } from "./CheckpointContextPreferences.ts";
+import { ensureAppStyles } from "./AppStyles.ts";
 import { RuntimeClient } from "./runtimeClient.ts";
 import "./styles.css";
 import "./workspace-layout.css";
@@ -15,12 +16,14 @@ if (root === null) {
 
 const runtimeClient = new RuntimeClient();
 
-void loadCheckpointPreferences().then(() => {
-  createRoot(root).render(
-    <StrictMode>
-      <AppErrorBoundary>
-        <App client={runtimeClient} />
-      </AppErrorBoundary>
-    </StrictMode>,
-  );
-});
+void ensureAppStyles(root)
+  .then(loadCheckpointPreferences)
+  .then(() => {
+    createRoot(root).render(
+      <StrictMode>
+        <AppErrorBoundary>
+          <App client={runtimeClient} />
+        </AppErrorBoundary>
+      </StrictMode>,
+    );
+  });
