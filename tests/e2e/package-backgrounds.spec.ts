@@ -400,3 +400,76 @@ test("the image and the paper behind the words can be faded independently in eac
     page.getByRole("slider", { name: "Text backdrop opacity", exact: true }),
   ).toHaveValue(defaultPaper);
 });
+
+test("the chosen scenery continues around and below the action input", async ({
+  page,
+}) => {
+  await rpc(page, { type: "preferences.save", locale: "zh-CN" });
+  const pack = await rpc<{ localId: string }>(page, {
+    type: "content.create-sample",
+    locale: "zh-CN",
+  });
+  for (const [title, base64] of [
+    ["A", uploaded],
+    ["B", generated],
+  ] as const) {
+    await rpc(page, {
+      type: "content.backgrounds.add",
+      packageId: pack.localId,
+      title,
+      source: { kind: "upload", base64 },
+    });
+  }
+  const { world } = await rpc<{ world: { worldId: string } }>(page, {
+    type: "world.create",
+    packageId: pack.localId,
+    operationId: crypto.randomUUID(),
+  });
+  await page.goto("/#/world/" + world.worldId);
+  const settings = page.getByRole("button", { name: "阅读设置", exact: true });
+  const picker = page.getByRole("combobox", { name: "游玩背景" });
+  const close = page
+    .getByRole("complementary", { name: "阅读设置" })
+    .getByRole("button", { name: "关闭", exact: true });
+  const image = page.locator('img[src*="/backgrounds/world/"]');
+  const opacity = page.getByRole("slider", { name: "背景图浓度" });
+  for (const viewport of [
+    { width: 1240, height: 820 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await settings.click();
+    await picker.selectOption({ label: "A" });
+    await opacity.press("End");
+    await close.click();
+    await image.evaluate((element: HTMLImageElement) => element.decode());
+    const dock = (await page.locator(".world-composer-dock").boundingBox())!;
+    const middle = Math.floor(dock.y + dock.height / 2);
+    const points = [
+      { x: 2, y: middle },
+      { x: viewport.width - 5, y: middle },
+      { x: Math.floor(viewport.width / 2), y: viewport.height - 3 },
+    ];
+    const sample = () =>
+      Promise.all(
+        points.map((point) =>
+          page.screenshot({ clip: { ...point, width: 3, height: 3 } }),
+        ),
+      );
+    const first = await sample();
+    await settings.click();
+    await picker.selectOption({ label: "B" });
+    await close.click();
+    await image.evaluate((element: HTMLImageElement) => element.decode());
+    const second = await sample();
+    await settings.click();
+    await opacity.press("Home");
+    await close.click();
+    const hidden = await sample();
+    for (const [index, point] of points.entries()) {
+      const location = `${viewport.width}px at (${point.x}, ${point.y})`;
+      expect(second[index], location).not.toEqual(first[index]);
+      expect(hidden[index], location).not.toEqual(second[index]);
+    }
+  }
+});
