@@ -21,7 +21,7 @@ for (const width of [1440, 375]) {
         ? "Alt+Tab"
         : "Tab";
     await page.setViewportSize({ width, height: 844 });
-    const worldName = `Dormitory World ${width}px`;
+    const worldName = `Dorm ${width}`;
     let responseNumber = 0;
     const provider = createServer((request, response) => {
       request.resume();
@@ -215,17 +215,25 @@ for (const width of [1440, 375]) {
             );
           })
           .toBeLessThan(1);
+        if (width <= 640) {
+          const { center, textWidth, availableWidth } = await title.evaluate(
+            (heading) => {
+              const range = document.createRange();
+              range.selectNodeContents(heading);
+              const text = range.getBoundingClientRect();
+              return {
+                center: text.x + text.width / 2,
+                textWidth: text.width,
+                availableWidth: heading.getBoundingClientRect().width,
+              };
+            },
+          );
+          // A DOM Range also measures text hidden after an ellipsis.
+          expect(textWidth).toBeLessThanOrEqual(availableWidth);
+          expect(center).toBeCloseTo(width / 2, 0);
+        }
       }
       await page.setViewportSize({ width, height: 844 });
-      if (width === 375) {
-        const center = await title.evaluate((heading) => {
-          const range = document.createRange();
-          range.selectNodeContents(heading);
-          const text = range.getBoundingClientRect();
-          return text.x + text.width / 2;
-        });
-        expect(center).toBeCloseTo(width / 2, 0);
-      }
       await now.press("Enter");
       await expect(now).toHaveAttribute("aria-pressed", "true");
       await expect(
@@ -374,6 +382,7 @@ for (const locale of ["zh-CN", "en"] as const) {
       await expect(toolbar.getByRole("button")).toHaveCount(2);
       await expect(heading).toHaveCSS("white-space", "nowrap");
       await expect(heading).toHaveCSS("text-overflow", "ellipsis");
+      await expect(heading).toHaveCSS("overflow-x", "hidden");
       const [titleBox, left, right, menu] = await Promise.all(
         [heading, now, settings, more].map((element) => element.boundingBox()),
       );
