@@ -22,6 +22,7 @@ import { TimelineMessageMenu } from "./TimelineMessageMenu.tsx";
 import { useReadTarget } from "./useReadTarget.ts";
 import {
   assistantResponseKind,
+  hasInterruptedStoryText,
   requestRuntime,
   type PlayerRevisionContinuation,
   type WorldPageClient,
@@ -382,7 +383,9 @@ function timelineEventBelongsInStory(
     );
   if (event.kind !== "assistant") return false;
   return (
-    event.status === "streaming" || assistantResponseKind(event) === "narrative"
+    event.status === "streaming" ||
+    assistantResponseKind(event) === "narrative" ||
+    hasInterruptedStoryText(event)
   );
 }
 
@@ -735,7 +738,8 @@ function TimelineEvent({
                       ? uiText("模型响应中")
                       : responseKind === "tool_step"
                         ? uiText("模型工具步骤")
-                        : responseKind === "empty"
+                        : responseKind === "empty" &&
+                            event.status !== "interrupted"
                           ? uiText("空模型响应")
                           : uiText("AI 响应")}
                   </strong>
@@ -774,7 +778,9 @@ function TimelineEvent({
               reply={{ chainId, eventId: event.id }}
             />
           ) : null}
-          {responseKind === "pending" ? (
+          {event.status === "interrupted" ? (
+            <small>{uiText("回复在这里中断。")}</small>
+          ) : responseKind === "pending" ? (
             <small>{uiText("待定输出；响应完成前不会进入故事")}</small>
           ) : null}
           {showTechnicalInfo &&

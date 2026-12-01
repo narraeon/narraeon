@@ -25,6 +25,7 @@ import {
 import { useReadTarget } from "./useReadTarget.ts";
 import { SyncNotice } from "./SyncNotice.tsx";
 import { uiText } from "./i18n.ts";
+import { hasInterruptedStoryText } from "./WorldPlayStore.ts";
 
 type TimelineItem = Extract<V1PlayTimelineItem, { kind: "event" }>;
 type Assistant = Extract<V1PlayTimelineEventSummary, { kind: "assistant" }>;
@@ -335,6 +336,7 @@ export function PlayTurnCallDetails({
                       count={tools.length}
                       stepText={
                         event.status !== "streaming" &&
+                        !hasInterruptedStoryText(event) &&
                         (event.responseKind === "tool_step" ||
                           event.status === "interrupted" ||
                           (event.responseKind === undefined &&

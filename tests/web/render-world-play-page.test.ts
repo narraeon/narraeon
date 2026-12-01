@@ -43,6 +43,7 @@ import {
 } from "../../src/protocol/appPreferences.ts";
 import { WorldPage } from "../../src/web/WorldPage.tsx";
 import { PlayTimeline } from "../../src/web/PlayTimeline.tsx";
+import { legacyTimelinePage } from "../../src/web/WorldPlayStore.ts";
 import { App } from "../../src/web/App.tsx";
 import { setWebLocale } from "../../src/web/i18n.ts";
 import {
@@ -402,6 +403,7 @@ describe("世界游玩页面", () => {
       activeModelProtocol: "anthropic_messages",
     });
     const button = await screen.findByRole("button", { name: "用新上下文" });
+    expect(screen.getByText("Alex has opened the door halfway")).toBeTruthy();
     expect(screen.queryByText(/当前模型协议与此上下文不同/u)).toBeNull();
     expect(
       screen.getByText("缺少这次请求的历史记录，无法还原原请求。"),
@@ -423,6 +425,142 @@ describe("世界游玩页面", () => {
       ),
     ).toBe(false);
   });
+
+  test.each([
+    { locale: "zh-CN", technical: false, summaryOnly: true },
+    { locale: "en", technical: true, summaryOnly: false },
+  ] as const)(
+    "interrupted story text can be read and accepted locally ($locale, summaryOnly=$summaryOnly)",
+    async ({ locale, technical, summaryOnly }) => {
+      setWebLocale(locale);
+      const english = locale === "en";
+      const beginning = "海浪拍打着岸边。".repeat(300);
+      const lastWords = "门缝里透出一线光🌙";
+      const prose = `${beginning}\n\n${lastWords}`;
+      let chain = interruptedChainView();
+      const partial = chain.events.find((event) => event.kind === "assistant")!;
+      partial.text = prose;
+      partial.responseKind = "pending";
+      partial.reasoning = "Private model reasoning";
+      chain.canContinuePartial = true;
+      chain.acceptablePartialEventId = partial.id;
+      const request = vi.fn((input: V1Request): Promise<unknown> => {
+        if (input.type === "world.read") {
+          const view = worldView(chain);
+          if (!summaryOnly) return Promise.resolve(view);
+          return Promise.resolve({
+            ...view,
+            playCallChain: null,
+            playTimeline: legacyTimelinePage(view),
+          });
+        }
+        if (input.type === "play.chain.accept-partial") {
+          chain = {
+            ...chain,
+            status: "ready",
+            parentHead: "commit:3",
+            canRetry: false,
+            canContinuePartial: false,
+            lastFailure: null,
+            events: [
+              chain.events[0]!,
+              {
+                ...partial,
+                status: "completed",
+                responseKind: "narrative",
+                committedHead: "commit:3",
+              },
+            ],
+            supersededEventIds: [3],
+          };
+          delete chain.acceptablePartialEventId;
+          return Promise.resolve(chain);
+        }
+        return Promise.resolve([]);
+      });
+      renderWorld({ request }, undefined, {
+        modelConfigured: false,
+        initialReadingPreferences: {
+          ...defaultAppReadingPreferences,
+          showTechnicalInfo: technical,
+        },
+      });
+      const story = await screen.findByRole("article", {
+        name: english ? "Story timeline" : "故事时间线",
+      });
+      expect(within(story).getByText(beginning)).toBeTruthy();
+      expect(within(story).getAllByText(lastWords)).toHaveLength(1);
+      expect(
+        within(story).getByText(
+          english ? "The reply stopped here." : "回复在这里中断。",
+        ),
+      ).toBeTruthy();
+      expect(within(story).queryByText("Private model reasoning")).toBeNull();
+      const input = screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: english ? "Your action" : "你的行动",
+      });
+      fireEvent.change(input, { target: { value: "我把门推开。" } });
+      const accept = screen.getByRole<HTMLButtonElement>("button", {
+        name: english ? "Use this text" : "采用这段正文",
+      });
+      expect(accept.disabled).toBe(false);
+      fireEvent.click(accept);
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith({
+          type: "play.chain.accept-partial",
+          worldId: chain.worldId,
+          chainId: chain.chainId,
+          eventId: partial.id,
+          expectedHead: "commit:2",
+        }),
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", {
+            name: english ? "Use this text" : "采用这段正文",
+          }),
+        ).toBeNull(),
+      );
+      expect(within(story).getAllByText(lastWords)).toHaveLength(1);
+      expect(
+        within(story).queryByText(
+          english ? "The reply stopped here." : "回复在这里中断。",
+        ),
+      ).toBeNull();
+      expect(input.value).toBe("我把门推开。");
+      expect(
+        request.mock.calls.filter(([command]) =>
+          command.type.startsWith("play.chain."),
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
+  test.each([
+    { text: "  \n", tool: undefined, recorded: false },
+    { text: "这段是工具步骤说明。", tool: "", recorded: false },
+    { text: "工具调用尚未收到参数。", tool: undefined, recorded: true },
+  ])(
+    "interrupted tool or empty output has no story card ($text)",
+    async ({ text, tool, recorded }) => {
+      const chain = interruptedChainView();
+      const assistant = chain.events.find(
+        (event) => event.kind === "assistant",
+      )!;
+      assistant.text = text;
+      assistant.reasoning = "Private model reasoning";
+      if (tool !== undefined) assistant.toolFragment = tool;
+      if (recorded) assistant.toolFragmentRecorded = true;
+      const request = vi.fn((input: V1Request): Promise<unknown> =>
+        Promise.resolve(input.type === "world.read" ? worldView(chain) : []),
+      );
+      renderWorld({ request });
+      const story = await screen.findByRole("article", { name: "故事时间线" });
+      expect(story.querySelector(".call-chain-assistant")).toBeNull();
+      expect(within(story).queryByText("Private model reasoning")).toBeNull();
+      expect(screen.queryByRole("button", { name: "采用这段正文" })).toBeNull();
+    },
+  );
 
   test("continue response submits the partial recovery action even when resend is unavailable", async () => {
     const chain = {

@@ -792,7 +792,10 @@
 .column :global(.call-chain-failure),
 .column :global(.call-chain-cancellation),
 .column :global(.call-chain-assistant):global(.is-tool-step),
-.column :global(.call-chain-assistant):global(.is-pending) {
+.column
+  :global(.call-chain-assistant):global(.is-pending):not(
+    :global(.is-interrupted)
+  ) {
   font-family: system-ui, sans-serif;
   font-size: 0.78rem;
   letter-spacing: normal;

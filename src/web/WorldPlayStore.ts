@@ -737,6 +737,7 @@ export function applyPlayTimelineFrame(
         activeInvocationExchangeId: chain.activeInvocation?.exchangeId ?? null,
         activeCanRetry: chain.canRetry,
         activeCanContinuePartial: chain.canContinuePartial ?? false,
+        activeAcceptablePartialEventId: chain.acceptablePartialEventId,
         activeFreshContextReason: chain.freshContextReason,
         activeLastFailure: chain.lastFailure,
         activeLastFailureKind: chain.lastFailureKind,
@@ -798,14 +799,16 @@ function summarizeTimelineEvent(
   if (event.kind === "assistant") {
     const { reasoning, toolFragment, ...summary } = event;
     const hasReasoning = event.reasoningRecorded === true || Boolean(reasoning);
+    const hasToolFragment =
+      event.toolFragmentRecorded === true || toolFragment !== undefined;
     return {
       ...summary,
       hasReasoning,
-      hasToolFragment: toolFragment !== undefined && toolFragment.length > 0,
+      hasToolFragment,
       hasUsage: event.usage !== undefined,
       detailsAvailable:
         hasReasoning ||
-        (toolFragment !== undefined && toolFragment.length > 0) ||
+        hasToolFragment ||
         event.usage !== undefined ||
         event.stopReason !== undefined ||
         event.continuation !== undefined,
@@ -884,6 +887,7 @@ export function legacyTimelinePage(world: WorldReadView): V1PlayTimelinePage {
     activeRetryUsesSavedConnection: chain.retryUsesSavedConnection,
     activeCanRetry: chain.canRetry,
     activeCanContinuePartial: chain.canContinuePartial ?? false,
+    activeAcceptablePartialEventId: chain.acceptablePartialEventId,
     activeFreshContextReason: chain.freshContextReason,
     activeLastFailure: chain.lastFailure,
     activeLastFailureKind: chain.lastFailureKind,
@@ -922,6 +926,17 @@ export function assistantResponseKind(
     return "pending";
   if (event.text.trim().length === 0) return "empty";
   return event.committedHead === undefined ? "tool_step" : "narrative";
+}
+
+export function hasInterruptedStoryText(
+  event: Extract<V1PlayTimelineEventSummary, { kind: "assistant" }>,
+): boolean {
+  return (
+    event.status === "interrupted" &&
+    !event.hasToolFragment &&
+    event.responseKind !== "tool_step" &&
+    event.text.trim().length > 0
+  );
 }
 
 export function useWorldSurfaceRead<Value>(

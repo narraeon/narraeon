@@ -2580,6 +2580,11 @@ const worldPageEnglishMessages: Record<string, string> = {
   上下文已结束: "Context ended",
   接收中: "Receiving",
   中断片段: "Interrupted fragment",
+  "回复在这里中断。": "The reply stopped here.",
+  采用这段正文: "Use this text",
+  "将上面的文字保存为本轮故事，可以直接发下一步行动。":
+    "Save this text as the reply for this turn and move on to your next action.",
+  "已采用这段正文。": "This text was saved to the story.",
   已完成: "Complete",
   "[参数无法序列化]": "[Arguments could not be serialized]",
   "当前没有可显示项目。": "There are no items to display.",

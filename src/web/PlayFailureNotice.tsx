@@ -2,6 +2,7 @@ import { ChatGptUsageLink } from "./ChatGptConnectionFields.tsx";
 import { ModelRetryLimitNotice } from "./ModelRetryStatus.tsx";
 import {
   ModelRecoveryActions,
+  type AcceptPartialAction,
   type ComposerFreshContextReason,
 } from "./ModelRecoveryActions.tsx";
 import type { PlayFailureKind } from "../protocol/playFailure.ts";
@@ -14,6 +15,7 @@ export interface PlayFailureRecovery {
   onFreshContext?: () => void;
   canContinuePartial?: boolean;
   onContinuePartial?: () => void;
+  acceptPartial?: AcceptPartialAction | undefined;
   playDisabled: boolean;
   configureDisabled: boolean;
   onRetry: () => void;
@@ -59,6 +61,7 @@ export function PlayFailureNotice({
       {recovery && (
         <ModelRecoveryActions
           disabled={recovery.playDisabled}
+          acceptPartial={recovery.acceptPartial}
           freshContextReason={recovery.freshContextReason}
           onFreshContext={recovery.onFreshContext}
           onResend={canResend ? recovery.onRetry : undefined}

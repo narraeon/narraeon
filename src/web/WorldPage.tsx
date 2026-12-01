@@ -5,6 +5,7 @@ import styles from "./PlayTimeline.module.css";
 import {
   applyPlayTimelineFrame,
   assistantResponseKind,
+  hasInterruptedStoryText,
   legacyTimelinePage,
   projectPlayContextUsage,
   requestRuntime,
@@ -137,6 +138,7 @@ type WorldDialog = "revision" | "reading" | "manage" | null;
 type PendingAction =
   | "play-fresh"
   | "play-append"
+  | "accept-partial"
   | "control-preview"
   | "control-apply"
   | "rename"
@@ -928,6 +930,22 @@ export function WorldPage({
     (playCallChain?.canContinuePartial ??
       playTimeline?.activeCanContinuePartial ??
       false);
+  const acceptablePartialEventId =
+    playCallChain === null
+      ? playTimeline?.activeAcceptablePartialEventId
+      : playCallChain.acceptablePartialEventId;
+  const canAcceptPartial =
+    activeStatus === "interrupted" &&
+    freshContextReason === undefined &&
+    acceptablePartialEventId !== undefined &&
+    playTimeline?.items.some(
+      (item) =>
+        item.kind === "event" &&
+        item.chainId === activeChainId &&
+        item.event.id === acceptablePartialEventId &&
+        item.event.kind === "assistant" &&
+        hasInterruptedStoryText(item.event),
+    );
   const activeCanRetry = freshContextReason === undefined && reportedCanRetry;
   const contextModelProtocol =
     playCallChain === null
@@ -1201,6 +1219,49 @@ export function WorldPage({
     } finally {
       if (cancelledExchangeRef.current === exchangeId)
         cancelledExchangeRef.current = null;
+      playSubmissionInFlight.current = false;
+      setPending(null);
+    }
+  }
+
+  async function acceptPartial(): Promise<void> {
+    if (
+      !playIdle ||
+      playSubmissionInFlight.current ||
+      world === null ||
+      activeChainId === null ||
+      !canAcceptPartial
+    )
+      return;
+    const version = worldProjectionVersion.current;
+    playSubmissionInFlight.current = true;
+    setPending("accept-partial");
+    setFeedback(null);
+    try {
+      const chain = await worldTarget.command(() =>
+        requestRuntime<V1PlayCallChainView>(client, {
+          type: "play.chain.accept-partial",
+          worldId,
+          chainId: activeChainId,
+          eventId: acceptablePartialEventId,
+          expectedHead: world.head,
+        }),
+      );
+      acceptWorldChange();
+      if (worldProjectionVersion.current === version) {
+        applyPlayCallChain(chain);
+        applyPlayTimelineFrame(
+          { kind: "snapshot", value: chain, final: true },
+          setPlayTimeline,
+        );
+      }
+      setPlayRequestRecovery(null);
+      setRetryRejection(null);
+      await readAfterCommit(() => refreshWorld());
+      setFeedback({ kind: "status", text: uiText("已采用这段正文。") });
+    } catch (reason: unknown) {
+      setFeedback({ kind: "error", text: errorMessage(reason) });
+    } finally {
       playSubmissionInFlight.current = false;
       setPending(null);
     }
@@ -1891,6 +1952,9 @@ export function WorldPage({
     canContinuePartial: activeCanContinuePartial,
     onContinuePartial: () =>
       void submitPlayChain("append", "", "continue_partial"),
+    acceptPartial: canAcceptPartial
+      ? { disabled: !playIdle, onClick: () => void acceptPartial() }
+      : undefined,
     playDisabled:
       !playIdle ||
       (!retryUsesSavedConnection &&
@@ -2495,7 +2559,8 @@ export function WorldPage({
             )}
             {(!freshContextReason &&
               !activeCanRetry &&
-              !activeCanContinuePartial) ||
+              !activeCanContinuePartial &&
+              !canAcceptPartial) ||
             !playIdle ||
             activeFailureVisible ||
             visiblePlayFailure !== null ||
@@ -2512,6 +2577,7 @@ export function WorldPage({
                 )}
                 <ModelRecoveryActions
                   disabled={failureRecovery.playDisabled}
+                  acceptPartial={failureRecovery.acceptPartial}
                   freshContextReason={freshContextReason}
                   onFreshContext={
                     modelConfigured ? openFreshComposer : undefined

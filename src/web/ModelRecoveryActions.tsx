@@ -3,6 +3,11 @@ import { uiText } from "./i18n.ts";
 
 export type ComposerFreshContextReason = FreshContextReason | "imported_world";
 
+export interface AcceptPartialAction {
+  disabled: boolean;
+  onClick: () => void;
+}
+
 const reasons: Record<ComposerFreshContextReason, string> = {
   snapshot_missing: "缺少这次请求的历史记录，无法还原原请求。",
   continuation_unavailable: "原上下文的模型续传记录缺失或已损坏。",
@@ -16,6 +21,7 @@ export function ModelRecoveryActions({
   freshContextReason,
   disabled,
   onContinue,
+  acceptPartial,
   onResend,
   resendLabel = "重新发送",
   onFreshContext,
@@ -24,6 +30,7 @@ export function ModelRecoveryActions({
   freshContextReason?: ComposerFreshContextReason | undefined;
   disabled: boolean;
   onContinue?: (() => void) | undefined;
+  acceptPartial?: AcceptPartialAction | undefined;
   onResend?: (() => void) | undefined;
   resendLabel?: string;
   onFreshContext?: (() => void) | undefined;
@@ -42,12 +49,22 @@ export function ModelRecoveryActions({
         )}
       </>
     );
-  if (!onContinue && !onResend && !children) return null;
+  if (!onContinue && !acceptPartial && !onResend && !children) return null;
   return (
     <div className="play-failure-actions">
       {onContinue && (
         <button type="button" disabled={disabled} onClick={onContinue}>
           {uiText("续写")}
+        </button>
+      )}
+      {acceptPartial && (
+        <button
+          type="button"
+          disabled={acceptPartial.disabled}
+          onClick={acceptPartial.onClick}
+          title={uiText("将上面的文字保存为本轮故事，可以直接发下一步行动。")}
+        >
+          {uiText("采用这段正文")}
         </button>
       )}
       {onResend && (
