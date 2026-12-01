@@ -10,6 +10,7 @@ import {
   validateModelToolCalls,
 } from "../model/ModelResponseCorrection.ts";
 import {
+  acceptablePlayPartial,
   playAssistantPrefill,
   continuePartialRequest,
   retargetRequestForRetry,
@@ -38,6 +39,7 @@ import {
   snapshotBackground,
   narrativeBackground,
   type HistoryBackground,
+  type NarrativeOrigin,
 } from "../history/HistoryBackground.ts";
 import { historyEntries, type HistoryEntry } from "../history/HistoryTools.ts";
 import { historyInputs } from "../history/HistoryQuery.ts";
@@ -70,6 +72,7 @@ import type { AppLocale } from "../../protocol/appPreferences.ts";
 import { isTurnGuideLine } from "../../shared/ordered-play-prompts.ts";
 import { turnGuideWithTurnNote } from "../../shared/turn-guide.ts";
 import {
+  acceptedPartialNotice,
   completedPlayerRounds,
   continuationNotice,
   playerInputAppend,
@@ -103,7 +106,10 @@ import {
   equalModelHostBinding,
   ModelHostCancelledError,
 } from "../model/ModelHost.ts";
-import { playFreshContextReason } from "./PlayFailure.ts";
+import {
+  playFreshContextReason,
+  providerRejectedPlayProse,
+} from "./PlayFailure.ts";
 import { validAuthoringNativeContinuation } from "../model/FileNativeModelAdapters.ts";
 import { validGoogleInteractionsContinuation } from "../model/ProviderExchangeState.ts";
 import {
@@ -664,9 +670,10 @@ export class PlayCallChain {
       session.exchange += 1;
       const last = session.transcript.at(-1);
       if (
-        last?.kind === "assistant" &&
-        last.toolCalls.length === 0 &&
-        last.text.trim().length > 0
+        (last?.kind === "assistant" &&
+          last.toolCalls.length === 0 &&
+          last.text.trim().length > 0) ||
+        (last?.kind === "runtime_notice" && last.notice === "accepted_partial")
       ) {
         session.narrativeOrigin = await this.#captureOrigin(session);
         session.transcript.push(continuationNotice(this.#compiler.locale));
@@ -706,6 +713,124 @@ export class PlayCallChain {
       signal,
       input.observer,
     );
+  }
+
+  async acceptPartial(input: {
+    worldId: string;
+    chainId: string;
+    eventId: number;
+    expectedHead: string;
+  }): Promise<V1PlayCallChainView> {
+    return this.#runInvocation(
+      { ...input, exchangeId: `accept-partial-${input.eventId}` },
+      async () => {
+        this.#setInvocationAbortable(input.chainId, false);
+        const session = await this.#worldSession(input.worldId);
+        if (session?.chainId !== input.chainId)
+          throw new PlayCallChainError(
+            "The interrupted response belongs to a different play context.",
+            "operation_conflict",
+          );
+        await this.#reconcileSessionAdvance(session);
+        return this.#worlds.operations.withExclusiveWorldStateMutation(
+          input.worldId,
+          async () => {
+            const endpoint = await this.#worlds.currentEndpoint(input.worldId);
+            const id = operationId(
+              input.chainId,
+              `accept-partial:${input.worldId}:${input.expectedHead}:${input.eventId}`,
+            );
+            const event = session.events[input.eventId - 1];
+            if (
+              event?.kind === "assistant" &&
+              event.acceptedPartial &&
+              event.committedHead === endpoint.head &&
+              id === endpoint.operationId
+            )
+              return projectView(session);
+            if (
+              input.expectedHead !== endpoint.head ||
+              session.parentHead !== endpoint.head ||
+              playFreshContextReason(session) ||
+              acceptablePlayPartial(session)?.id !== input.eventId ||
+              event?.kind !== "assistant"
+            )
+              throw new PlayCallChainError(
+                "The interrupted prose is no longer available at this world endpoint.",
+                "operation_conflict",
+              );
+            const advance = {
+              schemaVersion: 1,
+              kind: "play_advance",
+              advanceKind: "response",
+              acceptPartial: true,
+              worldId: input.worldId,
+              chainId: input.chainId,
+              advanceId: id,
+              operationId: id,
+              parentHead: endpoint.head,
+              eventId: event.id,
+              exchange: event.exchange,
+              attempt: event.attempt,
+              ...(session.narrativeOrigin === undefined
+                ? {}
+                : { narrativeOrigin: session.narrativeOrigin }),
+              createdAt: Date.now(),
+            } as const;
+            await this.#worlds.playAdvances.begin(advance);
+            await this.#completeAcceptedPartial(session, advance, endpoint);
+            return projectView(session);
+          },
+        );
+      },
+    );
+  }
+
+  /** A local choice is replayable. The endpoint identifies an already published commitment. */
+  async #completeAcceptedPartial(
+    session: PlayCallChainSession,
+    advance: Extract<PlayAdvanceBase, { advanceKind: "response" }>,
+    endpoint: { head: string; operationId: string | null },
+  ): Promise<void> {
+    const published = endpoint.operationId === advance.operationId;
+    const source = session.events[advance.eventId - 1];
+    if (
+      source?.kind !== "assistant" ||
+      source.exchange !== advance.exchange ||
+      source.attempt !== advance.attempt ||
+      (!published &&
+        (endpoint.head !== advance.parentHead ||
+          acceptablePlayPartial(session)?.id !== source.id))
+    )
+      throw new PlayCallChainError(
+        "The saved choice no longer matches the interrupted response.",
+      );
+    const event = {
+      ...source,
+      status: "completed",
+      responseKind: "narrative",
+      acceptedPartial: true,
+    } as const;
+    session.parentHead = await this.#commitNarrative(
+      session,
+      event,
+      advance,
+      published ? endpoint.head : undefined,
+    );
+    session.events[event.id - 1] = event;
+    // The interrupted event precedes its failure or cancellation. Rewrite both summaries.
+    session.persistenceCursor.eventCount = Math.min(
+      session.persistenceCursor.eventCount,
+      event.id,
+    );
+    const notice = acceptedPartialNotice(
+      session.lastRequest?.bootstrap.locale ?? "en",
+      event.text,
+    );
+    const last = session.transcript.at(-1);
+    if (last?.kind !== "runtime_notice" || last.notice !== "accepted_partial")
+      session.transcript.push(notice);
+    await this.#advances.end(session, { kind: "ready" }, advance);
   }
 
   async #refreshPrompt(
@@ -960,6 +1085,7 @@ export class PlayCallChain {
     ) {
       view.canRetry = false;
       view.canContinuePartial = false;
+      delete view.acceptablePartialEventId;
       view.freshContextReason = "world_changed";
     }
     return view;
@@ -2465,6 +2591,84 @@ export class PlayCallChain {
     );
   }
 
+  /** Both normal and player-accepted prose use the same history and checkpoint rules. */
+  async #commitNarrative(
+    session: PlayCallChainSession,
+    eventToCommit: Extract<V1PlayCallChainEvent, { kind: "assistant" }>,
+    step: {
+      parentHead: string;
+      operationId: string;
+      narrativeOrigin?: NarrativeOrigin;
+    },
+    publishedHead?: string,
+  ): Promise<string> {
+    const previousNarrative = session.events.findLast(
+      (event) =>
+        event.kind === "assistant" &&
+        event.id < eventToCommit.id &&
+        event.committedHead !== undefined &&
+        event.responseKind === "narrative",
+    );
+    const previousPlayer = session.events.findLast(
+      (event) => event.kind === "player",
+    );
+    const checkpointRequested = session.events.some(
+      (event) =>
+        event.id >
+          Math.max(previousNarrative?.id ?? 0, previousPlayer?.id ?? 0) &&
+        event.kind === "tool_result" &&
+        (event.executedName ?? event.name) === "world_checkpoint" &&
+        event.ok,
+    );
+    const narrativeCheckpoint = checkpointRequested
+      ? {
+          contextId: session.chainId,
+          completedPlayerRounds: completedPlayerRounds({
+            ...Object.fromEntries(
+              session.history.map(({ path, contents }) => [path, contents]),
+            ),
+            "message.pending.narrator": eventToCommit.text,
+          }),
+        }
+      : undefined;
+    const background = narrativeBackground(
+      step.narrativeOrigin,
+      session.documents.snapshot,
+    );
+    const historyAppend = [
+      {
+        role: "narrator" as const,
+        exactText: eventToCommit.text,
+        ...(background === undefined ? {} : { background }),
+      },
+    ];
+    const head =
+      publishedHead ??
+      (
+        await this.#worlds.commitPlayStep({
+          playContext: session.continuityContextId ?? session.chainId,
+          operationId: step.operationId,
+          worldId: session.worldId,
+          parentHead: step.parentHead,
+          historyAppend,
+          nextMaterials: structuredClone(session.nextMaterials),
+          stateChanges: [],
+          ...(narrativeCheckpoint === undefined ? {} : { narrativeCheckpoint }),
+        })
+      ).head;
+    eventToCommit.committedHead = head;
+    if (narrativeCheckpoint !== undefined) {
+      eventToCommit.checkpoint = true;
+      session.narrativeCheckpoint = {
+        ...narrativeCheckpoint,
+        head,
+        historyMessageId: `message.${head.slice("commit:".length)}.1.narrator`,
+      };
+    }
+    appendCommittedHistory(session, head, historyAppend);
+    return head;
+  }
+
   /**
    * Settles one complete model response in this process. The tool batch, the
    * narrative and state commit, and the transcript and event tail advance
@@ -2630,36 +2834,6 @@ export class PlayCallChain {
         // rejects or undoes an accepted write.
       }
     }
-    const previousNarrative = session.events.findLast(
-      (event) =>
-        event.kind === "assistant" &&
-        event.committedHead !== undefined &&
-        event.responseKind === "narrative",
-    );
-    const previousPlayer = session.events.findLast(
-      (event) => event.kind === "player",
-    );
-    const checkpointRequested =
-      narrative &&
-      session.events.some(
-        (event) =>
-          event.id >
-            Math.max(previousNarrative?.id ?? 0, previousPlayer?.id ?? 0) &&
-          event.kind === "tool_result" &&
-          (event.executedName ?? event.name) === "world_checkpoint" &&
-          event.ok,
-      );
-    const narrativeCheckpoint = checkpointRequested
-      ? {
-          contextId: session.chainId,
-          completedPlayerRounds: completedPlayerRounds({
-            ...Object.fromEntries(
-              session.history.map(({ path, contents }) => [path, contents]),
-            ),
-            "message.pending.narrator": text,
-          }),
-        }
-      : undefined;
     const assistantItem: Extract<ModelHostAppendItem, { kind: "assistant" }> = {
       kind: "assistant",
       text,
@@ -2671,9 +2845,6 @@ export class PlayCallChain {
         : { providerState: durable.providerState }),
       toolCalls: structuredClone(calls),
     };
-    const background = narrative
-      ? narrativeBackground(advance.narrativeOrigin, session.documents.snapshot)
-      : undefined;
     const transcriptStart = session.transcript.length;
     const transcriptAppend: ModelHostAppendItem[] = [
       ...(calls.length > 0 || narrative || durable.providerState !== undefined
@@ -2712,39 +2883,25 @@ export class PlayCallChain {
       });
 
     let committedHead: string | undefined;
-    if (narrative || stateChanges.length > 0) {
+    if (narrative) {
+      committedHead = await this.#commitNarrative(
+        session,
+        assistantEvent,
+        advance,
+      );
+    } else if (stateChanges.length > 0) {
       const outcome = await this.#worlds.commitPlayStep({
         playContext: session.continuityContextId ?? session.chainId,
-        ...(worldClock === undefined || stateChanges.length === 0
-          ? {}
-          : { worldClock }),
+        ...(worldClock === undefined ? {} : { worldClock }),
         operationId: advance.operationId,
         worldId: session.worldId,
         parentHead: advance.parentHead,
-        historyAppend: narrative
-          ? [
-              {
-                role: "narrator",
-                exactText: text,
-                ...(background === undefined ? {} : { background }),
-              },
-            ]
-          : [],
+        historyAppend: [],
         nextMaterials: structuredClone(session.nextMaterials),
         stateChanges: structuredClone(stateChanges),
-        ...(narrativeCheckpoint === undefined ? {} : { narrativeCheckpoint }),
       });
       committedHead = outcome.head;
       assistantEvent.committedHead = outcome.head;
-      if (narrativeCheckpoint !== undefined) {
-        assistantEvent.checkpoint = true;
-        session.narrativeCheckpoint = {
-          ...narrativeCheckpoint,
-          head: outcome.head,
-          historyMessageId: `message.${outcome.head.slice("commit:".length)}.1.narrator`,
-        };
-      }
-      appendCommittedHistory(session, outcome.head, outcome.historyAppend);
     }
 
     finalizeWriteReceipts({
@@ -3020,7 +3177,7 @@ export class PlayCallChain {
         if (response.diagnostics !== undefined)
           await this.#failureLog?.recordExchangeIfActive(response.diagnostics);
       } catch (error: unknown) {
-        if (chatgptPlan) event.responseKind = "empty";
+        if (providerRejectedPlayProse(error)) event.responseKind = "empty";
         if (error instanceof ModelResponseFormatError) {
           event.responseKind = "empty";
           if (!chatgptPlan && !correcting && !signal.aborted) {
@@ -3509,6 +3666,24 @@ export class PlayCallChain {
           )
         : loaded;
     if (advance === null && session.status !== "running") return;
+    if (advance?.advanceKind === "response" && advance.acceptPartial) {
+      await this.#worlds.operations.withExclusiveWorldStateMutation(
+        session.worldId,
+        async () => {
+          const endpoint = await this.#worlds.currentEndpoint(session.worldId);
+          if (
+            endpoint.head !== advance.parentHead &&
+            endpoint.operationId !== advance.operationId
+          ) {
+            // An unrelated edit reached this world while the process was down.
+            await this.#worlds.playAdvances.markSettled(advance);
+            return;
+          }
+          await this.#completeAcceptedPartial(session, advance, endpoint);
+        },
+      );
+      return;
+    }
     const tail = session.events.at(-1);
     if (advance === null && tail?.kind === "followup") {
       if (tail.status === "streaming") {
@@ -4013,6 +4188,8 @@ function projectContext(
   const supersededEventIds = supersededPlayEvents(context.events);
   const superseded = new Set(supersededEventIds);
   const freshContextReason = playFreshContextReason(context);
+  const acceptablePartial =
+    !freshContextReason && acceptablePlayPartial(context);
   const response = context.events.findLast(
     (event) => event.kind === "assistant" && event.status === "completed",
   );
@@ -4044,6 +4221,9 @@ function projectContext(
         }),
     status: context.status,
     canRetry: !freshContextReason && context.canRetry,
+    ...(acceptablePartial
+      ? { acceptablePartialEventId: acceptablePartial.id }
+      : {}),
     canContinuePartial:
       !freshContextReason && playAssistantPrefill(context) !== null,
     ...(freshContextReason === undefined ? {} : { freshContextReason }),
@@ -4072,9 +4252,9 @@ function projectActivityEvent(
     return structuredClone(projectLegacyModelBindingFailure(event));
   if (event.kind === "assistant") {
     const { reasoning, toolFragment, ...summary } = event;
-    void toolFragment;
     return {
       ...structuredClone(summary),
+      ...(toolFragment === undefined ? {} : { toolFragmentRecorded: true }),
       ...(reasoning ? { reasoningRecorded: true } : {}),
     };
   }

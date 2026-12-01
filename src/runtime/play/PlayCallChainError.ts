@@ -1,6 +1,7 @@
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 export class PlayCallChainError extends RuntimeDomainError {
-  readonly code: "invalid_request" | "model_protocol_mismatch";
+  readonly code:
+    "invalid_request" | "model_protocol_mismatch" | "operation_conflict";
   readonly details: { recovery: "fresh_context" } | undefined;
   constructor(
     message: string,
@@ -17,6 +18,7 @@ export class PlayCallChainError extends RuntimeDomainError {
           "play.chain.start",
           "play.chain.append",
           "play.chain.cancel",
+          "play.chain.accept-partial",
         ],
         ...(details === undefined ? {} : { details }),
       },

@@ -148,7 +148,9 @@ export class FileNativeWorldCreationError extends RuntimeDomainError {
     )
       return this.protocolError(this.code);
     if (
-      (command === "world.archive.export" || command === "world.delete") &&
+      (command === "world.archive.export" ||
+        command === "world.delete" ||
+        command === "play.chain.accept-partial") &&
       this.code === "operation_conflict"
     )
       return this.protocolError(this.code);

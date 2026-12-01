@@ -265,13 +265,16 @@ export function continuePartialRequest(
   return current;
 }
 
-export function playAssistantPrefill(context: {
+interface InterruptedPlayContext {
   status: string;
   importedFromArchive?: true;
   events: V1PlayCallChainEvent[];
   lastRequest: ModelHostExchange | null;
   lastRequestAttempt: number;
-}): AssistantPrefill | null {
+}
+
+/** Both player recovery actions use only a matching, whole saved prose prefix. */
+function interruptedPlayProse(context: InterruptedPlayContext) {
   if (
     context.status !== "interrupted" ||
     context.importedFromArchive ||
@@ -279,16 +282,60 @@ export function playAssistantPrefill(context: {
   )
     return null;
   const last = context.events.findLast((event) => event.kind === "assistant");
-  if (
-    last?.kind !== "assistant" ||
-    last.status !== "interrupted" ||
-    last.responseKind !== "pending" ||
-    last.exchange !== context.lastRequest.exchange ||
-    last.attempt !== context.lastRequestAttempt ||
-    last.toolFragment !== undefined
+  return matchesInterruptedPlayProse(
+    last,
+    context.lastRequest.exchange,
+    context.lastRequestAttempt,
   )
-    return null;
-  return prefillFor(context.lastRequest, last.text);
+    ? last
+    : null;
+}
+
+export function matchesInterruptedPlayProse(
+  event: V1PlayCallChainEvent | undefined,
+  exchange: number | undefined,
+  attempt: number,
+): event is Extract<V1PlayCallChainEvent, { kind: "assistant" }> {
+  return (
+    event?.kind === "assistant" &&
+    event.status === "interrupted" &&
+    event.responseKind === "pending" &&
+    event.exchange === exchange &&
+    event.attempt === attempt &&
+    event.toolFragment === undefined
+  );
+}
+
+export function playAssistantPrefill(
+  context: InterruptedPlayContext,
+): AssistantPrefill | null {
+  const event = interruptedPlayProse(context);
+  return context.lastRequest && event
+    ? prefillFor(context.lastRequest, event.text)
+    : null;
+}
+
+/** Local acceptance can preserve ordinary prose even on connections without prefill. */
+export function acceptablePlayPartial(
+  context: InterruptedPlayContext & { lastFailureKind?: string },
+) {
+  if (!canAcceptPlayEnding(context.lastFailureKind, context.events.at(-1)))
+    return undefined;
+  const event = interruptedPlayProse(context);
+  return event?.text.trim() ? event : undefined;
+}
+
+export function canAcceptPlayEnding(
+  kind: string | undefined,
+  last: V1PlayCallChainEvent | undefined,
+) {
+  return (
+    kind === "outcome_unknown" ||
+    kind === "retryable" ||
+    kind === "provider_error" ||
+    kind === "output_limit" ||
+    (kind === undefined && last?.kind === "cancellation")
+  );
 }
 
 export interface PartialAuthoringResponse {

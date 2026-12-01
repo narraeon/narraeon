@@ -506,76 +506,106 @@ test.each([
   },
 );
 
-test("a terminal ChatGPT plan quota error never commits partial story or starts a second request", async () => {
-  const partialText = "This may look like the final reply.";
-  const fetch_ = vi.fn<typeof fetch>().mockImplementation(() =>
-    Promise.resolve(
-      new Response(
-        [
-          { type: "response.output_text.delta", delta: partialText },
-          {
-            type: "response.failed",
-            response: {
-              status: "failed",
-              error: { code: "subscription_sharing_usage_limit_exceeded" },
-            },
-          },
-        ]
-          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
-          .join(""),
-        { headers: { "content-type": "text/event-stream" } },
+test.each(["quota", "disconnect"] as const)(
+  "ChatGPT plan preserves received prose on %s and only permits explicit adoption after disconnect",
+  async (ending) => {
+    const partialText = "This may look like the final reply.";
+    const fetch_ = vi.fn<typeof fetch>().mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          [
+            { type: "response.output_text.delta", delta: partialText },
+            ...(ending === "quota"
+              ? [
+                  {
+                    type: "response.failed",
+                    response: {
+                      status: "failed",
+                      error: {
+                        code: "subscription_sharing_usage_limit_exceeded",
+                      },
+                    },
+                  },
+                ]
+              : []),
+          ]
+            .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
       ),
-    ),
-  );
-  const host = new FileNativeModelHost(
-    {
-      provider: "openai_responses",
-      baseUrl: chatGptPlanBaseUrl,
-      apiKey: "",
-      modelId: "subscription-model",
-      contextWindowTokens: 64000,
-      maxOutputTokens: 4000,
-      chatgptPlan: {
-        accountId: "local-account",
-        accessToken: () => Promise.resolve("fake-live-token"),
+    );
+    const host = new FileNativeModelHost(
+      {
+        provider: "openai_responses",
+        baseUrl: chatGptPlanBaseUrl,
+        apiKey: "",
+        modelId: "subscription-model",
+        contextWindowTokens: 64000,
+        maxOutputTokens: 4000,
+        chatgptPlan: {
+          accountId: "local-account",
+          accessToken: () => Promise.resolve("fake-live-token"),
+        },
       },
-    },
-    fetch_,
-  );
-  const { worlds, root, worldId } = await createWorld(
-    "chatgpt-quota",
-    undefined,
-    host.binding(),
-  );
-  const view = await new PlayCallChain(
-    worlds,
-    new FileNativePromptCompiler(),
-    new FileNativeArtifactStore(root),
-  ).start({
-    worldId,
-    chainId: "chatgpt-quota",
-    exchangeId: "first",
-    playerText: "Look inside.",
-    hostBinding: hostBinding(),
-    playPreset: followupPlayPreset(),
-    modelBinding: host.binding(),
-    modelHost: host,
-  });
-  expect(view).toMatchObject({
-    status: "interrupted",
-    lastFailureKind: "chatgpt_plan_quota",
-  });
-  expect(view.lastFailure).toMatch(/usage limit|使用限制/u);
-  expect(view.canContinuePartial).not.toBe(true);
-  expect(view.events.filter((event) => event.kind === "followup")).toEqual([]);
-  expect(fetch_).toHaveBeenCalledTimes(1);
-  const reopened = await new FileNativeWorldStore(root).recoverEndpoint(
-    worldId,
-  );
-  expect(reopened.history.map(({ exactText }) => exactText)).not.toContain(
-    partialText,
-  );
-});
+      fetch_,
+    );
+    const { worlds, root, worldId } = await createWorld(
+      "chatgpt-quota",
+      undefined,
+      host.binding(),
+    );
+    const view = await new PlayCallChain(
+      worlds,
+      new FileNativePromptCompiler(),
+      new FileNativeArtifactStore(root),
+    ).start({
+      worldId,
+      chainId: "chatgpt-quota",
+      exchangeId: "first",
+      playerText: "Look inside.",
+      hostBinding: hostBinding(),
+      playPreset: followupPlayPreset(),
+      modelBinding: host.binding(),
+      modelHost: host,
+    });
+    expect(view).toMatchObject({
+      status: "interrupted",
+      lastFailureKind:
+        ending === "quota" ? "chatgpt_plan_quota" : "outcome_unknown",
+    });
+    if (ending === "quota")
+      expect(view.lastFailure).toMatch(/usage limit|使用限制/u);
+    expect(view.canContinuePartial).not.toBe(true);
+    expect(view.events.filter((event) => event.kind === "followup")).toEqual(
+      [],
+    );
+    expect(fetch_).toHaveBeenCalledTimes(1);
+    const reopened = await new FileNativeWorldStore(root).recoverEndpoint(
+      worldId,
+    );
+    expect(reopened.history.map(({ exactText }) => exactText)).not.toContain(
+      partialText,
+    );
+    const source = view.events.find((event) => event.kind === "assistant")!;
+    expect(source).toMatchObject({ text: partialText });
+    const choices = new PlayCallChain(new FileNativeWorldStore(root));
+    const input = {
+      worldId,
+      chainId: view.chainId,
+      expectedHead: view.parentHead,
+      eventId: source.id,
+    };
+    if (ending === "disconnect") {
+      expect(view.acceptablePartialEventId).toBe(source.id);
+      expect((await choices.acceptPartial(input)).status).toBe("ready");
+      expect(fetch_).toHaveBeenCalledTimes(1);
+    } else {
+      expect(view.acceptablePartialEventId).toBeUndefined();
+      await expect(choices.acceptPartial(input)).rejects.toThrow();
+    }
+  },
+);
 
 test("Google CLIProxyAPI 主请求和后置预览在重读时保留合法头名称", async () => {
   const { host } = googleAuthoringHost(
@@ -16631,6 +16661,15 @@ test.each([
       status: "interrupted",
       canContinuePartial: true,
     });
+    expect(second.parentHead).toBe(first.parentHead);
+    await expect(
+      chains.acceptPartial({
+        worldId,
+        chainId: first.chainId,
+        expectedHead: first.parentHead,
+        eventId: first.acceptablePartialEventId!,
+      }),
+    ).rejects.toMatchObject({ code: "operation_conflict" });
     expect(
       second.events.findLast((event) => event.kind === "assistant"),
     ).toMatchObject({ text: " \n半🙂\n续 " });
@@ -16850,6 +16889,26 @@ test.each([
     modelHost: host,
   });
   expect(first.canContinuePartial).toBe(false);
+  const event = first.events.find((event) => event.kind === "assistant")!;
+  expect(first.acceptablePartialEventId).toBeUndefined();
+  if ("extra" in step && step.extra) {
+    expect(event).toMatchObject({ toolFragmentRecorded: true });
+    const page = await worlds.playTimeline.readPage(worldId, 40);
+    const item = page.items.find(
+      (item) => item.kind === "event" && item.event.id === event.id,
+    );
+    expect(item?.kind === "event" && item.event).toMatchObject({
+      hasToolFragment: true,
+    });
+  }
+  await expect(
+    chains.acceptPartial({
+      worldId,
+      chainId: first.chainId,
+      expectedHead: first.parentHead,
+      eventId: event.id,
+    }),
+  ).rejects.toThrow();
   await expect(
     chains.append({
       worldId,
@@ -17087,3 +17146,281 @@ test("manual retry links survive real failure, cancellation, success and cold ti
     reopened?.events.filter((event) => event.kind === "assistant"),
   ).toEqual(calls);
 });
+
+test.each(["", "那接下来呢？"])(
+  "玩家可本地采用中断正文并从原文继续游玩 %j",
+  async (nextInput) => {
+    const { prefillHost } = await import("./support/prefill-host.ts");
+    const text = "  第一段🙂\n\n第二段在这里。  ";
+    const { host, sent } = prefillHost(
+      [
+        { text, extra: { reasoning_content: "diagnostic only" } },
+        { text: "之后。", finish: "stop" },
+      ],
+      "disabled",
+    );
+    const { worlds, worldId, root } = await createWorld(
+      "accept-partial",
+      undefined,
+      host.binding(),
+    );
+    const chains = new PlayCallChain(worlds);
+    const first = await chains.start({
+      worldId,
+      chainId: "accept-partial",
+      exchangeId: "first",
+      playerText: "我等着。",
+      hostBinding: hostBinding(),
+      playPreset: playPreset(),
+      modelBinding: host.binding(),
+      modelHost: host,
+    });
+    const partial = first.events.find((event) => event.kind === "assistant")!;
+    const input = {
+      worldId,
+      chainId: first.chainId,
+      eventId: partial.id,
+      expectedHead: first.parentHead,
+    };
+    expect(first.acceptablePartialEventId).toBe(partial.id);
+    if (nextInput === "") {
+      // Reopen an interrupted state persisted by a version without the adoption projection.
+      const statePath = join(
+        root,
+        "worlds-file-native",
+        worldId,
+        "runtime",
+        "play-contexts",
+        createHash("sha256").update(first.chainId).digest("hex"),
+        "state.json",
+      );
+      const state = JSON.parse(await readFile(statePath, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      delete state.acceptablePartialEventId;
+      await writeFile(statePath, JSON.stringify(state));
+    }
+    expect(
+      (await worlds.playTimeline.readPage(worldId, 40))
+        .activeAcceptablePartialEventId,
+    ).toBe(partial.id);
+    await expect(
+      chains.acceptPartial({ ...input, eventId: partial.id + 1 }),
+    ).rejects.toThrow();
+    await expect(
+      chains.acceptPartial({ ...input, expectedHead: "genesis" }),
+    ).rejects.toThrow();
+    const accepted = await chains.acceptPartial(input);
+    expect(accepted.status).toBe("ready");
+    expect(accepted.lastFailure).toBeNull();
+    expect(accepted.acceptablePartialEventId).toBeUndefined();
+    expect(accepted.events.filter((e) => e.kind === "assistant")).toMatchObject(
+      [
+        {
+          text,
+          status: "completed",
+          responseKind: "narrative",
+          acceptedPartial: true,
+          committedHead: accepted.parentHead,
+        },
+      ],
+    );
+    expect(accepted.events.some((e) => e.kind === "failure")).toBe(false);
+    expect(sent).toHaveLength(1);
+    const restoredWorlds = new FileNativeWorldStore(root);
+    const restored = new PlayCallChain(restoredWorlds);
+    expect((await restored.acceptPartial(input)).parentHead).toBe(
+      accepted.parentHead,
+    );
+    expect(
+      (await restoredWorlds.recoverEndpoint(worldId)).history
+        .map((m) => m.exactText)
+        .slice(-2),
+    ).toEqual(["我等着。", text]);
+    const saved = (await restoredWorlds.playTimeline.readCurrent(worldId))!
+      .value;
+    expect(saved.transcript.map((item) => item.kind)).toEqual([
+      "player",
+      "runtime_notice",
+    ]);
+    expect(saved.transcript.at(-1)).toMatchObject({
+      notice: "accepted_partial",
+    });
+    expect(JSON.stringify(saved.transcript)).not.toContain("diagnostic only");
+    const retained = prepareForkTrace(
+      saved,
+      saved.events.filter((e) => e.id <= partial.id),
+    );
+    expect(
+      retained.atEndpoint({
+        baseline: await restoredWorlds.recoverEndpoint(
+          worldId,
+          saved.baselineHead,
+        ),
+        selected: await restoredWorlds.recoverEndpoint(
+          worldId,
+          saved.parentHead,
+        ),
+        binding: await restoredWorlds.bindPlayCallChain(worldId),
+      }).transcript,
+    ).toEqual(saved.transcript);
+    const next = await restored.append({
+      worldId,
+      chainId: first.chainId,
+      playerText: nextInput,
+      exchangeId: "next",
+      modelHost: host,
+    });
+    expect(next.status).toBe("ready");
+    const messages = sent[1]!.messages as { role: string; content: unknown }[];
+    expect(
+      messages
+        .filter(
+          (m) => typeof m.content === "string" && m.content.includes(text),
+        )
+        .map((m) => m.role),
+    ).toEqual(["user"]);
+    expect(sent).toHaveLength(2);
+    expect(
+      (await restoredWorlds.recoverEndpoint(worldId)).history.filter(
+        (m) => m.exactText === text,
+      ),
+    ).toHaveLength(1);
+  },
+);
+
+test.each(["history", "timeline"] as const)(
+  "采用正文发布 %s 时进程退出，首次读取恢复同一次采用",
+  async (stage) => {
+    const { prefillHost } = await import("./support/prefill-host.ts");
+    const { host, sent } = prefillHost([{ text: "我看到桥的另一端。" }]);
+    const { worlds, worldId, root } = await createWorld(
+      "accept-crash",
+      undefined,
+      host.binding(),
+    );
+    const chains = new PlayCallChain(worlds);
+    const failed = await chains.start({
+      worldId,
+      chainId: "accept-recover",
+      exchangeId: "first",
+      playerText: "我回头。",
+      hostBinding: hostBinding(),
+      playPreset: playPreset(),
+      modelBinding: host.binding(),
+      modelHost: host,
+    });
+    const accept = {
+      worldId,
+      chainId: failed.chainId,
+      eventId: failed.acceptablePartialEventId!,
+      expectedHead: failed.parentHead,
+    };
+    if (stage === "history")
+      vi.spyOn(worlds, "commitPlayStep").mockRejectedValueOnce(
+        new Error("stop before world update"),
+      );
+    else
+      vi.spyOn(worlds.playTimeline, "persist").mockRejectedValueOnce(
+        new Error("stop after world update"),
+      );
+    await expect(chains.acceptPartial(accept)).rejects.toThrow(/stop/u);
+    const coldWorlds = new FileNativeWorldStore(root);
+    const cold = new PlayCallChain(coldWorlds);
+    const runtime = new V1Runtime({
+      dataRoot: root,
+      configRoot: join(root, "config"),
+    });
+    await runtime.initialize();
+    const page = (await runtime.handle({ type: "world.read", worldId }))
+      .result as { head: string; playTimeline: V1PlayTimelinePage };
+    expect(page.head).toBe(page.playTimeline.activeParentHead);
+    expect(page.playTimeline.activeStatus).toBe("ready");
+    expect(page.playTimeline.activeAcceptablePartialEventId).toBeUndefined();
+    expect(page.playTimeline.activeLastFailure).toBeNull();
+    expect((await cold.acceptPartial(accept)).parentHead).toBe(
+      page.playTimeline.activeParentHead,
+    );
+    expect(
+      (await coldWorlds.recoverEndpoint(worldId)).history
+        .map((e) => e.exactText)
+        .slice(-2),
+    ).toEqual(["我回头。", "我看到桥的另一端。"]);
+    expect(sent).toHaveLength(1);
+  },
+);
+
+test.each(["server_error", "content_filter"])(
+  "普通正文后流内返回 %s，玩家能看到原文且仅可采用可用的文本",
+  async (code) => {
+    const prose = "钟声落定。";
+    const fetch_ = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        [
+          {
+            choices: [
+              { index: 0, delta: { role: "assistant", content: prose } },
+            ],
+          },
+          { error: { code, message: "The upstream connection closed." } },
+        ]
+          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+          .join(""),
+        { headers: { "content-type": "text/event-stream" } },
+      ),
+    );
+    const host = new FileNativeModelHost(
+      {
+        provider: "chat_completions",
+        baseUrl: "https://provider.invalid/v1",
+        apiKey: "fixture",
+        modelId: "fixture",
+        contextWindowTokens: 32000,
+        maxOutputTokens: 2000,
+      },
+      fetch_,
+    );
+    const { worlds, worldId } = await createWorld(
+      "accept-stream-error",
+      undefined,
+      host.binding(),
+    );
+    const chains = new PlayCallChain(worlds);
+    const view = await chains.start({
+      worldId,
+      chainId: "error-stream",
+      exchangeId: "start",
+      playerText: "仔细听。",
+      hostBinding: hostBinding(),
+      playPreset: playPreset(),
+      modelBinding: host.binding(),
+      modelHost: host,
+    });
+    const event = view.events.find((e) => e.kind === "assistant")!;
+    expect(event).toMatchObject({ status: "interrupted", text: prose });
+    expect(
+      (await worlds.recoverEndpoint(worldId)).history.map((m) => m.exactText),
+    ).not.toContain(prose);
+    const target = {
+      worldId,
+      chainId: view.chainId,
+      expectedHead: view.parentHead,
+      eventId: event.id,
+    };
+    if (code === "server_error") {
+      expect(view.acceptablePartialEventId).toBe(event.id);
+      const adopted = await chains.acceptPartial(target);
+      expect(adopted.status).toBe("ready");
+      expect(
+        (await worlds.recoverEndpoint(worldId)).history.filter(
+          (m) => m.exactText === prose,
+        ),
+      ).toHaveLength(1);
+    } else {
+      expect(view.acceptablePartialEventId).toBeUndefined();
+      await expect(chains.acceptPartial(target)).rejects.toThrow();
+    }
+    expect(fetch_).toHaveBeenCalledTimes(1);
+  },
+);

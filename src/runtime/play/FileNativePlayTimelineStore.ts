@@ -6,7 +6,12 @@ import {
 import { validOptionalModelRetries } from "../../protocol/modelRetry.ts";
 import type { PlayRequestContext } from "../../protocol/playRequestContext.ts";
 import { playFreshContextReason } from "./PlayFailure.ts";
-import { playAssistantPrefill } from "../model/AssistantPrefill.ts";
+import {
+  acceptablePlayPartial,
+  canAcceptPlayEnding,
+  matchesInterruptedPlayProse,
+  playAssistantPrefill,
+} from "../model/AssistantPrefill.ts";
 import {
   captureRequestContext,
   contextDigest,
@@ -186,6 +191,8 @@ interface PersistedContextState {
   retryUsesSavedConnection?: true;
   supersededEventIds?: number[];
   canContinuePartial?: boolean;
+  /** Null records a checked lack of prose. Absent in releases before local adoption. */
+  acceptablePartialEventId?: number | null;
   freshContextReason?: FreshContextReason;
   schemaVersion: 3;
   chainId: string;
@@ -511,6 +518,9 @@ export class FileNativePlayTimelineStore {
         freshContextReason === undefined &&
         playAssistantPrefill(value) !== null,
       ...(freshContextReason === undefined ? {} : { freshContextReason }),
+      acceptablePartialEventId: freshContextReason
+        ? null
+        : (acceptablePlayPartial(value)?.id ?? null),
       eventCount: value.events.length,
       supersededEventIds: supersededPlayEvents(value.events),
       transcriptCount: value.transcript.length,
@@ -1282,6 +1292,13 @@ export class FileNativePlayTimelineStore {
       activeCanContinuePartial:
         !activeFreshContextReason &&
         (active?.state.canContinuePartial ?? false),
+      ...(!activeFreshContextReason &&
+      active?.state.acceptablePartialEventId != null
+        ? {
+            activeAcceptablePartialEventId:
+              active.state.acceptablePartialEventId,
+          }
+        : {}),
       ...(activeFreshContextReason ? { activeFreshContextReason } : {}),
       activeLastFailure: active?.state.lastFailure ?? null,
       ...(active?.state.lastFailureKind === undefined
@@ -1805,6 +1822,29 @@ export class FileNativePlayTimelineStore {
           stateValue.freshContextReason = reason;
           stateValue.canRetry = false;
           stateValue.canContinuePartial = false;
+          stateValue.acceptablePartialEventId = null;
+        } else if (
+          stateValue.acceptablePartialEventId === undefined &&
+          stateValue.eventCount >= 2
+        ) {
+          // Released states have no adoption flag. Read just the failed attempt and its ending.
+          const [event, ending] = await Promise.all(
+            [stateValue.eventCount - 1, stateValue.eventCount].map((id) =>
+              readJson<unknown>(join(root, "events", numbered(id))),
+            ),
+          );
+          assertPlayEvent(event);
+          assertPlayEvent(ending);
+          if (
+            canAcceptPlayEnding(stateValue.lastFailureKind, ending) &&
+            matchesInterruptedPlayProse(
+              event,
+              stateValue.exchange,
+              stateValue.lastRequestAttempt,
+            ) &&
+            event.text.trim()
+          )
+            stateValue.acceptablePartialEventId = event.id;
         }
       }
     }
@@ -1870,7 +1910,7 @@ function summarizeEvent(
     return {
       ...structuredClone(summary),
       hasReasoning: reasoning !== undefined && reasoning.length > 0,
-      hasToolFragment: toolFragment !== undefined && toolFragment.length > 0,
+      hasToolFragment: toolFragment !== undefined,
       hasUsage: event.usage !== undefined,
       detailsAvailable:
         (reasoning !== undefined && reasoning.length > 0) ||
@@ -2006,6 +2046,10 @@ function assertContextState(
       value.retryUsesSavedConnection !== true) ||
     (value.canContinuePartial !== undefined &&
       typeof value.canContinuePartial !== "boolean") ||
+    (value.acceptablePartialEventId != null &&
+      (!Number.isSafeInteger(value.acceptablePartialEventId) ||
+        Number(value.acceptablePartialEventId) < 1 ||
+        Number(value.acceptablePartialEventId) > Number(value.eventCount))) ||
     (value.supersededEventIds !== undefined &&
       (!Array.isArray(value.supersededEventIds) ||
         !value.supersededEventIds.every(
@@ -2289,6 +2333,11 @@ function validAssistantEventCore(value: Record<string, unknown>): boolean {
       (Number.isSafeInteger(value.retryOf) &&
         Number(value.retryOf) >= 1 &&
         Number(value.retryOf) < Number(value.id))) &&
+    (value.acceptedPartial === undefined ||
+      (value.acceptedPartial === true &&
+        value.status === "completed" &&
+        value.responseKind === "narrative" &&
+        typeof value.committedHead === "string")) &&
     (value.checkpoint === undefined ||
       (value.checkpoint === true &&
         value.status === "completed" &&

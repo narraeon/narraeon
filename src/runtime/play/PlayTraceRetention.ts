@@ -340,7 +340,12 @@ export function transcriptThroughEvents(
         hasToolCall?.kind === "tool_call" ||
         item?.kind === "assistant";
       if (!recorded) continue;
-      if (item?.kind !== "assistant" || item.text !== event.text)
+      const matches = event.acceptedPartial
+        ? item?.kind === "runtime_notice" &&
+          item.notice === "accepted_partial" &&
+          item.text.slice(item.text.indexOf("\n\n") + 2) === event.text
+        : item?.kind === "assistant" && item.text === event.text;
+      if (item === undefined || !matches)
         throw new PlayCallChainError(
           "Source call-chain responses do not match the model transcript, so a fork cannot be created safely.",
         );

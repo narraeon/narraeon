@@ -37,6 +37,8 @@ export type PlayAdvanceBase =
       schemaVersion: 1;
       kind: "play_advance";
       advanceKind: "response";
+      /** A local decision recorded before committing the interrupted prose. */
+      acceptPartial?: true;
       narrativeOrigin?: NarrativeOrigin;
       worldId: string;
       chainId: string;
@@ -191,6 +193,7 @@ function assertBase(value: unknown): asserts value is PlayAdvanceBase {
     // A marker released before ADR-0044 may still carry `nextRequest`. Recovery
     // never reads it, so the field is tolerated and not validated.
   } else if (
+    (value.acceptPartial !== undefined && value.acceptPartial !== true) ||
     !Number.isSafeInteger(value.exchange) ||
     Number(value.exchange) < 0 ||
     !Number.isSafeInteger(value.attempt) ||

@@ -111,6 +111,7 @@ export type ModelHostAppendItem =
       /** A mechanical Runtime fact, separate from player originals and author prompts. */
       kind: "runtime_notice";
       notice:
+        | "accepted_partial"
         | "checkpoint_rounds"
         | "continuation"
         | "tool_step"

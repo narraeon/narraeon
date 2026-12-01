@@ -427,6 +427,13 @@ export type V1Request =
       eventId: number;
     }
   | {
+      type: "play.chain.accept-partial";
+      worldId: string;
+      chainId: string;
+      eventId: number;
+      expectedHead: string;
+    }
+  | {
       type: "play.chain.start";
       worldId: string;
       chainId: string;
@@ -867,6 +874,10 @@ export type V1PlayCallChainEvent =
        * only for timelines written before this classification was persisted.
        */
       responseKind?: V1AssistantResponseKind;
+      /** The player committed these received words locally after the stream ended. */
+      acceptedPartial?: true;
+      /** Activity projections omit tool arguments, including an empty tool-start delta. */
+      toolFragmentRecorded?: true;
       /** AI checkpoint declaration made effective by this narrative commit. */
       checkpoint?: true;
       exchange: number;
@@ -1029,6 +1040,7 @@ export interface V1PlayTimelinePage {
   activeInvocationExchangeId?: string | null;
   activeCanRetry: boolean;
   activeCanContinuePartial?: boolean;
+  activeAcceptablePartialEventId?: number | undefined;
   activeFreshContextReason?: FreshContextReason | undefined;
   activeLastFailure: string | null;
   activeLastFailureKind?: PlayFailureKind | undefined;
@@ -1055,6 +1067,7 @@ export interface V1PlayCallChainContextView {
   status: V1PlayCallChainStatus;
   canRetry: boolean;
   canContinuePartial?: boolean;
+  acceptablePartialEventId?: number;
   events: V1PlayCallChainEvent[];
   changedDocuments: {
     kind: "create" | "replace";

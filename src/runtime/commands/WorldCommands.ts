@@ -157,6 +157,8 @@ export class WorldCommands {
                 this.#services.playCallChains,
                 request.worldId,
                 40,
+                undefined,
+                head,
               ),
               this.#services.worldRevisions.activeEpoch(request.worldId),
             ]);

@@ -363,6 +363,12 @@ const requiredFields = {
     chainId: text,
     eventId: number,
   },
+  "play.chain.accept-partial": {
+    worldId: text,
+    chainId: text,
+    eventId: number,
+    expectedHead: text,
+  },
   "play.chain.start": {
     worldId: text,
     chainId: text,
@@ -793,6 +799,7 @@ const playChecks: Partial<Record<Command, readonly Check[]>> = {
   ],
   "play.chain.revise-player": [safeEventId],
   "play.chain.regenerate-narrative": [safeEventId],
+  "play.chain.accept-partial": [safeEventId],
   "play.timeline.detail": [safeEventId],
   "play.timeline.context": [safeEventId],
 };

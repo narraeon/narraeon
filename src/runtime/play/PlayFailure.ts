@@ -1,3 +1,4 @@
+import { ChatGptPlanInterruptedError } from "../model/ChatGptPlanInference.ts";
 import type {
   FreshContextReason,
   PlayFailureKind,
@@ -27,6 +28,37 @@ export function playFreshContextReason(context: {
     return "continuation_unavailable";
   // An accepted response or player write that could not settle may have advanced Authority.
   return "world_changed";
+}
+
+/** Ordinary upstream errors can follow valid text; an explicit refusal or invalid terminal cannot settle that prefix. */
+export function providerRejectedPlayProse(error: unknown): boolean {
+  if (error instanceof ChatGptPlanInterruptedError)
+    return (
+      error.details.stage !== "sse_read" &&
+      error.details.stage !== "sse_end_before_completed"
+    );
+  if (
+    !(error instanceof ModelHostFailureError) ||
+    typeof error.details !== "object" ||
+    !error.details
+  )
+    return false;
+  const details = error.details as Record<string, unknown>;
+  if (
+    [details.code, details.type, details.reason, details.providerCode].some(
+      (value) => value === "content_filter" || value === "refusal",
+    )
+  )
+    return true;
+  if (details.chatgptPlanFailure === undefined) return false;
+  return (
+    details.stage !== "sse_terminal_failure" ||
+    (details.chatgptPlanFailure !== "failed" &&
+      !(
+        details.chatgptPlanFailure === "incomplete" &&
+        details.reason === "max_output_tokens"
+      ))
+  );
 }
 
 /** Classification does not grant permission to replay a request. */

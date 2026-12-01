@@ -14,12 +14,36 @@ export async function readPlayTimeline(
   worldId: string,
   limit: number,
   cursor?: string,
+  expectedWorldHead?: string,
 ): Promise<V1PlayTimelinePage> {
-  const page = await worlds.playTimeline.readPage(worldId, limit, cursor);
+  let page = await worlds.playTimeline.readPage(worldId, limit, cursor);
   const activeInvocationExchangeId = playCallChains.currentInvocationExchangeId(
     worldId,
     page.activeChainId,
   );
+  if (
+    activeInvocationExchangeId === null &&
+    page.activeStatus === "interrupted" &&
+    page.activeChainId !== null
+  ) {
+    const marker = await worlds.playAdvances.readCurrent(
+      worldId,
+      page.activeChainId,
+    );
+    if (marker?.advanceKind === "response" && marker.acceptPartial) {
+      // Finish the player's previously recorded local choice before displaying its state.
+      await playCallChains.inspectWorld(worldId);
+      if (
+        expectedWorldHead !== undefined &&
+        expectedWorldHead !== (await worlds.currentHead(worldId))
+      )
+        throw new FileNativeWorldCreationError(
+          "endpoint_read_conflict",
+          "The accepted story advanced while the world page was loading.",
+        );
+      page = await worlds.playTimeline.readPage(worldId, limit, cursor);
+    }
+  }
   // Followups keep the live context running after the durable main reply settles.
   return {
     ...page,
@@ -30,6 +54,7 @@ export async function readPlayTimeline(
           activeStatus: "running",
           activeCanRetry: false,
           activeCanContinuePartial: false,
+          activeAcceptablePartialEventId: undefined,
           activeLastFailure: null,
           activeLastFailureKind: undefined,
           activeFreshContextReason: undefined,

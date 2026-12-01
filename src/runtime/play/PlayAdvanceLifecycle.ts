@@ -296,7 +296,11 @@ export function emptyResponseEnding(
 export function lastEndingCancelled(
   session: Pick<PlayAdvanceLedger, "events">,
 ): boolean {
-  return session.events.at(-1)?.kind === "cancellation";
+  const response = session.events.at(-2);
+  return (
+    session.events.at(-1)?.kind === "cancellation" &&
+    !(response?.kind === "assistant" && response.acceptedPartial)
+  );
 }
 
 function applyEnding(session: PlayAdvanceLedger, ending: PlayAdvanceEnding) {

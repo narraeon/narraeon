@@ -59,6 +59,21 @@ export function isPlayerRoundMarker(
   return item?.kind === "runtime_notice" && item.notice === "checkpoint_rounds";
 }
 
+export function acceptedPartialNotice(
+  locale: AppLocale,
+  text: string,
+): Extract<ModelHostAppendItem, { kind: "runtime_notice" }> {
+  const heading =
+    locale === "zh-CN"
+      ? "[Runtime 故事记录] 玩家已采用下列主持正文，本轮已结束。后续从这段正文的结尾继续。"
+      : "[Runtime story record] The player accepted the following narrator prose as the end of this turn. Continue from where it ends.";
+  return {
+    kind: "runtime_notice",
+    notice: "accepted_partial",
+    text: heading + "\n\n" + text,
+  };
+}
+
 export function continuationNotice(
   locale: AppLocale,
 ): Extract<ModelHostAppendItem, { kind: "runtime_notice" }> {

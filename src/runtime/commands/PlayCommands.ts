@@ -409,6 +409,8 @@ export class PlayCommands {
           ),
         });
       }
+      case "play.chain.accept-partial":
+        return this.#services.playCallChains.acceptPartial(request);
       case "play.chain.start": {
         await this.#services.worlds.assertWorldRevisionUnlocked(
           request.worldId,

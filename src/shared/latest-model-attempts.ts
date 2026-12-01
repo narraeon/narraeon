@@ -69,9 +69,11 @@ export function supersededPlayEvents(
     } else if (
       previous !== undefined &&
       (event.kind === "failure" || event.kind === "cancellation")
-    )
+    ) {
+      if (previous.event.acceptedPartial && event.id === previous.event.id + 1)
+        hidden.add(event.id);
       previous.endings.push(event.id);
-    else if (
+    } else if (
       previous !== undefined &&
       (event.kind === "tool_call" || event.kind === "tool_result")
     )
