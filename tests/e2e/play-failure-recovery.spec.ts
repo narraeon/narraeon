@@ -14,7 +14,11 @@ import type {
 
 type ProviderStep =
   | { kind: "reject" | "disconnect" | "context_limit" }
-  | { kind: "text" | "output_limit" | "partial" | "after_stop"; text: string };
+  | {
+      kind:
+        "text" | "output_limit" | "partial" | "upstream_error" | "after_stop";
+      text: string;
+    };
 let provider: Server;
 let providerUrl = "";
 const steps: ProviderStep[] = [];
@@ -49,6 +53,12 @@ test.beforeAll(async () => {
         response.write(
           `data: ${JSON.stringify({ choices: [{ delta: { content: step.text } }] })}\n\n`,
         );
+        if (step.kind === "upstream_error") {
+          response.end(
+            'data: {"error":{"code":"server_error","message":"The upstream connection closed."}}\n\n',
+          );
+          return;
+        }
         if (step.kind !== "partial")
           response.write(
             `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: step.kind === "output_limit" ? "length" : "stop" }] })}\n\n`,
@@ -530,7 +540,7 @@ for (const locale of ["zh-CN", "en"] as const)
     const nextAction = "我向守灯人挥手。";
     const adopt = button("采用这段正文", "Use this text");
 
-    steps.push({ kind: "partial", text: prose });
+    steps.push({ kind: english ? "upstream_error" : "partial", text: prose });
     await input.fill(firstAction);
     await button(
       "从全新上下文发送行动",
@@ -544,6 +554,7 @@ for (const locale of ["zh-CN", "en"] as const)
     await expect(story.getByText(start, { exact: true })).toBeVisible();
     await expect(story.getByText(end, { exact: true })).toBeVisible();
     await input.fill(nextAction);
+    await expect(adopt).toBeEnabled();
     await adopt.click();
     await expect
       .poll(inspect)

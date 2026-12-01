@@ -15,6 +15,7 @@
 
 - 保留有序前部编码为 system 前缀；工具结果编码为逐项 `tool` message。
 - 支持标准端点与 CLIProxyAPI 方言。
+- 收到有效的 `finish_reason: stop` 时，已有非空普通正文且没有工具调用的回复可以正常结算。之后连接断开或缺少 `[DONE]` 时，保留该次回复和原生续传。尾部用量按实收字段记录。工具请求和其他结束原因仍按各自规则处理。[Chat Completions 流事件](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events/)
 - 模型列表与生成请求默认使用 API Key，旧连接缺少鉴权字段时沿用此默认值。只有 HTTP(S) 回环端点（`localhost`、IPv4 `127.0.0.0/8` 或 IPv6 `[::1]`）可显式选择「无需 API Key」。保存时记录鉴权方式并移除该连接原有的 Key；克隆和重新打开保持已保存的选择。免 Key 的模型列表、流式生成和工具续传均省略鉴权头，并继续限制重定向只能留在同源。切回 Key 模式时须提供新凭据。局域网端点和其他协议仍须配置 API Key。
 - 发往 `https://api.openai.com/v1/chat/completions` 的 o 系列请求将 `maxOutputTokens` 编码为 `max_completion_tokens`。其余 Chat 请求（包括兼容代理）继续使用 `max_tokens`。每次请求只发送一个输出上限字段。[OpenAI Chat Completions 参考](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
 - 通过 Chat Completions 代理调用 Claude 时通常只能获得 `reasoning_content`，协议本身不能保证携带签名 thinking；需要可验证无损续传时必须使用 Anthropic Messages 或支持 `reasoning.encrypted_content` 的 OpenAI Responses 兼容路径，不得切割正文猜测 thinking。
@@ -58,6 +59,7 @@ Android App 的模型设置在手机系统浏览器发起授权，回调仅监�
 - 世界修订的唯一例外：经同一世界持久 epoch 与来源校验的可信当前 epoch 边界可提升进入 `system_instruction`，历史原位置保留明确标注 Runtime 来源的通知（[ADR-0038](../adr/0038-world-revision-uses-one-locked-worktree.md)）；旧边界不提升，用户内容和其他中途 System 均不提升。
 - 后置请求提示作为带来源标记的追加用户输入编码，使用冻结主链与声明工具。
 - `requires_continuation` 在同一逻辑 exchange 内使用冻结的 `store: false` 输入、配置与内存中的 token 有界续接，最多 **16 跳**、总时限 **1 小时**。每一跳均须具有完整生命周期；缺失 token、重复 token、中断、超时或非完成终态均安全停止。所有 `steps` 保持原序，仅在最终完整响应到达后才结算工具或正文。
+- Google 已返回成功终态且有序步骤全部闭合、通过协议校验时，收尾断线可以正常结算。
 - Google usage 仅保留已知数值字段与缺失值，不把未报告字段计为零，逐跳计量按 Provider 报告聚合。
 
 ## 2. Provider 续传载荷与模型调用投影
@@ -178,6 +180,7 @@ Effort、Thinking 模式和返回 thinking 内容是三项独立配置意图：
 
 - **显式取消**：按精确身份（world／chain／exchange 或 session）向 Provider 传播 `AbortSignal`。浏览器断流不等同用户取消。未完整结算的片段不进入原生续传、故事或 Authority。
 - **原样重发**：进程退出、断流、取消或空响应后，若存在有效冻结请求与兼容原生续传（包括 Google Interactions 已派发但结果未知的步骤、以及达到输入／输出上限的有效原请求），用户可用原连接和原冻结配置重发最后已结算步骤之后的请求；已结算工具、文件改动、玩家原文与叙事均不重复提交。
+- 游玩中断后的普通正文直接显示在故事页。玩家可以显式采用符合条件的片段作为本轮主持叙事，详见[游玩调用链规格](play-history-and-world-lifecycle.md#11-请求包装工具中间步与终态提交)。
 - **「续写」与预填充模式矩阵**：游玩、设定完善与活动世界修订在生成中断且保存了完整可见正文时提供「续写」。新旧连接默认关闭预填充，严禁按协议名自动推断支持：
 
 | 协议 / 路由 | 允许配置的预填充模式 | 限制条件 |
