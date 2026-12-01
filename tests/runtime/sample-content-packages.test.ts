@@ -121,6 +121,7 @@ describe.each(appLocales)(
         },
       });
 
+      const distinctImages = new Set<string>();
       for (const sampleId of sampleContentPackageIds) {
         const sample = sampleContentPackageForLocale(locale, sampleId);
         const inspection = inspectContentPackageCurrentTree(sample.files);
@@ -151,7 +152,8 @@ describe.each(appLocales)(
           }),
         );
         expect(gallery.map(({ id }) => id)).toEqual(imageIds);
-        for (const { title } of gallery) {
+        for (const { id, title } of gallery) {
+          distinctImages.add(id);
           expect(/\p{Script=Han}/u.test(title)).toBe(locale === "zh-CN");
           expect(title.trim()).not.toBe("");
         }
@@ -193,6 +195,7 @@ describe.each(appLocales)(
         }).toEqual({ sampleId, diagnostics: [] });
         expect(view.playerViews.views.length).toBeGreaterThanOrEqual(1);
       }
+      expect(distinctImages.size).toBe(16);
       expect(network).not.toHaveBeenCalled();
     });
   },
@@ -576,7 +579,7 @@ describe.each(appLocales)("ordinary sample content package (%s)", (locale) => {
       sourceWorldId: world.worldId,
       sourceHead: "genesis",
     });
-    await runtime.backgrounds.remove(first.localId, ids[0]!);
+    for (const id of ids) await runtime.backgrounds.remove(first.localId, id);
 
     await request(runtime, {
       type: "preferences.save",
@@ -592,11 +595,7 @@ describe.each(appLocales)("ordinary sample content package (%s)", (locale) => {
       packageId: first.localId,
     });
     expect(persisted.files).toEqual(edited);
-    expect(
-      (await cold.backgrounds.listPackage(first.localId)).map(
-        (image) => image.id,
-      ),
-    ).toEqual(ids.slice(1));
+    expect(await cold.backgrounds.listPackage(first.localId)).toEqual([]);
     const forkImages = await cold.backgrounds.listWorld(fork.world.worldId);
     expect(forkImages.map(({ id, title }) => [id, title])).toEqual(
       gallery.map(({ id, title }) => [id, title]),
