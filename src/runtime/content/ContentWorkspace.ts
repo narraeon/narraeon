@@ -5,7 +5,11 @@ import { isAbsolute, win32 } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { FileNativeSettingImprovementStore } from "../setting/FileNativeSettingImprovementStore.ts";
 
-import type { SampleContentPackageId } from "../../protocol/sampleContentPackages.ts";
+import {
+  defaultSampleContentPackageId,
+  type SampleContentPackageId,
+} from "../../protocol/sampleContentPackages.ts";
+import { readSampleBackgrounds } from "./SampleBackgrounds.ts";
 import { portableContentTreePathKey } from "../../protocol/contentTree.ts";
 import {
   fictionGameplay,
@@ -142,12 +146,16 @@ export class ContentWorkspace {
     });
   }
 
-  createSampleContentPackage(
+  async createSampleContentPackage(
     locale: AppLocale,
-    sampleId?: SampleContentPackageId,
+    sampleId: SampleContentPackageId = defaultSampleContentPackageId,
   ) {
     const sample = sampleContentPackageForLocale(locale, sampleId);
-    return this.#currentTreeLibrary.createPackage(sample);
+    const backgrounds = await readSampleBackgrounds(sampleId, locale);
+    return this.#currentTreeLibrary.createPackage({
+      title: sample.title,
+      files: [...sample.files, ...backgrounds],
+    });
   }
 
   listCurrentTreeContentPackages() {

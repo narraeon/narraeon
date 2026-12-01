@@ -1,6 +1,9 @@
 import { withContinuityScaffold } from "../continuity-scaffold.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
-import type { SampleContentPackageId } from "../../protocol/sampleContentPackages.ts";
+import {
+  defaultSampleContentPackageId,
+  type SampleContentPackageId,
+} from "../../protocol/sampleContentPackages.ts";
 import type { ContentTreeFile } from "../../protocol/v1.ts";
 import { bakerStreetFogEnglish } from "./baker-street-fog-en.ts";
 import { bakerStreetFogChinese } from "./baker-street-fog-zh.ts";
@@ -69,7 +72,7 @@ const stories = {
 /** Each caller receives an ordinary, independent content-tree seed. */
 export function sampleContentPackageForLocale(
   locale: AppLocale,
-  id: SampleContentPackageId = "rainy-inn",
+  id: SampleContentPackageId = defaultSampleContentPackageId,
 ): SampleContentPackage {
   return {
     title: sampleStoryDescription(id, locale).title,
