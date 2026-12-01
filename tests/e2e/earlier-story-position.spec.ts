@@ -132,7 +132,7 @@ test("earlier story pages preserve the line being read, including a retry during
     await expect.poll(() => reads).toBe(4);
     const viewport = page.viewportSize()!;
     await page.mouse.move(viewport.width / 2, viewport.height / 2);
-    await page.mouse.wheel(0, 620);
+    await scrollStory(page, 620);
     await expect
       .poll(async () => (await storyLine(page)).text)
       .not.toBe(beforeScroll.text);
@@ -150,7 +150,7 @@ test("earlier story pages preserve the line being read, including a retry during
     await expectSameLine(page, retryAnchor);
     await expect(generating).toBeVisible();
 
-    await page.mouse.wheel(0, -20_000);
+    await scrollStory(page, -20_000);
     await expect(watch(1)).toBeInViewport();
     const oldestAnchor = await storyLine(page);
     finish.resolve();
@@ -163,6 +163,21 @@ test("earlier story pages preserve the line being read, including a retry during
     finish.resolve();
   }
 });
+
+async function scrollStory(page: Page, deltaY: number): Promise<void> {
+  await page.mouse.wheel(0, deltaY);
+  // A reading gesture also slides the workspace navigation. Measure story lines
+  // in screen coordinates once the header has reached its final position.
+  const header = page.locator(".workspace-header");
+  await expect
+    .poll(() =>
+      header.evaluate((element, down) => {
+        const bounds = element.getBoundingClientRect();
+        return down ? bounds.bottom : bounds.top;
+      }, deltaY > 0),
+    )
+    .toBe(0);
+}
 
 interface StoryLine {
   text: string;
