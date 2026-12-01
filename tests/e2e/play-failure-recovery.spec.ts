@@ -6,11 +6,15 @@ import {
   selectControlFile,
   worldRulesPath,
 } from "../support/worldControlEditor.ts";
-import type { V1PlayCallChainView, V1Request } from "../../src/protocol/v1.ts";
+import type {
+  V1PlayCallChainView,
+  V1Request,
+  V1StoryExport,
+} from "../../src/protocol/v1.ts";
 
 type ProviderStep =
   | { kind: "reject" | "disconnect" | "context_limit" }
-  | { kind: "text" | "output_limit"; text: string };
+  | { kind: "text" | "output_limit" | "partial" | "after_stop"; text: string };
 let provider: Server;
 let providerUrl = "";
 const steps: ProviderStep[] = [];
@@ -40,15 +44,18 @@ test.beforeAll(async () => {
             stop_reason: "end_turn",
           }),
         );
-      } else if (step?.kind === "text" || step?.kind === "output_limit") {
+      } else if (step && "text" in step) {
         response.writeHead(200, { "content-type": "text/event-stream" });
-        response.end(
-          [
-            `data: ${JSON.stringify({ choices: [{ delta: { content: step.text } }] })}\n\n`,
-            `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: step.kind === "output_limit" ? "length" : "stop" }] })}\n\n`,
-            "data: [DONE]\n\n",
-          ].join(""),
+        response.write(
+          `data: ${JSON.stringify({ choices: [{ delta: { content: step.text } }] })}\n\n`,
         );
+        if (step.kind !== "partial")
+          response.write(
+            `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: step.kind === "output_limit" ? "length" : "stop" }] })}\n\n`,
+          );
+        if (step.kind === "partial" || step.kind === "after_stop")
+          setTimeout(() => response.destroy(), 100);
+        else response.end("data: [DONE]\n\n");
       } else {
         response.writeHead(
           step?.kind === "reject"
@@ -102,64 +109,11 @@ for (const locale of ["zh-CN", "en"] as const)
     providerRequests.length = 0;
     const english = locale === "en";
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto("/");
-    await page.locator(".workspace-locale-picker select").selectOption(locale);
-    await runtime(page, {
-      type: "model.save",
-      connection: {
-        name: "Failure recovery fixture",
-        presetId: "custom",
-        provider: "chat_completions",
-        baseUrl: providerUrl,
-        apiKey: "fixture-secret",
-        modelId: "failure-model",
-        contextWindowTokens: 64000,
-        maxOutputTokens: 8192,
-      },
-    });
-    const package_ = await runtime<{ localId: string }>(page, {
-      type: "content.create",
-    });
-    const title = `Recovery ${locale}`;
-    await runtime(page, {
-      type: "content.rename",
-      packageId: package_.localId,
-      name: title,
-    });
-    await runtime(page, {
-      type: "content.replace",
-      packageId: package_.localId,
-      baseTreeRevision: (
-        await runtime<{ treeRevision: string }>(page, {
-          type: "content.read",
-          packageId: package_.localId,
-        })
-      ).treeRevision,
-      files: contentFiles(),
-    });
-    const model = {
-      provider: "chat_completions",
-      modelId: "failure-model",
-      contextWindowTokens: 64000,
-      maxOutputTokens: 8192,
-    } as const;
-    const created = await runtime<{ world: { worldId: string } }>(page, {
-      type: "world.create",
-      operationId: `create-recovery-${locale}`,
-      packageId: package_.localId,
-      model,
-    });
-    const reopenWorld = async (): Promise<void> => {
-      await page.reload();
-      const open = page.getByRole("button", {
-        name: english ? `Open world: ${title}` : `打开世界：${title}`,
-        exact: true,
-      });
-      const heading = page.getByRole("heading", { name: title, exact: true });
-      await recoveryExpect(open.or(heading)).toBeVisible();
-      if (await open.isVisible()) await open.click();
-    };
-    await reopenWorld();
+    const { package_, model, created, reopenWorld } = await openRecoveryWorld(
+      page,
+      locale,
+      `Recovery ${locale}`,
+    );
     const input = page.getByLabel(english ? "Your action" : "你的行动", {
       exact: true,
     });
@@ -533,6 +487,100 @@ for (const locale of ["zh-CN", "en"] as const)
   });
 
 for (const locale of ["zh-CN", "en"] as const)
+  test(`${locale}: read and adopt an interrupted reply before the next action`, async ({
+    page,
+  }) => {
+    steps.length = 0;
+    providerRequests.length = 0;
+    const english = locale === "en";
+    const { created, reopenWorld } = await openRecoveryWorld(
+      page,
+      locale,
+      `Interrupted prose ${locale}`,
+    );
+    const { worldId } = created.world;
+    const story = page.getByRole("article", {
+      name: english ? "Story timeline" : "故事时间线",
+    });
+    const input = page.getByLabel(english ? "Your action" : "你的行动", {
+      exact: true,
+    });
+    const button = (zh: string, en: string) =>
+      page.getByRole("button", {
+        name: english ? en : zh,
+        exact: true,
+      });
+    const savedStory = async () =>
+      (
+        await runtime<V1StoryExport>(page, {
+          type: "world.story.export",
+          worldId,
+          format: "text",
+        })
+      ).content;
+    const inspect = () =>
+      runtime<V1PlayCallChainView>(page, {
+        type: "play.chain.inspect",
+        worldId,
+      });
+    const start = "船在三声钟响后靠岸。";
+    const end = "守灯人抬起了手。🌙";
+    const prose = [start, "灯影在水面轻晃。".repeat(80), end].join("\n\n");
+    const firstAction = "我看向码头。";
+    const nextAction = "我向守灯人挥手。";
+    const adopt = button("采用这段正文", "Use this text");
+
+    steps.push({ kind: "partial", text: prose });
+    await input.fill(firstAction);
+    await button(
+      "从全新上下文发送行动",
+      "Send action from a fresh context",
+    ).click();
+    await expect(button("续写", "Continue response")).toBeEnabled();
+    await expect(story.getByText(start, { exact: true })).toBeVisible();
+    await expect(story.getByText(end, { exact: true })).toBeVisible();
+    expect(await savedStory()).not.toContain(start);
+    await reopenWorld();
+    await expect(story.getByText(start, { exact: true })).toBeVisible();
+    await expect(story.getByText(end, { exact: true })).toBeVisible();
+    await input.fill(nextAction);
+    await adopt.click();
+    await expect
+      .poll(inspect)
+      .toMatchObject({ status: "ready", lastFailure: null });
+    await expect(adopt).toHaveCount(0);
+    await expect(input).toHaveValue(nextAction);
+    expect(providerRequests).toHaveLength(1);
+    const adopted = await savedStory();
+    expect(adopted.split(prose)).toHaveLength(2);
+    expect(adopted.split(firstAction)).toHaveLength(2);
+    await expect(story.getByText(end, { exact: true })).toHaveCount(1);
+
+    const finished = "守灯人把小船系在岸边。";
+    steps.push({ kind: "after_stop", text: finished });
+    await button("追加行动", "Append action").click();
+    await expect(story.getByText(finished, { exact: true })).toBeVisible();
+    await expect
+      .poll(inspect)
+      .toMatchObject({ status: "ready", lastFailure: null });
+    expect(providerRequests).toHaveLength(2);
+    const sent = JSON.parse(providerRequests[1]!) as {
+      messages: { content: unknown }[];
+    };
+    expect(
+      sent.messages.some(
+        ({ content }) => typeof content === "string" && content.includes(prose),
+      ),
+    ).toBe(true);
+    await reopenWorld();
+    await expect(story.getByText(end, { exact: true })).toHaveCount(1);
+    await expect(story.getByText(finished, { exact: true })).toHaveCount(1);
+    await expect(button("继续故事", "Continue story")).toBeEnabled();
+    expect((await savedStory()).split(finished)).toHaveLength(2);
+    expect(providerRequests).toHaveLength(2);
+  });
+
+for (const locale of ["zh-CN", "en"] as const)
   test(`${locale}: protocol switch warns before sending and lets the player choose a new chat`, async ({
     page,
   }) => {
@@ -873,6 +921,72 @@ test("model settings on the failure card confirms leaving a control draft", asyn
   await openControl();
   await expect(draft).toHaveValue(original);
 });
+
+async function openRecoveryWorld(
+  page: Page,
+  locale: "zh-CN" | "en",
+  title: string,
+) {
+  const english = locale === "en";
+  await page.goto("/");
+  await page.locator(".workspace-locale-picker select").selectOption(locale);
+  await runtime(page, {
+    type: "model.save",
+    connection: {
+      name: "Failure recovery fixture",
+      presetId: "custom",
+      provider: "chat_completions",
+      baseUrl: providerUrl,
+      apiKey: "fixture-secret",
+      modelId: "failure-model",
+      contextWindowTokens: 64000,
+      maxOutputTokens: 8192,
+    },
+  });
+  const package_ = await runtime<{ localId: string }>(page, {
+    type: "content.create",
+  });
+  await runtime(page, {
+    type: "content.rename",
+    packageId: package_.localId,
+    name: title,
+  });
+  await runtime(page, {
+    type: "content.replace",
+    packageId: package_.localId,
+    baseTreeRevision: (
+      await runtime<{ treeRevision: string }>(page, {
+        type: "content.read",
+        packageId: package_.localId,
+      })
+    ).treeRevision,
+    files: contentFiles(),
+  });
+  const model = {
+    provider: "chat_completions",
+    modelId: "failure-model",
+    contextWindowTokens: 64000,
+    maxOutputTokens: 8192,
+  } as const;
+  const created = await runtime<{ world: { worldId: string } }>(page, {
+    type: "world.create",
+    operationId: `create-${package_.localId}`,
+    packageId: package_.localId,
+    model,
+  });
+  const reopenWorld = async (): Promise<void> => {
+    await page.reload();
+    const open = page.getByRole("button", {
+      name: english ? `Open world: ${title}` : `打开世界：${title}`,
+      exact: true,
+    });
+    const heading = page.getByRole("heading", { name: title, exact: true });
+    await recoveryExpect(open.or(heading)).toBeVisible();
+    if (await open.isVisible()) await open.click();
+  };
+  await reopenWorld();
+  return { package_, model, created, reopenWorld };
+}
 
 async function runtime<T = unknown>(
   page: Page,
