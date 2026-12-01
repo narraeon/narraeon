@@ -2582,6 +2582,7 @@ const worldPageEnglishMessages: Record<string, string> = {
   中断片段: "Interrupted fragment",
   "回复在这里中断。": "The reply stopped here.",
   采用这段正文: "Use this text",
+  玩家已采用正文: "Text accepted by the player",
   "将上面的文字保存为本轮故事，可以直接发下一步行动。":
     "Save this text as the reply for this turn and move on to your next action.",
   "已采用这段正文。": "This text was saved to the story.",

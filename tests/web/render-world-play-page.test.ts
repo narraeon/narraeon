@@ -468,6 +468,7 @@ describe("世界游玩页面", () => {
                 ...partial,
                 status: "completed",
                 responseKind: "narrative",
+                acceptedPartial: true,
                 committedHead: "commit:3",
               },
             ],
@@ -528,6 +529,14 @@ describe("世界游玩页面", () => {
         ),
       ).toBeNull();
       expect(input.value).toBe("我把门推开。");
+      const acceptedCall = story.querySelector(
+        '.model-call[data-status="accepted_partial"]',
+      );
+      if (technical) {
+        expect(acceptedCall?.textContent).toContain(
+          english ? "Text accepted by the player" : "玩家已采用正文",
+        );
+      } else expect(acceptedCall).toBeNull();
       expect(
         request.mock.calls.filter(([command]) =>
           command.type.startsWith("play.chain."),

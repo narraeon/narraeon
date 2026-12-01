@@ -743,7 +743,7 @@ function TimelineEvent({
                           ? uiText("空模型响应")
                           : uiText("AI 响应")}
                   </strong>
-                  <span>{callChainAssistantStatusLabel(event.status)}</span>
+                  <span>{callChainAssistantStatusLabel(event)}</span>
                 </>
               ) : (
                 <strong>{uiText("中断片段")}</strong>
@@ -934,9 +934,10 @@ export function Transcript({
 }
 
 function callChainAssistantStatusLabel(
-  status: Extract<V1PlayCallChainEvent, { kind: "assistant" }>["status"],
+  event: Extract<V1PlayTimelineEventSummary, { kind: "assistant" }>,
 ): string {
-  if (status === "streaming") return uiText("接收中");
-  if (status === "interrupted") return uiText("中断片段");
+  if (event.acceptedPartial) return uiText("玩家已采用正文");
+  if (event.status === "streaming") return uiText("接收中");
+  if (event.status === "interrupted") return uiText("中断片段");
   return uiText("已完成");
 }

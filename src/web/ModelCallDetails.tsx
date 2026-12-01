@@ -28,13 +28,15 @@ export function ModelCallDetailsGroup({
   );
 }
 
-type CallStatus = "streaming" | "completed" | "interrupted" | "cancelled";
+type CallStatus =
+  "streaming" | "completed" | "interrupted" | "cancelled" | "accepted_partial";
 
 const statusLabel: Record<CallStatus, string> = {
   streaming: "正在接收",
   completed: "已完成",
   interrupted: "未完成",
   cancelled: "已取消",
+  accepted_partial: "玩家已采用正文",
 };
 
 export function ModelCallDetails({

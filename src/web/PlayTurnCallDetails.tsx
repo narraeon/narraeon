@@ -306,14 +306,18 @@ export function PlayTurnCallDetails({
                   retries={event.retries}
                   label={uiText("游玩主链")}
                   stopReason={
-                    event.status === "completed" ? event.stopReason : undefined
+                    event.status === "completed" && !event.acceptedPartial
+                      ? event.stopReason
+                      : undefined
                   }
                   status={
-                    ending?.kind === "cancellation"
-                      ? "cancelled"
-                      : ending?.kind === "failure"
-                        ? "interrupted"
-                        : event.status
+                    event.acceptedPartial
+                      ? "accepted_partial"
+                      : ending?.kind === "cancellation"
+                        ? "cancelled"
+                        : ending?.kind === "failure"
+                          ? "interrupted"
+                          : event.status
                   }
                   failure={
                     endings.length === 0
