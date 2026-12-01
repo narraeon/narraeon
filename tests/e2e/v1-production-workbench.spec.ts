@@ -22,6 +22,13 @@ let providerDelayMs = 0;
 const expect = playwrightExpect.configure({ timeout: 20_000 });
 test.setTimeout(180_000);
 
+async function returnToWorkspaceFromWorld(page: Page): Promise<void> {
+  // Scrolling up recalls the navigation even at the top of a short story.
+  await page.getByRole("region", { name: "世界游玩", exact: true }).hover();
+  await page.mouse.wheel(0, -100);
+  await page.getByRole("button", { name: "返回工作区", exact: true }).click();
+}
+
 async function expectCanScrollVertically(locator: Locator): Promise<void> {
   const result = await locator.evaluate((root) => {
     if (!(root instanceof HTMLElement)) return null;
@@ -800,7 +807,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     .getByRole("dialog", { name: "世界管理" })
     .getByRole("button", { name: "关闭" })
     .click();
-  await page.getByRole("button", { name: "返回工作区" }).click();
+  await returnToWorkspaceFromWorld(page);
   await page.getByLabel("世界操作：Night Training Dormitory").click();
   await page
     .getByRole("button", { name: "重命名世界：Night Training Dormitory" })
@@ -1035,7 +1042,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     expect.objectContaining({ tool_call_id: "runtime_initial_world_context" }),
   ]);
 
-  await page.getByRole("button", { name: "返回工作区" }).click();
+  await returnToWorkspaceFromWorld(page);
   await openWorkspaceCreationTool(page);
   await page.getByRole("button", { name: "Before world", exact: true }).click();
   await page
@@ -1322,7 +1329,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     page.getByText("Alex reconsiders and says to meet downstairs at 7:20."),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "返回工作区" }).click();
+  await returnToWorkspaceFromWorld(page);
   await page
     .getByRole("button", { name: "打开世界：Dormitory World", exact: true })
     .click();
