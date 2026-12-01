@@ -8,6 +8,7 @@ import {
   RuntimeServerPool,
 } from "../support/runtimeServer.ts";
 import { appLocales } from "../../src/protocol/appPreferences.ts";
+import type { BackgroundImageView } from "../../src/protocol/backgrounds.ts";
 import type { RenderedPlayerView } from "../../src/protocol/playerViews.ts";
 import type {
   ContentTreeFile,
@@ -174,6 +175,32 @@ for (const locale of appLocales) {
         await expect(timeline).toContainText(
           chinese ? "她递来一条干毛巾。" : "She holds out a dry towel.",
         );
+        const worldId = new URL(page.url()).hash.split("/").at(-1)!;
+        const gallery = await runtime<BackgroundImageView[]>(page, {
+          type: "world.backgrounds.list",
+          worldId,
+        });
+        expect(gallery.map((image) => image.title)).toEqual(
+          chinese
+            ? ["01 · 灯下前台", "02 · 旅店雨巷"]
+            : ["01 · The lamplit counter", "02 · Rain in the lane"],
+        );
+        const image = page.locator('img[src*="/backgrounds/world/"]');
+        await expect(image).toHaveAttribute("src", gallery[0]!.assetUrl);
+        await image.evaluate((element: HTMLImageElement) => element.decode());
+        const reading = page.getByRole("button", {
+          name: chinese ? "阅读设置" : "Reading settings",
+          exact: true,
+        });
+        await reading.click();
+        const choicesByName = page.getByRole("combobox", {
+          name: chinese ? "游玩背景" : "Story background",
+          exact: true,
+        });
+        await choicesByName.selectOption({ label: gallery[1]!.title });
+        await expect(image).toHaveAttribute("src", gallery[1]!.assetUrl);
+        await image.evaluate((element: HTMLImageElement) => element.decode());
+        await page.keyboard.press("Escape");
         await page
           .getByRole("button", {
             name: chinese ? "此刻" : "Now",
@@ -192,6 +219,7 @@ for (const locale of appLocales) {
         );
         await page.reload();
         await expect(page).toHaveURL(/#\/world\//u);
+        await expect(image).toHaveAttribute("src", gallery[1]!.assetUrl);
         await expect(timeline).toContainText(
           chinese
             ? "雨水沿着旅店的檐角落下"
@@ -229,6 +257,15 @@ for (const locale of appLocales) {
         expect(
           packages.contentPackages.every(({ title }) => title === sample.title),
         ).toBe(true);
+        await createWorld.click();
+        await expect(page).toHaveURL(/#\/world\//u);
+        const freshId = new URL(page.url()).hash.split("/").at(-1)!;
+        expect(freshId).not.toBe(worldId);
+        await expect(image).toHaveAttribute(
+          "src",
+          gallery[0]!.assetUrl.replace(worldId, freshId),
+        );
+        await image.evaluate((element: HTMLImageElement) => element.decode());
       } finally {
         await servers.stopAll();
         await rm(root, { force: true, recursive: true });

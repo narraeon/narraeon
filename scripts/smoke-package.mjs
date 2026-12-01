@@ -49,6 +49,17 @@ try {
     "dist/web/index.html",
   ])
     assert(packagePaths.has(required), `The package is missing ${required}`);
+  for (const filename of await readdir(
+    new URL("../src/runtime/content/sample-backgrounds/", import.meta.url),
+  )) {
+    if (filename.endsWith(".webp"))
+      assert(
+        packagePaths.has(
+          `dist/node/runtime/content/sample-backgrounds/${filename}`,
+        ),
+        `Missing bundled scene: ${filename}`,
+      );
+  }
   const allowedRootPaths = new Set([
     "LICENSE",
     "README.md",
@@ -157,6 +168,8 @@ process.stdout.write("Package imports are blocked\\n");`,
     "The package did not serve the Vite page",
   );
 
+  await verifyPackagedStory(port, installedPackageRoot);
+
   const runCli = (dataRoot, targetPort = port) =>
     execute(
       process.execPath,
@@ -235,6 +248,57 @@ process.stdout.write("Package imports are blocked\\n");`,
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+async function verifyPackagedStory(port, packageRoot) {
+  const origin = `http://127.0.0.1:${port}`;
+  const send = (request) =>
+    fetch(`${origin}/api/runtime/v1`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify({ protocol: "narraeon.runtime/v1", request }),
+    });
+  async function result(request) {
+    const response = await send(request);
+    assert(
+      response.ok,
+      `Packaged runtime rejected ${request.type}: ${response.status}`,
+    );
+    return (await response.json()).result;
+  }
+  const create = { type: "content.create-sample", locale: "en" };
+  const { localId } = await result(create);
+  const images = await result({
+    type: "content.backgrounds.list",
+    packageId: localId,
+  });
+  assert(images.length === 2, "The packaged inn must include both scenes");
+  // Remove a shipped source only inside this disposable install. Existing packages own their copies.
+  await rm(
+    join(
+      packageRoot,
+      "dist/node/runtime/content/sample-backgrounds/rainy-inn-lane.webp",
+    ),
+  );
+  assert(
+    !(await send(create)).ok,
+    "Creating a sample with a missing shipped scene must fail",
+  );
+  const workspace = await result({ type: "workspace.read" });
+  assert(
+    workspace.contentPackages.length === 1,
+    "A missing scene published a partial content package",
+  );
+  for (const { assetUrl } of images) {
+    const response = await fetch(new URL(assetUrl, origin));
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert(
+      response.ok &&
+        response.headers.get("content-type") === "image/webp" &&
+        bytes.toString("ascii", 8, 12) === "WEBP",
+      "Stored sample image unavailable from the installed package",
+    );
+  }
 }
 
 async function assertCliRejects(invocation, expected) {
