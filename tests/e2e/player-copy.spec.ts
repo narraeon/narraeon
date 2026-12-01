@@ -4,6 +4,7 @@ import type { ContentTreeFile, V1Request } from "../../src/protocol/v1.ts";
 import { createZip } from "../support/createZip.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
 import { openFrameSource } from "../support/worldControlEditor.ts";
+import { revealWorldTools } from "../support/worldHeaderTools.ts";
 
 test.use({ runtimeScope: "player-copy" });
 
@@ -390,6 +391,7 @@ for (const locale of ["zh-CN", "en"] as const) {
 
       const viewport = page.viewportSize()!;
       await page.setViewportSize({ width: 375, height: 440 });
+      await revealWorldTools(page);
       await readsButton.click();
       const catalogBadge = page
         .locator(".ai-reading-document-list .is-warning > span")
