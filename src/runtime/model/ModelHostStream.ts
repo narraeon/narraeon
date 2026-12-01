@@ -3,7 +3,7 @@ import {
   ModelHostFailureError,
   type ModelHostDelta,
 } from "./ModelHost.ts";
-import { providerStreamEvents } from "./ProviderStream.ts";
+import { providerStreamEvents, providerStreamJson } from "./ProviderStream.ts";
 
 export type ModelHostDeltaSink = (delta: ModelHostDelta) => void;
 
@@ -16,9 +16,48 @@ export interface ChatModelStreamResult {
   stopReason?: string;
 }
 
+export function chatOutputRefusal(
+  finishReason: unknown,
+  refusal: unknown,
+): ModelHostFailureError | undefined {
+  if (
+    finishReason !== "content_filter" &&
+    (!isPresent(refusal) || refusal === "")
+  )
+    return undefined;
+  return new ModelHostFailureError("Chat Completions refused the response", {
+    details: {
+      provider: "chat_completions",
+      code: finishReason === "content_filter" ? "content_filter" : "refusal",
+    },
+  });
+}
+
+/** Preserve recovery evidence for native fields outside the ordinary text and tool projections. */
+export function observeChatExtensionFields(
+  fields: Record<string, unknown>,
+  onDelta?: ModelHostDeltaSink,
+): void {
+  if (isPresent(fields.function_call)) onDelta?.({ kind: "tool", text: "" });
+  if (
+    Object.keys(fields).some(
+      (key) =>
+        ![
+          "role",
+          "content",
+          "tool_calls",
+          "function_call",
+          "reasoning_content",
+        ].includes(key),
+    )
+  )
+    onDelta?.({ kind: "reasoning", text: "" });
+}
+
 export async function aggregateChatModelStream(
   body: ReadableStream<Uint8Array>,
   onDelta?: ModelHostDeltaSink,
+  signal?: AbortSignal,
 ): Promise<ChatModelStreamResult> {
   let content = "";
   let reasoningContent = "";
@@ -32,9 +71,26 @@ export async function aggregateChatModelStream(
     { id: string; name: string; type: string; arguments: string }
   >();
 
-  for await (const event of modelHostEvents(body)) {
+  for await (const event of providerStreamEvents(body, {
+    completeOnDisconnect: () => completed && !signal?.aborted,
+  })) {
     if (event.data === "[DONE]") {
       completed = true;
+      break;
+    }
+    if (completed) {
+      // A successful choice may be followed by a usage-only chunk. Its loss
+      // or a gateway error while closing the stream cannot undo that choice.
+      const trailer = providerStreamJson(event.data);
+      if (
+        isRecord(trailer) &&
+        !isPresent(trailer.error) &&
+        Array.isArray(trailer.choices)
+      ) {
+        if (trailer.choices.length > 0)
+          throw new Error("Chat SSE received another choice after stop");
+        if (isRecord(trailer.usage)) usage = trailer.usage;
+      }
       break;
     }
     const payload = streamRecord(event.data);
@@ -67,15 +123,7 @@ export async function aggregateChatModelStream(
       if (typeof choiceValue.finish_reason === "string")
         stopReason = choiceValue.finish_reason;
       const delta = choiceValue.delta;
-      if (
-        Object.keys(delta).some(
-          (key) =>
-            !["role", "content", "tool_calls", "reasoning_content"].includes(
-              key,
-            ),
-        )
-      )
-        onDelta?.({ kind: "reasoning", text: "" });
+      observeChatExtensionFields(delta, onDelta);
       if (delta.role !== undefined && delta.role !== "assistant")
         throw new Error("Chat SSE assistant role is invalid");
       mergeChatProviderDelta(providerMessage, delta);
@@ -105,10 +153,12 @@ export async function aggregateChatModelStream(
       // Gateways in front of a Chat Completions Model often write `null` where
       // the protocol omits a field, both for the whole tool-call list and for
       // individual fragment fields. A null carries no continuation content.
-      if (delta.tool_calls === undefined || delta.tool_calls === null) continue;
-      if (!Array.isArray(delta.tool_calls))
+      const fragments = delta.tool_calls ?? [];
+      if (!Array.isArray(fragments)) {
+        onDelta?.({ kind: "tool", text: "" });
         throw new Error("Chat SSE tool_calls delta is invalid");
-      for (const [position, fragmentValue] of delta.tool_calls.entries()) {
+      }
+      for (const [position, fragmentValue] of fragments.entries()) {
         onDelta?.({ kind: "tool", text: "" });
         if (!isRecord(fragmentValue))
           throw new Error("Chat SSE tool-call fragment is invalid");
@@ -153,12 +203,35 @@ export async function aggregateChatModelStream(
         }
         calls.set(index, current);
       }
+      if (
+        (choiceValue.finish_reason === "tool_calls" ||
+          choiceValue.finish_reason === "function_call") &&
+        calls.size === 0
+      )
+        onDelta?.({ kind: "tool", text: "" });
+      const refusal = chatOutputRefusal(
+        choiceValue.finish_reason,
+        providerMessage.refusal,
+      );
+      if (refusal) throw refusal;
+      assertModelOutputComplete(choiceValue.finish_reason);
+      completed =
+        choiceValue.finish_reason === "stop" &&
+        content.trim().length > 0 &&
+        calls.size === 0 &&
+        !isPresent(providerMessage.function_call);
     }
   }
 
+  signal?.throwIfAborted();
   if (!completed || !sawPayload)
     throw new Error("Chat SSE ended before a complete response");
-  assertModelOutputComplete(stopReason);
+  if (
+    isPresent(providerMessage.function_call) ||
+    stopReason === "function_call" ||
+    (stopReason === "tool_calls" && calls.size === 0)
+  )
+    throw new Error("Chat SSE did not return a supported tool call");
   const toolCalls = [...calls.entries()]
     .sort(([left], [right]) => left - right)
     .map(([, call]) => {

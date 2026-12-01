@@ -22,7 +22,12 @@ export class ProviderStreamFramingError extends Error {
 
 export async function* providerStreamEvents(
   body: ReadableStream<Uint8Array>,
-  options?: { fatalUtf8?: boolean; strictMaxBytes?: number },
+  options?: {
+    fatalUtf8?: boolean;
+    strictMaxBytes?: number;
+    /** A protocol terminal event has made any remaining bytes optional. */
+    completeOnDisconnect?: () => boolean;
+  },
 ): AsyncGenerator<ProviderStreamEvent> {
   const reader = body.getReader();
   const maxBytes = options?.strictMaxBytes;
@@ -47,7 +52,14 @@ export async function* providerStreamEvents(
   };
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch (error: unknown) {
+        if (options?.completeOnDisconnect?.()) return;
+        throw error;
+      }
+      const { done, value } = chunk;
       if (done) reachedEof = true;
       if (maxBytes !== undefined && value !== undefined) {
         bytes += value.byteLength;

@@ -45,6 +45,62 @@ test.each(["0", "0.0", "1", "1e0"])(
   },
 );
 
+test.each([true, false])(
+  "Google preserves closed native steps when transport fails after interaction.completed (created: %s)",
+  async (hasCreated) => {
+    const frames = [
+      ...(hasCreated ? [created] : []),
+      start,
+      text,
+      stop,
+      completed,
+    ]
+      .map((event) => `data: ${event}\n\n`)
+      .join("");
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(frames));
+      },
+      pull(controller) {
+        controller.error(new TypeError("disconnected"));
+      },
+    });
+
+    const payload = await aggregateGoogleInteractions(stream);
+
+    expect(payload.completeLifecycle).toBe(hasCreated);
+    expect(projectGoogleInteractions(payload)).toMatchObject({
+      text: "Hello",
+      stopReason: "completed",
+    });
+  },
+);
+
+test("a Google error trailer after the terminal event preserves the step and usage", async () => {
+  const terminal = JSON.stringify({
+    event_type: "interaction.completed",
+    interaction: { status: "completed", usage: { total_tokens: 7 } },
+  });
+  const payload = await aggregateGoogleInteractions(
+    stream(
+      created,
+      start,
+      text,
+      stop,
+      terminal,
+      JSON.stringify({
+        event_type: "error",
+        error: { message: "trailer failed" },
+      }),
+    ),
+  );
+  expect(payload).toMatchObject({
+    completeLifecycle: true,
+    usage: { total_tokens: 7 },
+  });
+  expect(projectGoogleInteractions(payload).text).toBe("Hello");
+});
+
 test.each([
   {
     name: "malformed JSON",

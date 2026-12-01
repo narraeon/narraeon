@@ -89,14 +89,19 @@ export async function aggregateGoogleInteractions(
   let lifecycleValid = true;
   let sawStep = false;
   let done = false;
-  for await (const event of providerStreamEvents(body, { fatalUtf8: true })) {
+  for await (const event of providerStreamEvents(body, {
+    fatalUtf8: true,
+    completeOnDisconnect: () => terminal?.status === "completed",
+  })) {
     if (event.data === "[DONE]") {
       if (terminal === undefined || done) lifecycleValid = false;
       done = true;
       continue;
     }
-    if (done || terminal !== undefined) lifecycleValid = false;
+    if (terminal?.status === "completed" && event.event === "error") break;
     const { value, lossyFields } = parseStreamEvent(event.data);
+    if (terminal?.status === "completed" && value.event_type === "error") break;
+    if (done || terminal !== undefined) lifecycleValid = false;
     if (typeof value.event_type !== "string") invalid();
     if (!created && value.event_type !== "interaction.created")
       lifecycleValid = false;

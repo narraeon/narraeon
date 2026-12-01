@@ -132,6 +132,170 @@ test("Chat Completions 游玩请求用 SSE 聚合正文、reasoning、工具与 
   });
 });
 
+test.each(["eof", "disconnect", "usage", "error_trailer"] as const)(
+  "Chat keeps a finished narrative when its stream ends with %s before [DONE]",
+  async (ending) => {
+    const text = " 门开了。\n\n🌙 ";
+    const native = {
+      role: "assistant",
+      content: text,
+      reasoning_signature: "opaque",
+    };
+    const frames = [
+      data({ choices: [{ index: 0, delta: native }] }),
+      data({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }),
+    ];
+    if (ending === "usage")
+      frames.push(data({ choices: [], usage: { total_tokens: 17 } }));
+    if (ending === "error_trailer")
+      frames.push(
+        data({
+          error: { message: "stream trailer failed" },
+          choices: [{ delta: {}, finish_reason: "error" }],
+        }),
+      );
+    const fetch_ = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        sseResponse(frames, ending === "disconnect" ? "disconnect" : false),
+      );
+    const host = modelHost("chat_completions", fetch_);
+
+    const result = await host.exchange(exchange("chat_completions"));
+
+    expect(result).toMatchObject({
+      text,
+      stopReason: "stop",
+      toolCalls: [],
+      providerState: { protocol: "chat_completions", assistantMessage: native },
+      usage: { totalTokens: ending === "usage" ? 17 : null },
+    });
+    expect(fetch_).toHaveBeenCalledOnce();
+  },
+);
+
+test.each([
+  { reason: null, delta: {} },
+  { reason: "length", delta: {} },
+  { reason: "content_filter", delta: {} },
+  {
+    reason: "stop",
+    delta: { tool_calls: [{ index: 0, function: { arguments: "{" } }] },
+  },
+  { reason: "stop", delta: { function_call: { name: "legacy" } } },
+  { reason: "stop", delta: { refusal: "refused" } },
+])(
+  "Chat does not accept an interrupted response with $reason and $delta",
+  async ({ reason, delta }) => {
+    const frames = [
+      data({ choices: [{ delta: { content: "This looks complete." } }] }),
+      data({ choices: [{ delta, finish_reason: reason }] }),
+    ];
+    const host = modelHost(
+      "chat_completions",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(sseResponse(frames, "disconnect")),
+    );
+    await expect(host.exchange(exchange("chat_completions"))).rejects.toThrow();
+  },
+);
+
+test.each(["disconnect", "done"] as const)(
+  "Chat marks a legacy function_call even with empty arguments before %s",
+  async (ending) => {
+    const frames = [
+      data({ choices: [{ delta: { content: "Before a tool" } }] }),
+      data({ choices: [{ delta: { function_call: { arguments: "" } } }] }),
+    ];
+    if (ending === "done") frames.push("data: [DONE]\n\n");
+    const host = modelHost(
+      "chat_completions",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          sseResponse(frames, ending === "disconnect" ? "disconnect" : false),
+        ),
+    );
+    const deltas: ModelHostDelta[] = [];
+    await expect(
+      host.exchange(exchange("chat_completions"), {
+        onDelta: (delta) => deltas.push(delta),
+      }),
+    ).rejects.toBeInstanceOf(ModelHostOutcomeUnknownError);
+    expect(deltas).toEqual([
+      { kind: "text", text: "Before a tool" },
+      { kind: "tool", text: "" },
+    ]);
+  },
+);
+
+test.each(["stream", "json"])(
+  "Chat %s preserves ordinary text but reports an explicit refusal",
+  async (format) => {
+    for (const code of ["refusal", "content_filter"]) {
+      const choice = {
+        index: 0,
+        delta: {
+          role: "assistant",
+          content: "Received first.",
+          ...(code === "refusal" ? { refusal: "restricted" } : {}),
+        },
+        finish_reason: code === "refusal" ? "stop" : code,
+      };
+      const response =
+        format === "stream"
+          ? sseResponse([data({ choices: [choice] }), "data: [DONE]\n\n"])
+          : Response.json({
+              choices: [
+                { message: choice.delta, finish_reason: choice.finish_reason },
+              ],
+            });
+      const host = modelHost(
+        "chat_completions",
+        vi.fn<typeof fetch>().mockResolvedValue(response),
+      );
+      const deltas: ModelHostDelta[] = [];
+      await expect(
+        host.exchange(exchange("chat_completions"), {
+          onDelta: (delta) => deltas.push(delta),
+        }),
+      ).rejects.toMatchObject({
+        details: { provider: "chat_completions", code },
+      });
+      expect(deltas.filter(({ kind }) => kind === "text")).toEqual([
+        { kind: "text", text: "Received first." },
+      ]);
+    }
+  },
+);
+
+test("cancelling before the optional Chat trailer is read still cancels the request", async () => {
+  const controller = new AbortController();
+  const host = modelHost(
+    "chat_completions",
+    vi.fn<typeof fetch>().mockResolvedValue(
+      sseResponse(
+        [
+          data({
+            choices: [
+              { delta: { content: "Finished." }, finish_reason: "stop" },
+            ],
+          }),
+        ],
+        "disconnect",
+      ),
+    ),
+  );
+
+  await expect(
+    host.exchange(exchange("chat_completions"), {
+      signal: controller.signal,
+      onDelta: () => controller.abort(),
+    }),
+  ).rejects.toBeInstanceOf(ModelHostCancelledError);
+});
+
 test("Chat Completions 流把工具分片里的 null 字段当作未提供", async () => {
   const deltas: ModelHostDelta[] = [];
   const fetch_ = vi.fn<typeof fetch>().mockResolvedValue(
@@ -826,12 +990,19 @@ function exchange(provider: ModelProviderKind): ModelHostExchange {
   };
 }
 
-function sseResponse(frames: readonly string[], keepOpen = false): Response {
+function sseResponse(
+  frames: readonly string[],
+  keepOpen: boolean | "disconnect" = false,
+): Response {
   const bytes = new TextEncoder().encode(frames.join(""));
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(bytes);
       if (!keepOpen) controller.close();
+    },
+    pull(controller) {
+      if (keepOpen === "disconnect")
+        controller.error(new TypeError("disconnected"));
     },
   });
   return new Response(body, {

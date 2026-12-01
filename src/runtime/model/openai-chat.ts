@@ -11,7 +11,11 @@ import {
   type ModelHostUsage,
   type ModelHostWireRequest,
 } from "./ModelHost.ts";
-import { aggregateChatModelStream } from "./ModelHostStream.ts";
+import {
+  aggregateChatModelStream,
+  chatOutputRefusal,
+  observeChatExtensionFields,
+} from "./ModelHostStream.ts";
 import { ModelResponseFormatError } from "./ModelResponseCorrection.ts";
 import {
   appendWithSuffixBreakpoint,
@@ -327,7 +331,7 @@ export async function exchangeChat(
       const streamed = await providerStreamResult(
         response,
         "Chat Completions",
-        (body) => aggregateChatModelStream(body, diagnosticDelta),
+        (body) => aggregateChatModelStream(body, diagnosticDelta, signal),
         signal,
       );
       capture?.setReasoning(streamed.reasoningContent);
@@ -366,6 +370,7 @@ export async function exchangeChat(
         message?: {
           role?: string;
           content?: string | null;
+          refusal?: unknown;
           reasoning_content?: string | null;
           tool_calls?: {
             id: string;
@@ -388,22 +393,15 @@ export async function exchangeChat(
     await trace?.("chat_response", payload);
     const message = payload.choices?.[0]?.message;
     const finishReason = payload.choices?.[0]?.finish_reason;
+    const refusal = chatOutputRefusal(finishReason, message?.refusal);
     if (
-      finishReason === "length" &&
+      (finishReason === "length" || refusal !== undefined) &&
       message !== undefined &&
       validChatAssistantMessage(message)
     ) {
       if (typeof message.content === "string")
         diagnosticDelta?.({ kind: "text", text: message.content });
-      if (
-        Object.keys(message).some(
-          (key) =>
-            !["role", "content", "tool_calls", "reasoning_content"].includes(
-              key,
-            ),
-        )
-      )
-        diagnosticDelta?.({ kind: "reasoning", text: "" });
+      observeChatExtensionFields(message, diagnosticDelta);
       if (message.reasoning_content != null)
         diagnosticDelta?.({
           kind: "reasoning",
@@ -412,6 +410,7 @@ export async function exchangeChat(
       if ((message.tool_calls?.length ?? 0) > 0)
         diagnosticDelta?.({ kind: "tool", text: "" });
     }
+    if (refusal) throw refusal;
     assertModelOutputComplete(finishReason);
     if (message === undefined)
       throw unknownProviderResponse("Chat Completions");
