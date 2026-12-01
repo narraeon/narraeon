@@ -11,6 +11,11 @@ test.use({
   hasTouch: true,
 });
 
+test.afterEach(async ({ page }) => {
+  // Workspace requests can still be passing through the proxy once styles load.
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 // The browser uses an HTTP domain like a phone behind a reverse proxy. Forward
 // requests to the isolated Runtime, with its local upstream Host and Origin.
 async function proxy(
