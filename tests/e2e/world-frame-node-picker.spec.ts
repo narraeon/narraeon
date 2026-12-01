@@ -4,6 +4,7 @@ import { appLocales } from "../../src/protocol/appPreferences.ts";
 import type { V1Request } from "../../src/protocol/v1.ts";
 import { createZip } from "../support/createZip.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
+import { revealWorldTools } from "../support/worldHeaderTools.ts";
 
 const framePath = "control/frame.yaml";
 const ledgerPath = "notes/ledger.yaml";
@@ -253,6 +254,7 @@ for (const locale of appLocales) {
     });
     expect(savedConnection.ok()).toBe(true);
     await page.reload();
+    await revealWorldTools(page);
     await button(root, "世界", "Worlds").click();
     await button(root, "修订当前世界", "Revise current world").click();
     const revisionTools = page.getByRole("navigation", {

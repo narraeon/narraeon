@@ -4,6 +4,7 @@ import { appLocales } from "../../src/protocol/appPreferences.ts";
 import type { V1Request } from "../../src/protocol/v1.ts";
 import { createZip } from "../support/createZip.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
+import { revealWorldTools } from "../support/worldHeaderTools.ts";
 
 const playerViews = "control/player-views.yaml";
 const weatherLocator = JSON.stringify({ yaml: ["background", "Weather"] });
@@ -362,6 +363,7 @@ for (const locale of appLocales) {
     );
     expect(configured.ok()).toBe(true);
     await page.reload();
+    await revealWorldTools(page);
     await button(page.locator("body"), "世界", "Worlds").click();
     await button(
       page.locator("body"),
