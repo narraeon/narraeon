@@ -475,8 +475,8 @@ for (const locale of ["zh-CN", "en"] as const)
     expect(providerRequests.at(-1)).toBe(originalRequest);
     await input.fill("I continue from the current world.");
     steps.push({ kind: "text", text: "The corridor opens into a garden." });
-    await page.getByLabel(english ? "More" : "更多").click();
-    await page
+    await more.click();
+    await sendActions
       .getByRole("button", {
         name: english
           ? "Continue in a new chat (keep story progress)"
