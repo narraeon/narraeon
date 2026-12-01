@@ -14,3 +14,5 @@ export const sampleContentPackageIds = [
 ] as const;
 
 export type SampleContentPackageId = (typeof sampleContentPackageIds)[number];
+export const defaultSampleContentPackageId: SampleContentPackageId =
+  "rainy-inn";

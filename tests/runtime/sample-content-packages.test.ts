@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,6 +66,21 @@ test("sample creation requires a supported locale and only allows an optional bu
     ).toThrow();
 });
 
+const backgroundScenes: Record<SampleContentPackageId, string[]> = {
+  "rainy-inn": ["counter", "lane"],
+  "tide-vault": ["steps", "passage"],
+  "missing-reel": ["studio"],
+  "lost-signal": ["relay", "berth"],
+  "screening-night": ["courtyard", "classroom"],
+  "last-proof": ["printshop"],
+  "fogbell-harbor": ["pier"],
+  "qingzhou-tales": ["road"],
+  "treasure-island": ["deck"],
+  "baker-street-fog": ["parlor"],
+  "canal-escort": ["wharf"],
+  "driftline-echoes": ["gravelport"],
+};
+
 const expectedSampleGameplay: Record<SampleContentPackageId, Gameplay> = {
   "rainy-inn": { mode: "interactive-fiction" },
   "tide-vault": { mode: "interactive-fiction" },
@@ -105,6 +121,7 @@ describe.each(appLocales)(
         },
       });
 
+      const distinctImages = new Set<string>();
       for (const sampleId of sampleContentPackageIds) {
         const sample = sampleContentPackageForLocale(locale, sampleId);
         const inspection = inspectContentPackageCurrentTree(sample.files);
@@ -122,6 +139,24 @@ describe.each(appLocales)(
           locale,
           sampleId,
         });
+        const gallery = await runtime.backgrounds.listPackage(created.localId);
+        const imageIds = await Promise.all(
+          backgroundScenes[sampleId].map(async (scene) => {
+            const url = new URL(
+              `../../src/runtime/content/sample-backgrounds/${sampleId}-${scene}.webp`,
+              import.meta.url,
+            );
+            return createHash("sha256")
+              .update(await readFile(url))
+              .digest("hex");
+          }),
+        );
+        expect(gallery.map(({ id }) => id)).toEqual(imageIds);
+        for (const { id, title } of gallery) {
+          distinctImages.add(id);
+          expect(/\p{Script=Han}/u.test(title)).toBe(locale === "zh-CN");
+          expect(title.trim()).not.toBe("");
+        }
         const preview = await request<PromptPreview>(runtime, {
           type: "prompt.preview",
           packageId: created.localId,
@@ -144,6 +179,12 @@ describe.each(appLocales)(
         });
         expect(world.outcome).toBe("created");
         expect(world.world.title).toBe(sample.title);
+        const worldImages = await runtime.backgrounds.listWorld(
+          world.world.worldId,
+        );
+        expect(worldImages.map(({ id, title }) => [id, title])).toEqual(
+          gallery.map(({ id, title }) => [id, title]),
+        );
 
         const view = await request<{
           playerViews: { views: RenderedPlayerView[]; diagnostics: unknown[] };
@@ -154,6 +195,7 @@ describe.each(appLocales)(
         }).toEqual({ sampleId, diagnostics: [] });
         expect(view.playerViews.views.length).toBeGreaterThanOrEqual(1);
       }
+      expect(distinctImages.size).toBe(16);
       expect(network).not.toHaveBeenCalled();
     });
   },
@@ -518,6 +560,26 @@ describe.each(appLocales)("ordinary sample content package (%s)", (locale) => {
     expect(imported.status).toBe("usable");
     expect(imported.files).toEqual(edited);
     expect(imported.localId).not.toBe(copied.localId);
+    const gallery = await runtime.backgrounds.listPackage(first.localId);
+    expect(gallery).toHaveLength(2);
+    const ids = gallery.map(({ id }) => id);
+    for (const id of [copied.localId, imported.localId]) {
+      expect(
+        (await runtime.backgrounds.listPackage(id)).map((image) => image.id),
+      ).toEqual(ids);
+    }
+    const { world } = await request<{ world: { worldId: string } }>(runtime, {
+      type: "world.create",
+      packageId: imported.localId,
+      operationId: "open-inn-copy",
+    });
+    const fork = await request<{ world: { worldId: string } }>(runtime, {
+      type: "world.derive",
+      operationId: "fork-inn",
+      sourceWorldId: world.worldId,
+      sourceHead: "genesis",
+    });
+    for (const id of ids) await runtime.backgrounds.remove(first.localId, id);
 
     await request(runtime, {
       type: "preferences.save",
@@ -533,6 +595,20 @@ describe.each(appLocales)("ordinary sample content package (%s)", (locale) => {
       packageId: first.localId,
     });
     expect(persisted.files).toEqual(edited);
+    expect(await cold.backgrounds.listPackage(first.localId)).toEqual([]);
+    const forkImages = await cold.backgrounds.listWorld(fork.world.worldId);
+    expect(forkImages.map(({ id, title }) => [id, title])).toEqual(
+      gallery.map(({ id, title }) => [id, title]),
+    );
+    const forkImage = await cold.backgrounds.open(
+      "world",
+      fork.world.worldId,
+      ids[0]!,
+    );
+    expect(forkImage?.mediaType).toBe("image/webp");
+    expect(createHash("sha256").update(forkImage!.bytes).digest("hex")).toBe(
+      ids[0],
+    );
     const untouched = await request<EditableContentPackageDetail>(cold, {
       type: "content.read",
       packageId: second.localId,

@@ -18,10 +18,7 @@ test("a failed prompt draft leaves the package editable and never dispatches an 
   try {
     await runtime.initialize();
     await runtime.handle({ type: "preferences.save", locale: "zh-CN" });
-    const { result } = await runtime.handle({
-      type: "content.create-sample",
-      locale: "zh-CN",
-    });
+    const { result } = await runtime.handle({ type: "content.create" });
     const { localId } = result as { localId: string };
     const read = { type: "content.read", packageId: localId } as const;
     const original = await runtime.handle(read);

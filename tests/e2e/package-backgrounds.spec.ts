@@ -89,6 +89,16 @@ test("a player chooses between authored backgrounds in an independently imported
       type: "content.create-sample",
       locale: "zh-CN",
     });
+    // Keep the inn's authored opening for the prompt and start with an empty gallery.
+    for (const { id } of await rpc<BackgroundImageView[]>(page, {
+      type: "content.backgrounds.list",
+      packageId: pack.localId,
+    }))
+      await rpc(page, {
+        type: "content.backgrounds.remove",
+        packageId: pack.localId,
+        id,
+      });
     await rpc(page, {
       type: "object-preferences.set",
       target: { kind: "package", id: pack.localId },
@@ -246,8 +256,7 @@ test("the image and the paper behind the words can be faded independently in eac
   await page.setViewportSize({ width: 1280, height: 850 });
   await rpc(page, { type: "preferences.save", locale: "zh-CN" });
   const pack = await rpc<{ localId: string }>(page, {
-    type: "content.create-sample",
-    locale: "zh-CN",
+    type: "content.create",
   });
   const createWorld = async () =>
     (
@@ -416,8 +425,7 @@ test("the chosen scenery continues behind the world header and around the action
   if (activeConnectionId)
     await rpc(page, { type: "model.delete", connectionId: activeConnectionId });
   const pack = await rpc<{ localId: string }>(page, {
-    type: "content.create-sample",
-    locale: "zh-CN",
+    type: "content.create",
   });
   for (const [title, base64] of [
     ["A", uploaded],
