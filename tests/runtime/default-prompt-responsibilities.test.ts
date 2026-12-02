@@ -447,10 +447,13 @@ function authorBlockSources(files: Record<string, string>): string[] {
 describe("旧格式文风块库", () => {
   test("通用块讲变速，六种文风预置在库里但默认不启用", () => {
     const prose = defaultPresetHostFiles["blocks/prose.md"]!;
-    // The prose block requires detail where it matters, not only anti-padding.
+    // The prose block requires active detail, quiet unchanged backdrops, and weighted pacing.
+    expect(prose).toContain("Give this moment its own detail");
+    expect(prose).toContain("leave them in the background");
     expect(prose).toContain("Slow down where it matters");
-    expect(prose).toContain("Raising a hand can take three lines");
-    expect(prose).toContain("never pad by repeating known facts");
+    expect(prose).toContain(
+      "A direct reply or a routine movement transition can take just a few lines",
+    );
     // Sensation lives with the agency rule it must not override.
     expect(defaultPresetHostFiles["blocks/agency-default.md"]).toContain(
       "objective sensory details and involuntary physical reactions grounded in the scene",
@@ -608,6 +611,11 @@ describe("Default policy block independence with adjacent blocks disabled", () =
         "play.agency-open",
       ]);
       const prose = compileBlock("play.prose", ["play.output", "play.scene"]);
+      const stopBeat = compileBlock("play.stop-beat", [
+        "play.prose",
+        "play.scene",
+        "play.continue-stage",
+      ]);
 
       const situation = compileBlock("play.situation", [
         "play.ownership",
@@ -625,9 +633,15 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 [
                   "当轮必写（在写完本轮正文前完成）",
                   "玩家界面常驻显示的数值发生变化时",
+                  "原地只改冲突的那一个原字段",
+                  "不要另建新条目绕开旧字段",
+                  "不要整组重写父容器",
                   "当前情境已使用顶层 `背景`（或 `background`）记录时间/地点且本轮发生变化时，直接更新该节点",
+                  "只把将明确说出的具体要点更新到该听众对应项",
+                  "不在写入时顺手添入正文不会说出口的附带说明",
                   "故事正文和玩家原文里没写出来的必要信息",
                   "可以在事件收尾或合适的中间节点一起整理",
+                  "无长期变化的日常闲聊或短暂互动无需调用写工具",
                   "随时可以在当轮直接整理进去",
                   "角色暂时离场不算退场",
                 ],
@@ -655,31 +669,54 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 facts,
                 [
+                  "已经完成的动作不要重演回退",
                   "缺少裁决所需事实时，先通过目录、搜索和读取核实",
+                  "按当前世界日期换算",
                   "角色的声称和猜测不等于事实",
                   "把行动所需的前提说清楚",
                   "后台文档和工具读取不算“已经告诉玩家”",
                   "角色不知道的幕后真相留待发现，不提前剧透，也不硬造任务",
+                  "不能倒推篡改眼前同一物件已确立的局部形态或可得边界",
+                  "落盘时同样保持同等确定度",
                 ],
               ],
               [
                 ownership,
                 [
                   "当前状态归对应主体",
+                  "优先写明世界内稳定的日期或天数",
+                  "未经核实的角色声称或待查证物保留归属与待核状态",
                   "玩家角色的感情只写玩家自己表达过的部分",
                   "按“事情”建档而非按回合记流水账",
                   "当时的结果",
                   "不要在每份人物文档里重复抄一遍经过",
+                  "没有长期变化时不要写入",
                   "`summary` 只用来在目录里快速识别",
                 ],
               ],
               [
                 prose,
                 [
+                  "细节要做事",
+                  "仍在原样持续时让它留在背景",
+                  "多人对话靠人自己分开",
                   "给出证据能支撑的结论，保持对应的确定程度",
                   "除非玩家表示要说出口，不写成台词",
-                  "赶路、例行公事和已知背景一两句带过",
-                  "一个抬手可以写三行，两小时赶路也可以写一句",
+                  "一句直接回应或普通走动衔接，可以只占几行",
+                ],
+              ],
+              [
+                stopBeat,
+                [
+                  "明确向多名在场角色发问或征询各自意见",
+                  "未被问到或不愿作答的人保持安静",
+                ],
+              ],
+              [
+                situation,
+                [
+                  "只记终态正文实际说出的问题、请求或悬念",
+                  "单一角色未公开的私下认知、盘算或未向听众说出的细节留在对应人物文档，不要抄入当前情境",
                 ],
               ],
             ] as const)
@@ -689,9 +726,15 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 [
                   "Write before final prose (required this turn)",
                   "Any changed value displayed in player views",
+                  "patch only that conflicting original field in place before prose",
+                  "Never add a new sibling entry to work around the stale field",
+                  "never overwrite the whole parent container",
                   "tracks time/place under a top-level `background` (or `背景`) node and those values changed, update that node directly",
+                  "only the concise facts this reply will actually state aloud",
+                  "never pad the patch with extra unspoken notes",
                   "Necessary facts absent from the player's message and final prose",
                   "may be saved at scene closure or any natural pause",
+                  "skip calling write tools on casual small talk",
                   "without waiting for the event to finish or recording unrealized outcomes early",
                   "Temporary absence is not retirement",
                 ],
@@ -719,31 +762,54 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 facts,
                 [
+                  "Never replay an already completed physical step",
                   "When key facts are missing, look them up through catalogs, search, and reads",
+                  "recalculate it against the current world date",
                   "a character's claim is not a fact",
                   "surface the actionable premise through dialogue, an observable object, or grounded memory",
                   "Backend files and tool reads do not count as disclosure",
                   "Keep unknown backstage truths discoverable without spoiling solutions or inventing tasks",
+                  "never retroactively rewrite the established form or immediate availability",
+                  "same level of certainty when saving them",
                 ],
               ],
               [
                 ownership,
                 [
                   "Current state lives with its owner",
+                  "prefer stable in-world dates or day numbers",
+                  "keeping unverified claims and disputed evidence attributed and marked unconfirmed",
                   "Record only feelings the player has actually expressed",
                   "organized by what happened—not turn by turn",
                   "outcomes at that time",
                   "copying the account across every character sheet",
+                  "skip writing",
                   "Use `summary` only as a short catalog label",
                 ],
               ],
               [
                 prose,
                 [
+                  "Every detail should do real work",
+                  "leave them in the background",
+                  "let speakers separate themselves",
                   "Deliver what the evidence supports",
                   "Turn it into spoken dialogue only if the player means to say it aloud",
-                  "travel and routine can take a sentence",
-                  "Raising a hand can take three lines",
+                  "A direct reply or a routine movement transition can take just a few lines",
+                ],
+              ],
+              [
+                stopBeat,
+                [
+                  "When the player explicitly asks multiple present characters",
+                  "unaddressed or unwilling characters stay quiet",
+                ],
+              ],
+              [
+                situation,
+                [
+                  "record only pending questions or requests that the final prose actually voices",
+                  "rather than copying them into the current situation",
                 ],
               ],
             ] as const);
