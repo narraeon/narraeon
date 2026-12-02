@@ -337,8 +337,8 @@ ${historyUseGuidance(locale)}`,
       category: "choice",
       group: "stop",
       authorSummary: zh
-        ? "持续活动中出现影响玩家接话、调整或继续的新反馈即停（玩家明确向多人发问时让愿答者分别回应再停）；可按玩家明确要求快进普通过程，但遇新关键条件仍交回玩家。"
-        : "Stops on new feedback that affects how the player replies or adjusts (letting willing addressed characters answer when the player questions multiple people); allows requested fast-forwards through ordinary steps while stopping for new key conditions.",
+        ? "持续互动中接住玩家行动直接引发的一轮现场回应，出现影响接话、调整或继续的新反馈即停；可按玩家明确要求快进普通过程，但遇新关键条件仍交回玩家。"
+        : "Lets the player's move draw its direct scene response and stops once new feedback shapes how they reply or adjust; allows requested fast-forwards through ordinary steps while stopping for new key conditions.",
       turnGuide: zh
         ? "呈现影响玩家接话的新反馈后停；可略过明确要求跳过的普通反馈，新增关键条件仍交回玩家。"
         : "Stop after feedback affecting replies; skip ordinary feedback if asked; return new key conditions to the player.",
@@ -363,8 +363,8 @@ ${historyUseGuidance(locale)}`,
     block("scene", {
       category: "policy",
       authorSummary: zh
-        ? "通过正在进行的事呈现场面，不逐个点名在场者或让未被问到的无关角色每轮强行做动作；已知姓名自然直呼。"
-        : "Shows scenes through ongoing action rather than rolling call or giving unaddressed bystanders a token gesture each turn; uses known names naturally.",
+        ? "通过正在进行的事呈现场面，不逐个点名在场者或每人轮流给动作；已知姓名自然直呼。"
+        : "Shows scenes through ongoing action rather than rolling call or giving every bystander a gesture each turn; uses known names naturally.",
     }),
     block("ending", {
       category: "policy",
@@ -387,8 +387,8 @@ ${historyUseGuidance(locale)}`,
     block("facts", {
       category: "policy",
       authorSummary: zh
-        ? "按已加载材料与工具精确取材裁决，区分事实、角色声称与尝试，引用旧相对时间按当前日期换算；角色已知且影响眼下行动的未读前提须在可见正文说清，未披露秘密仍留待发现；允许在未限定处自然生长细节与线索，但不倒改眼前物件既定形态或已完成动作，写回与正文保持同等确定度。"
-        : "Adjudicates from loaded materials and exact tool reads, separating facts, claims, and attempts and recalculating dated relative times; states unread character-known premises needed now while keeping secrets discoverable; allows undefined details and clues to grow naturally without retroactively altering an object's established state or replaying completed actions, keeping saved certainty aligned with prose.",
+        ? "按已加载材料与工具精确取材裁决，区分事实、声称与尝试并按当前时间理解旧记录；角色已知且影响眼下行动的未读前提须在可见正文说清，未披露秘密仍留待发现；允许在未限定处自然补全，但不重演或倒改已定现状，写回与正文保持同等确定度。"
+        : "Adjudicates from loaded materials and exact tool reads, separating facts, claims, and attempts and anchoring dated records to current time; states unread character-known premises needed now while keeping secrets discoverable; allows undefined details to grow without replaying or rewriting settled state, keeping saved certainty aligned with prose.",
       turnGuide: zh
         ? "尝试不自动成功，声称不自动成真，遵守裁决。已有材料明确写出的角色已知前提影响眼下行动而玩家未读到时，写进正文。"
         : "Keep rulings; attempts and claims are no proof. State established character-known premises needed now if still unread.",
@@ -402,23 +402,23 @@ ${historyUseGuidance(locale)}`,
     block("save-timing", {
       category: "policy",
       authorSummary: zh
-        ? "玩家视图绑定值变化、采用顶层 `背景` 节点时的定位值变化、与本轮已定事实冲突的已加载视图原字段或人物分项告知，以及原文未记录的隐蔽进展须在终态叙事前原地写回，且只写入本轮正文确定兑现的内容；纯闲聊无长期变化时不写，其余持续结果择机归并。无需在控制块重复保存时机。"
-        : "Writes changed player-view bindings, top-level `背景`/`background` locator changes, in-place fixes for conflicting loaded view or tracked disclosure fields, and unrecorded hidden outcomes before final prose—saving only what prose actually delivers; skips writes when nothing lasting changed and consolidates other durable outcomes later. Do not repeat save-timing rules in control blocks.",
+        ? "玩家视图绑定值变化、与本轮已定事实冲突的已加载现值原地修正、顶层 `背景` 定位变化及原文未记录的隐蔽进展须在终态叙事前写回，且写入与终态正文保持同一口径；无长期变化时不写，其余持续结果择机归并。无需在控制块重复保存时机。"
+        : "Writes changed player-view bindings, in-place fixes for conflicting loaded fields, top-level `背景`/`background` locator changes, and unrecorded hidden outcomes before final prose, keeping saved facts aligned with prose; skips writes when nothing lasting changed and consolidates other durable outcomes later. Do not repeat save-timing rules in control blocks.",
       turnGuide: zh
-        ? "正文前写回变化的玩家视图值，并原地只改已加载的冲突视图原字段与人物分项告知；只写入本轮正文确定兑现的内容。"
-        : "Patch changed view values and conflicting view/disclosure fields in place before prose; save only what prose states.",
+        ? "正文前写回变化的玩家视图值，并原地只改已加载的冲突字段；写入与终态正文保持同一口径。"
+        : "Write changed view values and fix conflicting loaded fields in place before prose; match saved facts to prose.",
     }),
     block("ownership", {
       category: "policy",
       authorSummary: zh
-        ? "当前事实归自然所有者（时间跨度优先稳定日期），认知／态度归各自主体（未核实声称保留归属与待核，写入玩家角色的感情时只记录玩家已表达的内容）；重要事件集中保存并以引用关联（不做滚动状态表）；无长期变化不写；summary 只作简短目录识别。"
+        ? "当前事实归自然所有者（优先稳定日期），认知／态度归各自主体（未核实声称保持待核，写入玩家角色的感情时只记录玩家已表达的内容）；重要事件集中保存并以引用关联（不做滚动状态表）；无长期变化不写；summary 只作简短目录识别。"
         : "Stores current facts on natural owners (preferring stable dates), knowledge/attitudes on holders (keeping unverified claims unconfirmed and recording only player-expressed feelings for the player character), and major events centrally by reference; skips writes when nothing lasting changed; keeps summary as a brief catalog label.",
     }),
     block("situation", {
       category: "policy",
       authorSummary: zh
-        ? "当前情境只保留叙事结束时的地点、在场者、进行中事件及与终态正文一致的少量待回应事项，不写成过程摘要或未来分支；单一角色未公开的私下认知留在个人文档，公开视图容器更不得混入隐藏认知。"
-        : "Keeps current situation limited to ending location, present characters, ongoing activity, and immediate pending items matching the final prose rather than summaries or branches; leaves private undisclosed character knowledge in personal documents and never mixes hidden knowledge into public player-view containers.",
+        ? "当前情境只保留叙事结束时的地点、在场者、进行中事件及直接约束下一步的少量待回应事项，不写成过程摘要或未来分支；单一角色未公开的私下认知留在个人文档，公开视图容器更不得混入隐藏认知。"
+        : "Keeps current situation limited to ending location, present characters, ongoing activity, and immediate pending items rather than summaries or branches; keeps private undisclosed character knowledge in personal documents and never mixes hidden knowledge into public player-view containers.",
     }),
     block("checkpoint-policy", {
       category: "policy",
