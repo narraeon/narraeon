@@ -7,6 +7,7 @@ import { getWebLocale, uiText } from "./i18n.ts";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -198,6 +199,8 @@ export function ModelConnectionScreen({
     hasSavedConfigurations && savedConfigurationsOpen;
   const locale = getWebLocale();
   const formHeading = useRef<HTMLHeadingElement>(null);
+  const presetField = useRef<HTMLSelectElement>(null);
+  const nextChoiceField = useRef<string | null>(null);
   const focusFormOnReturn = useRef(false);
   const [deletion, setDeletion] = useState<ConfirmationRequest<
     Pick<ModelConnectionView, "id" | "name">
@@ -250,6 +253,12 @@ export function ModelConnectionScreen({
     focusFormOnReturn.current = false;
     formHeading.current?.focus();
   }, [showingSavedConfigurations]);
+  useLayoutEffect(() => {
+    const selector = nextChoiceField.current;
+    if (selector === null) return;
+    nextChoiceField.current = null;
+    presetField.current?.form?.querySelector<HTMLElement>(selector)?.focus();
+  }, [form]);
   const active = library.connections.find(
     ({ id }) => id === library.activeConnectionId,
   );
@@ -413,6 +422,47 @@ export function ModelConnectionScreen({
                 ? preset.name
                 : form.name,
           },
+      true,
+    );
+  }
+
+  function chooseCloud(): void {
+    nextChoiceField.current = null;
+    if (form.authMode !== "api_key") {
+      const cloud = library.presets.find(
+        ({ id }) => id !== "chatgpt-plan" && id !== "custom",
+      );
+      if (cloud) {
+        choosePreset(cloud.id as ModelProviderPresetId);
+      } else {
+        setChatGptCatalog(null);
+        change(
+          { ...emptyConnectionForm(), modelPrompt: form.modelPrompt },
+          true,
+        );
+      }
+    }
+    presetField.current?.focus();
+  }
+
+  function chooseLocal(): void {
+    nextChoiceField.current = "#model-base-url";
+    setChatGptCatalog(null);
+    change(
+      {
+        presetId: "custom",
+        provider: "chat_completions",
+        dialect: "standard",
+        assistantPrefillMode: "disabled",
+        baseUrl: "http://localhost:11434/v1",
+        authMode: "none",
+        apiKey: "",
+        reuseSavedApiKey: false,
+        chatGptAccountId: "",
+        modelId: "",
+        name: uiText("本机模型"),
+        ...reasoningForProvider(form, "chat_completions", "standard"),
+      },
       true,
     );
   }
@@ -970,9 +1020,52 @@ export function ModelConnectionScreen({
             )}
           </div>
 
+          {!hasSavedConfigurations && form.connectionId === null && (
+            <section
+              className="model-connection-start"
+              aria-labelledby="model-start-title"
+            >
+              <h4 id="model-start-title">{uiText("选择一种连接方式")}</h4>
+              <div className="model-connection-methods">
+                <ConnectionMethod
+                  title={uiText("ChatGPT 套餐")}
+                  description={uiText(
+                    library.chatGptAvailable === true
+                      ? "登录现有账号，使用套餐或额度，无需手动填 API Key。"
+                      : "仅在本机或受信任地址打开时可用。",
+                  )}
+                  pressed={chatGpt}
+                  disabled={library.chatGptAvailable !== true}
+                  onChoose={() => {
+                    nextChoiceField.current =
+                      "#chatgpt-account:not(:disabled), [data-oai-siwc-button]:not(:disabled)";
+                    choosePreset("chatgpt-plan");
+                  }}
+                />
+                <ConnectionMethod
+                  title={uiText("云端 API Key")}
+                  description={uiText(
+                    "使用 OpenAI、Anthropic、DeepSeek、OpenRouter 等服务商端点。",
+                  )}
+                  pressed={form.authMode === "api_key"}
+                  onChoose={chooseCloud}
+                />
+                <ConnectionMethod
+                  title={uiText("本机模型")}
+                  description={uiText(
+                    "连接本机 Ollama、LM Studio 等服务，回环地址无需 API Key。",
+                  )}
+                  pressed={form.authMode === "none"}
+                  onChoose={chooseLocal}
+                />
+              </div>
+            </section>
+          )}
+
           <label htmlFor="model-preset">{uiText("提供商")}</label>
           <select
             id="model-preset"
+            ref={presetField}
             value={form.presetId}
             onChange={(event) =>
               choosePreset(event.target.value as ModelProviderPresetId)
@@ -1798,6 +1891,36 @@ function providerLabel(provider: ModelProviderKind): string {
     case "google_interactions":
       return "Google Gemini · Interactions";
   }
+}
+
+function ConnectionMethod({
+  title,
+  description,
+  pressed,
+  disabled,
+  onChoose,
+}: {
+  title: string;
+  description: string;
+  pressed: boolean;
+  disabled?: boolean;
+  onChoose: () => void;
+}): React.JSX.Element {
+  const descriptionId = useId();
+  return (
+    <button
+      type="button"
+      aria-describedby={descriptionId}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onChoose}
+    >
+      <strong>{title}</strong>
+      <span aria-hidden="true" id={descriptionId}>
+        {description}
+      </span>
+    </button>
+  );
 }
 
 function formFor(connection: ModelConnectionView): ConnectionForm {

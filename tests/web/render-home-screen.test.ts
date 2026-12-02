@@ -112,6 +112,8 @@ describe("世界工作区主页", () => {
       }),
     );
 
+    expect(document.querySelector(".home-model-prompt")).toBeNull();
+    expect(screen.queryByRole("button", { name: "配置模型连接" })).toBeNull();
     expect(screen.getByRole("heading", { name: "继续游玩" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "创作工作台" })).toBeNull();
     expect(screen.getByRole("button", { name: "新建世界" })).toBeTruthy();
@@ -221,9 +223,14 @@ describe("世界工作区主页", () => {
     };
     const { rerender } = render(createElement(HomeScreen, props));
     const hint =
-      "还没配置模型也能先挑故事、读开场；准备发送第一轮行动时再连接模型即可。";
-    expect(screen.getByText(hint)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "配置模型连接" }));
+      "还没配置模型也能先挑故事、读开场；准备开玩时可连接 ChatGPT 套餐、API Key 或本机模型。";
+    const banner = document.querySelector(
+      ".home-page-heading + .home-model-prompt",
+    );
+    expect(banner?.textContent).toContain(hint);
+    const configure = screen.getByRole("button", { name: "配置模型连接" });
+    expect(banner?.contains(configure)).toBe(true);
+    fireEvent.click(configure);
     expect(props.model.onConfigureModel).toHaveBeenCalledOnce();
     const material = within(
       screen.getByRole("region", { name: "或者，从自己的素材开始" }),
@@ -371,6 +378,17 @@ describe("世界工作区主页", () => {
       );
       const grid = document.querySelector(".home-library-grid");
       expect(grid).toBeTruthy();
+      const banner = document.querySelector(
+        ".home-page-heading + .home-model-prompt",
+      );
+      expect(banner?.nextElementSibling).toBe(grid);
+      expect(banner?.textContent).toContain(
+        "尚未配置模型连接。你可以继续浏览和编辑，连接 ChatGPT 套餐、API Key 或本机模型后即可开始 AI 游玩。",
+      );
+      const configure = screen.getByRole("button", { name: "配置模型连接" });
+      expect(banner?.contains(configure)).toBe(true);
+      fireEvent.click(configure);
+      expect(props.model.onConfigureModel).toHaveBeenCalledOnce();
       expect(grid?.hasAttribute("data-library-only")).toBe(libraryOnly);
       expect(
         screen.getByRole("heading", {
@@ -399,7 +417,8 @@ describe("世界工作区主页", () => {
 
   test("英文空工作区使用英文文案与故事目录", () => {
     setWebLocale("en");
-    render(createElement(HomeScreen, emptyHomeProps()));
+    const props = emptyHomeProps();
+    const { rerender } = render(createElement(HomeScreen, props));
     const main = screen.getByRole("main");
     expect(main.textContent).not.toMatch(/\p{Script=Han}/u);
     expect(
@@ -409,7 +428,7 @@ describe("世界工作区主页", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "You can pick a story and read its opening before connecting a model. Connect one when you’re ready to send your first action.",
+        "You can pick a story and read its opening before connecting a model. When you’re ready to play, connect a ChatGPT plan, an API key, or a local model.",
       ),
     ).toBeTruthy();
     expect(
@@ -425,6 +444,14 @@ describe("世界工作区主页", () => {
     expect(
       screen.getByRole("button", { name: "Seven Days at Fogbell Harbor" }),
     ).toBeTruthy();
+
+    rerender(createElement(HomeScreen, { ...props, libraryOnly: true }));
+    expect(
+      screen.getByText(
+        "No model connection configured yet. You can keep browsing and editing; connect a ChatGPT plan, an API key, or a local model to start AI play.",
+      ),
+    ).toBeTruthy();
+    expect(main.textContent).not.toMatch(/\p{Script=Han}/u);
   });
 
   test("在世界卡片上修改名称而不打开或删除世界", () => {

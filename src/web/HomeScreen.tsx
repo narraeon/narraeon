@@ -133,7 +133,7 @@ export function HomeScreen({
     [backupHost],
   );
   const pending = importPending || samplePending;
-  const emptyWorkspace =
+  const isEmptyWorkspace =
     !libraryOnly && worlds.length === 0 && contentPackages.length === 0;
   const usablePackageCount = contentPackages.filter(
     ({ status }) => status === "usable",
@@ -194,7 +194,7 @@ export function HomeScreen({
   return (
     <main
       className={
-        emptyWorkspace ? "home-dashboard home-onboarding" : "home-dashboard"
+        isEmptyWorkspace ? "home-dashboard home-onboarding" : "home-dashboard"
       }
     >
       <header className="home-page-heading">
@@ -202,46 +202,42 @@ export function HomeScreen({
         {!libraryOnly && (
           <p>
             {uiText(
-              emptyWorkspace
+              isEmptyWorkspace
                 ? "挑一个内置故事先读开场，或从自己的点子与素材开始。"
                 : "选择一个世界继续故事，或从内容包开始创作。",
             )}
           </p>
         )}
       </header>
+      {!modelConfigured && (
+        <div className="home-model-prompt">
+          <p>
+            {uiText(
+              isEmptyWorkspace
+                ? "还没配置模型也能先挑故事、读开场；准备开玩时可连接 ChatGPT 套餐、API Key 或本机模型。"
+                : "尚未配置模型连接。你可以继续浏览和编辑，连接 ChatGPT 套餐、API Key 或本机模型后即可开始 AI 游玩。",
+            )}
+          </p>
+          <button type="button" disabled={pending} onClick={onConfigureModel}>
+            {uiText("配置模型连接")}
+          </button>
+        </div>
+      )}
       <div
         className={
-          emptyWorkspace ? "home-onboarding-body" : "home-library-grid"
+          isEmptyWorkspace ? "home-onboarding-body" : "home-library-grid"
         }
         data-library-only={libraryOnly || undefined}
       >
-        {emptyWorkspace && (
-          <>
-            {!modelConfigured && (
-              <div className="home-model-prompt">
-                <p>
-                  {uiText(
-                    "还没配置模型也能先挑故事、读开场；准备发送第一轮行动时再连接模型即可。",
-                  )}
-                </p>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={onConfigureModel}
-                >
-                  {uiText("配置模型连接")}
-                </button>
-              </div>
-            )}
-            <FeaturedStories
-              pending={pending}
-              samplePending={samplePending}
-              onBrowse={openSamples}
-              onChoose={onCreateSamplePackage}
-            />
-          </>
+        {isEmptyWorkspace && (
+          <FeaturedStories
+            pending={pending}
+            samplePending={samplePending}
+            onBrowse={openSamples}
+            onChoose={onCreateSamplePackage}
+          />
         )}
-        {!emptyWorkspace && (
+        {!isEmptyWorkspace && (
           <section
             className="home-surface home-world-library"
             aria-labelledby="home-worlds-title"
@@ -462,15 +458,15 @@ export function HomeScreen({
         )}
         <section
           className={
-            emptyWorkspace
+            isEmptyWorkspace
               ? "home-own-material"
               : "home-surface home-content-library"
           }
           aria-labelledby={
-            emptyWorkspace ? "home-material-title" : "home-content-title"
+            isEmptyWorkspace ? "home-material-title" : "home-content-title"
           }
         >
-          {emptyWorkspace ? (
+          {isEmptyWorkspace ? (
             <h2 id="home-material-title">{uiText("或者，从自己的素材开始")}</h2>
           ) : (
             <header className="home-section-heading">
@@ -496,17 +492,11 @@ export function HomeScreen({
             </header>
           )}
 
-          {!emptyWorkspace && !modelConfigured && (
-            <button type="button" disabled={pending} onClick={onConfigureModel}>
-              {uiText("配置模型连接")}
-            </button>
-          )}
-
           <div className="home-content-layout">
             <div
-              className={emptyWorkspace ? "home-material-actions" : undefined}
+              className={isEmptyWorkspace ? "home-material-actions" : undefined}
             >
-              {emptyWorkspace ? (
+              {isEmptyWorkspace ? (
                 <button
                   type="button"
                   aria-haspopup="dialog"
@@ -691,7 +681,7 @@ export function HomeScreen({
                 </div>
               )}
               {sillyTavernContentImport}
-              {emptyWorkspace && backupSlot}
+              {isEmptyWorkspace && backupSlot}
             </div>
             <details className="home-import-disclosure">
               <summary>{uiText("导入内容包 ZIP")}</summary>

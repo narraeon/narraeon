@@ -105,6 +105,17 @@ const englishMessages: Record<string, string> = {
     "Check your ChatGPT account in Model Connections, then refresh authorization or sign in again.",
   "使用 ChatGPT 继续": "Continue with ChatGPT",
   "ChatGPT 套餐": "ChatGPT plan",
+  选择一种连接方式: "Choose how to connect",
+  "登录现有账号，使用套餐或额度，无需手动填 API Key。":
+    "Sign in to your account to use your plan or credits—no API key needed.",
+  "仅在本机或受信任地址打开时可用。":
+    "Available only when opened from a local or trusted address.",
+  "云端 API Key": "Cloud API key",
+  "使用 OpenAI、Anthropic、DeepSeek、OpenRouter 等服务商端点。":
+    "Connect with OpenAI, Anthropic, DeepSeek, OpenRouter, or a custom endpoint.",
+  本机模型: "Local model",
+  "连接本机 Ollama、LM Studio 等服务，回环地址无需 API Key。":
+    "Connect to Ollama, LM Studio, or another local loopback service without an API key.",
   "正在使用 ChatGPT 套餐": "Using ChatGPT plan",
   "需要启用 ChatGPT 套餐": "ChatGPT plan needs authorization",
   "ChatGPT 需授权": "Authorize ChatGPT",
@@ -1277,8 +1288,10 @@ const englishMessages: Record<string, string> = {
   从一个故事开始: "Start with a story",
   "挑一个内置故事先读开场，或从自己的点子与素材开始。":
     "Pick a built-in story to read its opening, or start from your own idea or files.",
-  "还没配置模型也能先挑故事、读开场；准备发送第一轮行动时再连接模型即可。":
-    "You can pick a story and read its opening before connecting a model. Connect one when you’re ready to send your first action.",
+  "还没配置模型也能先挑故事、读开场；准备开玩时可连接 ChatGPT 套餐、API Key 或本机模型。":
+    "You can pick a story and read its opening before connecting a model. When you’re ready to play, connect a ChatGPT plan, an API key, or a local model.",
+  "尚未配置模型连接。你可以继续浏览和编辑，连接 ChatGPT 套餐、API Key 或本机模型后即可开始 AI 游玩。":
+    "No model connection configured yet. You can keep browsing and editing; connect a ChatGPT plan, an API key, or a local model to start AI play.",
   "浏览全部 {count} 个内置故事": "Browse all {count} built-in stories",
   开始这个故事: "Start this story",
   "或者，从自己的素材开始": "Or start from your own material",

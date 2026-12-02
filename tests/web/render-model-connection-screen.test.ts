@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { createElement, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -22,6 +23,222 @@ import { setWebLocale } from "../../src/web/i18n.ts";
 afterEach(() => {
   cleanup();
   setWebLocale("zh-CN");
+});
+
+function firstConnectionProps(
+  request: (input: V1Request) => Promise<unknown>,
+  library: Partial<ModelConnectionLibraryView> = {},
+) {
+  return {
+    client: { request } as RuntimeClient,
+    library: {
+      configured: false,
+      activeConnectionId: null,
+      connections: [],
+      presets: modelProviderPresets,
+      chatGptAvailable: true,
+      ...library,
+    } satisfies ModelConnectionLibraryView,
+    onLibraryChange: vi.fn(),
+    onNotice: vi.fn(),
+    onDirtyChange: vi.fn(),
+  };
+}
+
+test("首次配置可在套餐、本机与云端间切换，下一字段接住焦点", async () => {
+  const accounts = Promise.withResolvers<[]>();
+  const request = vi.fn(() => accounts.promise);
+  render(createElement(ModelConnectionScreen, firstConnectionProps(request)));
+  const choices = within(
+    screen.getByRole("region", { name: "选择一种连接方式" }),
+  );
+  const plan = choices.getByRole("button", { name: "ChatGPT 套餐" });
+  const cloud = choices.getByRole("button", { name: "云端 API Key" });
+  const local = choices.getByRole("button", { name: "本机模型" });
+  const provider = screen.getByLabelText<HTMLSelectElement>("提供商");
+  expect(choices.getAllByRole("button")).toHaveLength(3);
+  expect(cloud.getAttribute("aria-pressed")).toBe("true");
+  expect(plan.getAttribute("aria-pressed")).toBe("false");
+  expect(local.getAttribute("aria-pressed")).toBe("false");
+
+  fireEvent.click(plan);
+  expect(provider.value).toBe("chatgpt-plan");
+  expect(plan.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByLabelText("Base URL")).toBeNull();
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "使用 ChatGPT 继续" }),
+  );
+  expect(request).toHaveBeenCalledExactlyOnceWith({
+    type: "model.chatgpt.accounts",
+  });
+
+  fireEvent.click(local);
+  expect(local.getAttribute("aria-pressed")).toBe("true");
+  expect(provider.value).toBe("custom");
+  const url = screen.getByLabelText<HTMLInputElement>("Base URL");
+  expect(url.value).toBe("http://localhost:11434/v1");
+  expect(document.activeElement).toBe(url);
+  expect(screen.getByLabelText<HTMLSelectElement>("鉴权方式").value).toBe(
+    "none",
+  );
+  expect(screen.getByLabelText<HTMLInputElement>("配置名称").value).toBe(
+    "本机模型",
+  );
+  expect(screen.queryByLabelText("API Key")).toBeNull();
+  accounts.resolve([]);
+  await accounts.promise;
+  expect(screen.queryByLabelText("ChatGPT 账号")).toBeNull();
+
+  for (const from of [local, plan]) {
+    fireEvent.click(from);
+    fireEvent.click(cloud);
+    expect(cloud.getAttribute("aria-pressed")).toBe("true");
+    expect(provider.value).toBe("google-interactions");
+    expect(document.activeElement).toBe(provider);
+    expect(screen.getByLabelText("API Key")).toBeTruthy();
+  }
+  const key = screen.getByLabelText<HTMLInputElement>("API Key");
+  const name = screen.getByLabelText<HTMLInputElement>("配置名称");
+  const model = screen.getByLabelText<HTMLInputElement>("模型 ID");
+  fireEvent.change(screen.getByLabelText("Base URL"), {
+    target: { value: "https://example.invalid/v1" },
+  });
+  fireEvent.change(key, { target: { value: "test-key" } });
+  fireEvent.change(name, { target: { value: "我的端点" } });
+  fireEvent.change(model, { target: { value: "my-model" } });
+  provider.blur();
+  fireEvent.click(cloud);
+  expect(document.activeElement).toBe(provider);
+  expect(screen.getByLabelText<HTMLInputElement>("Base URL").value).toBe(
+    "https://example.invalid/v1",
+  );
+  expect(key.value).toBe("test-key");
+  expect(name.value).toBe("我的端点");
+  expect(model.value).toBe("my-model");
+});
+
+test("无云端预设时回到自定义 API 表单，英文显示三种说明与套餐可用状态", () => {
+  setWebLocale("en");
+  const props = firstConnectionProps(vi.fn(), {
+    chatGptAvailable: false,
+    presets: modelProviderPresets.filter(
+      ({ id }) => id === "custom" || id === "chatgpt-plan",
+    ),
+  });
+  const { rerender } = render(createElement(ModelConnectionScreen, props));
+  const region = screen.getByRole("region", { name: "Choose how to connect" });
+  const choices = within(region);
+  const plan = choices.getByRole("button", { name: "ChatGPT plan" });
+  const cloud = choices.getByRole("button", { name: "Cloud API key" });
+  const local = choices.getByRole("button", { name: "Local model" });
+  expect(region.textContent).not.toMatch(/\p{Script=Han}/u);
+  expect(
+    choices.getByText(
+      "Available only when opened from a local or trusted address.",
+    ),
+  ).toBeTruthy();
+  expect(
+    choices.getByText(
+      "Connect with OpenAI, Anthropic, DeepSeek, OpenRouter, or a custom endpoint.",
+    ),
+  ).toBeTruthy();
+  expect(
+    choices.getByText(
+      "Connect to Ollama, LM Studio, or another local loopback service without an API key.",
+    ),
+  ).toBeTruthy();
+  expect(plan.matches(":disabled")).toBe(true);
+  fireEvent.click(plan);
+  expect(cloud.getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(local);
+  expect(
+    screen.getByLabelText<HTMLInputElement>("Configuration name").value,
+  ).toBe("Local model");
+  fireEvent.click(cloud);
+  const provider = screen.getByLabelText<HTMLSelectElement>("Provider");
+  expect(provider.value).toBe("custom");
+  expect(document.activeElement).toBe(provider);
+  expect(screen.getByLabelText<HTMLInputElement>("Base URL").value).toBe("");
+  expect(screen.getByLabelText<HTMLSelectElement>("Authentication").value).toBe(
+    "api_key",
+  );
+  expect(screen.getByLabelText("API Key")).toBeTruthy();
+
+  rerender(
+    createElement(ModelConnectionScreen, {
+      ...props,
+      library: { ...props.library, chatGptAvailable: true },
+    }),
+  );
+  expect(plan.matches(":disabled")).toBe(false);
+  expect(
+    choices.getByText(
+      "Sign in to your account to use your plan or credits—no API key needed.",
+    ),
+  ).toBeTruthy();
+});
+
+test("选本机时清空旧端点模型与密钥，通过原表单保存首条连接后收起卡片", async () => {
+  const saved = modelLibrary();
+  saved.connections[0] = {
+    ...saved.connections[0]!,
+    name: "本机模型",
+    presetId: "custom",
+    provider: "chat_completions",
+    dialect: "standard",
+    hasApiKey: false,
+    baseUrl: "http://localhost:11434/v1",
+    modelId: "local-demo",
+  };
+  const fetching = Promise.withResolvers<{ models: string[] }>();
+  const request = vi.fn(async (input: V1Request) => {
+    if (input.type === "model.models") return fetching.promise;
+    if (input.type === "model.save") return saved;
+    throw new Error(`unexpected request: ${input.type}`);
+  });
+  const props = firstConnectionProps(request);
+  const { rerender } = render(createElement(ModelConnectionScreen, props));
+  const local = screen.getByRole("button", { name: "本机模型" });
+  const model = screen.getByLabelText<HTMLInputElement>("模型 ID");
+  fireEvent.change(screen.getByLabelText("Base URL"), {
+    target: { value: "https://example.invalid/v1" },
+  });
+  fireEvent.change(screen.getByLabelText("API Key"), {
+    target: { value: "test-key" },
+  });
+  fireEvent.change(model, { target: { value: "cloud-demo" } });
+  fireEvent.click(screen.getByRole("button", { name: "从端点拉取模型" }));
+  expect(local.matches(":disabled")).toBe(true);
+  fetching.resolve({ models: ["cloud-demo"] });
+  await screen.findByLabelText("已拉取的模型");
+  fireEvent.click(local);
+  expect(screen.queryByLabelText("已拉取的模型")).toBeNull();
+  expect(model.value).toBe("");
+  fireEvent.change(model, { target: { value: "local-demo" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存模型连接并启用" }));
+  await waitFor(() =>
+    expect(props.onLibraryChange).toHaveBeenCalledWith(saved),
+  );
+  const command = request.mock.calls
+    .map(([input]) => input)
+    .find((input) => input.type === "model.save");
+  expect(command?.connection).toMatchObject({
+    name: "本机模型",
+    presetId: "custom",
+    provider: "chat_completions",
+    dialect: "standard",
+    authMode: "none",
+    baseUrl: "http://localhost:11434/v1",
+    modelId: "local-demo",
+    assistantPrefillMode: "disabled",
+  });
+  expect(command?.connection).not.toHaveProperty("apiKey");
+  rerender(createElement(ModelConnectionScreen, { ...props, library: saved }));
+  expect(screen.queryByRole("region", { name: "选择一种连接方式" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "新建另一份" }));
+  expect(screen.getByRole("heading", { name: "新建配置" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "选择一种连接方式" })).toBeNull();
 });
 
 test("拒绝保存后读回最新模型配置并保留表单草稿，恢复失败可以只读重试", async () => {
