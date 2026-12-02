@@ -25,6 +25,7 @@ export async function comparePlayPrompts({
   issue,
   scenes,
   packageFiles,
+  baselineStylePath,
   stylePath,
   removedTailLines,
   freeze,
@@ -95,8 +96,8 @@ export async function comparePlayPrompts({
     );
   }
 
-  async function styleOverlay(candidates) {
-    const root = join(tmp, "style-compiler");
+  async function proseOverlay(name, overrides) {
+    const root = join(tmp, `${name}-compiler`);
     await mkdir(root);
     await cp(join(source, "src"), join(root, "src"), { recursive: true });
     await cp(join(source, "package.json"), join(root, "package.json"));
@@ -107,7 +108,7 @@ export async function comparePlayPrompts({
     );
     const path = join(root, "src/shared/default-preset-host.ts");
     let text = await readFile(path, "utf8");
-    for (const [locale, candidate] of Object.entries(candidates)) {
+    for (const [locale, markdown] of Object.entries(overrides)) {
       const title =
         locale === "en" ? "Prose texture and pacing" : "叙事质感与节奏";
       const pattern = new RegExp(
@@ -117,7 +118,7 @@ export async function comparePlayPrompts({
       assert.match(text, pattern);
       text = text.replace(
         pattern,
-        () => '  "blocks/prose.md": ' + JSON.stringify(candidate) + ",",
+        () => '  "blocks/prose.md": ' + JSON.stringify(markdown) + ",",
       );
     }
     await writeFile(path, text);
@@ -306,9 +307,21 @@ export async function comparePlayPrompts({
     const candidates = { [defaultLocale]: candidate };
     if (matrix) candidates.en = await readFile(matrix.enStylePath, "utf8");
     const { FileNativePromptCompiler: StyleCompiler } = await load(
-      await styleOverlay(candidates),
+      await proseOverlay("style", candidates),
       "runtime/prompt/FileNativePromptCompiler.ts",
     );
+    let BaselineCompiler = FileNativePromptCompiler;
+    if (baselineStylePath || matrix?.enBaselineStylePath) {
+      const baselines = {};
+      if (baselineStylePath)
+        baselines[defaultLocale] = await readFile(baselineStylePath, "utf8");
+      if (matrix?.enBaselineStylePath)
+        baselines.en = await readFile(matrix.enBaselineStylePath, "utf8");
+      ({ FileNativePromptCompiler: BaselineCompiler } = await load(
+        await proseOverlay("baseline", baselines),
+        "runtime/prompt/FileNativePromptCompiler.ts",
+      ));
+    }
     const presetsByLocale = new Map(
       [...new Set(scenes.map((scene) => scene.locale ?? defaultLocale))].map(
         (locale) => {
@@ -421,7 +434,7 @@ export async function comparePlayPrompts({
         const compiler =
           arm === "style"
             ? new StyleCompiler({ locale })
-            : new FileNativePromptCompiler({ locale });
+            : new BaselineCompiler({ locale });
         const chains = new PlayCallChain(worlds, compiler);
         assert.deepEqual(await checkpoint(worlds, seed.worldId), seed.snapshot);
         const nativeHost = new FileNativeModelHost(

@@ -638,8 +638,8 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "当前情境已使用顶层 `背景`（或 `background`）记录时间/地点且本轮发生变化时，直接更新该节点",
                   "故事正文和玩家原文里没写出来的必要信息",
                   "可以在事件收尾或合适的中间节点一起整理",
-                  "无长期变化且不涉及上述必写项时，无需调用写工具",
-                  "写入与终态正文保持同一口径",
+                  "写入已披露细节、现场待回应与已呈现证物时，只记终态正文实际说出口或展现出的部分",
+                  "上述私下进展与暗中认知照常写入对应人物或后台文档",
                   "随时可以在当轮直接整理进去",
                   "角色暂时离场不算退场",
                 ],
@@ -670,13 +670,13 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "已确立的物件现状",
                   "也不要重演回退",
                   "缺少裁决所需事实时，先通过目录、搜索和读取核实",
-                  "按当前世界时间换算",
+                  "转述带旧时点的记录时，按当前世界时间换算",
+                  "直接引语保留原话，在引号外说明原时点",
                   "角色的声称和猜测不等于事实",
                   "把行动所需的前提说清楚",
                   "后台文档和工具读取不算“已经告诉玩家”",
                   "角色不知道的幕后真相留待发现，不提前剧透，也不硬造任务",
                   "也不倒改已确立的现状与边界",
-                  "在正文与写回中保持同等确定度",
                 ],
               ],
               [
@@ -684,7 +684,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 [
                   "当前状态归对应主体",
                   "优先写明稳定的世界日期或天数",
-                  "未核实的声称保留归属与待核状态",
+                  "未核实的声称或争议保留归属与待核状态，不写成已成立的客观事实",
                   "玩家角色的感情只写玩家自己表达过的部分",
                   "按“事情”建档而非按回合记流水账",
                   "当时的结果",
@@ -707,13 +707,16 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 stopBeat,
                 [
-                  "先接住玩家本轮行动直接引发的一轮现场回应",
-                  "谁开口、谁沉默随各自性格与处境决定",
+                  "一拍以玩家本轮行动直接引发的一轮现场回应完成为界",
+                  "等这一轮直接引出的回应落定",
                 ],
               ],
               [
                 situation,
-                ["单一角色未公开的私下认知留在对应人物文档，不放进当前情境"],
+                [
+                  "现场已提出、尚未得到答复且直接影响下一步的待办",
+                  "单一角色未公开的私下认知留在对应人物文档，不放进当前情境",
+                ],
               ],
             ] as const)
           : ([
@@ -727,9 +730,9 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "tracks time/place under a top-level `background` (or `背景`) node and those values changed, update that node directly",
                   "Necessary facts absent from the player's message and final prose",
                   "may be saved at scene closure or any natural pause",
-                  "skip calling write tools",
-                  "Keep writes and final prose aligned",
-                  "without waiting for the event to finish",
+                  "When recording disclosed details, open scene requests, or presented evidence, save only what the final prose actually states or shows",
+                  "offstage developments and private character realizations still belong in their respective private records",
+                  "without waiting for the event to finish or recording unrealized outcomes early",
                   "Temporary absence is not retirement",
                 ],
               ],
@@ -759,13 +762,13 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "established state of objects at hand",
                   "nor gets replayed as if undone",
                   "When key facts are missing, look them up through catalogs, search, and reads",
-                  "Interpret dated records against the current in-world time",
+                  "When summarizing a dated record, interpret relative timing against the current in-world time",
+                  "preserve direct quotes verbatim and note their original time outside the quotes",
                   "a character's claim is not a fact",
                   "surface the actionable premise through dialogue, an observable object, or grounded memory",
                   "Backend files and tool reads do not count as disclosure",
                   "Keep unknown backstage truths discoverable without spoiling solutions or inventing tasks",
                   "retroactively alter established states or boundaries",
-                  "same level of certainty in both prose and saved records",
                 ],
               ],
               [
@@ -773,7 +776,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 [
                   "Current state lives with its owner",
                   "Prefer stable in-world dates or day numbers",
-                  "keeping unverified claims attributed and unconfirmed",
+                  "keeping unverified claims and disputes attributed and unconfirmed rather than recording them as settled facts",
                   "Record only feelings the player has actually expressed",
                   "organized by what happened—not turn by turn",
                   "outcomes at that time",
@@ -796,13 +799,14 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 stopBeat,
                 [
-                  "let this turn's player move draw its direct response from the scene",
-                  "who speaks or stays quiet follows each character's own place and nature",
+                  "one beat finishes once the direct scene response triggered by this turn's player move has landed",
+                  "let that immediate round of response complete",
                 ],
               ],
               [
                 situation,
                 [
+                  "immediate open items actually raised in the scene and still unresolved",
                   "Keep any character's private, undisclosed knowledge in their own document rather than in the current situation",
                 ],
               ],
@@ -827,6 +831,117 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               "When updating the current situation, keep explicit negative facts and unmet conditions that still hold—never overwrite an established objective boundary just because a character makes a new claim.",
             ),
         ).toBe(true);
+      }
+    },
+  );
+
+  test.each(["zh-CN", "en"] as const)(
+    "%s disabling a policy block removes its owned rules from the entire compiled request (ADR-0029)",
+    (locale) => {
+      const compiler = new FileNativePromptCompiler({ locale });
+      const compileWithout = (disabledId: string) => {
+        const binding = orderedDefaultPlayPresetBinding(locale);
+        binding.definition.playPrompts = binding.definition.playPrompts!.map(
+          (entry) =>
+            entry.kind === "builtin" && entry.builtin === disabledId
+              ? { ...entry, enabled: false }
+              : entry,
+        );
+        const compiled = compiler.compilePlayCallChain(
+          createMinimalFileNativePreviewInput({
+            provider: "chat_completions",
+            modelId: `adr29-${locale}-${disabledId}`,
+            contextWindowTokens: 128_000,
+            maxOutputTokens: 4096,
+            playerInput:
+              locale === "zh-CN"
+                ? "我推门看看院子。"
+                : "I open the door to check the yard.",
+            playerInputPlacement: "append",
+            locale,
+          }),
+          binding,
+        ).bootstrap;
+        return [
+          ...compiled.logicalMessages.map(({ markdown }) => markdown),
+          compiled.turnGuide?.text ?? "",
+        ].join("\n");
+      };
+
+      const ownedRules =
+        locale === "zh-CN"
+          ? ([
+              [
+                "play.ownership",
+                [
+                  /没有长期变化.*不要写入|无长期变化.*无需调用写工具/u,
+                  /未核实的声称.*待核状态|保持同等确定度/u,
+                  /稳定的世界日期或天数/u,
+                ],
+              ],
+              [
+                "play.save-timing",
+                [
+                  /原地只改冲突字段/u,
+                  /已披露细节、现场待回应与已呈现证物/u,
+                  /已披露内容与现场待办须与终态正文一致/u,
+                ],
+              ],
+              [
+                "play.facts",
+                [
+                  /转述带旧时点的记录时，按当前世界时间换算/u,
+                  /直接引语保留原话，在引号外说明原时点/u,
+                  /不倒改已确立的现状与边界/u,
+                ],
+              ],
+              [
+                "play.situation",
+                [
+                  /现场已提出、尚未得到答复且直接影响下一步的待办/u,
+                  /单一角色未公开的私下认知留在对应人物文档，不放进当前情境/u,
+                ],
+              ],
+            ] as const)
+          : ([
+              [
+                "play.ownership",
+                [
+                  /nothing lasting changed.*skip (?:calling write tools|writing)/iu,
+                  /unverified claims.*unconfirmed|same level of certainty/iu,
+                  /stable in-world dates or day numbers/iu,
+                ],
+              ],
+              [
+                "play.save-timing",
+                [
+                  /patch only that conflicting field in place/iu,
+                  /disclosed details, open scene requests, or presented evidence/iu,
+                  /match disclosed\/open items to prose/iu,
+                ],
+              ],
+              [
+                "play.facts",
+                [
+                  /When summarizing a dated record, interpret relative timing/iu,
+                  /preserve direct quotes verbatim and note their original time/iu,
+                  /retroactively alter established states or boundaries/iu,
+                ],
+              ],
+              [
+                "play.situation",
+                [
+                  /immediate open items actually raised in the scene/iu,
+                  /private, undisclosed knowledge in their own document rather than in the current situation/iu,
+                ],
+              ],
+            ] as const);
+
+      for (const [blockId, patterns] of ownedRules) {
+        const compiled = compileWithout(blockId);
+        for (const pattern of patterns) {
+          expect(compiled, `${blockId} leaked ${pattern}`).not.toMatch(pattern);
+        }
       }
     },
   );

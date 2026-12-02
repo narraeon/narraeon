@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import {
-  cp,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -18,6 +10,11 @@ const summaries = {
   en: "Uses detail for active changes and focus while leaving unchanged scenery in the background, separates speakers by cadence, diction, and turn-taking, and scales pacing to the moment without filler; setting documents should not imitate narrative prose style.",
   "zh-CN":
     "细节服务当下动作与信息，持续不变的旧景留在背景，多人对话以句长、用词与接话方向自然区分；篇幅随分量与玩家重心调节。设定文档无需仿写叙事腔调。",
+};
+const legacySummaries = {
+  en: "Writes with novelistic pacing scaled to the moment and the player's current focus without filler; setting documents should not imitate narrative prose style.",
+  "zh-CN":
+    "以小说质感推进，篇幅随当下分量调节并跟随玩家重心；环境与动作服务于信息和节奏，不为凑字注水。设定文档无需仿写叙事腔调。",
 };
 const [, , englishPath, outputPath] = process.argv;
 assert(
@@ -54,33 +51,7 @@ const scratch = await mkdtemp(join(tmpdir(), "narraeon-351-"));
 const load = (root, path) =>
   import(pathToFileURL(join(root, "src", path)).href);
 
-async function overlay() {
-  const root = join(scratch, "overlay");
-  await cp(join(repo, "src"), join(root, "src"), { recursive: true });
-  await cp(join(repo, "package.json"), join(root, "package.json"));
-  await symlink(join(repo, "node_modules"), join(root, "node_modules"), "dir");
-  const path = join(root, "src/shared/ordered-play-prompts.ts");
-  const source = await readFile(path, "utf8");
-  const match =
-    /(block\("prose", \{\n {6}category: "policy",\n {6}authorSummary:) zh\n {8}\? "[^\n]+"\n {8}: "[^\n]+",/u;
-  assert.match(source, match);
-  await writeFile(
-    path,
-    source.replace(
-      match,
-      (_, prefix) =>
-        `${prefix} zh ? ${JSON.stringify(summaries["zh-CN"])} : ${JSON.stringify(summaries.en)},`,
-    ),
-  );
-  const { defaultPresetHostFilesForLocale } = await load(
-    root,
-    "shared/default-preset-host.ts",
-  );
-  for (const [locale, body] of Object.entries(bodies)) {
-    defaultPresetHostFilesForLocale(locale)["blocks/prose.md"] = body;
-  }
-  return root;
-}
+// Promoted defaults ship directly in src/shared/, so no temporary overlay is needed.
 
 async function openRuntime(root, name, locale) {
   const { V1Runtime } = await load(root, "runtime/V1Runtime.ts");
@@ -335,32 +306,30 @@ function candidateHeading(locale) {
 
 let englishPortable;
 try {
-  const future = await overlay();
   const { builtinPlayPrompts } = await load(
     repo,
     "shared/ordered-play-prompts.ts",
   );
-  const { builtinPlayPrompts: futureCatalog } = await load(
-    future,
-    "shared/ordered-play-prompts.ts",
-  );
   for (const locale of Object.keys(bodies)) {
-    const { body, authorSummary } = builtinPlayPrompts(locale).find(
+    const shippedProse = builtinPlayPrompts(locale).find(
       ({ id }) => id === proseId,
     );
+    const candidateBody = bodies[locale];
+    assert.equal(shippedProse.body.trimEnd(), candidateBody.trimEnd());
+    assert.equal(shippedProse.authorSummary, summaries[locale]);
     const otherLocale = locale === "en" ? "zh-CN" : "en";
     const wrongLanguage = [
       summaries[otherLocale],
+      legacySummaries[otherLocale],
       candidateHeading(otherLocale),
     ];
-    const candidateBody = bodies[locale];
     const userProse = {
       body: candidateBody,
-      originalSummary: authorSummary,
+      originalSummary: legacySummaries[locale],
       authorText: candidateBody,
       absentInAuthoring: [
         ...wrongLanguage,
-        authorSummary,
+        legacySummaries[locale],
         summaries[locale],
         `### preset:builtin/${proseId}\n`,
       ],
@@ -370,43 +339,26 @@ try {
       type: "play.read",
     });
     assert.equal(presets.find(({ id }) => id === defaultId)?.name, "default");
-    const baseline = await probe(shipped, locale, {
-      id: proseId,
-      body,
-      originalSummary: authorSummary,
-      authorText: authorSummary,
-      absentInAuthoring: [
-        ...wrongLanguage,
-        summaries[locale],
-        candidateHeading(locale),
-        body.trim(),
-      ],
-    });
-
-    const promoted = await openRuntime(future, `promoted-${locale}`, locale);
-    const { currentPresetId: promotedId } = await promoted({
-      type: "play.read",
-    });
-    const builtin = await probe(promoted, locale, {
+    const builtin = await probe(shipped, locale, {
       id: proseId,
       body: candidateBody,
-      originalSummary: authorSummary,
+      originalSummary: legacySummaries[locale],
       authorText: summaries[locale],
       absentInAuthoring: [
         ...wrongLanguage,
-        authorSummary,
+        legacySummaries[locale],
         candidateHeading(locale),
         candidateBody.trim(),
       ],
     });
-    const copied = futureCatalog(locale).find(({ id }) => id === proseId);
     const cloneId = "play.prose-clone-351";
-    await selectUserProse(promoted, promotedId, {
+    await selectUserProse(shipped, defaultId, {
       id: cloneId,
-      name: `${copied.name} copy`,
-      body: copied.body,
+      name: `${shippedProse.name} copy`,
+      body: shippedProse.body,
     });
-    const clone = await probe(promoted, locale, { ...userProse, id: cloneId });
+    const clone = await probe(shipped, locale, { ...userProse, id: cloneId });
+    await shipped({ type: "play.select", presetId: defaultId });
 
     const id = locale === "en" ? trialId : "play.prose-experiment-347";
     const name =
@@ -459,8 +411,8 @@ try {
       preImportId,
     );
 
-    for (const candidate of [builtin, clone, trial])
-      assert.deepEqual(candidate.turnGuide, baseline.turnGuide);
+    for (const candidate of [clone, trial])
+      assert.deepEqual(candidate.turnGuide, builtin.turnGuide);
     if (locale === "en") englishPortable = portable;
     localeEvidence[locale] = {
       candidateSha256: sha256(candidateBody),
@@ -468,8 +420,7 @@ try {
       portableSha256: sha256(portable),
       originalSelectionAfterImport: original.name,
       byteIdenticalPortableFiles: true,
-      turnGuide: baseline.turnGuide,
-      baseline: baseline.evidence,
+      turnGuide: builtin.turnGuide,
       builtin: builtin.evidence,
       clone: clone.evidence,
       trial: trial.evidence,

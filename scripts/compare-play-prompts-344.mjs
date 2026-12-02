@@ -8,6 +8,10 @@ await comparePlayPrompts({
   issue: 344,
   scenes,
   packageFiles,
+  baselineStylePath: new URL(
+    "./fixtures/prompt-comparison-347-baseline.md",
+    import.meta.url,
+  ),
   stylePath: new URL(
     "./fixtures/prompt-comparison-344-style.md",
     import.meta.url,

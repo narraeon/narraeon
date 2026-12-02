@@ -198,10 +198,12 @@ await comparePlayPrompts({
   issue: 350,
   scenes,
   packageFiles,
+  baselineStylePath: fixture("347-baseline"),
   stylePath: fixture("347-style"),
   matrix: {
     providers,
     modelId: "deepseek-flash",
+    enBaselineStylePath: fixture("350-baseline-en"),
     enStylePath: fixture("350-style-en"),
     verifyWirePair,
   },
