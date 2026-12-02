@@ -1,6 +1,6 @@
 # 提示词编排、编排方案与世界控制框架规格
 
-本规格定义提示词分层、编排方案存储与迁移、双编排结构、本轮提示机制、世界提示框架及维护声明 schema，对应代码模块 `src/runtime/prompt/` 与 `src/runtime/config/`，并承接 [ADR-0025](../adr/0025-prompts-compile-into-append-only-model-sessions.md)、[ADR-0029](../adr/0029-author-prompt-layers-split-by-capability.md)、[ADR-0034](../adr/0034-released-storage-formats-require-atomic-migrations.md) 与 [ADR-0043](../adr/0043-tabletop-gameplay-is-world-identity-and-runtime-derives-resolution.md)。
+本规格定义提示词分层、编排方案存储与迁移、双编排结构、本轮提示机制、世界提示框架及维护声明 schema，对应代码模块 `src/runtime/prompt/` 与 `src/runtime/config/`，并承接 [ADR-0025](../adr/0025-prompts-compile-into-append-only-model-sessions.md)、[ADR-0029](../adr/0029-author-prompt-layers-split-by-capability.md)、[ADR-0034](../adr/0034-released-storage-formats-require-atomic-migrations.md)、[ADR-0043](../adr/0043-tabletop-gameplay-is-world-identity-and-runtime-derives-resolution.md) 与 [ADR-0050](../adr/0050-builtin-prompts-state-principles-not-case-patches.md)。
 
 ## 1. 能力分层与编排方案边界
 
@@ -69,7 +69,7 @@ Runtime 读取 `file-native-orchestrations.json`。若旁边仍有 v1.0.0 留下
 
 - **必选块**：由 Runtime 机械说明拥有，只读、不可删除、不可停用，固定以 `System` 发送，允许排序。
 - **选项组**：若干互为替代的内置块构成一个互斥组。同一组内启用任意一项会自动关闭同组其余项；允许组内全部停用，但不会同时启用两项。分组仅影响编辑器呈现与切换逻辑，编译仍按列表顺序逐块输出。本规格不锁死具体选项组名称枚举或默认文案。
-- **独立政策块**：各自承载独立作者规则，可单独启停、排序或克隆为独立用户块。
+- **独立政策块**：各自承载独立作者规则，可单独启停、排序或克隆为独立用户块。所有内置默认正文与尾行遵循 [ADR-0050](../adr/0050-builtin-prompts-state-principles-not-case-patches.md)，只写通用原则，不按缺陷用例枚举打补丁。
 - **文风块**：可多选叠加，默认停用，可独立启停与克隆。
 - **用户提示**：作者独立拥有稳定身份、名称、正文、发送角色、启用状态与可选跑团限定；克隆系统块得到的用户正文不再随应用升级变化。
 
