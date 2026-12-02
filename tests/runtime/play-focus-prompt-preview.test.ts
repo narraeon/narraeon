@@ -326,7 +326,7 @@ test.each(["en", "zh-CN"] as const)(
               "Other durable outcomes recoverable from the player's text and final prose",
             ],
             situation: [
-              "remove or mark past anything resolved this turn",
+              "remove or mark past tracked items resolved this turn",
               "a guess at the player's long-term preferences",
             ],
             "person-third": [

@@ -402,11 +402,11 @@ ${historyUseGuidance(locale)}`,
     block("save-timing", {
       category: "policy",
       authorSummary: zh
-        ? "玩家视图绑定值变化、与本轮已定事实冲突的已加载现值原地修正、顶层 `背景` 定位变化及原文未记录的必要场外与隐蔽进展须在终态叙事前写回；已披露细节、现场待回应与已呈现证物只记本轮玩家明确传达且实际发生的言行或终态正文兑现的部分，其余持续结果择机归并。无需在控制块重复保存时机。"
-        : "Writes changed player-view bindings, in-place fixes for conflicting loaded fields, top-level `背景`/`background` locator changes, and unrecorded offstage or hidden updates before final prose; records only what the player clearly conveyed and carried out or what final prose delivers in disclosed, open-scene, or presented-evidence fields, and consolidates other durable outcomes later. Do not repeat save-timing rules in control blocks.",
+        ? "玩家视图绑定值变化、与本轮陈述或依据的已定事实冲突的已加载现值原地修正、顶层 `背景` 定位变化及原文未记录的必要场外与隐蔽进展须在终态叙事前写回；写入已披露细节、现场待回应与已呈现证物时只记本轮玩家明确传达且实际发生的言行或终态正文兑现的部分，其余持续结果择机归并。无需在控制块重复保存时机。"
+        : "Writes changed player-view bindings, in-place fixes for loaded fields conflicting with settled facts stated or relied on, top-level `背景`/`background` locator changes, and unrecorded offstage or hidden updates before final prose; when writing disclosed, open-scene, or presented-evidence fields, records only what the player clearly conveyed and carried out or what final prose delivers, and consolidates other durable outcomes later. Do not repeat save-timing rules in control blocks.",
       turnGuide: zh
-        ? "正文前写回变化的玩家视图值，并原地只改已加载的冲突字段；已披露内容与现场待办须与本轮实际言行一致。"
-        : "Patch changed view values and conflicting loaded fields in place before prose; match disclosed/open items to this turn.",
+        ? "写正文前，写回变化的视图值，并将本轮陈述或依据的已定事实对照已加载的视图源或披露字段原地纠错；写入披露或待办时须与本轮实际言行一致。"
+        : "Patch changed views before prose; check loaded fields vs settled facts in place; written open/disclosed match this turn.",
     }),
     block("ownership", {
       category: "policy",
@@ -417,8 +417,8 @@ ${historyUseGuidance(locale)}`,
     block("situation", {
       category: "policy",
       authorSummary: zh
-        ? "当前情境只保留叙事结束时的地点、在场者、进行中事件及直接约束下一步的少量待办（现场已提出未答复的问题／邀请，或已成立未完成的动作／约定），不写成过程摘要或未来分支；单一角色未公开的私下认知留在个人文档，公开视图容器更不得混入隐藏认知。"
-        : "Keeps current situation limited to ending location, present characters, ongoing activity, and immediate open items (unanswered questions/invitations actually raised in the scene, or established unfinished actions/commitments) rather than summaries or branches; keeps private undisclosed character knowledge in personal documents and never mixes hidden knowledge into public player-view containers.",
+        ? "当前情境只保留叙事结束时的地点、在场者、进行中事件及直接约束下一步的少量待办（现场已提出未答复的问题／邀请，或已成立未完成的动作／约定，保留前提条件与关键原话），不写成过程摘要或未来分支；单一角色未公开的私下认知留在个人文档，公开视图容器更不得混入隐藏认知。"
+        : "Keeps current situation limited to ending location, present characters, ongoing activity, and immediate open items (unanswered questions/invitations actually raised in the scene, or established unfinished actions/commitments, preserving active conditions and key wording) rather than summaries or branches; keeps private undisclosed character knowledge in personal documents and never mixes hidden knowledge into public player-view containers.",
     }),
     block("checkpoint-policy", {
       category: "policy",

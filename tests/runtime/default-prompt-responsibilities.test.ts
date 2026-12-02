@@ -633,7 +633,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 [
                   "当轮必写（在写完本轮正文前完成）",
                   "玩家界面常驻显示的数值发生变化时",
-                  "原地只改冲突字段",
+                  "与本轮陈述或依据的已定事实直接冲突时，原地只改冲突字段",
                   "不另建新项绕开旧值，也不整组覆盖",
                   "当前情境已使用顶层 `背景`（或 `background`）记录时间/地点且本轮发生变化时，直接更新该节点",
                   "故事正文和玩家原文里没写出来的必要信息",
@@ -708,6 +708,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 stopBeat,
                 [
                   "一拍以玩家本轮行动直接引发的一轮现场回应完成为界",
+                  "谁回应、谁留白由各自性格与当下处境决定",
                   "等这一轮直接引出的回应落定",
                 ],
               ],
@@ -715,6 +716,8 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 situation,
                 [
                   "现场已提出且尚未答复的问题或邀请，以及已成立但尚未完成的动作或约定",
+                  "并保留前提条件与关键原话",
+                  "已记在案且本轮答复或办完的事移出当前待办或标为过去",
                   "单一角色未公开的私下认知留在对应人物文档，不放进当前情境",
                 ],
               ],
@@ -725,7 +728,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 [
                   "Write before final prose (required this turn)",
                   "Any changed value displayed in player views",
-                  "patch only that conflicting field in place",
+                  "directly contradicted by settled facts this turn states or relies on—patch only that conflicting field in place",
                   "without adding a parallel entry around the stale value or overwriting the whole parent",
                   "tracks time/place under a top-level `background` (or `背景`) node and those values changed, update that node directly",
                   "Necessary facts absent from the player's message and final prose",
@@ -800,13 +803,15 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 stopBeat,
                 [
                   "one beat finishes once the direct scene response triggered by this turn's player move has landed",
-                  "let that immediate round of response complete",
+                  "who speaks and who holds back follows each character's nature and present circumstances",
+                  "Let that immediate round of response complete",
                 ],
               ],
               [
                 situation,
                 [
                   "questions or invitations actually raised in the scene and still unanswered, or established actions and commitments not yet completed",
+                  "Keep active conditions and consequential exact wording, and remove or mark past tracked items resolved this turn",
                   "Keep any character's private, undisclosed knowledge in their own document rather than in the current situation",
                 ],
               ],
@@ -884,7 +889,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 [
                   /原地只改冲突字段/u,
                   /已披露细节、现场待回应与已呈现证物/u,
-                  /已披露内容与现场待办须与本轮实际言行一致/u,
+                  /写入披露或待办时须与本轮实际言行一致/u,
                 ],
               ],
               [
@@ -917,7 +922,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 [
                   /patch only that conflicting field in place/iu,
                   /disclosed details, open scene requests, or presented evidence/iu,
-                  /match disclosed\/open items to this turn/iu,
+                  /written open\/disclosed match this turn/iu,
                 ],
               ],
               [
