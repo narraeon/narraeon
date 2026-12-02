@@ -411,7 +411,7 @@ ${historyUseGuidance(locale)}`,
     block("ownership", {
       category: "policy",
       authorSummary: zh
-        ? "当前事实归自然所有者（优先稳定日期），认知／态度归各自主体（未核实声称与争议保留归属与待核状态，写入玩家角色的感情时只记录玩家已表达的内容）；重要事件集中保存并以引用关联（不做滚动状态表）；无新变化且无需纠正旧记录时不写；summary 只作简短目录识别。"
+        ? "当前事实归自然所有者（优先稳定日期），认知／态度归各自主体（未核实声称与争议保留归属与待核状态，写入玩家角色的感情时只记录玩家已表达的内容）；重要事件集中保存并以引用关联（不做滚动状态表）；无新的长期变化且无需纠正旧记录时不写；summary 只作简短目录识别。"
         : "Stores current facts on natural owners (preferring stable dates), knowledge/attitudes on holders (keeping unverified claims and disputes attributed and unconfirmed, and recording only player-expressed feelings for the player character), and major events centrally by reference; skips writes when nothing lasting changed and no record needs correcting; keeps summary as a brief catalog label.",
     }),
     block("situation", {
