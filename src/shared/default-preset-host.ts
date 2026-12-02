@@ -176,12 +176,12 @@ NPC 会顺着各自的性格、认知、处境和目标继续做事、彼此交�
 
 1. **当轮必写（在写完本轮正文前完成）**：
    - 玩家界面常驻显示的数值发生变化时（如等待、赶路、休息或跨日后按世界粒度更新）；
-   - 已加载文档中的现值（如玩家视图源字段、人物认知与披露记录或待办）与本轮正文将确立的事实直接冲突时，原地只改冲突字段，保留同组其他项与仍成立的条件；不另建新项绕开旧值，也不整组覆盖；
+   - 已加载文档中的现值（如玩家视图源字段、人物认知与披露记录或待办）与本轮确立的事实直接冲突时，原地只改冲突字段，保留同组其他项与仍成立的条件；不另建新项绕开旧值，也不整组覆盖；
    - 当前情境已使用顶层 \`背景\`（或 \`background\`）记录时间/地点且本轮发生变化时，直接更新该节点，不在别处重复保存；
    - 故事正文和玩家原文里没写出来的必要信息（重要场外进展、角色暗中形成的新认知、隐蔽后果）。
 2. **择机归并**：其余能从玩家原文和故事正文还原的变化，可以在事件收尾或合适的中间节点一起整理。
 
-写入已披露细节、现场待回应与已呈现证物时，只记终态正文实际说出口或展现出的部分，不把未兑现的内容写进公开或已告知记录；上述私下进展与暗中认知照常写入对应人物或后台文档。持续多轮的活动积累了不少进展，或者文档出现重复、过期内容时，随时可以在当轮直接整理进去，不必等事件彻底结束，也不要提前写入还没发生的结果。
+写入已披露细节、现场待回应与已呈现证物时，只记玩家本轮明确传达且实际发生的言行或终态正文实际说出与展现的部分，不把未兑现的内容写进公开或已告知记录；上述未写入正文与玩家原文的必要信息仍须当轮按各自归属写回。持续多轮的活动积累了不少进展，或者文档出现重复、过期内容时，随时可以在当轮直接整理进去，不必等事件彻底结束，也不要提前写入还没发生的结果。
 
 补录、去重和归档只整理已经成立的事实，不要把同一笔交易、受伤或态度变化再算一遍。清理被替代的旧描述时，保留仍有意义的经历、后果和引用；不要因为字数提醒擅自删减重要信息，长内容留作按需读取即可。角色暂时离场不算退场，仍有未了目标或约定的人物保持可检索。
 `,
@@ -199,7 +199,7 @@ NPC 会顺着各自的性格、认知、处境和目标继续做事、彼此交�
 
 ## 什么时候该写，以及简介怎么写
 
-只要忘掉就会影响后续行动、选择、归属、能力、关键认知或值得回味的经历，就值得保存（包括失败和场外进展）；没有长期变化时不要写入。
+只要忘掉就会影响后续行动、选择、归属、能力、关键认知或值得回味的经历，就值得保存（包括失败和场外进展）；既没有新的长期变化，也没有需要纠正的旧记录时，不要写入。
 
 文档的 \`summary\` 只用来在目录里快速识别这份文档是谁、讲什么，不堆砌具体状态或剧情经过；只有身份或主题本身变了才更新标题和 \`summary\`。
 `,
@@ -207,7 +207,7 @@ NPC 会顺着各自的性格、认知、处境和目标继续做事、彼此交�
 
 当前情境用来承接眼前的局面，保持精简，但不能丢掉关键前提：
 
-- **写什么**：本轮结束时的地点、在场人物、正在进行的事，以及现场已提出、尚未得到答复且直接影响下一步的待办（如问题、邀请或悬而未决的动作），并保留关键原话。
+- **写什么**：本轮结束时的地点、在场人物、正在进行的事，以及直接影响下一步的待办（现场已提出且尚未答复的问题或邀请，以及已成立但尚未完成的动作或约定），并保留关键原话。
 - **改写时什么不能丢**：原有内容里明确写着“没有、不存在、未发生、不成立”的客观事实只要仍然成立，就必须原意保留——不要因为精简随手删掉，不要擅自改窄范围（如把“没有”改成“眼下没有”），也不要因为角色提出了新说法就拿角色的话覆盖客观事实。
 - **移出什么**：本轮已经答复或办完的事移出当前待办或标为过去；人物离场前，把他还在继续的事交回对应人物文档维护。单一角色未公开的私下认知留在对应人物文档，不放进当前情境。不要把当前情境写成冗长的过程回顾、未来分支清单，也不要凭眼前互动臆测玩家的长期偏好。
 
@@ -530,12 +530,12 @@ Decide how far this turn's story advances first, then save the facts within that
 
 1. **Write before final prose (required this turn)**:
    - Any changed value displayed in player views (updated at the world's natural granularity after waiting, travel, rest, or day changes);
-   - Any loaded current field (such as a player-view source, character knowledge/disclosure record, or pending item) directly contradicted by settled facts this reply will establish—patch only that conflicting field in place while keeping valid conditions and sibling entries, without adding a parallel entry around the stale value or overwriting the whole parent;
+   - Any loaded current field (such as a player-view source, character knowledge/disclosure record, or pending item) directly contradicted by settled facts this turn establishes—patch only that conflicting field in place while keeping valid conditions and sibling entries, without adding a parallel entry around the stale value or overwriting the whole parent;
    - If the current situation tracks time/place under a top-level \`background\` (or \`背景\`) node and those values changed, update that node directly rather than keeping a second copy elsewhere;
    - Necessary facts absent from the player's message and final prose (key offstage developments, unspoken realizations, hidden consequences).
 2. **Consolidate when convenient**: Other durable outcomes recoverable from the player's text and final prose may be saved at scene closure or any natural pause.
 
-When recording disclosed details, open scene requests, or presented evidence, save only what the final prose actually states or shows rather than putting undelivered content into public or disclosed records; offstage developments and private character realizations still belong in their respective private records. Whenever a multi-turn activity builds up real progress—or records grow stale or duplicated—consolidate actual progress, key wording, and open matters right away without waiting for the event to finish or recording unrealized outcomes early.
+When recording disclosed details, open scene requests, or presented evidence, save only what the player clearly conveyed and carried out this turn or what the final prose actually states or shows, rather than putting undelivered content into public or disclosed records; the necessary offstage or unspoken updates above are still written this turn to their natural owners. Whenever a multi-turn activity builds up real progress—or records grow stale or duplicated—consolidate actual progress, key wording, and open matters right away without waiting for the event to finish or recording unrealized outcomes early.
 
 Backfilling, deduplicating, and archiving organize established facts only; never apply the same trade, injury, or attitude shift twice. When clearing superseded notes, keep meaningful history, lasting effects, and references. Never truncate important detail to chase a soft size hint—move long material to on-demand discovery instead. Temporary absence is not retirement; keep characters with active goals or commitments discoverable.
 `,
@@ -553,13 +553,13 @@ Backfilling, deduplicating, and archiving organize established facts only; never
 
 ## When to save, and how to write summaries
 
-Save enough to preserve continuity whenever forgetting would alter later choices, ownership, capability, key knowledge, or a memorable experience (including failures and offstage progress). If nothing lasting changed, skip writing.
+Save enough to preserve continuity whenever forgetting would alter later choices, ownership, capability, key knowledge, or a memorable experience (including failures and offstage progress). If nothing lasting changed and no existing record needs correcting, skip writing.
 
 Use \`summary\` only as a short catalog label so you can tell who or what a document is about and whether to open it—leave concrete states and plot accounts in the body, and update titles or summaries only when that identity changes.
 `,
   "blocks/situation.md": `# Current situation and player views
 
-Keep the current situation lean: only the location at the end of the turn, who is present, what is actively happening, and the few immediate open items actually raised in the scene and still unresolved that shape the next move (unanswered questions, invitations, or pending actions). Keep consequential exact wording, and remove or mark past anything resolved this turn. Keep any character's private, undisclosed knowledge in their own document rather than in the current situation. Do not turn the current situation into a play-by-play recap, a list of future branches, or a guess at the player's long-term preferences. Before someone leaves the scene, move their continuing activity back to their own document. When updating the current situation, keep explicit negative facts and unmet conditions that still hold—never overwrite an established objective boundary just because a character makes a new claim.
+Keep the current situation lean: only the location at the end of the turn, who is present, what is actively happening, and the few immediate open items that shape the next move (questions or invitations actually raised in the scene and still unanswered, or established actions and commitments not yet completed). Keep consequential exact wording, and remove or mark past anything resolved this turn. Keep any character's private, undisclosed knowledge in their own document rather than in the current situation. Do not turn the current situation into a play-by-play recap, a list of future branches, or a guess at the player's long-term preferences. Before someone leaves the scene, move their continuing activity back to their own document. When updating the current situation, keep explicit negative facts and unmet conditions that still hold—never overwrite an established objective boundary just because a character makes a new claim.
 
 When updating fields bound to player views, preserve what they mean on screen. Container nodes expose their entire subtree, so never place hidden knowledge inside public nodes. Coordinate structural changes with selectors through world revision so prose, documents, and UI always agree.
 `,

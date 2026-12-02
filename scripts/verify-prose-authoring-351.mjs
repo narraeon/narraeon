@@ -16,6 +16,10 @@ const legacySummaries = {
   "zh-CN":
     "以小说质感推进，篇幅随当下分量调节并跟随玩家重心；环境与动作服务于信息和节奏，不为凑字注水。设定文档无需仿写叙事腔调。",
 };
+const legacyHeadings = {
+  en: "## Write with a novelist's eye",
+  "zh-CN": "## 写出小说的质感",
+};
 const [, , englishPath, outputPath] = process.argv;
 assert(
   englishPath && outputPath,
@@ -300,8 +304,8 @@ async function probe(request, locale, expected) {
   }
 }
 
-function candidateHeading(locale) {
-  return bodies[locale].split("\n\n")[1];
+function firstSubheading(markdown) {
+  return markdown.split("\n\n")[1];
 }
 
 let englishPortable;
@@ -310,30 +314,38 @@ try {
     repo,
     "shared/ordered-play-prompts.ts",
   );
+  const shippedByLocale = Object.fromEntries(
+    Object.keys(bodies).map((locale) => [
+      locale,
+      builtinPlayPrompts(locale).find(({ id }) => id === proseId),
+    ]),
+  );
   for (const locale of Object.keys(bodies)) {
-    const shippedProse = builtinPlayPrompts(locale).find(
-      ({ id }) => id === proseId,
-    );
-    const candidateBody = bodies[locale];
-    assert.equal(shippedProse.body.trimEnd(), candidateBody.trimEnd());
+    const shippedProse = shippedByLocale[locale];
+    const trialBody = bodies[locale];
     assert.equal(shippedProse.authorSummary, summaries[locale]);
+    assert(
+      !shippedProse.body.includes(legacyHeadings[locale]),
+      `Expected promoted ${locale} play.prose instead of legacy heading`,
+    );
     const otherLocale = locale === "en" ? "zh-CN" : "en";
     const wrongLanguage = [
       summaries[otherLocale],
       legacySummaries[otherLocale],
-      candidateHeading(otherLocale),
+      firstSubheading(shippedByLocale[otherLocale].body),
+      firstSubheading(bodies[otherLocale]),
     ];
-    const userProse = {
-      body: candidateBody,
+    const makeUserProse = (body) => ({
+      body,
       originalSummary: legacySummaries[locale],
-      authorText: candidateBody,
+      authorText: body,
       absentInAuthoring: [
         ...wrongLanguage,
         legacySummaries[locale],
         summaries[locale],
         `### preset:builtin/${proseId}\n`,
       ],
-    };
+    });
     const shipped = await openRuntime(repo, `shipped-${locale}`, locale);
     const { currentPresetId: defaultId, presets } = await shipped({
       type: "play.read",
@@ -341,14 +353,14 @@ try {
     assert.equal(presets.find(({ id }) => id === defaultId)?.name, "default");
     const builtin = await probe(shipped, locale, {
       id: proseId,
-      body: candidateBody,
+      body: shippedProse.body,
       originalSummary: legacySummaries[locale],
       authorText: summaries[locale],
       absentInAuthoring: [
         ...wrongLanguage,
         legacySummaries[locale],
-        candidateHeading(locale),
-        candidateBody.trim(),
+        firstSubheading(shippedProse.body),
+        shippedProse.body.trim(),
       ],
     });
     const cloneId = "play.prose-clone-351";
@@ -357,7 +369,10 @@ try {
       name: `${shippedProse.name} copy`,
       body: shippedProse.body,
     });
-    const clone = await probe(shipped, locale, { ...userProse, id: cloneId });
+    const clone = await probe(shipped, locale, {
+      ...makeUserProse(shippedProse.body),
+      id: cloneId,
+    });
     await shipped({ type: "play.select", presetId: defaultId });
 
     const id = locale === "en" ? trialId : "play.prose-experiment-347";
@@ -368,7 +383,7 @@ try {
       const presetId = await selectUserProse(shipped, defaultId, {
         id,
         name,
-        body: candidateBody,
+        body: trialBody,
       });
       const { files } = await shipped({ type: "play.export", presetId });
       portable = JSON.stringify(files, null, 2) + "\n";
@@ -404,7 +419,10 @@ try {
       presetId: imported.preset.id,
     });
     assert.equal(selected.currentPresetId, imported.preset.id);
-    const trial = await probe(importer, locale, { ...userProse, id });
+    const trial = await probe(importer, locale, {
+      ...makeUserProse(trialBody),
+      id,
+    });
     await importer({ type: "play.select", presetId: preImportId });
     assert.equal(
       (await importer({ type: "play.read" })).currentPresetId,
@@ -415,7 +433,8 @@ try {
       assert.deepEqual(candidate.turnGuide, builtin.turnGuide);
     if (locale === "en") englishPortable = portable;
     localeEvidence[locale] = {
-      candidateSha256: sha256(candidateBody),
+      shippedBodySha256: sha256(shippedProse.body),
+      candidateSha256: sha256(trialBody),
       summarySha256: sha256(summaries[locale]),
       portableSha256: sha256(portable),
       originalSelectionAfterImport: original.name,

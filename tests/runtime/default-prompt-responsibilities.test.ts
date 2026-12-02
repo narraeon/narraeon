@@ -638,8 +638,8 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "当前情境已使用顶层 `背景`（或 `background`）记录时间/地点且本轮发生变化时，直接更新该节点",
                   "故事正文和玩家原文里没写出来的必要信息",
                   "可以在事件收尾或合适的中间节点一起整理",
-                  "写入已披露细节、现场待回应与已呈现证物时，只记终态正文实际说出口或展现出的部分",
-                  "上述私下进展与暗中认知照常写入对应人物或后台文档",
+                  "只记玩家本轮明确传达且实际发生的言行或终态正文实际说出与展现的部分",
+                  "上述未写入正文与玩家原文的必要信息仍须当轮按各自归属写回",
                   "随时可以在当轮直接整理进去",
                   "角色暂时离场不算退场",
                 ],
@@ -689,7 +689,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "按“事情”建档而非按回合记流水账",
                   "当时的结果",
                   "不要在每份人物文档里重复抄一遍经过",
-                  "没有长期变化时不要写入",
+                  "既没有新的长期变化，也没有需要纠正的旧记录时，不要写入",
                   "`summary` 只用来在目录里快速识别",
                 ],
               ],
@@ -714,7 +714,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 situation,
                 [
-                  "现场已提出、尚未得到答复且直接影响下一步的待办",
+                  "现场已提出且尚未答复的问题或邀请，以及已成立但尚未完成的动作或约定",
                   "单一角色未公开的私下认知留在对应人物文档，不放进当前情境",
                 ],
               ],
@@ -730,8 +730,8 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "tracks time/place under a top-level `background` (or `背景`) node and those values changed, update that node directly",
                   "Necessary facts absent from the player's message and final prose",
                   "may be saved at scene closure or any natural pause",
-                  "When recording disclosed details, open scene requests, or presented evidence, save only what the final prose actually states or shows",
-                  "offstage developments and private character realizations still belong in their respective private records",
+                  "save only what the player clearly conveyed and carried out this turn or what the final prose actually states or shows",
+                  "the necessary offstage or unspoken updates above are still written this turn to their natural owners",
                   "without waiting for the event to finish or recording unrealized outcomes early",
                   "Temporary absence is not retirement",
                 ],
@@ -781,7 +781,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "organized by what happened—not turn by turn",
                   "outcomes at that time",
                   "copying the account across every character sheet",
-                  "skip writing",
+                  "If nothing lasting changed and no existing record needs correcting, skip writing",
                   "Use `summary` only as a short catalog label",
                 ],
               ],
@@ -806,7 +806,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 situation,
                 [
-                  "immediate open items actually raised in the scene and still unresolved",
+                  "questions or invitations actually raised in the scene and still unanswered, or established actions and commitments not yet completed",
                   "Keep any character's private, undisclosed knowledge in their own document rather than in the current situation",
                 ],
               ],
@@ -874,7 +874,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 "play.ownership",
                 [
-                  /没有长期变化.*不要写入|无长期变化.*无需调用写工具/u,
+                  /既没有新的长期变化.*不要写入|无长期变化.*无需调用写工具/u,
                   /未核实的声称.*待核状态|保持同等确定度/u,
                   /稳定的世界日期或天数/u,
                 ],
@@ -884,7 +884,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 [
                   /原地只改冲突字段/u,
                   /已披露细节、现场待回应与已呈现证物/u,
-                  /已披露内容与现场待办须与终态正文一致/u,
+                  /已披露内容与现场待办须与本轮实际言行一致/u,
                 ],
               ],
               [
@@ -898,7 +898,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 "play.situation",
                 [
-                  /现场已提出、尚未得到答复且直接影响下一步的待办/u,
+                  /现场已提出且尚未答复的问题或邀请，以及已成立但尚未完成的动作或约定/u,
                   /单一角色未公开的私下认知留在对应人物文档，不放进当前情境/u,
                 ],
               ],
@@ -917,7 +917,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 [
                   /patch only that conflicting field in place/iu,
                   /disclosed details, open scene requests, or presented evidence/iu,
-                  /match disclosed\/open items to prose/iu,
+                  /match disclosed\/open items to this turn/iu,
                 ],
               ],
               [
@@ -931,7 +931,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 "play.situation",
                 [
-                  /immediate open items actually raised in the scene/iu,
+                  /questions or invitations actually raised in the scene and still unanswered/iu,
                   /private, undisclosed knowledge in their own document rather than in the current situation/iu,
                 ],
               ],
