@@ -261,7 +261,7 @@ test("the template and both SillyTavern dialogs use the workspace dialog surface
   page,
 }) => {
   await runtime(page, { type: "preferences.save", locale: "en" });
-  await page.goto("/#/");
+  await page.goto("/#/library");
   const sample = page.getByRole("button", {
     name: "Create from a built-in story",
   });

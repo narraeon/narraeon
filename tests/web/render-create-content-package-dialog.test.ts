@@ -252,7 +252,7 @@ describe("主页入口打开新建内容包对话框", () => {
     render(createElement(App, { client }));
 
     await screen.findByRole("heading", { name: "世界工作区" });
-    fireEvent.click(screen.getByRole("button", { name: "新建内容包" }));
+    fireEvent.click(screen.getByRole("button", { name: "新建空白内容包" }));
     const dialog = screen.getByRole("dialog", { name: "新建内容包" });
     expect(
       request.mock.calls.some(([input]) => input.type === "content.create"),

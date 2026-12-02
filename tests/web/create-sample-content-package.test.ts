@@ -149,7 +149,7 @@ test("a failed sample request reports the error and lets the player retry from t
     createElement(App, { client: { request } as unknown as RuntimeClient }),
   );
   fireEvent.click(
-    await screen.findByRole("button", { name: "挑一个故事开玩" }),
+    await screen.findByRole("button", { name: "浏览全部 12 个内置故事" }),
   );
   const story = screen.getByRole("button", { name: "消失的母带" });
   fireEvent.click(story);

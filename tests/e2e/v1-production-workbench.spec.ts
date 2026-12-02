@@ -1434,7 +1434,7 @@ test("新建世界文档时文件头是可编辑的草稿内容", async ({ page 
       page.locator(".workspace-feedback").getByRole("status"),
     ).toContainText("模型连接已保存");
   }
-  await page.getByRole("button", { name: "返回工作区" }).click();
+  await page.getByRole("button", { name: "内容库", exact: true }).click();
   await page.getByRole("button", { name: "新建内容包" }).click();
   await page
     .getByRole("dialog", { name: "新建内容包" })

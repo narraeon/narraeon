@@ -37,7 +37,7 @@ test("跑团内容包在对话框选择判定方案，改方案后世界卡片�
         maxOutputTokens: model.maxOutputTokens,
       },
     });
-    await page.goto("/");
+    await page.goto("/#/library");
 
     await page.getByRole("button", { name: "新建内容包", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "新建内容包" });

@@ -49,15 +49,27 @@ for (const locale of appLocales) {
           }),
         ).toBeVisible();
         const start = page.getByRole("button", {
-          name: chinese ? "挑一个故事开玩" : "Choose a story to play",
+          name: chinese
+            ? "浏览全部 12 个内置故事"
+            : "Browse all 12 built-in stories",
           exact: true,
         });
         const again = page.getByRole("button", {
           name: chinese ? "从内置故事新建" : "Create from a built-in story",
           exact: true,
         });
+        const grid = page.locator(".home-featured-grid");
+        const firstStory = grid.getByRole("button", { name: sample.title });
         await expect(start).toBeVisible();
-        await expect(again).toBeVisible();
+        await expect(grid.getByRole("button")).toHaveCount(4);
+        expect(
+          await grid.evaluate(
+            (element) =>
+              getComputedStyle(element).gridTemplateColumns.split(" ").length,
+          ),
+        ).toBe(chinese ? 1 : 2);
+        await expect(firstStory).toBeVisible();
+        await expect(again).toHaveCount(0);
         await expect(
           page.getByRole("button", {
             name: chinese ? "配置模型连接" : "Configure model connection",
@@ -87,7 +99,13 @@ for (const locale of appLocales) {
         );
         if (chinese)
           await expect(choices.nth(3)).toBeInViewport({ ratio: 0.75 });
-        await choices.first().click();
+        await page
+          .getByRole("dialog")
+          .getByRole("button", {
+            name: chinese ? "取消" : "Cancel",
+          })
+          .click();
+        await firstStory.click();
         expect(
           ((await creation).postDataJSON() as { request: V1Request }).request,
         ).toEqual({
@@ -456,7 +474,7 @@ for (const locale of appLocales) {
           name:
             story.id === "last-proof"
               ? t("从内置故事新建", "Create from a built-in story")
-              : t("挑一个故事开玩", "Choose a story to play"),
+              : t("浏览全部 12 个内置故事", "Browse all 12 built-in stories"),
           exact: true,
         });
         const choice = picker.getByRole("button", {

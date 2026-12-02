@@ -159,7 +159,7 @@ test("a one-sentence idea becomes an editable package and a first played turn af
 
     await page.goto("/");
     await page.locator(".workspace-locale-picker select").selectOption("en");
-    await button("Create content package").click();
+    await button("Create blank content package").click();
     await page
       .getByRole("dialog", { name: "Create content package" })
       .getByRole("button", { name: "Create", exact: true })

@@ -8,9 +8,10 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { sampleStoryDescription } from "../../src/shared/sample-packages/catalog.ts";
 import type { V1Request } from "../../src/protocol/v1.ts";
 import { App } from "../../src/web/App.tsx";
 import { HomeScreen } from "../../src/web/HomeScreen.tsx";
@@ -19,6 +20,34 @@ import { relativeActivityTime } from "../../src/web/worldActivityPresentation.ts
 import type { RuntimeClient } from "../../src/web/runtimeClient.ts";
 
 afterEach(cleanup);
+
+function emptyHomeProps() {
+  return {
+    currentPresetName: null,
+    worldLibrary: {
+      worlds: [],
+      onCreateWorld: vi.fn(),
+      onOpenWorld: vi.fn(),
+      onRenameWorld: vi.fn(),
+      onDeleteWorld: vi.fn(),
+    },
+    contentLibrary: {
+      contentPackages: [],
+      onCreatePackage: vi.fn(),
+      onCreateSamplePackage: vi.fn(),
+      onOpenPackage: vi.fn(),
+      onRenamePackage: vi.fn(),
+      onDeletePackage: vi.fn(),
+    },
+    imports: {
+      importArchive: null,
+      importPending: false,
+      onImportArchiveChange: vi.fn(),
+      onImportPackage: vi.fn(),
+    },
+    model: { modelConfigured: false, onConfigureModel: vi.fn() },
+  } satisfies ComponentProps<typeof HomeScreen>;
+}
 
 describe("世界工作区主页", () => {
   test("直接展示世界与内容包，保留明确的进入与管理操作", () => {
@@ -117,61 +146,285 @@ describe("世界工作区主页", () => {
     );
   });
 
-  test("为空工作区说明起步路径并阻止未选择 ZIP 时导入", () => {
-    const onImportArchiveChange = vi.fn();
-    const onCreateSamplePackage = vi.fn();
-    const onConfigureModel = vi.fn();
-    render(
-      createElement(HomeScreen, {
-        currentPresetName: null,
-        worldLibrary: {
-          worlds: [],
-          onCreateWorld: vi.fn(),
-          onOpenWorld: vi.fn(),
-          onRenameWorld: vi.fn(),
-          onDeleteWorld: vi.fn(),
-        },
-        contentLibrary: {
-          contentPackages: [],
-          onCreatePackage: vi.fn(),
-          onCreateSamplePackage,
-          onOpenPackage: vi.fn(),
-          onRenamePackage: vi.fn(),
-          onDeletePackage: vi.fn(),
-        },
-        imports: {
-          importArchive: null,
-          importPending: false,
-          onImportArchiveChange,
-          onImportPackage: vi.fn(),
-        },
-        model: {
-          modelConfigured: false,
-          onConfigureModel,
-        },
+  test("空工作区按顺序展示四个可直接开始的故事，并可浏览完整故事目录", () => {
+    const props = emptyHomeProps();
+    render(createElement(HomeScreen, props));
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "世界工作区" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("挑一个内置故事先读开场，或从自己的点子与素材开始。"),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("工作区状态").tagName).toBe("FOOTER");
+    expect(document.querySelector(".home-library-grid")).toBeNull();
+
+    const featured = within(
+      screen.getByRole("region", { name: "从一个故事开始" }),
+    );
+    const browse = featured.getByRole("button", {
+      name: "浏览全部 12 个内置故事",
+    });
+    expect(browse.getAttribute("aria-haspopup")).toBe("dialog");
+    const cards = featured
+      .getAllByRole("button")
+      .filter((button) => button !== browse);
+    const ids = [
+      "rainy-inn",
+      "fogbell-harbor",
+      "tide-vault",
+      "canal-escort",
+    ] as const;
+    expect(cards).toHaveLength(ids.length);
+    for (const [index, id] of ids.entries()) {
+      const story = sampleStoryDescription(id, "zh-CN");
+      const card = featured.getByRole("button", { name: story.title });
+      expect(card).toBe(cards[index]);
+      expect(within(card).getByText(story.genre)).toBeTruthy();
+      expect(within(card).getByText(story.premise)).toBeTruthy();
+      expect(within(card).getByText("开始这个故事")).toBeTruthy();
+      fireEvent.click(card);
+      expect(
+        props.contentLibrary.onCreateSamplePackage,
+      ).toHaveBeenNthCalledWith(index + 1, id);
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(browse);
+    const dialog = screen.getByRole("dialog", { name: "选择一个故事" });
+    expect(
+      within(within(dialog).getByRole("list")).getAllByRole("button"),
+    ).toHaveLength(12);
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(props.contentLibrary.onCreateSamplePackage).toHaveBeenCalledTimes(4);
+    fireEvent.click(browse);
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "消失的母带",
       }),
     );
+    expect(props.contentLibrary.onCreateSamplePackage).toHaveBeenLastCalledWith(
+      "missing-reel",
+    );
+  });
 
-    expect(screen.getByText("还没有正在游玩的世界")).toBeTruthy();
-    expect(screen.getByText("从一个故事开始")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "挑一个故事开玩" }));
-    expect(screen.getByRole("dialog", { name: "选择一个故事" })).toBeTruthy();
-    expect(onCreateSamplePackage).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "取消" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+  test("空工作区按模型配置显示提示，素材区保留各项创建与导入入口", () => {
+    const base = emptyHomeProps();
+    const props = {
+      ...base,
+      imports: {
+        ...base.imports,
+        sillyTavernContentImport: createElement("button", null, "导入角色卡"),
+        worldBackupImport: createElement("button", null, "导入世界备份"),
+      },
+    };
+    const { rerender } = render(createElement(HomeScreen, props));
+    const hint =
+      "还没配置模型也能先挑故事、读开场；准备发送第一轮行动时再连接模型即可。";
+    expect(screen.getByText(hint)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "配置模型连接" }));
-    expect(onConfigureModel).toHaveBeenCalledOnce();
+    expect(props.model.onConfigureModel).toHaveBeenCalledOnce();
+    const material = within(
+      screen.getByRole("region", { name: "或者，从自己的素材开始" }),
+    );
+    const blank = material.getByRole("button", { name: "新建空白内容包" });
+    expect(blank.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(blank);
     expect(
-      screen.getByRole("button", { name: "导入 ZIP" }).hasAttribute("disabled"),
-    ).toBe(true);
+      props.contentLibrary.onCreatePackage,
+    ).toHaveBeenCalledExactlyOnceWith(blank);
+    const tavern = material.getByRole("button", { name: "导入角色卡" });
+    const backup = material.getByRole("button", { name: "导入世界备份" });
 
+    const zipSummary = material.getByText("导入内容包 ZIP");
+    fireEvent.click(zipSummary);
+    expect(
+      material
+        .getByRole("button", { name: "导入 ZIP" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
     const archive = new File(["zip fixture"], "新世界.zip", {
       type: "application/zip",
     });
-    fireEvent.change(screen.getByLabelText("内容包 ZIP 文件"), {
+    fireEvent.change(material.getByLabelText("内容包 ZIP 文件"), {
       target: { files: [archive] },
     });
-    expect(onImportArchiveChange).toHaveBeenCalledWith(archive);
+    expect(props.imports.onImportArchiveChange).toHaveBeenCalledWith(archive);
+
+    rerender(
+      createElement(HomeScreen, {
+        ...props,
+        model: { ...props.model, modelConfigured: true },
+      }),
+    );
+    expect(screen.queryByText(hint)).toBeNull();
+    expect(screen.queryByRole("button", { name: "配置模型连接" })).toBeNull();
+
+    // A lost import receipt can refresh the library before the player retries.
+    rerender(
+      createElement(HomeScreen, {
+        ...props,
+        imports: { ...props.imports, importArchive: archive },
+        contentLibrary: {
+          ...props.contentLibrary,
+          contentPackages: [
+            {
+              localId: "first-package",
+              title: "新世界",
+              status: "usable",
+              gameplay: { mode: "interactive-fiction" },
+            },
+          ],
+        },
+      }),
+    );
+    expect(screen.getByRole("button", { name: "导入角色卡" })).toBe(tavern);
+    expect(screen.getByRole("button", { name: "导入世界备份" })).toBe(backup);
+    expect(screen.getByText("导入内容包 ZIP")).toBe(zipSummary);
+    expect(zipSummary.closest("details")?.open).toBe(true);
+    expect(screen.getByText(/新世界\.zip/u)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "导入 ZIP" }).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  test("精选故事显示失败与准备状态，处理中暂停其他操作", async () => {
+    const props = emptyHomeProps();
+    props.contentLibrary.onCreateSamplePackage
+      .mockRejectedValueOnce(new Error("读取故事失败"))
+      .mockRejectedValueOnce(null);
+    const { rerender } = render(createElement(HomeScreen, props));
+    const featured = within(
+      screen.getByRole("region", { name: "从一个故事开始" }),
+    );
+    const card = featured.getByRole("button", { name: "雾钟港七日" });
+    fireEvent.click(card);
+    expect((await featured.findByRole("alert")).textContent).toBe(
+      "读取故事失败",
+    );
+    fireEvent.click(card);
+    expect((await featured.findByRole("alert")).textContent).toBe(
+      "内容包创建失败",
+    );
+    fireEvent.click(card);
+    expect(featured.queryByRole("alert")).toBeNull();
+
+    rerender(
+      createElement(HomeScreen, {
+        ...props,
+        contentLibrary: { ...props.contentLibrary, samplePending: true },
+      }),
+    );
+    expect(featured.getByRole("status").textContent).toBe("正在准备故事…");
+    for (const button of [
+      ...featured.getAllByRole("button"),
+      screen.getByRole("button", { name: "配置模型连接" }),
+      screen.getByRole("button", { name: "新建空白内容包" }),
+    ]) {
+      expect(button.hasAttribute("disabled")).toBe(true);
+    }
+    fireEvent.click(card);
+    expect(props.contentLibrary.onCreateSamplePackage).toHaveBeenCalledTimes(3);
+  });
+
+  test.each(["world", "package", "library"])(
+    "%s 保留原有内容库布局",
+    (view) => {
+      const props = emptyHomeProps();
+      const libraryOnly = view === "library";
+      render(
+        createElement(HomeScreen, {
+          ...props,
+          libraryOnly,
+          worldLibrary: {
+            ...props.worldLibrary,
+            worlds:
+              view === "world"
+                ? [
+                    {
+                      worldId: "world-1",
+                      title: "第一个世界",
+                      gameplay: { mode: "interactive-fiction" },
+                      lastActivityAt: null,
+                      excerpt: null,
+                      playerTurns: 0,
+                    },
+                  ]
+                : [],
+          },
+          contentLibrary: {
+            ...props.contentLibrary,
+            contentPackages:
+              view === "package"
+                ? [
+                    {
+                      localId: "package-1",
+                      title: "第一份内容",
+                      status: "needs_repair",
+                      gameplay: { mode: "interactive-fiction" },
+                    },
+                  ]
+                : [],
+          },
+        }),
+      );
+      const grid = document.querySelector(".home-library-grid");
+      expect(grid).toBeTruthy();
+      expect(grid?.hasAttribute("data-library-only")).toBe(libraryOnly);
+      expect(
+        screen.getByRole("heading", {
+          level: 1,
+          name: libraryOnly ? "内容库" : "世界工作区",
+        }),
+      ).toBeTruthy();
+      expect(screen.getByRole("region", { name: "内容包" })).toBeTruthy();
+      expect(Boolean(screen.queryByRole("region", { name: "继续游玩" }))).toBe(
+        !libraryOnly,
+      );
+      expect(
+        Boolean(
+          screen.queryByText("选择一个世界继续故事，或从内容包开始创作。"),
+        ),
+      ).toBe(!libraryOnly);
+      expect(screen.getByRole("button", { name: "新建内容包" })).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "浏览全部 12 个内置故事" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("region", { name: "或者，从自己的素材开始" }),
+      ).toBeNull();
+    },
+  );
+
+  test("英文空工作区使用英文文案与故事目录", () => {
+    setWebLocale("en");
+    render(createElement(HomeScreen, emptyHomeProps()));
+    const main = screen.getByRole("main");
+    expect(main.textContent).not.toMatch(/\p{Script=Han}/u);
+    expect(
+      screen.getByText(
+        "Pick a built-in story to read its opening, or start from your own idea or files.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "You can pick a story and read its opening before connecting a model. Connect one when you’re ready to send your first action.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Browse all 12 built-in stories" }),
+    ).toBeTruthy();
+    expect(screen.getAllByText("Start this story")).toHaveLength(4);
+    expect(
+      screen.getByRole("heading", { name: "Or start from your own material" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Create blank content package" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Seven Days at Fogbell Harbor" }),
+    ).toBeTruthy();
   });
 
   test("在世界卡片上修改名称而不打开或删除世界", () => {

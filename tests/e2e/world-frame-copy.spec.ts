@@ -27,7 +27,10 @@ for (const locale of appLocales) {
 
       const createPackage = chinese ? "新建内容包" : "Create content package";
       await page
-        .getByRole("button", { name: createPackage, exact: true })
+        .getByRole("button", {
+          name: chinese ? "新建空白内容包" : "Create blank content package",
+          exact: true,
+        })
         .click();
       await page
         .getByRole("dialog", { name: createPackage })

@@ -1275,6 +1275,14 @@ const englishMessages: Record<string, string> = {
   待修复: "Needs repair",
   打开并修复内容包中的问题: "Open and fix issues in this content package",
   从一个故事开始: "Start with a story",
+  "挑一个内置故事先读开场，或从自己的点子与素材开始。":
+    "Pick a built-in story to read its opening, or start from your own idea or files.",
+  "还没配置模型也能先挑故事、读开场；准备发送第一轮行动时再连接模型即可。":
+    "You can pick a story and read its opening before connecting a model. Connect one when you’re ready to send your first action.",
+  "浏览全部 {count} 个内置故事": "Browse all {count} built-in stories",
+  开始这个故事: "Start this story",
+  "或者，从自己的素材开始": "Or start from your own material",
+  新建空白内容包: "Create blank content package",
   "内容包由 opening.md、world 与 control 组成，可以从空白新建，也可以上传一份内容包 ZIP。":
     "A content package contains opening.md, world, and control. Create one from scratch or upload a content-package ZIP.",
   "导入 ZIP": "Import ZIP",

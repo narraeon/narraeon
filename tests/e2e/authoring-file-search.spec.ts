@@ -117,7 +117,6 @@ for (const locale of appLocales) {
       );
       expect(response.ok()).toBe(true);
       await page.reload();
-      await button(t("挑一个故事开玩", "Choose a story to play")).click();
       await button(
         t("雨灯旅店的一封信", "A Letter at the Rain Lantern Inn"),
       ).click();
