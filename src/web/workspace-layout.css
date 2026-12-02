@@ -426,7 +426,7 @@
   align-items: flex-start;
   gap: 8px 14px;
 }
-.home-own-material h2 {
+.home-own-material > h2 {
   margin: 0 0 12px;
   font-size: 16px;
 }
