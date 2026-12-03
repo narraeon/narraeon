@@ -229,8 +229,32 @@ test.each(appLocales)(
       "open-mysteries",
       "factions",
     ]);
-    expect(JSON.stringify(readViews["investigation-progress"])).toContain(
-      zh ? "登岸前一夜" : "the night before the investigator landed",
+    const clues = readViews["investigation-progress"]?.["confirmed-clues"];
+    expect(clues).toMatchObject(
+      zh
+        ? {
+            守塔人与补给交接: {
+              现状: "原守塔人老周在调查员登岸前三天失踪，只留下一张未签字的补给交接单。",
+            },
+            灯塔信号与目击证言: {
+              现状: "梅姨在调查员登岸时私下透露，登岸前一夜无风时雾钟自鸣三声，灯塔顶层亮过绿光。",
+            },
+          }
+        : {
+            "Keeper and supply handover": {
+              Status:
+                "Keeper Bram vanished three days before the investigator landed, leaving an unsigned supply handover slip.",
+            },
+            "Lighthouse signal and witness reports": {
+              Status:
+                "At the landing, Mae quietly reported that the fogbell tolled three times in dead calm on the night before the investigator landed while a green light shone in the lighthouse.",
+            },
+          },
+    );
+    expect(
+      files.find(({ path }) => path === "control/blocks/world.md")?.contents,
+    ).toContain(
+      zh ? "原地更新该主题的「现状」" : "update that topic's Status in place",
     );
 
     expect(

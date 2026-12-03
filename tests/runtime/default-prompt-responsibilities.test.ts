@@ -116,6 +116,12 @@ describe("旧格式默认提示词职责", () => {
       expect(contentPackage).toContain(contentPackageOnly[locale]);
       expect(contentPackage).toContain(worldStart[locale]);
       expect(contentPackage).toContain(lastingOpeningDetails[locale]);
+      expect(contentPackage).toContain(
+        locale === "zh-CN" ? "固定主题槽位" : "stable topic slots",
+      );
+      expect(revision).toContain(
+        locale === "zh-CN" ? "固定主题槽位" : "stable topic slots",
+      );
       expect(revision).not.toContain(contentPackageOnly[locale]);
       expect(revision).not.toContain(worldStart[locale]);
       expect(revision).not.toContain("opening.md");
@@ -673,6 +679,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "转述带旧时点的记录时，按当前世界时间换算",
                   "直接引语保留原话，在引号外说明原时点",
                   "角色的声称和猜测不等于事实",
+                  "及时交代玩家角色已知的前提",
                   "把行动所需的前提说清楚",
                   "后台文档和工具读取不算“已经告诉玩家”",
                   "角色不知道的幕后真相留待发现，不提前剧透，也不硬造任务",
@@ -768,6 +775,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "When summarizing a dated record, interpret relative timing against the current in-world time",
                   "preserve direct quotes verbatim and note their original time outside the quotes",
                   "a character's claim is not a fact",
+                  "Surface what the player character already knows",
                   "surface the actionable premise through dialogue, an observable object, or grounded memory",
                   "Backend files and tool reads do not count as disclosure",
                   "Keep unknown backstage truths discoverable without spoiling solutions or inventing tasks",

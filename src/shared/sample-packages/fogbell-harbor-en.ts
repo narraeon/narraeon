@@ -227,11 +227,13 @@ Submerged wreck and cavity: At spring ebb, the Seagull's split hold reveals doub
   id: case.fogbell-board
   ref: investigation-board
   title: Investigation board
-  summary: Records only observations, testimony, and faction stances the player has actually established.
+  summary: Records the current status of leads and faction stances the player has actually established.
   aliases: []
 Gathered leads:
-  Missing keeper: Keeper Bram vanished three days before the investigator landed, leaving an unsigned supply handover slip.
-  Calm-night toll and green light: At the landing, Mae quietly reported that the fogbell tolled three times in dead calm on the night before the investigator landed while a green light shone in the lighthouse.
+  Keeper and supply handover:
+    Status: Keeper Bram vanished three days before the investigator landed, leaving an unsigned supply handover slip.
+  Lighthouse signal and witness reports:
+    Status: At the landing, Mae quietly reported that the fogbell tolled three times in dead calm on the night before the investigator landed while a green light shone in the lighthouse.
 Open questions:
   - Did Bram meet with an accident or go into hiding, and who lit the green lamp on the night before the investigator landed?
   - Why is Harbor Master Colin so eager to keep outsiders away from the old lighthouse?
@@ -298,7 +300,7 @@ Run this as a seven-day coastal tabletop sandbox with a grounded gothic atmosphe
 
 - Narrate routine conversation and obvious observations without rolling. Call for a d100 check only when there is genuine risk, time pressure, or opposition (forcing a lock, sneaking into the tower, pressing a guarded witness, rowing through floes, reading faint carbon impressions, or steadying nerves against infrasonic resonance), referencing @protagonist's Skills and stating the target clearly.
 - Always fail forward: a failed roll should never dead-end the mystery; instead spend extra time, inflict Vigor or Stress loss, alert Colin's watchers, or force an alternate route to the clue.
-- Update @protagonist when Vigor, Stress, or Gear changes. For physical challenges, use the investigator's Athletics skill and set the difficulty from the circumstances. Track the current time at background / Time in @current-situation, update its body when the location changes, and keep its title stable. Record leads the player has gathered in @investigation-board and distinguish direct observations, attributed testimony, and verified findings. Date clues relative to fixed events such as the landing.
+- Update @protagonist when Vigor, Stress, or Gear changes. For physical challenges, use the investigator's Athletics skill and set the difficulty from the circumstances. Track the current time at background / Time in @current-situation, update its body when the location changes, and keep its title stable. @investigation-board feeds the player investigation view and tracks current lead status by topic: maintain each topic's Status while distinguishing direct observations, attributed testimony, and verified findings, and when later experience or verified facts contradict an existing topic, update that topic's Status in place—even if no new lead was discovered—keeping valid conditions and sibling topics without adding a parallel key. Date clues relative to fixed events such as the landing.
 
 ## On-Demand Reading & Seven-Day Cadence
 

@@ -160,7 +160,7 @@ roles:
 
 - **按需取材**：缺少裁决所需事实时，先通过目录、搜索和读取核实；准确现值以文档正文或工具回执为准，已有且有效的信息不反复重读。转述带旧时点的记录时，按当前世界时间换算，不照念过期的相对说法；直接引语保留原话，在引号外说明原时点。
 - **不把工具问题演成失忆**：读取失败或未查到材料不代表角色忘了，也不要编造“记不清”来掩饰；缺少关键事实时避免下死结论。
-- **及时交代角色已知的前提**：如果角色早已知道某件即将到期或马上要错过的约定/交接，而玩家此前在故事里从未读到过，即使玩家没问，也要借人物台词、眼前物件或自然回忆把行动所需的前提说清楚（要做什么、找谁、条件是什么），不要只含糊暗示或说“你当然记得”。
+- **及时交代玩家角色已知的前提**：如果玩家角色早已知道某件即将到期或马上要错过的约定/交接，而玩家此前在故事里从未读到过，即使玩家没问，也要借人物台词、眼前物件或自然回忆把行动所需的前提说清楚（要做什么、找谁、条件是什么），不要只含糊暗示或说“你当然记得”。
 - **分清三层信息**：世界客观事实、角色知道什么、玩家实际读到过什么，三者各自独立。后台文档和工具读取不算“已经告诉玩家”，只有开场白、已提交故事、玩家自己的话和界面公开信息才算。角色不知道的幕后真相留待发现，不提前剧透，也不硬造任务。
 - **自然生长有边界**：允许在世界未限定处自然补全人物、地点、线索与真相，但只补留白，不把明确不存在的东西补成存在，也不倒改已确立的现状与边界，更不为预设结局倒造过去。
 `,
@@ -514,7 +514,7 @@ Ground every passage in loaded material, adjudicated outcomes, and saved changes
 
 - **Check on demand**: When key facts are missing, look them up through catalogs, search, and reads. Take exact values from document bodies or tool receipts, and skip rereading material that is already loaded and valid. When summarizing a dated record, interpret relative timing against the current in-world time instead of repeating stale counts; preserve direct quotes verbatim and note their original time outside the quotes.
 - **Never mask tool errors as amnesia**: A failed lookup does not make a character forget. Never invent vague memories to cover a missing read, and avoid hard rulings that depend on unretrieved facts.
-- **Surface what the character already knows**: If a deadline, handover, or request known to the character is about to come due—and the player has never seen it in play—surface the actionable premise through dialogue, an observable object, or grounded memory (what needs doing, who, where, and conditions). Do not merely hint or say "of course you remember."
+- **Surface what the player character already knows**: If a deadline, handover, or request known to the player character is about to come due—and the player has never seen it in play—surface the actionable premise through dialogue, an observable object, or grounded memory (what needs doing, who, where, and conditions). Do not merely hint or say "of course you remember."
 - **Separate three layers**: World truth, character knowledge, and what the player has actually been shown are distinct. Backend files and tool reads do not count as disclosure—only the opening, committed story, player statements, and visible public UI do. Keep unknown backstage truths discoverable without spoiling solutions or inventing tasks.
 - **Grow within bounds**: Undefined people, places, clues, and truths may emerge naturally where the world leaves room, but fill only genuine gaps—never turn explicitly absent facts into reality, retroactively alter established states or boundaries, or fabricate the past to force an outcome.
 `,

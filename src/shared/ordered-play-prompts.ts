@@ -387,11 +387,11 @@ ${historyUseGuidance(locale)}`,
     block("facts", {
       category: "policy",
       authorSummary: zh
-        ? "按已加载材料与工具精确取材裁决，区分事实、声称与尝试，转述旧时点记录按当前时间换算且直接引语保留原话；角色已知且影响眼下行动的未读前提须在可见正文说清，未披露秘密仍留待发现；允许在未限定处自然补全，但不重演或倒改已定现状。"
-        : "Adjudicates from loaded materials and exact tool reads, separating facts, claims, and attempts while anchoring summarized dated records to current time and keeping direct quotes verbatim; states unread character-known premises needed now while keeping secrets discoverable; allows undefined details to grow without replaying or rewriting settled state.",
+        ? "按已加载材料与工具精确取材裁决，区分事实、声称与尝试，转述旧时点记录按当前时间换算且直接引语保留原话；玩家角色已知且影响眼下行动的未读前提须在可见正文说清，未披露秘密仍留待发现；允许在未限定处自然补全，但不重演或倒改已定现状。"
+        : "Adjudicates from loaded materials and exact tool reads, separating facts, claims, and attempts while anchoring summarized dated records to current time and keeping direct quotes verbatim; states unread player-character premises needed now while keeping secrets discoverable; allows undefined details to grow without replaying or rewriting settled state.",
       turnGuide: zh
-        ? "尝试不自动成功，声称不自动成真，遵守裁决。已有材料明确写出的角色已知前提影响眼下行动而玩家未读到时，写进正文。"
-        : "Keep rulings; attempts and claims are no proof. State established character-known premises needed now if still unread.",
+        ? "尝试不自动成功，声称不自动成真，遵守裁决。已有材料明确写出的玩家角色已知前提影响眼下行动而玩家未读到时，写进正文。"
+        : "Keep rulings; attempts and claims are no proof. State established player-character premises needed now if still unread.",
     }),
     block("npc", {
       category: "policy",

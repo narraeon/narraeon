@@ -14,10 +14,10 @@ export const defaultSettingImprovementPromptPath =
 /** Content-package-only paragraphs; a running-world revision omits them. */
 const contentPackageWorldStartZhCN = `内容包设定用来确定“开场结束那一刻”的世界起点，包含既有历史、当前状态、进行中的事和各人认知。简单起点就能开玩，普通未定义内容可以在游玩中自然生长，不要预写必然发生的未来剧情或强制阶段。`;
 const contentPackageCorePlayZhCN = `新建内容包或调整玩法方向时，按作者意图用一两句话把核心体验写进 \`control/frame.yaml\` 实际引用的世界主持块里：玩家能亲自做什么，哪些关系或局面提供空间。可以多线并行，也可以只是日常相处，不规定必经路线或结局。这里只写给主持人看，不复制开场原文、当前事实、谜底或秘密。`;
-const contentPackageOpeningZhCN = `仅在编辑内容包时检查 \`opening.md\`：让首次游玩的玩家单读开场，就能明白主角是谁、眼前正发生什么、当前选择所需且角色已知的前提，以及待回应的交接或请求。只写眼下迈出第一步所需的信息，保留关键原话，不替玩家决定行动、台词或内心。独处、安静和等待同样可以开场，没有任务就不硬造任务。开场与设定文档停在同一时间点。持续有效的线索和待回应事项也要写入合适的世界文档。`;
+const contentPackageOpeningZhCN = `仅在编辑内容包时检查 \`opening.md\`：让首次游玩的玩家单读开场，就能明白主角是谁、眼前正发生什么、当前选择所需且玩家角色已知的前提，以及待回应的交接或请求。只写眼下迈出第一步所需的信息，保留关键原话，不替玩家决定行动、台词或内心。独处、安静和等待同样可以开场，没有任务就不硬造任务。开场与设定文档停在同一时间点。持续有效的线索和待回应事项也要写入合适的世界文档。`;
 const contentPackageWorldStartEn = `Content-package authoring defines the world at the exact moment the opening ends: established history, current state, ongoing threads, and each character's knowledge. A lean start is playable, and ordinary undefined details can grow during play—do not script inevitable future events or mandatory plot stages.`;
 const contentPackageCorePlayEn = `When creating a package or refining its play direction, state the core experience in one or two sentences inside a world GM block referenced by \`control/frame.yaml\`: what the player can do, and which relationships or situations create room for play. Multiple threads or quiet everyday companionship are equally valid, with no forced routes or endings. Address the GM only—do not copy opening prose, current facts, solutions, or secrets into this note.`;
-const contentPackageOpeningEn = `Inspect \`opening.md\` only in content packages: let a first-time player understand from the opening alone who they play, what is happening right now, the character-known premises needed for the first choice, and any open request or handover. Include only what the first step needs, keep consequential wording, and never choose the player's action, speech, or inner thoughts. Quiet, solitude, and waiting are valid openings; never invent tasks. Stop the opening and world files at the exact same moment. Save enduring clues and matters awaiting a response in the appropriate world documents.`;
+const contentPackageOpeningEn = `Inspect \`opening.md\` only in content packages: let a first-time player understand from the opening alone who they play, what is happening right now, the player-character premises needed for the first choice, and any open request or handover. Include only what the first step needs, keep consequential wording, and never choose the player's action, speech, or inner thoughts. Quiet, solitude, and waiting are valid openings; never invent tasks. Stop the opening and world files at the exact same moment. Save enduring clues and matters awaiting a response in the appropriate world documents.`;
 
 export const defaultSettingImprovementPromptZhCN = `# 推荐创作方法
 
@@ -52,7 +52,7 @@ ${contentPackageOpeningZhCN}
 
 整理时，收尾已完成或失效的事项、约定和限制，保留仍有影响的成果、后遗症、经历和引用。补录、去重和归档不代表事情重新发生。长材料留作按需读取，不要为了字数提示强行截断；角色暂时离场不算退场。
 
-最后检查玩家视图选择器：容器会展示整个子树，隐藏认知不能混进公开节点；调整字段结构时同步更新选择器，无需默认输出冗长的内部审计表。
+最后检查玩家视图选择器：容器会展示整个子树，隐藏认知不能混进公开节点；绑定玩家视图且会随游玩演进的进度板或线索表，优先按固定主题槽位（如各主题下的 \`现状\` 字段）组织并原地更新，避免做成不断追加自由键名的扁平日志；调整字段结构时同步更新选择器，无需默认输出冗长的内部审计表。
 `;
 
 export const defaultSettingImprovementPromptEn = `# Recommended authoring method
@@ -88,7 +88,7 @@ ${contentPackageOpeningEn}
 
 When consolidating, close completed or expired threads, commitments, and limits while keeping meaningful outcomes, lasting effects, history, and references. Backfilling, deduplicating, and archiving never replay events. Keep long material discoverable on demand instead of truncating for soft size hints; temporary absence is not retirement.
 
-Check player-view selectors before finishing: containers expose entire subtrees, so keep hidden knowledge out of public nodes, update selectors whenever structure changes, and skip printing a full internal audit table unless asked.
+Check player-view selectors before finishing: containers expose entire subtrees, so keep hidden knowledge out of public nodes; for player-view boards or trackers that evolve during play, prefer stable topic slots (such as a \`Status\` field per topic) updated in place over flat append-only event keys; update selectors whenever structure changes, and skip printing a full internal audit table unless asked.
 `;
 
 export const defaultSettingImprovementPrompt =
