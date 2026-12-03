@@ -344,7 +344,30 @@ for (const locale of appLocales) {
       await expect(page.locator('iframe[title="player_options"]')).toHaveCount(
         0,
       );
+      const refreshedDecorations = page.waitForResponse((response) => {
+        if (response.request().method() !== "POST") return false;
+        const body = response.request().postDataJSON() as {
+          request?: V1Request;
+        } | null;
+        return (
+          body?.request?.type === "world.play-decorations.read" &&
+          body.request.worldId === worldId
+        );
+      });
       await page.reload();
+      const response = await refreshedDecorations;
+      expect(response.ok()).toBe(true);
+      const refreshed = (await response.json()) as {
+        result: { artifacts: { output: string }[] };
+      };
+      expect(
+        refreshed.result.artifacts.some(
+          ({ output }) => output === "player_options",
+        ),
+      ).toBe(false);
+      await expect(
+        page.getByText("Fixture narrative 3", { exact: true }),
+      ).toBeVisible();
       await expect(page.locator('iframe[title="player_options"]')).toHaveCount(
         0,
       );
