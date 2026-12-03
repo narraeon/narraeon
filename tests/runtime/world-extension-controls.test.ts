@@ -181,6 +181,10 @@ import {
 import { PlayCallChain } from "../../src/runtime/play/PlayCallChain.ts";
 import { FileNativePromptCompiler } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
 import { FileNativeArtifactStore } from "../../src/runtime/artifact/FileNativeArtifactStore.ts";
+import {
+  rawRecordFingerprint,
+  type ArtifactRawRecord,
+} from "../../src/runtime/artifact/ArtifactStoreFiles.ts";
 import type {
   ModelHost,
   ModelHostResponse,
@@ -562,11 +566,89 @@ test("旧世界可组合打开内置扩展，选择仅影响当前世界，状�
     playerViewPanels: [],
     suppressedPlayerViewIds: [],
   });
+  const originalOptions = projections.find(
+    ({ output }) => output === "player_options",
+  )!;
+  const headBeforeToggle = await worlds.currentHead(worldId);
+  for (let index = 0; index < 3; index++) {
+    await set("builtin:action-choices", "off");
+    expect(
+      (await readArtifacts()).some(({ output }) => output === "player_options"),
+    ).toBe(false);
+    await set("builtin:action-choices", "on");
+    expect(
+      (await readArtifacts()).find(({ output }) => output === "player_options"),
+    ).toEqual(originalOptions);
+  }
+  const restarted = new V1Runtime(options);
+  expect(
+    (
+      (await restarted.handle({ type: "artifacts.read", worldId }))
+        .result as FrontendArtifactProjection[]
+    ).find(({ output }) => output === "player_options"),
+  ).toEqual(originalOptions);
+  await set("builtin:generic-panels", "off");
+  await set("builtin:generic-panels", "on");
+  expect(
+    (await readArtifacts()).some(({ output }) => output === "markdown_panel"),
+  ).toBe(false);
+  // Existing worlds may predate persisted request-generation metadata.
+  const recordsRoot = join(
+    root,
+    "worlds-file-native",
+    worldId,
+    "artifacts",
+    "records",
+  );
+  for (const name of await fs.readdir(recordsRoot)) {
+    const path = join(recordsRoot, name);
+    const record = JSON.parse(
+      await fs.readFile(path, "utf8"),
+    ) as ArtifactRawRecord;
+    if (record.recordId !== originalOptions.recordId) continue;
+    delete record.extensionControl;
+    record.recordFingerprint = rawRecordFingerprint(record);
+    await fs.writeFile(path, JSON.stringify(record));
+  }
+  const legacyOptions = { ...originalOptions };
+  delete legacyOptions.extensionControl;
   await set("builtin:action-choices", "off");
   await set("builtin:action-choices", "on");
+  expect(
+    (
+      (await new V1Runtime(options).handle({ type: "artifacts.read", worldId }))
+        .result as FrontendArtifactProjection[]
+    ).find(({ output }) => output === "player_options"),
+  ).toEqual(legacyOptions);
+  expect(await worlds.currentHead(worldId)).toBe(headBeforeToggle);
   expect(requests).toHaveLength(4);
+  for (const id of builtinExtensionFollowupIds) await set(id, "off");
+  expect(
+    (
+      await chain.append({
+        worldId,
+        chainId: "builtins-chain",
+        exchangeId: "without-followups",
+        playerText: "Advance without any followup requests",
+        modelHost: host,
+        resolvePrompt: () =>
+          Promise.resolve({
+            hostBinding: presetHostBinding(preset),
+            playPreset: preset,
+          }),
+      })
+    ).status,
+  ).toBe("ready");
+  expect(requests.slice(4)).toEqual(["play_call_chain"]);
+  await set("builtin:action-choices", "on");
   expect(
     (await readArtifacts()).some(({ output }) => output === "player_options"),
+  ).toBe(false);
+  expect(
+    (
+      (await new V1Runtime(options).handle({ type: "artifacts.read", worldId }))
+        .result as FrontendArtifactProjection[]
+    ).some(({ output }) => output === "player_options"),
   ).toBe(false);
 });
 
@@ -1220,4 +1302,147 @@ test("world deletion waits for a controls read that initializes persistent defau
     await Promise.allSettled([reading, deleting]);
     spy.mockRestore();
   }
+});
+
+test.each(["absent", "cleared", "superseded", "late"] as const)(
+  "内置行动选项重开不恢复 %s 记录，冷读遵循同样生命周期",
+  async (scenario) => {
+    const { root, runtime, options, worldId } = await setup();
+    const preset = await new FileNativePlayPresetStore(
+      options.configRoot,
+    ).bindCurrent();
+    const controls = (
+      await runtime.handle({ type: "world.extensions.read", worldId })
+    ).result as WorldExtensionsView;
+    const item = controls.items.find(
+      ({ id }) => id === "builtin:action-choices",
+    )!;
+    const set = (value: "on" | "off") =>
+      runtime.handle({
+        type: "world.extensions.set",
+        worldId,
+        key: item.key,
+        value,
+      });
+    await set("on");
+    const enabled = (
+      await runtime.handle({ type: "world.extensions.read", worldId })
+    ).result as WorldExtensionsView;
+    const operation = {
+      worldId,
+      parentHead: "genesis",
+      operationId: "choices-boundary",
+      playPresetId: preset.id,
+      playPresetRevision: preset.revision,
+      playPresetScriptsEnabled: false,
+    };
+    const context = {
+      ...operation,
+      requestId: item.id,
+      requestAttempt: 1,
+      maxArtifactBytes: 4096,
+      extensionControl: {
+        key: item.key,
+        generation: enabled.items.find(({ key }) => key === item.key)!
+          .generation,
+      },
+      declarations: [
+        {
+          name: "choices",
+          channel: "choices",
+          strategy: "replace" as const,
+          contentType: "text/plain" as const,
+          save: "commit" as const,
+          invalidation: "new_operation" as const,
+          required: false,
+          maxEmits: 4,
+        },
+      ],
+    };
+    const artifacts = new FileNativeArtifactStore(root);
+    await artifacts.beginOperation(operation);
+    await artifacts.markCoreCommitted(operation, "genesis");
+    await artifacts.beginExtension(operation);
+    await artifacts.beginRequestAttempt(context);
+    const emit = () =>
+      artifacts.emit({
+        context,
+        output: "choices",
+        payload: "Saved choice",
+        toolCallId: "choice",
+      });
+    if (scenario === "cleared" || scenario === "superseded") {
+      expect((await emit()).ok).toBe(true);
+      expect(await artifacts.readActiveProjection(worldId)).toHaveLength(1);
+      if (scenario === "cleared") {
+        expect(
+          (
+            await artifacts.clear({
+              context,
+              output: "choices",
+              toolCallId: "clear",
+            })
+          ).ok,
+        ).toBe(true);
+      } else {
+        await artifacts.completeExtension(worldId, operation.operationId, [
+          item.id,
+        ]);
+        await artifacts.beginOperation({
+          ...operation,
+          operationId: "next-action",
+        });
+      }
+    }
+    await set("off");
+    if (scenario === "late") {
+      // Even after reopening, the old frozen generation cannot accept output.
+      await set("on");
+      expect((await emit()).ok).toBe(true);
+      expect((await artifacts.readDebug(worldId))[0]).toMatchObject({
+        status: "superseded",
+      });
+    }
+    for (let index = 0; index < 2; index++) {
+      await set("on");
+      expect(
+        (await runtime.handle({ type: "artifacts.read", worldId })).result,
+      ).toEqual([]);
+      expect(
+        (
+          await new V1Runtime(options).handle({
+            type: "artifacts.read",
+            worldId,
+          })
+        ).result,
+      ).toEqual([]);
+      await set("off");
+    }
+  },
+);
+
+test("缺少控制项时内置已存选项仍只兼容零代记录", async () => {
+  const { WorldExtensionRequests } =
+    await import("../../src/runtime/extension/WorldExtensionRequests.ts");
+  const { root, worldId } = await setup();
+  const requests = new WorldExtensionRequests(join(root, "worlds-file-native"));
+  const record = {
+    playPresetId: "missing-preset",
+    requestId: "builtin:action-choices",
+    save: "commit" as const,
+  };
+  expect(await requests.savedArtifactVisible(worldId, record)).toBe(true);
+  const key = `preset:${record.playPresetId}:request:${record.requestId}`;
+  expect(
+    await requests.savedArtifactVisible(worldId, {
+      ...record,
+      extensionControl: { key, generation: 0 },
+    }),
+  ).toBe(true);
+  expect(
+    await requests.savedArtifactVisible(worldId, {
+      ...record,
+      extensionControl: { key, generation: 1 },
+    }),
+  ).toBe(false);
 });

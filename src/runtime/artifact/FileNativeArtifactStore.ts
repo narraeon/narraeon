@@ -537,7 +537,17 @@ export class FileNativeArtifactStore implements ArtifactStore {
         record.status !== "active"
       )
         continue;
-      if (record.invalidation !== "head_change") continue;
+      // A normal play advance can have no enabled followups, hence no new
+      // artifact operation. Saved built-in choices still belong to their reply's
+      // head and must not become available again after that advance.
+      if (
+        record.invalidation !== "head_change" &&
+        !(
+          record.requestId === "builtin:action-choices" &&
+          record.invalidation === "new_operation"
+        )
+      )
+        continue;
       if ((record.head ?? record.parentHead) === head) continue;
       await this.#putRecord({ ...record, status: "superseded" });
       affected.add(record.operationId);
@@ -1122,7 +1132,7 @@ export class FileNativeArtifactStore implements ArtifactStore {
     });
     const visible = await Promise.all(
       active.map(async (record) =>
-        (await this.#extensionControls.visible(worldId, record))
+        (await this.#extensionControls.savedArtifactVisible(worldId, record))
           ? record
           : null,
       ),

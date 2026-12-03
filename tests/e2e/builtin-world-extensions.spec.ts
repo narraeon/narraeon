@@ -285,6 +285,25 @@ for (const locale of appLocales) {
       await toggleMenu();
       for (const item of allToggles) await expect(item).toBeChecked();
       const completedHead = await readHead();
+      const savedChoices = await rpc({ type: "artifacts.read", worldId });
+      const originalButtonText = await firstChoices.allTextContents();
+      await action.fill("Keep my unsent draft");
+      for (let index = 0; index < 3; index++) {
+        await setChecked(choices, false);
+        await expect(
+          page.locator('iframe[title="player_options"]'),
+        ).toHaveCount(0);
+        await expect(action).toHaveValue("Keep my unsent draft");
+        await setChecked(choices, true);
+        await expect(lanternButton).toBeVisible();
+        await expect(firstChoices).toHaveText(originalButtonText);
+        expect(await rpc({ type: "artifacts.read", worldId })).toEqual(
+          savedChoices,
+        );
+        await expect(action).toHaveValue("Keep my unsent draft");
+      }
+      expect(fixture.calls).toHaveLength(4);
+      expect(await readHead()).toBe(completedHead);
       await setChecked(panels, false);
       await toggleMenu();
       await expect(page.locator('iframe[title="markdown_panel"]')).toHaveCount(
@@ -307,6 +326,30 @@ for (const locale of appLocales) {
       expect(requestKinds().slice(4)).toEqual(["main", "choices", "debug"]);
       expect(fixture.calls[4]?.body).toContain(draft);
 
+      await toggleMenu();
+      await setChecked(choices, false);
+      await setChecked(debug, false);
+      await toggleMenu();
+      await action.fill("Continue with every followup disabled.");
+      await appendSend.click();
+      await expect(
+        page.getByText("Fixture narrative 3", { exact: true }),
+      ).toBeVisible();
+      await expect(timeline).toHaveAttribute("aria-busy", "false");
+      expect(requestKinds().slice(7)).toEqual(["main"]);
+      await toggleMenu();
+      await setChecked(choices, true);
+      await setChecked(debug, true);
+      await toggleMenu();
+      await expect(page.locator('iframe[title="player_options"]')).toHaveCount(
+        0,
+      );
+      await page.reload();
+      await expect(page.locator('iframe[title="player_options"]')).toHaveCount(
+        0,
+      );
+      expect(fixture.calls).toHaveLength(8);
+
       await page.goto(worldUrl(otherId));
       await expect(
         page.getByRole("heading", { name: "Other inn" }),
@@ -317,10 +360,10 @@ for (const locale of appLocales) {
       await action.fill("I wait by the window in the other world.");
       await freshSend.click();
       await expect(
-        page.getByText("Fixture narrative 3", { exact: true }),
+        page.getByText("Fixture narrative 4", { exact: true }),
       ).toBeVisible();
       await expect(timeline).toHaveAttribute("aria-busy", "false");
-      expect(requestKinds().slice(7)).toEqual(["main"]);
+      expect(requestKinds().slice(8)).toEqual(["main"]);
 
       await page.goto(worldUrl(worldId));
       await expect(
@@ -330,7 +373,7 @@ for (const locale of appLocales) {
       for (const item of [choices, debug, status])
         await expect(item).toBeChecked();
       await expect(panels).not.toBeChecked();
-      expect(fixture.calls).toHaveLength(8);
+      expect(fixture.calls).toHaveLength(9);
     } finally {
       await page.goto("about:blank").catch(() => undefined);
       await servers.stopAll();
