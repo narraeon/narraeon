@@ -1,29 +1,28 @@
 # Releasing Narraeon
 
-GitHub Releases are the only automated publication trigger. A published
-release checks out its tag, verifies that the commit is contained in `main`,
-runs the complete release gate, publishes the package version from
-`package.json` to npm, and then publishes the matching multi-platform image to
-GitHub Container Registry.
-
-The complete browser suite runs as four Playwright shards on separate
-GitHub-hosted runners, alongside `Validate and pack`. Each shard keeps its
-own test server and filesystem. npm publication waits for all four shards and
-`Validate and pack` to succeed; container publication then waits for npm.
+Publishing a stable release or prerelease on GitHub is the sole automated
+publication trigger. GitHub Actions runs the complete release gate once
+against that release tag. `Validate and pack` verifies
+that the tagged commit is on `main`, checks the release metadata, and runs
+the dependency audit, static checks, unit and release-gate tests, package
+and container tests, and tarball publish dry run. In parallel, four
+Playwright shards run the complete browser suite, each on its own runner.
+npm publishes the validated tarball only after `Validate and pack` and all
+four browser shards pass. GitHub Container Registry publication follows npm,
+and the same GitHub Release independently triggers the Android APK workflow.
 
 ## Release contract
 
-- Stable versions use a `v<version>` GitHub tag and publish to npm `latest`.
-- Stable container images publish the exact version and `latest` tags.
-- SemVer prereleases such as `0.2.0-rc.1` must be marked as GitHub prereleases
-  and publish to npm and the container registry as `next`; they do not move
-  `latest`.
+- Both stable versions and SemVer prereleases use `v<version>` tags, such as
+  `v1.2.3` and `v1.2.3-rc.1`. Mark the GitHub Release as a prerelease only
+  when the version has a SemVer prerelease suffix.
+- Stable releases publish to npm `latest` and prereleases publish to npm
+  `next`. Container images publish the exact version and the corresponding
+  `latest` or `next` tag.
 - A version or tag is never reused. npm does not allow a published
   name-and-version pair to be published again.
 - Versions must not contain SemVer build metadata (`+...`), because the same
   version must remain representable as an exact container tag.
-- The workflow runs only on a published GitHub Release, not on a pushed tag or
-  draft release.
 - `.github/workflows/publish-npm.yml` is the exact workflow filename registered
   with npm Trusted Publishing.
 - The release image is `ghcr.io/narraeon/narraeon`, with a manifest for
@@ -51,32 +50,42 @@ That restriction does not block the configured Trusted Publisher. The public
 repository and public npm package allow npm to generate provenance linking each
 published artifact to its source commit and workflow run.
 
-## Every release
+## Prepare and publish a release
 
-1. Update `version` in both `package.json` and `package-lock.json`. For example,
-   `npm version patch --no-git-tag-version` updates both without creating a tag.
-2. Review the complete diff and run:
+Local preflight covers the version, lockfile, proposed tag, and release scope.
+GitHub Actions runs the full release gate after publication of the GitHub Release.
+
+1. On an up-to-date `main`, update the package version. For example,
+   `npm version patch --no-git-tag-version` bumps a stable patch. For a
+   prerelease, pass the exact SemVer version in place of `patch`. Review
+   `git diff -- package.json package-lock.json` and confirm that
+   `package.json`'s `version`, the lockfile's top-level `version`, and the
+   lockfile's `packages[""].version` all match the intended version.
+2. Set `tag="v$(node -p 'require("./package.json").version')"`. Confirm that
+   both `git tag --list "$tag"` and
+   `git ls-remote --tags --refs origin "refs/tags/$tag"` succeed with no
+   output, so the tag is unused locally and on GitHub.
+3. Commit the two version files on `main` and set
+   `release_sha=$(git rev-parse HEAD)`. Set `base_tag` to the previous release
+   tag for the scope you intend to publish. Review
+   `git log --oneline "$base_tag..$release_sha"` and
+   `git diff "$base_tag" "$release_sha"` against that scope.
+4. Push the release commit to `main` with `git push origin main`. Fetch with
+   `git fetch origin main` and confirm
+   `git merge-base --is-ancestor "$release_sha" origin/main` succeeds. Publish
+   the GitHub Release at the reviewed commit, using the new tag and release
+   notes prepared for that scope.
 
    ```bash
-   npm ci --registry=https://registry.npmjs.org/
-   npm run audit:release
-   npm run check
-   npm run test:unit
-   npm run test:release
-   npx playwright install chromium
-   npm run test:e2e
-   npm run test:package
-   npm run test:container
-   npm publish --dry-run --json
+   gh release create "$tag" --target "$release_sha" --notes-file release-notes.md
    ```
 
-   For 0.8.9 only, the audit gate accepts development dependencies affected by the picomatch advisory [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf). Production high findings, critical findings, and other high advisories block publication. Other versions use the standard npm high-severity gate.
+   For a SemVer prerelease, add `--prerelease`.
 
-3. Commit and push the version change to `main`.
-4. Create and publish the matching GitHub Release. Mark it as a prerelease if
-   and only if the package version contains a SemVer prerelease suffix.
-5. Wait for the `Publish release artifacts` workflow to finish, then verify the
-   npm version and dist-tag:
+## Verify published artifacts
+
+1. Wait for the `Publish release artifacts` workflow to finish, then use these
+   commands to verify the npm version and dist-tag.
 
    ```bash
    npm view narraeon version --registry=https://registry.npmjs.org/
@@ -89,7 +98,7 @@ published artifact to its source commit and workflow run.
    source commit and `publish-npm.yml`, and run `npm audit signatures` from a
    consumer project that installs the exact published version.
 
-6. Verify the exact container version rather than relying on its moving tag:
+2. Verify the exact container version rather than relying on its moving tag:
 
    ```bash
    docker buildx imagetools inspect ghcr.io/narraeon/narraeon:<version>

@@ -279,9 +279,18 @@ Later releases leave unconverted local data in place and show upgrade instructio
 
 ## Development
 
+Set up a local checkout with these commands.
+
 ```bash
 npm ci
 npm run build
+```
+
+Choose the checks that cover your change. For a change to the release rules, run `npm run test:release`. See [AGENTS.md](AGENTS.md#workflow) for the merge workflow and [RELEASING.md](RELEASING.md) for releases.
+
+The full local test suite and package check are also available.
+
+```bash
 npm run check
 npx playwright install chromium
 npm run test

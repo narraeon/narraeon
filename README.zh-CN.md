@@ -256,9 +256,18 @@ Narraeon 默认使用当前操作系统的标准用户应用目录。如果要�
 
 ## 仓库开发
 
+先准备本地开发环境。
+
 ```bash
 npm ci
 npm run build
+```
+
+按改动范围选择检查。例如，改动发布规则时，运行 `npm run test:release`。合并流程见 [AGENTS.md](AGENTS.md#workflow)，发布流程见 [RELEASING.md](RELEASING.md)。
+
+如需在本地运行完整测试套件和打包检查，可运行以下命令。
+
+```bash
 npm run check
 npx playwright install chromium
 npm run test
