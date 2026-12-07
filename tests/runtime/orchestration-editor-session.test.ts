@@ -45,6 +45,8 @@ import {
   writeEditorEntries,
 } from "../../src/runtime/orchestration/EditorOperations.ts";
 
+import { googleAuthoringHost, googleText } from "./support/google-authoring.ts";
+
 const roots: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -430,12 +432,13 @@ async function setup() {
   const editor = (
     editorDrafts = drafts,
     extension?: OrchestrationEditorExtension,
+    modelHost: ModelHost = host,
   ) =>
     new OrchestrationEditorSession({
       drafts: editorDrafts,
       ...(extension === undefined ? {} : { extension }),
       store,
-      bindModelHost: () => Promise.resolve(host),
+      bindModelHost: () => Promise.resolve(modelHost),
       bindExistingModelHost: (saved) => {
         expect(saved).toEqual(binding);
         return Promise.resolve(host);
@@ -555,6 +558,21 @@ function toolReceipt<Data = Record<string, unknown>>(
     data: JSON.parse(item.markdown) as Data,
   };
 }
+
+test("Google 编排编辑声明作者工具并允许直接回答", async () => {
+  const fixture = await setup();
+  const { host, sent } = googleAuthoringHost([googleText("Ready to edit.")]);
+  await fixture
+    .editor(fixture.drafts, undefined, host)
+    .send(fixture.send("play_call_chain"));
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.tools).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: "orchestration_read" }),
+    ]),
+  );
+  expect(sent[0]!.generation_config).not.toHaveProperty("tool_choice");
+});
 
 test("consultation compiles isolated fixed instructions even with bad authoring, no helper can access any world", async () => {
   const f = await setup();

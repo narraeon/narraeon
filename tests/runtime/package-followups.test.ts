@@ -276,7 +276,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileNativeWorldStore } from "../../src/runtime/world/FileNativeWorldStore.ts";
-import { ScriptedModelHost } from "../../src/runtime/model/ModelHost.ts";
+import {
+  googleAuthoringHost,
+  googleText,
+  googleTools,
+} from "./support/google-authoring.ts";
 import { PlayCallChain } from "../../src/runtime/play/PlayCallChain.ts";
 import { FileNativeArtifactStore } from "../../src/runtime/artifact/FileNativeArtifactStore.ts";
 import { projectArtifactForFrontend } from "../../src/runtime/extension/FrontendExtensionBundle.ts";
@@ -289,7 +293,13 @@ test("包复制/ZIP、世界复制、真实主链派发和冷恢复隔离来源�
     const workspace = new ContentWorkspace(join(root, "content"));
     const source = await workspace.createCurrentTreeContentPackage();
     const files = packageFiles([
-      definition,
+      {
+        ...definition,
+        artifacts: definition.artifacts.map((artifact) => ({
+          ...artifact,
+          required: true,
+        })),
+      },
       { ...definition, id: "disabled_request", enabled: false },
     ]);
     await workspace.replaceCurrentTreeContentPackage(source.localId, files, {
@@ -313,11 +323,31 @@ test("包复制/ZIP、世界复制、真实主链派发和冷恢复隔离来源�
     }
     const worlds = new FileNativeWorldStore(root);
     const input = previewInput();
-    const modelBinding = {
-      ...input.modelBinding,
-      endpointFingerprint: "fixture",
-      protocolConfigFingerprint: "fixture",
-    };
+    const { host, sent } = googleAuthoringHost([
+      googleText("The door opens."),
+      googleTools([
+        {
+          id: "preset-panel",
+          name: "artifact_emit",
+          arguments: { output: "panel", payload: "PRESET OUTPUT" },
+        },
+      ]),
+      googleTools([
+        {
+          id: "package-panel",
+          name: "artifact_emit",
+          arguments: { output: "panel", payload: "PACKAGE OUTPUT" },
+        },
+      ]),
+      googleTools([
+        {
+          id: "recap",
+          name: "artifact_emit",
+          arguments: { output: "recap", payload: "RECAP" },
+        },
+      ]),
+    ]);
+    const modelBinding = host.binding();
     const created = await worlds.createFromContentPackage({
       operationId: "package-world",
       sourcePackageId: source.localId,
@@ -343,42 +373,6 @@ test("包复制/ZIP、世界复制、真实主链派发和冷恢复隔离来源�
     );
     const preset = presetBinding();
     preset.scriptsEnabled = true;
-    const scripted = new ScriptedModelHost({
-      binding: modelBinding,
-      steps: [
-        { outcome: "response", text: "The door opens." },
-        {
-          outcome: "response",
-          toolCalls: [
-            {
-              id: "preset-panel",
-              name: "artifact_emit",
-              arguments: { output: "panel", payload: "PRESET OUTPUT" },
-            },
-          ],
-        },
-        {
-          outcome: "response",
-          toolCalls: [
-            {
-              id: "package-panel",
-              name: "artifact_emit",
-              arguments: { output: "panel", payload: "PACKAGE OUTPUT" },
-            },
-          ],
-        },
-        {
-          outcome: "response",
-          toolCalls: [
-            {
-              id: "recap",
-              name: "artifact_emit",
-              arguments: { output: "recap", payload: "RECAP" },
-            },
-          ],
-        },
-      ],
-    });
     const artifacts = new FileNativeArtifactStore(root);
     const view = await new PlayCallChain(
       worlds,
@@ -392,15 +386,25 @@ test("包复制/ZIP、世界复制、真实主链派发和冷恢复隔离来源�
       hostBinding: input.hostBinding,
       playPreset: preset,
       modelBinding,
-      modelHost: scripted,
+      modelHost: host,
     });
     expect(view.status).toBe("ready");
-    expect(scripted.requests).toHaveLength(4);
-    expect(JSON.stringify(scripted.requests[2])).toContain("The door opens.");
-    expect(JSON.stringify(scripted.requests[2])).not.toContain("PRESET OUTPUT");
-    expect(JSON.stringify(scripted.requests[3])).not.toContain(
-      "PACKAGE OUTPUT",
-    );
+    expect(sent).toHaveLength(4);
+    for (const [index, mode] of [
+      [1, "validated"],
+      [2, "any"],
+      [3, "any"],
+    ] as const) {
+      expect(sent[index]!.tools).toEqual(sent[0]!.tools);
+      expect(sent[index]!.generation_config).toMatchObject({
+        tool_choice: {
+          allowed_tools: { mode, tools: ["artifact_emit", "artifact_clear"] },
+        },
+      });
+    }
+    expect(JSON.stringify(sent[2])).toContain("The door opens.");
+    expect(JSON.stringify(sent[2])).not.toContain("PRESET OUTPUT");
+    expect(JSON.stringify(sent[3])).not.toContain("PACKAGE OUTPUT");
     expect((await worlds.readAuthorityHistory(worldId)).commits).toHaveLength(
       2,
     );

@@ -232,6 +232,13 @@ async function runOne(
             : followup.tools,
         ),
         allowedTools: [...followup.allowedTools],
+        ...(input.bootstrap.provider.protocol === "google_interactions"
+          ? {
+              toolCallMode: followup.artifacts.some(({ required }) => required)
+                ? "required"
+                : "validated",
+            }
+          : {}),
         toolStrategy: input.toolStrategy,
         // The prompt replaces the previous followup's prompt instead of being
         // appended after it: every request sees exactly the main-chain prefix.

@@ -329,10 +329,18 @@ function googleRequestBody(
   const tools = providerToolDefinitions(request);
   const allowedTools = providerAllowedTools(request);
   let toolChoice: unknown;
-  if (hasFrozenToolPolicy(request)) {
+  if (hasFrozenToolPolicy(request) || request.toolCallMode !== undefined) {
     if (allowedTools.length === 0) toolChoice = "none";
-    else if (isProperToolSubset(allowedTools, tools))
-      toolChoice = { allowed_tools: { mode: "auto", tools: allowedTools } };
+    else if (
+      request.toolCallMode !== undefined ||
+      isProperToolSubset(allowedTools, tools)
+    )
+      toolChoice = {
+        allowed_tools: {
+          mode: request.toolCallMode === "required" ? "any" : "validated",
+          tools: allowedTools,
+        },
+      };
   }
   return {
     model: connection.modelId,

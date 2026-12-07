@@ -746,7 +746,7 @@ test("Google 后置请求使用冻结主链并恢复多个产物", async () => {
     undefined,
     host.binding(),
   );
-  const preset = followupPlayPreset(true);
+  const preset = followupPlayPreset(true, false);
   const artifacts = new FileNativeArtifactStore(root);
   const chains = new PlayCallChain(
     worlds,
@@ -824,27 +824,49 @@ test("Google 后置请求使用冻结主链并恢复多个产物", async () => {
       tool_choice: { allowed_tools: { mode: string; tools: string[] } };
     }
   ).tool_choice;
-  expect(mainChoice.allowed_tools.mode).toBe("auto");
+  expect(mainChoice.allowed_tools).toEqual({
+    mode: "validated",
+    tools: requests[0]!.allowedTools,
+  });
   expect(mainChoice.allowed_tools.tools).not.toContain("artifact_emit");
   expect(mainChoice.allowed_tools.tools).not.toContain("artifact_clear");
-  const fullNames = requests[0]!.toolUniverse!.map(({ name }) => name);
+  const ordinaryRequest = structuredClone(requests[0]!);
+  delete ordinaryRequest.toolCallMode;
+  const fullNames = ordinaryRequest.toolUniverse!.map(({ name }) => name);
   const duplicateFullSet = host.previewRequest({
-    ...requests[0]!,
+    ...ordinaryRequest,
     allowedTools: [...fullNames, fullNames[0]!],
   }).body as { generation_config: Record<string, unknown> };
   expect(duplicateFullSet.generation_config.tool_choice).toBeUndefined();
+  expect(
+    host.previewRequest({ ...ordinaryRequest, allowedTools: [] }).body,
+  ).toMatchObject({ generation_config: { tool_choice: "none" } });
   const duplicateSubset = host.previewRequest({
-    ...requests[0]!,
+    ...ordinaryRequest,
     allowedTools: ["artifact_emit", "artifact_emit"],
   }).body as { generation_config: Record<string, unknown> };
   expect(duplicateSubset.generation_config.tool_choice).toEqual({
-    allowed_tools: { mode: "auto", tools: ["artifact_emit", "artifact_emit"] },
+    allowed_tools: {
+      mode: "validated",
+      tools: ["artifact_emit", "artifact_emit"],
+    },
   });
-  expect(
-    (sent[1]!.generation_config as Record<string, unknown>).tool_choice,
-  ).toEqual({
-    allowed_tools: { mode: "auto", tools: ["artifact_emit", "artifact_clear"] },
-  });
+  for (const [index, mode] of [
+    [1, "any"],
+    [2, "validated"],
+  ] as const) {
+    const request = requests[index]!;
+    const choice = {
+      allowed_tools: { mode, tools: ["artifact_emit", "artifact_clear"] },
+    };
+    expect(sent[index]!.generation_config).toMatchObject({
+      tool_choice: choice,
+    });
+    // An older run can have only the followup's tools in its wire universe.
+    expect(
+      host.previewRequest({ ...request, toolUniverse: request.tools }).body,
+    ).toMatchObject({ generation_config: { tool_choice: choice } });
+  }
   expect(
     (sent[0]!.tools as { name: string }[]).map((tool) => tool.name),
   ).toContain("artifact_emit");
@@ -967,6 +989,44 @@ test("Google 后置请求使用冻结主链并恢复多个产物", async () => {
     view.events.filter((event) => event.kind === "followup"),
   );
   expect(sent).toHaveLength(3);
+
+  const contextRoot = join(
+    root,
+    "worlds-file-native",
+    worldId,
+    "runtime",
+    "play-contexts",
+    createHash("sha256").update("google-followups").digest("hex"),
+  );
+  for (const file of [
+    "initial-request-encoding.json",
+    `followup-encoding-1-${createHash("sha256").update("status").digest("hex")}.json`,
+  ]) {
+    const path = join(contextRoot, file);
+    const historical = JSON.parse(await readFile(path, "utf8")) as {
+      body: {
+        generation_config: { tool_choice: { allowed_tools: { mode: string } } };
+      };
+    };
+    historical.body.generation_config.tool_choice.allowed_tools.mode = "auto";
+    await writeFile(path, JSON.stringify(historical));
+  }
+  const timeline = new FileNativeWorldStore(root).playTimeline;
+  for (const encoding of [
+    await timeline.readInitialEncoding(worldId, "google-followups"),
+    await timeline.readFollowupEncoding(
+      worldId,
+      "google-followups",
+      1,
+      "status",
+    ),
+  ]) {
+    expect(encoding).toMatchObject({
+      body: {
+        generation_config: { tool_choice: { allowed_tools: { mode: "auto" } } },
+      },
+    });
+  }
 });
 
 test("Google 多跳签名和工具在完整响应后结算并可冷读逐跳证据", async () => {
@@ -1017,6 +1077,10 @@ test("Google 多跳签名和工具在完整响应后结算并可冷读逐跳证�
   expect(view.status).toBe("ready");
   expect(sent).toHaveLength(3);
   expect(sent[1]).toEqual({ ...sent[0], continuation_token: "private-token" });
+  expect(sent[0]!.generation_config).toMatchObject({
+    tool_choice: { allowed_tools: { mode: "validated" } },
+  });
+  expect(sent[2]!.generation_config).toEqual(sent[0]!.generation_config);
   expect(JSON.stringify(sent[2])).toContain("synthetic-signature-secret");
   expect(
     view.events.filter(
@@ -1245,6 +1309,11 @@ test("Google 确定拒绝后的合法重试保留两次独立派发证据", asyn
   });
   expect(second.status).toBe("ready");
   expect(bodies[1]).toEqual(bodies[0]);
+  expect(bodies[1]).toMatchObject({
+    generation_config: {
+      tool_choice: { allowed_tools: { mode: "validated" } },
+    },
+  });
   const wire = await worlds.playTimeline.readInitialEncoding(
     worldId,
     "hop-retry",
@@ -1824,6 +1893,10 @@ test("Google 空输入续写的后置编码按新运行保存", async () => {
       await worlds.playTimeline.readDetail(worldId, "empty-preview", event.id),
     ).toMatchObject({ requestPreview: { status: "completed" } });
   expect(sent).toHaveLength(6);
+  expect(sent[3]!.generation_config).toEqual(sent[0]!.generation_config);
+  expect(sent[3]!.generation_config).toMatchObject({
+    tool_choice: { allowed_tools: { mode: "validated" } },
+  });
 });
 
 test.each([
@@ -1933,63 +2006,99 @@ test.each([
   },
 );
 
-test("Google 后置失败保留剧情并继续派发后续请求", async () => {
-  const { host, sent } = googleAuthoringHost([
-    googleText("Story committed."),
-    [
+test.each(["provider failure", "missing required output"] as const)(
+  "Google 后置失败保留剧情并继续派发后续请求（%s）",
+  async (failure) => {
+    const { host, sent } = googleAuthoringHost([
+      googleText("Story committed."),
+      failure === "provider failure"
+        ? [
+            {
+              event_type: "interaction.completed",
+              interaction: { status: "failed" },
+            },
+          ]
+        : googleTools([
+            {
+              id: "status",
+              name: "artifact_emit",
+              arguments: { output: "status_bar", payload: { hp: 9 } },
+            },
+          ]),
+      googleTools([
+        {
+          id: "options",
+          name: "artifact_emit",
+          arguments: { output: "options", payload: { first: "Continue" } },
+        },
+      ]),
+    ]);
+    const { worlds, root, worldId } = await createWorld(
+      "google-followup-failure",
+      undefined,
+      host.binding(),
+    );
+    const artifacts = new FileNativeArtifactStore(root);
+    const compiler = new FileNativePromptCompiler();
+    if (failure === "missing required output") {
+      const compile = compiler.compilePlayCallChain.bind(compiler);
+      vi.spyOn(compiler, "compilePlayCallChain").mockImplementation(
+        (...args) => {
+          const compilation = compile(...args);
+          // Released snapshots could have frozen only the main-chain tools.
+          compilation.bootstrap.toolUniverse = compilation.bootstrap.tools;
+          compilation.toolUniverse = compilation.bootstrap.tools;
+          return compilation;
+        },
+      );
+    }
+    const view = await new PlayCallChain(worlds, compiler, artifacts).start({
+      worldId,
+      chainId: "failure",
+      exchangeId: "first",
+      playerText: "Go.",
+      hostBinding: hostBinding(),
+      playPreset: followupPlayPreset(true),
+      modelBinding: host.binding(),
+      modelHost: host,
+    });
+    expect(view.status).toBe("ready");
+    expect(sent).toHaveLength(3);
+    const artifactTools = ["artifact_emit", "artifact_clear"];
+    expect(sent[1]!.generation_config).toMatchObject({
+      tool_choice: { allowed_tools: { mode: "any", tools: artifactTools } },
+    });
+    if (failure === "missing required output") {
+      expect(
+        (sent[1]!.tools as { name: string }[]).map(({ name }) => name),
+      ).toEqual(artifactTools);
+    }
+    expect(
+      view.events.filter((event) => event.kind === "followup"),
+    ).toMatchObject([
       {
-        event_type: "interaction.completed",
-        interaction: { status: "failed" },
+        followupId: "status",
+        failure:
+          failure === "provider failure"
+            ? "Google Interactions request outcome could not be confirmed"
+            : "Follow-up request status did not submit required artifacts: other",
       },
-    ],
-    googleTools([
-      {
-        id: "options",
-        name: "artifact_emit",
-        arguments: { output: "options", payload: { first: "Continue" } },
-      },
-    ]),
-  ]);
-  const { worlds, root, worldId } = await createWorld(
-    "google-followup-failure",
-    undefined,
-    host.binding(),
-  );
-  const artifacts = new FileNativeArtifactStore(root);
-  const view = await new PlayCallChain(
-    worlds,
-    new FileNativePromptCompiler(),
-    artifacts,
-  ).start({
-    worldId,
-    chainId: "failure",
-    exchangeId: "first",
-    playerText: "Go.",
-    hostBinding: hostBinding(),
-    playPreset: followupPlayPreset(),
-    modelBinding: host.binding(),
-    modelHost: host,
-  });
-  expect(view.status).toBe("ready");
-  expect(sent).toHaveLength(3);
-  expect(
-    view.events.filter((event) => event.kind === "followup"),
-  ).toMatchObject([
-    {
-      followupId: "status",
-      failure: "Google Interactions request outcome could not be confirmed",
-    },
-    { followupId: "options", toolCalls: [{ callId: "options", ok: true }] },
-  ]);
-  expect(
-    (await artifacts.readActiveProjection(worldId)).map(({ output }) => output),
-  ).toEqual(["options"]);
-  expect(
-    (await worlds.recoverEndpoint(worldId)).history.map(
-      ({ exactText }) => exactText,
-    ),
-  ).toContain("Story committed.");
-});
+      { followupId: "options", toolCalls: [{ callId: "options", ok: true }] },
+    ]);
+    expect(
+      (await artifacts.readActiveProjection(worldId)).map(
+        ({ output }) => output,
+      ),
+    ).toEqual(
+      failure === "provider failure" ? ["options"] : ["status_bar", "options"],
+    );
+    expect(
+      (await worlds.recoverEndpoint(worldId)).history.map(
+        ({ exactText }) => exactText,
+      ),
+    ).toContain("Story committed.");
+  },
+);
 
 function googlePendingFollowup() {
   const started = Promise.withResolvers<void>();
@@ -12447,7 +12556,10 @@ test("后置结算通知可读取同端点产物，失败和冷 Runtime 恢复�
 });
 
 /** Two follow-ups on top of the shipped default call chain. */
-function followupPlayPreset(multipleOutputs = false): PlayPresetBinding {
+function followupPlayPreset(
+  multipleOutputs = false,
+  optionsRequired = true,
+): PlayPresetBinding {
   const files = legacyDefaultPlayPresetFilesForLocale("en");
   files["preset.yaml"] = `format: narraeon.play-preset/v1
 name: followup-test
@@ -12467,6 +12579,7 @@ ${followupEntry("status", "状态栏", "status_bar", "panel.status")}${followupE
     "行动选项",
     "options",
     "player.options",
+    optionsRequired,
   )}`;
   if (multipleOutputs) {
     files["preset.yaml"] = files["preset.yaml"].replace(
@@ -12511,6 +12624,7 @@ function followupEntry(
   displayName: string,
   output: string,
   channel: string,
+  required = true,
 ): string {
   return `  - id: ${id}
     displayName: ${displayName}
@@ -12523,7 +12637,7 @@ function followupEntry(
         contentType: application/json
         save: commit
         invalidation: new_operation
-        required: true
+        required: ${required}
         maxEmits: 1
 `;
 }
@@ -16380,6 +16494,59 @@ test("可重生经格式纠错的空输入续写，并保留其续写上下文",
     ({ exactText }) => exactText,
   );
   expect(history.slice(-3)).toEqual(["推门。", "开门。", "门后是一间图书馆。"]);
+});
+
+test("Google 只重写正文沿用原阶段白名单并拒绝执行模型发来的工具", async () => {
+  const { host, sent } = googleAuthoringHost([
+    googleText("Original story."),
+    googleTools([{ id: "unwanted", name: "state_list", arguments: {} }]),
+    googleText("Rewritten story."),
+  ]);
+  const { worlds, worldId, root } = await createWorld(
+    "google-rewrite",
+    undefined,
+    host.binding(),
+  );
+  const original = await new PlayCallChain(worlds).start({
+    worldId,
+    chainId: "google-rewrite",
+    exchangeId: "first",
+    playerText: "Go.",
+    hostBinding: hostBinding(),
+    playPreset: playPreset(),
+    modelBinding: host.binding(),
+    modelHost: host,
+  });
+  const narrative = original.events.findLast(
+    (event) => event.kind === "assistant" && event.responseKind === "narrative",
+  )!;
+  const reopened = new FileNativeWorldStore(root);
+  const before = await reopened.readSurface(worldId, "state");
+  const rewritten = await new PlayCallChain(reopened).regenerateNarrative({
+    operationId: "rewrite",
+    worldId,
+    chainId: original.chainId,
+    eventId: narrative.id,
+    modelHost: host,
+  });
+  expect(rewritten.status).toBe("ready");
+  expect(rewritten.events.filter(({ kind }) => kind === "tool_result")).toEqual(
+    [],
+  );
+  expect(await reopened.readSurface(worldId, "state")).toEqual(before);
+  expect(sent).toHaveLength(3);
+  const config = sent[0]!.generation_config;
+  expect(config).toMatchObject({
+    tool_choice: { allowed_tools: { mode: "validated" } },
+  });
+  expect(
+    sent.slice(1).map(({ generation_config }) => generation_config),
+  ).toEqual([config, config]);
+  expect(
+    (await reopened.recoverEndpoint(worldId)).history.map(
+      ({ exactText }) => exactText,
+    ),
+  ).toContain("Rewritten story.");
 });
 
 test("只重新生成叙事时拒绝工具调用并能在重启后重试", async () => {

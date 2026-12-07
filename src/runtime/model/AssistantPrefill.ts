@@ -369,6 +369,7 @@ export function validPartialAuthoringResponse(
         "bootstrap",
         "toolUniverse",
         "allowedTools",
+        "toolCallMode",
         "toolStrategy",
         "tools",
         "appended",
@@ -393,6 +394,9 @@ export function validPartialAuthoringResponse(
     (request.allowedTools === undefined ||
       (Array.isArray(request.allowedTools) &&
         request.allowedTools.every((name) => typeof name === "string"))) &&
+    (request.toolCallMode === undefined ||
+      request.toolCallMode === "validated" ||
+      request.toolCallMode === "required") &&
     Number.isSafeInteger(request.exchange) &&
     Number(request.exchange) >= 1 &&
     typeof request.requestId === "string" &&

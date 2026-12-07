@@ -291,6 +291,9 @@ export class PlayCommands {
               preview.compilation.toolUniverse ?? tools,
             ),
             allowedTools: tools.map(({ name }) => name),
+            ...(preview.compilation.provider.protocol === "google_interactions"
+              ? { toolCallMode: "validated" }
+              : {}),
             toolStrategy: preview.compilation.toolStrategy,
             appended:
               preview.initialAppend === undefined
@@ -584,6 +587,9 @@ export class PlayCommands {
           tools,
           toolUniverse: preview.compilation.toolUniverse,
           allowedTools: tools.map(({ name }) => name),
+          ...(preview.compilation.provider.protocol === "google_interactions"
+            ? { toolCallMode: "validated" }
+            : {}),
           toolStrategy: preview.compilation.toolStrategy,
           appended: continueContext ? (live?.transcript ?? []) : [],
           operationId: continueContext

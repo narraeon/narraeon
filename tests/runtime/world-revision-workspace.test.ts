@@ -246,6 +246,12 @@ test("Google world revision keeps changes in its epoch and requires rereading af
     { result: { isError: false } },
     { result: { isError: false } },
   ]);
+  expect(sent[2]!.tools).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: "world_revision_read" }),
+    ]),
+  );
+  expect(sent[2]!.generation_config).not.toHaveProperty("tool_choice");
   expect(JSON.stringify(sent[2])).toContain("synthetic-signature-secret");
   const googlePreviews = await service().readRequestPreviews(
     worldId,

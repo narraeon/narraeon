@@ -2987,6 +2987,12 @@ export class PlayCallChain {
     let attempt = firstAttempt;
     let correcting = false;
     for (let dispatch = 1; ; dispatch += 1) {
+      // The stage still applies when retrying or rewriting older requests.
+      if (
+        request.bootstrap.provider.protocol === "google_interactions" &&
+        request.toolCallMode === undefined
+      )
+        request = { ...request, toolCallMode: "validated" };
       const pauseAfterDispatch = dispatch === playDispatchLimit;
       this.#setInvocationAbortable(session.chainId, true);
       if (signal.aborted)

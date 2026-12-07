@@ -192,6 +192,8 @@ export interface ModelHostExchange {
   toolUniverse?: PromptCompilation["tools"];
   /** Current Runtime execution gate; providers must not own this decision. */
   allowedTools?: string[];
+  /** A stage can constrain tool choice even if it allows the full tool universe. */
+  toolCallMode?: "validated" | "required";
   toolStrategy?: RuntimeToolDefinitionStrategy;
   tools: PromptCompilation["tools"];
   appended: ModelHostAppendItem[];

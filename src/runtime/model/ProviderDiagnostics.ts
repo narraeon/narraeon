@@ -37,6 +37,7 @@ export function modelHostTrace(request: ModelHostExchange) {
     tools: request.tools.map(({ name }) => name),
     toolUniverse: request.toolUniverse?.map(({ name }) => name),
     allowedTools: structuredClone(request.allowedTools),
+    toolCallMode: request.toolCallMode,
     toolStrategy: structuredClone(request.toolStrategy),
     maxOutputTokens: request.maxOutputTokens,
   };

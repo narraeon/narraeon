@@ -255,7 +255,10 @@ function validGoogleToolChoice(value: unknown): boolean {
   const allowed = value.allowed_tools;
   return (
     Object.keys(allowed).every((key) => key === "mode" || key === "tools") &&
-    allowed.mode === "auto" &&
+    // Older releases persisted the rejected wire encoding for inspection.
+    (allowed.mode === "auto" ||
+      allowed.mode === "validated" ||
+      allowed.mode === "any") &&
     Array.isArray(allowed.tools) &&
     allowed.tools.every((name: unknown) => typeof name === "string")
   );

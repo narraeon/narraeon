@@ -1069,6 +1069,10 @@ test("Google setting conversation settles ordered mixed calls and continues afte
   );
   expect(firstPreview?.compilation).toEqual(candidate);
   expect(firstPreview?.wireRequest?.body).toEqual(sent[0]);
+  expect(sent[0]!.tools).toEqual(
+    expect.arrayContaining([expect.objectContaining({ name: "setting_read" })]),
+  );
+  expect(sent[0]!.generation_config).not.toHaveProperty("tool_choice");
   const stored = await new FileNativeSettingImprovementStore(root).read(
     first.sessionId,
   );

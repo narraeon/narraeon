@@ -119,6 +119,8 @@ Effort、Thinking 模式和返回 thinking 内容是三项独立配置意图：
 
 - 每次新游玩运行冻结一份完整有序工具定义，包含本轮世界工具、跑团玩法工具（如适用）以及 `artifact_emit`、`artifact_clear`；主链与各独立后置请求发送同一份工具定义，由 Runtime 分别授权主链工具与产物工具。
 - Google Interactions 与具备该能力的 OpenAI Responses 连接通过原生 `allowed_tools` 白名单表达当前阶段允许调用的工具范围；不支持 `allowed_tools` 的 Responses 连接须在高级选项中关闭该能力。
+- Google Interactions 在 `generation_config.tool_choice.allowed_tools` 中发送阶段白名单。游玩主链及其工具循环、原样重发、续接和只重写正文使用 `validated`，允许模型返回正文。后置请求只要有一个冻结的必填产物就使用 `any`，全部可选时使用 `validated`；Runtime 仍逐项验收必填产物。
+- Google 普通创作请求允许使用全部定义时省略 `tool_choice`；明确禁止调用全部工具时在 `generation_config.tool_choice` 发送字符串 `none`。连接试发、背景图提示词拟写与 Gemini 直接生图省略工具与选择项。旧编码中 `allowed_tools.mode: auto` 仅用于只读诊断。
 - 其他端点依靠阶段提示与 Runtime 执行边界检查强制隔离。
 
 ## 5. 缓存断点、预算与 Usage Provenance
