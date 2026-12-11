@@ -42,7 +42,10 @@ import {
   type NarrativeOrigin,
 } from "../history/HistoryBackground.ts";
 import { historyEntries, type HistoryEntry } from "../history/HistoryTools.ts";
-import { historyInputs } from "../history/HistoryQuery.ts";
+import {
+  historyInputs,
+  type HistorySearchContext,
+} from "../history/HistoryQuery.ts";
 import { appendHistoryVersion } from "../history/HistorySnapshotVersion.ts";
 import { isDeepStrictEqual } from "node:util";
 import { hasLegacyHistoryTools } from "../prompt/FileNativeToolRegistry.ts";
@@ -76,6 +79,7 @@ import {
   completedPlayerRounds,
   continuationNotice,
   playerInputAppend,
+  playHistorySearchContext,
   toolStepNotice,
   turnGuideNotice,
   type NarrativeCheckpoint,
@@ -2678,6 +2682,7 @@ export class PlayCallChain {
   async #settleResponse(
     session: PlayCallChainSession,
     advance: Extract<PlayAdvanceBase, { advanceKind: "response" }>,
+    request: ModelHostExchange,
     response: Awaited<ReturnType<ModelHost["exchange"]>>,
     pauseAfterDispatch: boolean,
   ): Promise<ResponseSettlement> {
@@ -2758,6 +2763,7 @@ export class PlayCallChain {
     })
       ? randomBytes(32).toString("hex")
       : undefined;
+    let searchContext: HistorySearchContext | undefined;
     for (const call of calls) {
       const item = prepareTool(
         session,
@@ -2766,6 +2772,7 @@ export class PlayCallChain {
         call,
         locale,
         resolutionSeed,
+        () => (searchContext ??= playHistorySearchContext(session, request)),
       );
       prepared.push(item);
       trailingEvents.push({
@@ -3239,6 +3246,7 @@ export class PlayCallChain {
         const settled = await this.#settleResponse(
           session,
           advance,
+          request,
           response,
           pauseAfterDispatch,
         );
@@ -4034,6 +4042,7 @@ function prepareTool(
   call: ModelHostToolCall,
   locale: AppLocale,
   resolutionSeed: string | undefined,
+  historySearchContext: () => HistorySearchContext,
 ): PreparedToolResult {
   const key = `${exchange}:${call.id}`;
   const signature = JSON.stringify(call.arguments);
@@ -4097,6 +4106,9 @@ function prepareTool(
               {
                 historyScope: session.worldId,
                 historyVersion: session.historyVersion,
+                ...(executedName === "history_search"
+                  ? { historySearchContext: historySearchContext() }
+                  : {}),
                 locale,
                 legacyHistoryTools: hasLegacyHistoryTools(
                   currentPlayPrompt(session).tools,
@@ -4146,6 +4158,9 @@ function prepareTool(
       toolCallId: call.id,
       markdown: result.markdown,
       ...(result.ok ? {} : { isError: true }),
+      ...(result.completeHistoryRefs === undefined
+        ? {}
+        : { completeHistoryRefs: result.completeHistoryRefs }),
     },
   };
 }

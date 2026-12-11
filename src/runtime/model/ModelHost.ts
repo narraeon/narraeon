@@ -151,6 +151,8 @@ export type ModelHostAppendItem =
       markdown: string;
       /** Provider-visible failure state; Anthropic encodes this as is_error. */
       isError?: boolean;
+      /** Runtime-only provenance for originals sent in a history-read receipt. */
+      completeHistoryRefs?: string[];
     };
 
 /** Credential-free encoding settings frozen per request, not per context. */

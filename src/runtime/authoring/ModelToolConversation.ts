@@ -129,6 +129,7 @@ export interface ModelToolConversationRun<
     session: Session,
     assistantItemIndex: number,
     calls: readonly ModelHostToolCall[],
+    dispatchedItems: readonly ModelHostAppendItem[],
   ) => Promise<void>;
   view: (session: Session) => View;
   changed?: (durable: boolean) => void;
@@ -442,6 +443,7 @@ export class ModelToolConversation<
           call.assistantItemIndex = session.modelItems.length;
           call.status = "completed";
         }
+        const dispatchedItemCount = request.appended.length;
         session.modelItems.push({
           kind: "assistant",
           text: visibleText,
@@ -476,6 +478,7 @@ export class ModelToolConversation<
           session,
           session.modelItems.length - 1,
           toolCalls,
+          request.appended.slice(0, dispatchedItemCount),
         );
         input.changed?.(true);
       }

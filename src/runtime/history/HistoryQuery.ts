@@ -1,6 +1,11 @@
 import type { HistoryBackground } from "./HistoryBackground.ts";
 import { appendHistoryVersion } from "./HistorySnapshotVersion.ts";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 import {
   mapLiteralSource,
   normalizeHistoryText,
@@ -82,6 +87,11 @@ export interface HistorySearch {
   legacy: boolean;
   messages: HistorySearchHit[];
   nextCursor: string | null;
+}
+
+export interface HistorySearchContext {
+  id: string;
+  completeRefs: ReadonlySet<string>;
 }
 
 interface CursorPayload {
@@ -215,10 +225,20 @@ export class HistoryQuery {
 
   search(
     args: unknown,
-    legacy?: { within: string | null },
+    {
+      legacy,
+      context,
+    }: {
+      legacy?: { within: string | null };
+      context?: HistorySearchContext | undefined;
+    } = {},
   ): HistorySearch | HistoryFailure {
     const tool =
       legacy === undefined ? "history_search" : "legacy_context_search";
+    const contextId =
+      legacy === undefined && context !== undefined
+        ? createHash("sha256").update(context.id).digest("base64url")
+        : undefined;
     try {
       const input = argumentsObject(args, [
         "queries",
@@ -236,6 +256,11 @@ export class HistoryQuery {
         cursorOnly(input);
         const cursor = this.decodeCursor(input.cursor, tool);
         query = cursor.query;
+        if (query.contextId !== contextId)
+          throw new HistoryQueryError(
+            "history_invalid_cursor",
+            "This history search cursor belongs to another model context. Run the original query again.",
+          );
         offset = cursor.offset;
       } else {
         if (
@@ -300,6 +325,7 @@ export class HistoryQuery {
           start,
           end,
           within: legacy?.within ?? null,
+          contextId,
         };
       }
       const queries = query.queries as string[];
@@ -316,18 +342,29 @@ export class HistoryQuery {
       }));
       const page: { message: HistoryMessage; normalized: string }[] = [];
       let matches = 0;
+      let remaining = 0;
       for (let step = 0; step < end - start; step++) {
         const index = order === "newest_first" ? end - step - 1 : start + step;
         const message = this.messages[index]!;
         if (scope !== null && !historyScopeMatches(message, scope)) continue;
+        if (legacy === undefined && context?.completeRefs.has(message.ref))
+          continue;
         const normalized = normalizeHistoryText(message.text, caseSensitive);
         const contains = ({ needle }: SearchTerm) =>
           normalized.includes(needle);
         if (!(match === "all" ? terms.every(contains) : terms.some(contains)))
           continue;
-        if (matches >= offset && page.length < limit)
-          page.push({ message, normalized });
+        const onOrBeforePage =
+          legacy !== undefined
+            ? matches < offset
+            : offset > 0 &&
+              (order === "newest_first"
+                ? message.position >= offset
+                : message.position <= offset);
         matches++;
+        if (onOrBeforePage) continue;
+        remaining++;
+        if (page.length < limit) page.push({ message, normalized });
       }
       return {
         ok: true,
@@ -348,9 +385,16 @@ export class HistoryQuery {
           searchHit(message, normalized, terms, caseSensitive),
         ),
         nextCursor:
-          offset + page.length >= matches
+          page.length >= remaining
             ? null
-            : this.encodeCursor(tool, query, offset + page.length, "later"),
+            : this.encodeCursor(
+                tool,
+                query,
+                legacy === undefined
+                  ? page.at(-1)!.message.position
+                  : offset + page.length,
+                "later",
+              ),
       };
     } catch (error) {
       return queryFailure(error);

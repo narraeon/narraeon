@@ -3585,19 +3585,29 @@ test("世界修订对话可只读导航已提交历史，历史调用不改变�
         toolCalls: [
           { id: "history-list", name: "history_list", arguments: {} },
           {
-            id: "history-search",
-            name: "history_search",
-            arguments: { queries: ["密码"] },
-          },
-          {
             id: "history-read",
             name: "history_read",
             arguments: { latest: 2 },
           },
           {
+            id: "history-search",
+            name: "history_search",
+            arguments: { queries: ["密码"], limit: 1 },
+          },
+          {
             id: "read-situation",
             name: "world_revision_read",
             arguments: { path: "state/current-situation.yaml" },
+          },
+        ],
+      },
+      {
+        outcome: "response",
+        toolCalls: [
+          {
+            id: "after-history-read",
+            name: "history_search",
+            arguments: { queries: ["密码"], limit: 1 },
           },
         ],
       },
@@ -3609,6 +3619,11 @@ test("世界修订对话可只读导航已提交历史，历史调用不改变�
             id: "history-read-mixed",
             name: "history_read",
             arguments: { latest: 1 },
+          },
+          {
+            id: "history-search-resumed",
+            name: "history_search",
+            arguments: { queries: ["密码"], limit: 1 },
           },
           {
             id: "write-situation",
@@ -3623,27 +3638,29 @@ test("世界修订对话可只读导航已提交历史，历史调用不改变�
       { outcome: "response", text: "修订完成。", toolCalls: [] },
     ],
   });
-  const service = new WorldRevisionSession({
-    store: new FileNativeWorldRevisionStore(root),
-    workspace,
-    worlds,
-    compiler: new FileNativePromptCompiler({ locale: "zh-CN" }),
-    locale: () => "zh-CN",
-    bindModelHost: () => Promise.resolve(host),
-    bindExistingModelHost: () => Promise.resolve(host),
-    bindPlayPreset: () =>
-      Promise.resolve(builtinDefaultPlayPresetBinding("zh-CN")),
-    preview: () => preview,
-  });
+  const store = new FileNativeWorldRevisionStore(root);
+  const service = () =>
+    new WorldRevisionSession({
+      store,
+      workspace,
+      worlds,
+      compiler: new FileNativePromptCompiler({ locale: "zh-CN" }),
+      locale: () => "zh-CN",
+      bindModelHost: () => Promise.resolve(host),
+      bindExistingModelHost: () => Promise.resolve(host),
+      bindPlayPreset: () =>
+        Promise.resolve(builtinDefaultPlayPresetBinding("zh-CN")),
+      preview: () => preview,
+    });
 
   const opened = await workspace.open(worldId);
-  const first = await service.send({
+  const first = await service().send({
     worldId,
     requestId: "history-world-revision-message",
     message: "核对码头的密码后再修改地点。",
     continuation: { kind: "fresh_context" },
   });
-  const [list, search, read, reread] =
+  const [list, read, search, reread] =
     first.turns[0]?.exchanges[0]?.toolCalls ?? [];
   expect(list).toMatchObject({
     callId: "history-list",
@@ -3654,12 +3671,16 @@ test("世界修订对话可只读导航已提交历史，历史调用不改变�
     callId: "history-search",
     result: { isError: false, changes: [], changeSetId: null },
   });
-  expect(search?.result?.markdown).toContain("密码");
+  expect(search?.result?.markdown).toContain("命中消息总数: 3");
+  expect(search?.result?.markdown).toContain("密码与码头的潮汐表吻合。");
   expect(read).toMatchObject({
     callId: "history-read",
     result: { isError: false, changes: [], changeSetId: null },
   });
   expect(read?.result?.markdown).toContain("密码与码头的潮汐表吻合。");
+  const afterRead = first.turns[0]?.exchanges[1]?.toolCalls[0];
+  expect(afterRead?.result?.markdown).toContain("命中消息总数: 1");
+  expect(afterRead?.result?.markdown).toContain("门后那封信藏着码头的密码。");
   expect(reread).toMatchObject({
     callId: "read-situation",
     result: { isError: false, changeSetId: null },
@@ -3671,18 +3692,31 @@ test("世界修订对话可只读导航已提交历史，历史调用不改变�
     changes: [],
   });
 
-  const mixed = await service.send({
+  // Released transcripts stored the complete receipt without a ref list.
+  const stored = (await store.listSessions(worldId)).find(
+    ({ sessionId }) => sessionId === first.sessionId,
+  )!;
+  for (const item of stored.modelItems)
+    if (item.kind === "tool") delete item.completeHistoryRefs;
+  await store.saveSession(stored);
+
+  const mixed = await service().send({
     worldId,
     requestId: "mixed-world-revision-message",
     message: "把地点改到码头。",
     continuation: { kind: "continue_context", sessionId: first.sessionId },
   });
-  const [historyRead, write] = mixed.turns[1]?.exchanges[0]?.toolCalls ?? [];
+  const [historyRead, resumedSearch, write] =
+    mixed.turns[1]?.exchanges[0]?.toolCalls ?? [];
   expect(historyRead).toMatchObject({
     callId: "history-read-mixed",
     result: { isError: false, changes: [], changeSetId: null },
   });
   expect(historyRead?.result?.markdown).toContain("密码与码头的潮汐表吻合。");
+  expect(resumedSearch?.result?.markdown).toContain("命中消息总数: 1");
+  expect(resumedSearch?.result?.markdown).toContain(
+    "门后那封信藏着码头的密码。",
+  );
   expect(write).toMatchObject({
     callId: "write-situation",
     result: {

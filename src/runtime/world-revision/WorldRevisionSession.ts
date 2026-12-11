@@ -48,6 +48,7 @@ import type {
   ModelConnectionPrompt,
   ModelHost,
   ModelHostBinding,
+  ModelHostAppendItem,
   ModelHostExchange,
   ModelHostToolCall,
 } from "../model/ModelHost.ts";
@@ -831,11 +832,17 @@ export class WorldRevisionSession {
       save: (next) => this.#store.saveSession(next),
       recordGoogleHop: (id, hop) =>
         this.#store.recordGoogleHop(session.sessionId, id, hop),
-      settleToolResponse: async (next, assistantItemIndex, calls) => {
+      settleToolResponse: async (
+        next,
+        assistantItemIndex,
+        calls,
+        dispatchedItems,
+      ) => {
         activeTransaction = await this.#settleToolResponse(
           next,
           assistantItemIndex,
           calls,
+          dispatchedItems,
           activeTransaction,
           host.binding(),
         );
@@ -890,6 +897,7 @@ export class WorldRevisionSession {
     session: StoredWorldRevisionSession,
     assistantItemIndex: number,
     calls: readonly ModelHostToolCall[],
+    dispatchedItems: readonly ModelHostAppendItem[],
     active: ActiveTransaction | null,
     modelBinding: ModelHostBinding,
   ): Promise<ActiveTransaction> {
@@ -911,7 +919,10 @@ export class WorldRevisionSession {
       active?.revision === beforeRevision
         ? active.transaction
         : await this.#openTransaction(session, epoch, binding, modelBinding);
-    const rawResults = transaction.execute(calls);
+    const rawResults = transaction.execute(calls, {
+      id: `revision:${session.sessionId}:${epoch.epochId}`,
+      dispatchedItems,
+    });
     const files = transaction.files();
     const afterRevision = contentTreeFingerprint(files);
     const toolResults = rawResults.map(
@@ -1250,6 +1261,9 @@ function finalizeSettlement(
       toolCallId: result.toolCallId,
       markdown: result.markdown,
       ...(result.isError ? { isError: true } : {}),
+      ...(result.completeHistoryRefs === undefined
+        ? {}
+        : { completeHistoryRefs: [...result.completeHistoryRefs] }),
       changes: structuredClone(result.changes),
       changeSetId: result.changeSetId,
     });

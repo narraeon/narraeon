@@ -1,7 +1,15 @@
 import type { AppLocale } from "../../protocol/appPreferences.ts";
+import type { ModelHostAppendItem } from "../model/ModelHost.ts";
 import type { HistoryBackground } from "./HistoryBackground.ts";
-import { HistoryQuery, historyInputs } from "./HistoryQuery.ts";
-import { renderHistoryResult } from "./HistoryRendering.ts";
+import {
+  HistoryQuery,
+  historyInputs,
+  type HistorySearchContext,
+} from "./HistoryQuery.ts";
+import {
+  renderHistoryResult,
+  restoredHistoryReadRefs,
+} from "./HistoryRendering.ts";
 
 export const historyToolNames = [
   "history_list",
@@ -45,12 +53,54 @@ export function runHistoryTool(
   query: HistoryQuery,
   call: { name: string; arguments: unknown },
   locale: AppLocale,
-): { ok: boolean; markdown: string } {
+  context?: HistorySearchContext,
+) {
   const result =
     call.name === "history_search"
-      ? query.search(call.arguments)
+      ? query.search(call.arguments, { context })
       : call.name === "history_read"
         ? query.read(call.arguments)
         : query.list(call.arguments);
-  return renderHistoryResult(result, locale);
+  return renderHistoryToolResult(result, locale);
+}
+
+export function renderHistoryToolResult(
+  result: Parameters<typeof renderHistoryResult>[0],
+  locale: AppLocale,
+  legacyRead = false,
+) {
+  return {
+    ...renderHistoryResult(result, locale, legacyRead),
+    ...(result.ok && result.kind === "read"
+      ? { completeHistoryRefs: result.messages.map(({ ref }) => ref) }
+      : {}),
+  };
+}
+
+/** Only a tool result in the dispatched transcript can add full read coverage. */
+export function historyRefsInToolResults(
+  transcript: readonly ModelHostAppendItem[],
+  history: () => HistoryQuery,
+): Set<string> {
+  const refs = new Set<string>();
+  let readCalls = new Set<string>();
+  for (const item of transcript) {
+    if (item.kind === "assistant") {
+      readCalls = new Set(
+        item.toolCalls
+          .filter(({ name }) =>
+            /(?:^|_)(?:history_read|context_read)$/u.test(name),
+          )
+          .map(({ id }) => id),
+      );
+    } else if (item.kind === "tool" && !item.isError) {
+      const readRefs =
+        item.completeHistoryRefs ??
+        (readCalls.has(item.toolCallId)
+          ? restoredHistoryReadRefs(item.markdown, () => history().messages)
+          : []);
+      for (const ref of readRefs) refs.add(ref);
+    }
+  }
+  return refs;
 }

@@ -7902,6 +7902,174 @@ test.each(["en", "zh-CN"] as const)(
   },
 );
 
+test("history search finds only originals missing from each dispatched play context", async () => {
+  const files = worldFiles().map((file) =>
+    file.path === "world/current-situation.yaml"
+      ? {
+          ...file,
+          contents: `${file.contents.trimEnd()}\nClue summary: The archive stamp was filed.\n`,
+        }
+      : file,
+  );
+  const { worlds, worldId } = await createWorld(
+    "history-search-context",
+    files,
+  );
+  let latestHost: ScriptedModelHost;
+  const start = (
+    chainId: string,
+    playerText: string,
+    modelHost: ScriptedModelHost,
+  ) => {
+    latestHost = modelHost;
+    return new PlayCallChain(worlds).start({
+      worldId,
+      chainId,
+      exchangeId: chainId,
+      playerText,
+      hostBinding: hostBinding(),
+      playPreset: playPreset(),
+      modelBinding: modelBinding(),
+      modelHost,
+    });
+  };
+  const search = (id: string, query: string) => ({
+    id,
+    name: "history_search",
+    arguments: { queries: [query], limit: 1 },
+  });
+  const receipt = (callId: string) => {
+    const result = latestHost.requests
+      .at(-1)
+      ?.appended.find(
+        (item) => item.kind === "tool" && item.toolCallId === callId,
+      );
+    return result?.kind === "tool" ? result.markdown : undefined;
+  };
+  const duplicate = "Mira gave me the bronze key.";
+  await start(
+    "first",
+    "I need the bronze key.",
+    new ScriptedModelHost({
+      binding: modelBinding(),
+      steps: [
+        {
+          outcome: "response",
+          toolCalls: [
+            search("everything", "bronze key"),
+            search("opening", "门外传来"),
+          ],
+        },
+        { outcome: "response", text: duplicate },
+      ],
+    }),
+  );
+  expect(receipt("everything")).toContain("Total matching messages: 0");
+  expect(receipt("opening")).toContain("Total matching messages: 0");
+
+  await new PlayCallChain(worlds).append({
+    worldId,
+    chainId: "first",
+    exchangeId: "checkpoint",
+    playerText: "I file the archive stamp.",
+    modelHost: new ScriptedModelHost({
+      binding: modelBinding(),
+      steps: [
+        {
+          outcome: "response",
+          toolCalls: [
+            { id: "checkpoint", name: "world_checkpoint", arguments: {} },
+          ],
+        },
+        { outcome: "response", text: "The incident is closed." },
+      ],
+    }),
+  });
+
+  await start(
+    "second",
+    "I inspect the bronze key under ultraviolet light.",
+    new ScriptedModelHost({
+      binding: modelBinding(),
+      steps: [
+        {
+          outcome: "response",
+          toolCalls: [
+            search("older-copy", "bronze key"),
+            search("only-current", "ultraviolet"),
+            search("recent-stamp", "archive stamp"),
+          ],
+        },
+        { outcome: "response", text: duplicate },
+      ],
+    }),
+  );
+  expect(receipt("older-copy")).toContain(
+    "@history-message-message.2.1.narrator",
+  );
+  expect(receipt("older-copy")).toContain("Total matching messages: 2");
+  expect(receipt("only-current")).toContain("Total matching messages: 0");
+  expect(receipt("recent-stamp")).toContain("Total matching messages: 0");
+
+  latestHost = new ScriptedModelHost({
+    binding: modelBinding(),
+    steps: [
+      {
+        outcome: "response",
+        toolCalls: [
+          search("identical-original", duplicate),
+          search("native-player", "ultraviolet"),
+        ],
+      },
+      { outcome: "response", text: "You think back to the handoff." },
+    ],
+  });
+  await new PlayCallChain(worlds).append({
+    worldId,
+    chainId: "second",
+    exchangeId: "continued",
+    playerText: "Who first gave it to me?",
+    modelHost: latestHost,
+  });
+  expect(receipt("identical-original")).toContain("Total matching messages: 1");
+  expect(receipt("identical-original")).toContain(
+    "@history-message-message.2.1.narrator",
+  );
+  expect(receipt("native-player")).toContain("Total matching messages: 0");
+
+  await start(
+    "third",
+    "Where is the archive?",
+    new ScriptedModelHost({
+      binding: modelBinding(),
+      steps: [
+        {
+          outcome: "response",
+          toolCalls: [
+            search("now-missing", "archive stamp"),
+            search("now-replayed", "ultraviolet"),
+            {
+              id: "read-missing",
+              name: "history_read",
+              arguments: { ref: "@history-message-message.3.1.player" },
+            },
+          ],
+        },
+        {
+          outcome: "response",
+          toolCalls: [search("now-read", "archive stamp")],
+        },
+        { outcome: "response", text: "We return to the archive." },
+      ],
+    }),
+  );
+  expect(receipt("now-missing")).toContain(
+    "@history-message-message.3.1.player",
+  );
+  expect(receipt("now-replayed")).toContain("Total matching messages: 0");
+  expect(receipt("now-read")).toContain("Total matching messages: 0");
+});
+
 test("整理检查点随最终叙事提交，冷启动保留边界并补入跨上下文原文", async () => {
   const { worlds, worldId } = await createWorld("narrative-checkpoint");
   const firstHost = new ScriptedModelHost({

@@ -60,6 +60,32 @@ export function renderHistoryMessage(
   return `## ${historyMessageLabel(message, locale)}\n${renderHistoryBackground(message.background, locale)}\n${locale === "zh-CN" ? "[原文开始]" : "[Original text begins]"}\n${message.text}\n${locale === "zh-CN" ? "[原文结束；正文完整]" : "[Original text ends; body complete]"}`;
 }
 
+/** Older transcripts retained only the read receipt. Verify its full bodies in sequence. */
+export function restoredHistoryReadRefs(
+  markdown: string,
+  history: () => readonly HistoryMessage[],
+): string[] {
+  const locale = markdown.startsWith("# 完整历史原文\n\n") ? "zh-CN" : "en";
+  const heading =
+    /^(?:# 完整历史原文|# Complete history originals)\n\nScope: [^\n]+\n[^\n]+\n[^\n]+\nMode: (?:latest|anchor\nCenter: @history-message-[^\n]+)\nOrder: oldest_first\n(?:实际位置|Actual positions): (\d+)\.\.(\d+)\n(?:每条正文完整，无摘要、无截断|Each body is complete, without summary or truncation)\n\n/u.exec(
+      markdown,
+    );
+  if (heading === null) return [];
+  const messages = history();
+  const start = Number(heading[1]);
+  const end = Math.min(Number(heading[2]), messages.length);
+  if (start < 1 || end - start >= 21) return [];
+  let offset = heading[0].length;
+  const refs: string[] = [];
+  for (const message of messages.slice(start - 1, end)) {
+    const expected = renderHistoryMessage(message, locale) + "\n\n";
+    if (!markdown.startsWith(expected, offset)) break;
+    refs.push(message.ref);
+    offset += expected.length;
+  }
+  return refs;
+}
+
 export function renderHistoryInjectionNotice(
   total: number,
   selected: readonly HistoryMessage[],

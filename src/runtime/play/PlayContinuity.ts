@@ -1,11 +1,24 @@
-import type { HistoryMessage } from "../history/HistoryQuery.ts";
+import {
+  historyMessageRef,
+  type HistoryMessage,
+  type HistorySearchContext,
+} from "../history/HistoryQuery.ts";
+import {
+  createHistoryQuery,
+  historyRefsInToolResults,
+  type HistoryEntry,
+} from "../history/HistoryTools.ts";
+import type { V1PlayCallChainEvent } from "../../protocol/v1.ts";
 import {
   renderHistoryMessage,
   renderHistoryInjectionNotice,
 } from "../history/HistoryRendering.ts";
 import { turnGuideText, turnNoteSource } from "../../shared/turn-guide.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
-import type { ModelHostAppendItem } from "../model/ModelHost.ts";
+import type {
+  ModelHostAppendItem,
+  ModelHostExchange,
+} from "../model/ModelHost.ts";
 import type { PromptCompilation } from "../prompt/FileNativePromptCompiler.ts";
 
 export interface NarrativeCheckpointDeclaration {
@@ -50,6 +63,98 @@ export function checkpointHistory(
       "The narrative checkpoint is not reachable in this history.",
     );
   return history.slice(cutoff + 1);
+}
+
+export function playHistorySearchContext(
+  {
+    worldId,
+    chainId,
+    history,
+    historyVersion,
+    events,
+  }: {
+    worldId: string;
+    chainId: string;
+    history: readonly HistoryEntry[];
+    historyVersion: string;
+    events: readonly V1PlayCallChainEvent[];
+  },
+  request: ModelHostExchange,
+): HistorySearchContext {
+  let historyQuery: ReturnType<typeof createHistoryQuery> | undefined;
+  const completeRefs = historyRefsInToolResults(
+    request.appended,
+    () =>
+      (historyQuery ??= createHistoryQuery(worldId, history, historyVersion)),
+  );
+  const committed = new Map<string, HistoryEntry | null>();
+  const historyIds = new Set<string>();
+  for (const entry of history) {
+    const id = entry.path.replace(/\.md$/u, "");
+    historyIds.add(id);
+    const identity = /(?:^|\.)message\.(\d+)\.\d+\.(player|narrator)$/u.exec(
+      id,
+    );
+    if (identity !== null) {
+      const key = `${identity[1]}.${identity[2]}`;
+      committed.set(key, committed.has(key) ? null : entry);
+    }
+  }
+  for (const message of request.bootstrap.logicalMessages) {
+    if (message.role !== "world_context") continue;
+    for (const { source } of message.blocks) {
+      const material =
+        /^(?:runtime:(?:opening|checkpoint-history)|slot:(?:history|additional_materials)):(.+)$/u.exec(
+          source,
+        );
+      if (material !== null && historyIds.has(material[1]!))
+        completeRefs.add(historyMessageRef(material[1]!));
+    }
+  }
+
+  // The transcript and durable events use the same story order, even when a
+  // request reuses only a retained prefix. Authority supplies each identity.
+  const originals = request.appended.flatMap((item) => {
+    if (item.kind === "player") return [{ role: "player", text: item.text }];
+    if (
+      item.kind === "assistant" &&
+      item.toolCalls.length === 0 &&
+      item.text.trim() !== ""
+    )
+      return [{ role: "narrator", text: item.text }];
+    if (item.kind === "runtime_notice" && item.notice === "accepted_partial")
+      return [
+        {
+          role: "narrator",
+          text: item.text.slice(item.text.indexOf("\n\n") + 2),
+        },
+      ];
+    return [];
+  });
+  let next = 0;
+  for (const event of events) {
+    const item = originals[next];
+    if (item === undefined) break;
+    if (event.kind !== "player" && event.kind !== "assistant") continue;
+    const role = event.kind === "player" ? "player" : "narrator";
+    const turn = event.committedHead?.match(/^commit:(\d+)$/u)?.[1];
+    const entry = committed.get(`${turn}.${role}`);
+    if (
+      event.kind === "assistant" &&
+      event.responseKind !== "narrative" &&
+      !(
+        event.responseKind === undefined &&
+        event.status === "completed" &&
+        entry?.contents === event.text
+      )
+    )
+      continue;
+    if (item.role !== role || item.text !== event.text) break;
+    next++;
+    if (entry?.contents === item.text)
+      completeRefs.add(historyMessageRef(entry.path));
+  }
+  return { id: `play:${chainId}`, completeRefs };
 }
 
 /** Retain released markers when reconstructing frozen transcript prefixes. */

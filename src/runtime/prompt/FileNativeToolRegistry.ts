@@ -713,7 +713,7 @@ const toolDescriptions: Record<
     history_list:
       "Browse committed timeline history including the opening, with previews of up to 120 code points in Authority acceptance order from oldest to newest. Historical background reflects capture-time state only, not current world state, and neither certifies facts nor grants character knowledge. Use either before or after for an anchored page, neither for the latest page, or {cursor} alone to continue.",
     history_search:
-      "Search committed timeline originals for literal terms and get counts, up to 3 excerpts per message, and original lengths. Start with queries or continue with {cursor} alone, and if both bounds are set, after must precede before in timeline order regardless of result order. Zero matches do not prove an event never happened.",
+      "Search committed timeline originals for literal terms, skipping messages whose complete original is already in this model context, and return counts, up to 3 excerpts per message, and original lengths. Start with queries or continue with {cursor} alone in the same context, and if both bounds are set, after must precede before in timeline order. Zero matches do not prove an event never happened.",
     history_read:
       "Read complete committed originals on the current timeline, oldest to newest, without summaries, truncation or body pagination. Pass latest alone or ref with optional before and after totaling at most 20 messages besides the anchor. The earlier and later refs mark the immediately adjacent messages outside the window.",
     context_search:
@@ -739,7 +739,7 @@ const toolDescriptions: Record<
     history_list:
       "浏览当前时间线已提交历史（含开场白），页内按 Authority 接受顺序由旧到新，每条预览最多 120 个码点。历史背景仅说明采集时刻状态，不是当前世界状态，不认证事实或授予角色知识。按锚点查页时只传 before 或 after 之一，查最新页时均省略，续页只传 {cursor}。",
     history_search:
-      "在当前时间线已提交原文中搜索字面词，返回命中数、每条消息最多 3 个片段和原文长度。新搜索传 queries 或只传 {cursor} 续页，同时指定两个边界时，无论结果如何排序，时间线上 after 须早于 before。零命中不证明事件未发生。",
+      "在当前时间线已提交原文中搜索字面词，跳过已在当前模型上下文中带入完整原文的消息，返回命中数、每条消息最多 3 个片段和原文长度。新搜索传 queries，同一上下文续页只传 {cursor}，同时指定两个边界时，时间线上 after 须早于 before。零命中不证明事件未发生。",
     history_read:
       "完整读取当前时间线已提交原文，由旧到新，无摘要、无截断、无正文分页。只传 latest，或传 ref 并按需加 before 和 after，两项计数合计最多 20 条消息，另含锚点。earlier 和 later 指向紧邻窗口外的消息。",
     context_search:

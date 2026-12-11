@@ -64,6 +64,46 @@ test("生产历史搜索命中可直接读取完整前后文及相邻导航", ()
   );
 });
 
+test("context-filtered search keeps timeline anchors and advances after reading between pages", () => {
+  const messages = Array.from({ length: 6 }, (_, index) => ({
+    path: `message.${index + 1}.1.narrator`,
+    contents: `The bronze key appears at position ${index + 1}.`,
+  }));
+  const ref = (position: number) =>
+    `@history-message-message.${position}.1.narrator`;
+  const completeRefs = new Set([ref(1), ref(5)]);
+  const execute = (name: string, args: unknown, id = "context-a") =>
+    documents.execute({ id: name, name, arguments: args }, messages, {
+      historySearchContext: { id, completeRefs },
+    });
+  const found = execute("history_search", {
+    queries: ["bronze key"],
+    after: ref(1),
+    before: ref(6),
+    limit: 1,
+  });
+  expect(found.markdown).toContain(
+    "Search position range (boundaries excluded): 2..5",
+  );
+  expect(found.markdown).toContain("Total matching messages: 3");
+  expect(found.markdown).toContain(ref(4));
+  const cursor = /nextCursor: (\S+)/u.exec(found.markdown)?.[1];
+  expect(execute("history_search", { cursor }, "context-b").ok).toBe(false);
+
+  const read = execute("history_read", { ref: ref(4), before: 1 });
+  expect(read.markdown).toContain(messages[2]!.contents);
+  expect(read.markdown).toContain(messages[3]!.contents);
+  completeRefs.add(ref(3));
+  completeRefs.add(ref(4));
+  const next = execute("history_search", { cursor });
+  expect(next.markdown).toContain("Total matching messages: 1");
+  expect(next.markdown).toContain("nextCursor: null");
+  expect(next.markdown).toContain(ref(2));
+  expect(execute("history_read", { ref: ref(2) }).markdown).toContain(
+    messages[1]!.contents,
+  );
+});
+
 test("旧历史工具保留排序与单词查询，旧 cursor 提示重新查询", () => {
   const list = call("history_list", { order: "newest_first", limit: 1 });
   expect(list.ok).toBe(true);

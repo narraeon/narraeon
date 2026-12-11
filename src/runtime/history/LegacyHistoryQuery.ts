@@ -103,9 +103,9 @@ export function legacyHistorySearch(
         invalid(
           "Keep the original legacy search parameters, or run a new query.",
         );
-      return history.search({ cursor }, { within: null });
+      return history.search({ cursor }, { legacy: { within: null } });
     }
-    return history.search(request, { within: within ?? null });
+    return history.search(request, { legacy: { within: within ?? null } });
   } catch (error) {
     return queryFailure(error);
   }

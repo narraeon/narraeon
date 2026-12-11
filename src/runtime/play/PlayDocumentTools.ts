@@ -1,9 +1,13 @@
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import { createHash } from "node:crypto";
 import type { ResolutionReceipt } from "../../protocol/resolution.ts";
-import type { HistoryQuery } from "../history/HistoryQuery.ts";
+import type {
+  HistoryQuery,
+  HistorySearchContext,
+} from "../history/HistoryQuery.ts";
 import {
   createHistoryQuery,
+  renderHistoryToolResult,
   type HistoryEntry,
 } from "../history/HistoryTools.ts";
 import {
@@ -57,6 +61,7 @@ import {
 } from "../world/WorldStateRevision.ts";
 
 export interface PlayDocumentToolResult extends ContextToolResult {
+  completeHistoryRefs?: string[];
   nextMaterials?: MaterialSelection[];
   resolution?: ResolutionReceipt;
   /** Document identity recorded when Authority commits world_create. */
@@ -121,6 +126,7 @@ class PlayDocumentToolFailure extends Error {
 interface PlayDocumentToolOptions {
   historyScope?: string;
   historyVersion?: string;
+  historySearchContext?: HistorySearchContext;
   locale?: AppLocale;
   legacyHistoryTools?: boolean;
 }
@@ -298,8 +304,12 @@ export class FileNativePlayDocuments {
       renderHistoryResult(result, locale);
     const legacy = options.legacyHistoryTools !== false;
     const args = call.arguments;
-    if (call.name === "history_search") return render(query().search(args));
-    if (call.name === "history_read") return render(query().read(args));
+    if (call.name === "history_search")
+      return render(
+        query().search(args, { context: options.historySearchContext }),
+      );
+    if (call.name === "history_read")
+      return renderHistoryToolResult(query().read(args), locale);
     if (call.name === "history_list") {
       return render(
         legacy && record(args) && args.order !== undefined
@@ -343,7 +353,7 @@ export class FileNativePlayDocuments {
         return toolFailure(
           "Legacy context_read requires ref and accepts only obsolete cursor/maxBytes in addition.",
         );
-      return renderHistoryResult(
+      return renderHistoryToolResult(
         query().read({
           ref: args.ref.startsWith("@") ? args.ref : `@${args.ref}`,
         }),

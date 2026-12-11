@@ -13,13 +13,20 @@ import type { ContentTreeFile } from "../content/ContentTreeFile.ts";
 import { inspectContentPackageCurrentTree } from "../content/FileNativeContentTree.ts";
 import {
   createHistoryQuery,
+  historyRefsInToolResults,
   historyToolNames,
   isHistoryToolName,
   runHistoryTool,
   type HistoryEntry,
 } from "../history/HistoryTools.ts";
-import type { HistoryQuery } from "../history/HistoryQuery.ts";
-import type { ModelHostToolCall } from "../model/ModelHost.ts";
+import type {
+  HistoryQuery,
+  HistorySearchContext,
+} from "../history/HistoryQuery.ts";
+import type {
+  ModelHostAppendItem,
+  ModelHostToolCall,
+} from "../model/ModelHost.ts";
 import type {
   PromptCompilation,
   PromptPreview,
@@ -40,6 +47,10 @@ import { WorldDocumentStore } from "../world/WorldDocumentStore.ts";
 export interface WorldRevisionInspection {
   status: "usable" | "needs_repair";
   diagnostics: { code: string; path: string; message: string }[];
+}
+
+export interface WorldRevisionAuthoringToolResult extends SettingAuthoringToolResult {
+  completeHistoryRefs?: string[];
 }
 
 /**
@@ -113,18 +124,38 @@ export class WorldRevisionAuthoringTransaction {
    * automatic review still follows the last successful write, and their
    * results return to the positions of their calls.
    */
-  execute(calls: readonly ModelHostToolCall[]): SettingAuthoringToolResult[] {
+  execute(
+    calls: readonly ModelHostToolCall[],
+    context?: { id: string; dispatchedItems: readonly ModelHostAppendItem[] },
+  ): WorldRevisionAuthoringToolResult[] {
     const settled = this.#inner.execute(
       calls.filter(({ name }) => !isHistoryToolName(name)),
     );
     let next = 0;
+    let searchContext: HistorySearchContext | undefined;
     return calls.map((call) => {
       if (!isHistoryToolName(call.name)) return settled[next++]!;
-      const result = runHistoryTool(this.#history, call, this.#locale);
+      if (call.name === "history_search" && context !== undefined)
+        searchContext ??= {
+          id: context.id,
+          completeRefs: historyRefsInToolResults(
+            context.dispatchedItems,
+            () => this.#history,
+          ),
+        };
+      const result = runHistoryTool(
+        this.#history,
+        call,
+        this.#locale,
+        searchContext,
+      );
       return {
         toolCallId: call.id,
         markdown: result.markdown,
         isError: !result.ok,
+        ...(result.completeHistoryRefs === undefined
+          ? {}
+          : { completeHistoryRefs: result.completeHistoryRefs }),
         changes: [],
       };
     });

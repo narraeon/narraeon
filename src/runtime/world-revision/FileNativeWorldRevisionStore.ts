@@ -50,8 +50,8 @@ import type { PromptCompilation } from "../prompt/FileNativePromptCompiler.ts";
 import type {
   SettingAuthoringAuthorization,
   SettingAuthoringDiff,
-  SettingAuthoringToolResult,
 } from "../setting/SettingAuthoringTransaction.ts";
+import type { WorldRevisionAuthoringToolResult } from "./WorldRevisionAuthoringTransaction.ts";
 
 export type WorldRevisionChangeSource = "manual" | "ai" | "rollback";
 
@@ -94,7 +94,7 @@ export type StoredWorldRevisionModelItem =
       changeSetId: string | null;
     });
 
-export interface StoredWorldRevisionToolResult extends SettingAuthoringToolResult {
+export interface StoredWorldRevisionToolResult extends WorldRevisionAuthoringToolResult {
   changeSetId: string | null;
 }
 
@@ -928,10 +928,11 @@ function validModelItem(value: unknown): boolean {
     hasExactKeys(
       value,
       ["kind", "toolCallId", "markdown", "changes", "changeSetId"],
-      ["isError"],
+      ["isError", "completeHistoryRefs"],
     ) &&
     nonEmptyString(value.toolCallId) &&
     typeof value.markdown === "string" &&
+    validHistoryReadRefs(value.completeHistoryRefs) &&
     (value.isError === undefined || typeof value.isError === "boolean") &&
     Array.isArray(value.changes) &&
     value.changes.every(validDiff) &&
@@ -1190,15 +1191,14 @@ function validPendingForSession(
 function validToolResult(value: unknown): boolean {
   return (
     isRecord(value) &&
-    hasExactKeys(value, [
-      "toolCallId",
-      "markdown",
-      "isError",
-      "changes",
-      "changeSetId",
-    ]) &&
+    hasExactKeys(
+      value,
+      ["toolCallId", "markdown", "isError", "changes", "changeSetId"],
+      ["completeHistoryRefs"],
+    ) &&
     nonEmptyString(value.toolCallId) &&
     typeof value.markdown === "string" &&
+    validHistoryReadRefs(value.completeHistoryRefs) &&
     typeof value.isError === "boolean" &&
     Array.isArray(value.changes) &&
     value.changes.every(validDiff) &&
@@ -1210,6 +1210,18 @@ function validToolResult(value: unknown): boolean {
       : value.changes.length === 0
         ? value.changeSetId === null
         : typeof value.changeSetId === "string")
+  );
+}
+
+function validHistoryReadRefs(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (Array.isArray(value) &&
+      value.length <= 21 &&
+      value.every(
+        (ref) =>
+          typeof ref === "string" && /^@history-message-[\w.-]+$/u.test(ref),
+      ))
   );
 }
 
