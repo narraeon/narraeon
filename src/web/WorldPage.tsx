@@ -951,10 +951,12 @@ export function WorldPage({
     playCallChain === null
       ? playTimeline?.activeModelProtocol
       : playCallChain.modelProtocol;
-  const retryUsesSavedConnection =
+  const savedRecoveryConnection =
     playCallChain?.retryUsesSavedConnection ??
     playTimeline?.activeRetryUsesSavedConnection ??
     false;
+  const retryUsesSavedConnection =
+    activeFailureKind === "dispatch_budget" && savedRecoveryConnection;
   const modelProtocolMismatch =
     modelConfigured &&
     freshContextReason === undefined &&
@@ -1031,7 +1033,8 @@ export function WorldPage({
       !fresh &&
       !hasSubmittedText &&
       activeStatus === "interrupted" &&
-      retryUsesSavedConnection;
+      (retryUsesSavedConnection ||
+        (recovery === "continue_partial" && savedRecoveryConnection));
     if (
       (!modelConfigured && !retry) ||
       !playIdle ||
@@ -1079,7 +1082,7 @@ export function WorldPage({
               activeFailureKind !== "dispatch_budget"
             ? recovery === "continue_partial"
               ? uiText("正在续写上次未完成的回复…")
-              : uiText("正在原样发送上次未完成的模型请求…")
+              : uiText("正在用当前连接重试上次未完成的步骤…")
             : uiText("正在沿现有上下文继续生成…"),
     });
     try {
@@ -1959,6 +1962,9 @@ export function WorldPage({
       !playIdle ||
       (!retryUsesSavedConnection &&
         (!modelConfigured || modelProtocolMismatch)),
+    continueDisabled:
+      !playIdle ||
+      (!savedRecoveryConnection && (!modelConfigured || modelProtocolMismatch)),
     configureDisabled: !playIdle || navigationBusy,
     onRetry: () => void submitPlayChain("append", ""),
     onConfigureModel,

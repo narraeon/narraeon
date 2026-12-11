@@ -29,6 +29,7 @@ import {
   type ObserveConversation,
 } from "./ConversationObserver.ts";
 import { groupCallAttempts } from "./GroupModelCallAttempts.ts";
+import { modelSendRecovery } from "./ModelSendRecovery.ts";
 import { ModelCallAttempts } from "./ModelCallAttempts.tsx";
 import {
   ModelCallDetails,
@@ -129,10 +130,12 @@ export function OrchestrationConversationPanel({
     null,
   );
   const [failure, setFailure] = useState<string | null>(null);
+  const [protocolMismatch, setProtocolMismatch] = useState(false);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   const [suggestedReopen, setSuggestedReopen] = useState(0);
   const [confirmation, setConfirmation] =
     useState<ConfirmationRequest<RequestConfirmation> | null>(null);
+  const messageInput = useRef<HTMLTextAreaElement>(null);
   const latestMessage = useRef(message);
   useLayoutEffect(() => {
     latestMessage.current = message;
@@ -255,6 +258,7 @@ export function OrchestrationConversationPanel({
       if (matching) {
         confirmReceipt(pending, matching);
         setFailure(null);
+        setProtocolMismatch(false);
       }
     };
   });
@@ -265,6 +269,7 @@ export function OrchestrationConversationPanel({
     setInFlight(input);
     saveOrchestrationPendingRequest(presetId, input);
     setFailure(null);
+    setProtocolMismatch(false);
     try {
       const receipt = await client.request<V1OrchestrationView>(input);
       if (!livePanel.current) return;
@@ -281,6 +286,9 @@ export function OrchestrationConversationPanel({
       else {
         const rejected =
           error instanceof RuntimeRequestError && error.kind === "runtime";
+        setProtocolMismatch(
+          modelSendRecovery(error)?.kind === "protocol_mismatch",
+        );
         setUncertain(rejected ? null : input);
         if (rejected) saveOrchestrationPendingRequest(presetId, null);
         setFailure(
@@ -350,6 +358,7 @@ export function OrchestrationConversationPanel({
     if (action !== null) return;
     setAction(kind);
     setFailure(null);
+    setProtocolMismatch(false);
     try {
       await client.request(input);
       if (!livePanel.current) return;
@@ -447,6 +456,7 @@ export function OrchestrationConversationPanel({
                 disabled={lockHistory}
                 onChange={(event) => {
                   setFailure(null);
+                  setProtocolMismatch(false);
                   const id = event.currentTarget.value;
                   choose(id === "" ? { kind: "new" } : { kind: "session", id });
                 }}
@@ -467,6 +477,7 @@ export function OrchestrationConversationPanel({
                   onClick={() => {
                     choose({ kind: "new" });
                     setFailure(null);
+                    setProtocolMismatch(false);
                   }}
                 >
                   {uiText("开启新对话")}
@@ -533,7 +544,29 @@ export function OrchestrationConversationPanel({
             />
           )}
         <div className="orchestration-composer">
-          {failure && <p role="alert">{failure}</p>}
+          {protocolMismatch ? (
+            <div role="alert">
+              <p>
+                {uiText(
+                  "当前模型协议与此对话不同。切回兼容连接即可继续，或开启新对话并保留已保存的创作工作。",
+                )}
+              </p>
+              <button
+                type="button"
+                disabled={recoveryDisabled}
+                onClick={() => {
+                  choose({ kind: "new" });
+                  messageInput.current?.focus();
+                  setFailure(null);
+                  setProtocolMismatch(false);
+                }}
+              >
+                {uiText("选择新对话（保留已保存的创作工作）")}
+              </button>
+            </div>
+          ) : (
+            failure && <p role="alert">{failure}</p>
+          )}
           {localDirty && (
             <div className="orchestration-local-draft" role="status">
               <p>
@@ -606,7 +639,7 @@ export function OrchestrationConversationPanel({
                     disabled={recoveryDisabled}
                     onClick={() => resume()}
                   >
-                    {uiText("原样重试")}
+                    {uiText("重试")}
                   </button>
                 )}
             </div>
@@ -614,6 +647,7 @@ export function OrchestrationConversationPanel({
           <label>
             {uiText("给编排助手的消息")}
             <textarea
+              ref={messageInput}
               aria-label={uiText("给编排助手的消息")}
               value={message}
               rows={3}

@@ -587,7 +587,10 @@ export class SettingImprovementSession {
             );
           resumeAuthoringRequest(next, host, input.recovery);
         },
-        { retry: true },
+        {
+          retry: true,
+          preserveConnection: input.recovery === "continue_partial",
+        },
       );
     });
     return prepared.run ?? this.#readView(prepared.session);
@@ -604,6 +607,7 @@ export class SettingImprovementSession {
     ) => Promise<void> | void,
     options: {
       retry?: true;
+      preserveConnection?: boolean;
       configuration?:
         { host: ModelHost; playPreset: PlayPresetBinding } | undefined;
     },
@@ -615,9 +619,11 @@ export class SettingImprovementSession {
     const existing = this.#authoring.existingRequest(session, requestId, true);
     if (existing !== null) return existing;
     assertKnownAuthoringOutcome(session);
-    const frozen = options.retry
-      ? session.requests?.at(-1)?.modelBinding
-      : undefined;
+    const frozen =
+      options.retry &&
+      (session.runStatus === "paused" || options.preserveConnection === true)
+        ? authoringActiveBinding(session)
+        : undefined;
     const configuration = options.retry
       ? {
           host:
@@ -644,7 +650,13 @@ export class SettingImprovementSession {
       if (session.schemaVersion !== 2) session.schemaVersion = 6;
       await prepare(session, lease, host, configuration.playPreset);
       if (session.activeRequestId !== requestId)
-        recordAuthoringRetryPreview(session, host, requestId);
+        recordAuthoringRetryPreview(
+          session,
+          host,
+          requestId,
+          undefined,
+          options.retry === true && frozen === undefined,
+        );
       captureAuthoringRequestPreview(session, host, requestId);
       await this.#store.save(session);
       return { session, run: this.#startRun(session, host, requestId) };

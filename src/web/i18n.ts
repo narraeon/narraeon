@@ -226,7 +226,6 @@ const englishMessages: Record<string, string> = {
   尾部覆盖: "Turn-guide override",
   玩法限定: "Gameplay scope",
   已明确清空: "Explicitly cleared",
-  原样重试: "Retry original request",
   新对话: "New conversation",
   从已保存草稿复制: "Copy saved draft to a new orchestration",
   导出已保存草稿: "Export saved draft",
@@ -933,8 +932,8 @@ const englishMessages: Record<string, string> = {
     "This preview shows the compiled materials for the next normal send.",
   "要看某次实际派发的上下文，请在故事页的「阅读设置」开启「显示技术信息」，再在对应正文下展开「本段调用详情」和该步骤的「本次上下文」。":
     "To see the context for a particular dispatch, open Reading settings on the story page and turn on Show technical information. Under the corresponding story passage, open Call details, then Context for this call for that step.",
-  "正常游玩发送使用当前方案的已应用修订，原样重试保留旧请求。":
-    "Normal play sends use the current orchestration’s applied revision. Exact retries use the saved request.",
+  "正常游玩发送使用当前方案的已应用修订，失败重试保留已保存的编排。":
+    "Normal play sends use the current orchestration’s applied revision. Retries keep the saved orchestration.",
   "应用为当前编排方案后，下一次正常发送才会使用它。":
     "Apply this orchestration to use it on the next normal send.",
   "下一次正常发送将使用此编排方案的已应用修订。":
@@ -949,8 +948,8 @@ const englishMessages: Record<string, string> = {
   "这是读取时的内容，可能与当前值不同":
     "This is what was read at the time. Current values may differ.",
   查看各次请求保存的提示材料: "Inspect saved prompt materials for each request",
-  "原样重试使用已保存请求，不采用新编排方案。":
-    "Exact retry uses the saved request and does not apply a new orchestration.",
+  "重试保留已保存的编排和对话，使用当前世界的有效连接。":
+    "Retries keep the saved orchestration and conversation and use this world’s current connection.",
   "正常发送和空输入续写使用最新编排方案；本轮工具执行期间保持不变。":
     "Normal sends and empty continuations use the latest orchestration; it stays fixed during this tool loop.",
   "玩家视图格式无效，请检查文本处理规则。":
@@ -1044,8 +1043,6 @@ const englishMessages: Record<string, string> = {
   "下一次真实 Prompt Preview": "Next real Prompt Preview",
   "每个后置请求在主调用链完成后单独派发一次，共用同一段冻结前缀，彼此看不见对方，也不会进入之后的模型上下文。请求提示、产物格式和显示位置都可在当前页面编辑。":
     "Each follow-up is dispatched once after the main call chain. They share the same frozen prefix, cannot see one another, and never enter later model context. Edit each request prompt, artifact format, and display location here.",
-  "上次模型请求没有完整返回。保持输入框为空并点击“追加上下文”，就会原样发送已保存的请求；不会追加玩家指令，中断片段也不会进入模型上下文。":
-    "The previous model request did not return completely. Leave the input empty and append context to resend the saved request unchanged. No player instruction is appended, and the interrupted fragment does not enter model context.",
   扩展诊断: "Extension diagnostics",
   产物调试器: "Artifact debugger",
   扩展状态: "Extension status",
@@ -2339,8 +2336,8 @@ const worldPageEnglishMessages: Record<string, string> = {
   "正在从当前世界重新拼接上下文…": "Rebuilding context from the current world…",
   "正在把玩家输入追加到现有上下文…":
     "Appending player input to the existing context…",
-  "正在原样发送上次未完成的模型请求…":
-    "Resending the previous incomplete model request unchanged…",
+  "正在用当前连接重试上次未完成的步骤…":
+    "Retrying the previous incomplete step with the current connection…",
   "正在沿现有上下文继续生成…": "Continuing from the existing context…",
   "正在取消模型生成…": "Cancelling model generation…",
   "模型生成已取消。": "Model generation cancelled.",
@@ -2626,8 +2623,6 @@ const playWorkspaceEnglishMessages: Record<string, string> = {
   "AI 读取": "Model reads",
   "Ctrl / ⌘ + S 预览整笔修订": "Ctrl / ⌘ + S previews the complete revision",
   "{count} 项记录": "{count} records",
-  "上次模型请求没有完整返回。保持输入为空并重试，会原样发送保存的请求。":
-    "The previous model request did not complete. Retry with an empty input to resend the saved request unchanged.",
   下次发送的预览未列出这份文档:
     "This document is absent from the next send preview",
   列在下次发送的预览材料中: "Listed in the next send preview materials",
@@ -2824,7 +2819,8 @@ const playWorkspaceEnglishMessages: Record<string, string> = {
   继续故事: "Continue story",
   重试本轮: "Retry this turn",
   在当前对话重试本轮: "Retry this turn in the current chat",
-  "沿用上一次保存的请求。": "Reuse the last saved request.",
+  "用本世界的有效连接重试，保留已保存的输入和对话。":
+    "Use this world’s current connection with the saved input and conversation.",
   继续本轮: "Resume this turn",
   接着暂停的本轮生成: "Resume the paused turn",
   "沿用暂停前保存的请求。": "Use the request saved before the pause.",

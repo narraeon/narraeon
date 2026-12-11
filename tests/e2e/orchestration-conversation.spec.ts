@@ -426,7 +426,7 @@ test("the 64-step pause resumes and a cancelled dispatch can replay the frozen r
       .getByRole("button", { name: "Cancel generation", exact: true })
       .click();
     const retry = panel.getByRole("button", {
-      name: "Retry original request",
+      name: "Retry",
       exact: true,
     });
     await expect(retry).toBeEnabled();
@@ -440,6 +440,111 @@ test("the 64-step pause resumes and a cancelled dispatch can replay the frozen r
   } finally {
     release.resolve();
     await provider.close();
+  }
+});
+
+test("an incompatible retry waits for an explicit fresh orchestration conversation", async ({
+  page,
+}) => {
+  await runtime(page, { type: "preferences.save", locale: "en" });
+  let originalCalls = 0;
+  let replacementCalls = 0;
+  const original = await fixtureProvider(() => {
+    originalCalls++;
+    if (originalCalls === 1)
+      return { content: "The original advice is saved." };
+    throw new Error("Fixture provider interrupted the second request");
+  });
+  const replacement = await fixtureProvider(() => {
+    replacementCalls++;
+    return { content: "A new editing conversation started." };
+  });
+  try {
+    await runtime(page, {
+      type: "model.save",
+      connection: {
+        name: "Replacement connection",
+        presetId: "custom",
+        provider: "anthropic_messages",
+        baseUrl: replacement.url,
+        apiKey: "fixture",
+        modelId: "replacement-model",
+        contextWindowTokens: 64_000,
+        maxOutputTokens: 8_192,
+      },
+    });
+    await configure(page, original.url);
+    const { preset } = await runtime<{ preset: { id: string } }>(page, {
+      type: "play.create",
+      name: "Connection recovery cases",
+    });
+    await page.goto(`/#/orchestrations/${preset.id}`);
+    await page.getByRole("button", { name: "AI editing", exact: true }).click();
+    const panel = page.getByRole("region", {
+      name: "AI orchestration editing",
+    });
+    const message = panel.getByRole("textbox", {
+      name: "Message to the orchestration assistant",
+    });
+    const send = panel.getByRole("button", {
+      name: "Send to the orchestration assistant",
+    });
+    await message.fill("Review the opening prompts.");
+    await send.click();
+    await expect(
+      panel.getByText("The original advice is saved.", { exact: true }),
+    ).toBeVisible();
+    const overview = () =>
+      runtime<V1OrchestrationOverview>(page, {
+        type: "orchestration.overview",
+        presetId: preset.id,
+      });
+    const previousId = (await overview()).latest!.sessionId;
+
+    await message.fill("Now review the instructions.");
+    await send.click();
+    const retry = panel.getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeEnabled();
+    const switcher = page.getByRole("button", {
+      name: "Quick switch model connection",
+      exact: true,
+    });
+    await switcher.click();
+    await page
+      .getByRole("menuitemradio", {
+        name: "Replacement connection replacement-model",
+        exact: true,
+      })
+      .click();
+    await expect(switcher).toHaveAttribute("aria-expanded", "false");
+
+    await retry.click();
+    await expect(
+      panel
+        .getByRole("alert")
+        .filter({ hasText: /compatible connection|model protocol/u }),
+    ).toBeVisible();
+    expect(originalCalls).toBe(2);
+    expect(replacementCalls).toBe(0);
+    const fresh = panel.getByRole("button", {
+      name: "Choose a new chat (keep saved work)",
+      exact: true,
+    });
+    await fresh.click();
+    expect(replacementCalls).toBe(0);
+    await message.fill("Continue with a fresh conversation.");
+    await send.click();
+    await expect(
+      panel.getByText("A new editing conversation started.", { exact: true }),
+    ).toBeVisible();
+    expect(replacementCalls).toBe(1);
+    const { history, latest } = await overview();
+    expect(history).toContainEqual(
+      expect.objectContaining({ sessionId: previousId }),
+    );
+    expect(latest?.sessionId).not.toBe(previousId);
+  } finally {
+    await Promise.all([original.close(), replacement.close()]);
   }
 });
 
@@ -593,6 +698,17 @@ async function fixtureProvider(
       let body = "";
       for await (const chunk of request) body += String(chunk);
       const delta = await reply(JSON.parse(body) as Wire, body);
+      if (request.url === "/v1/messages" && "content" in delta) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            role: "assistant",
+            content: [{ type: "text", text: delta.content }],
+            stop_reason: "end_turn",
+          }),
+        );
+        return;
+      }
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(
         `data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\ndata: [DONE]\n\n`,

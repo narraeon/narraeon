@@ -611,6 +611,8 @@ export class PlayCallChain {
     const retryRoute =
       input.resolveModelHost !== undefined &&
       session.status === "interrupted" &&
+      (session.lastFailureKind === "dispatch_budget" ||
+        input.recovery === "continue_partial") &&
       input.playerText.trim() === ""
         ? session.lastRequest?.modelConfig?.route
         : undefined;

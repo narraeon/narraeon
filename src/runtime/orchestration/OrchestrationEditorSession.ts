@@ -302,12 +302,16 @@ export class OrchestrationEditorSession {
         throw new EditorInputError(
           "This orchestration request cannot be resumed",
         );
-      const host = await this.#services.bindExistingModelHost(
-        authoringActiveBinding(session),
-      );
+      const frozen =
+        session.runStatus === "paused" || input.recovery === "continue_partial";
+      const host = frozen
+        ? await this.#services.bindExistingModelHost(
+            authoringActiveBinding(session),
+          )
+        : await this.#services.bindModelHost();
       assertCompatibleAuthoring(session.modelBinding, session.modelItems, host);
       resumeAuthoringRequest(session, host, input.recovery);
-      recordAuthoringRetryPreview(session, host, requestId);
+      recordAuthoringRetryPreview(session, host, requestId, undefined, !frozen);
       await this.#save(session);
       return { session, run: this.#run(session, host, requestId) };
     });

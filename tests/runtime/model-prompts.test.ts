@@ -178,7 +178,10 @@ test("Anthropic Prompt Preview and play use the saved cache duration at each sen
   });
   expect(retry.status).toBe("ready");
   expect(sent).toHaveLength(4);
-  expect(sent[3]).toEqual(sent[2]);
+  expect(JSON.stringify(sent[3]).match(longMarker)).toBeNull();
+  expect(sent[3]).toEqual(
+    JSON.parse(JSON.stringify(sent[2]).replaceAll(',"ttl":"1h"', "")),
+  );
 });
 
 test("play uses the selected connection in preset order, freezing the tool loop, followup, retry and history", async () => {

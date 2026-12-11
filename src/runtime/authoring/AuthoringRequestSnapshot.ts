@@ -70,6 +70,8 @@ export interface AuthoringRequestSnapshot {
     compilation: PromptCompilation;
     wireRequest?: ModelHostWireRequest;
     modelBinding: ModelHostBinding;
+    /** Frozen for this manual retry and its tool loop; absent in older records. */
+    modelConfig?: ModelHostRequestConfig;
   }[];
 }
 
@@ -168,6 +170,7 @@ export function validAuthoringRequests(
                   "requestId",
                   "compilation",
                   "modelBinding",
+                  "modelConfig",
                   "wireRequest",
                 ].includes(key),
               ) &&
@@ -175,6 +178,8 @@ export function validAuthoringRequests(
               validPrompt(attempt.compilation) &&
               "modelBinding" in attempt &&
               isBinding(attempt.modelBinding) &&
+              (!("modelConfig" in attempt) ||
+                validModelHostRequestConfig(attempt.modelConfig)) &&
               (!("wireRequest" in attempt) ||
                 isSafeGoogleWireRequest(attempt.wireRequest)),
           ) ||

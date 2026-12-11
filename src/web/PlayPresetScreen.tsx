@@ -998,7 +998,7 @@ export function PlayPresetScreen({
           <strong>{currentPreset?.name ?? uiText("未选择")}</strong>
           <small>
             {uiText(
-              "正常游玩发送使用当前方案的已应用修订，原样重试保留旧请求。",
+              "正常游玩发送使用当前方案的已应用修订，失败重试保留已保存的编排。",
             )}
           </small>
         </div>

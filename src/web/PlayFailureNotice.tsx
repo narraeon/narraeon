@@ -17,6 +17,7 @@ export interface PlayFailureRecovery {
   onContinuePartial?: () => void;
   acceptPartial?: AcceptPartialAction | undefined;
   playDisabled: boolean;
+  continueDisabled?: boolean;
   configureDisabled: boolean;
   onRetry: () => void;
   onConfigureModel: () => void;
@@ -61,6 +62,7 @@ export function PlayFailureNotice({
       {recovery && (
         <ModelRecoveryActions
           disabled={recovery.playDisabled}
+          continueDisabled={recovery.continueDisabled}
           acceptPartial={recovery.acceptPartial}
           freshContextReason={recovery.freshContextReason}
           onFreshContext={recovery.onFreshContext}

@@ -586,7 +586,13 @@ export function SettingImprovementPanel({
   );
 
   const resume = async (recovery?: "continue_partial"): Promise<void> => {
-    if (resumeDisabled || submittingRef.current) return;
+    if (
+      (recovery === "continue_partial" || view?.runStatus === "paused"
+        ? resumeDisabled
+        : disabled) ||
+      submittingRef.current
+    )
+      return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -1313,6 +1319,7 @@ export function SettingImprovementPanel({
                       disabled={
                         view.freshContextReason ? disabled : resumeDisabled
                       }
+                      resendDisabled={disabled}
                       freshContextReason={view.freshContextReason}
                       onFreshContext={openFreshComposer}
                       onContinue={

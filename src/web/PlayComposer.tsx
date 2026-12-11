@@ -31,7 +31,10 @@ const primaryLabels = {
 const currentActionCopy = {
   first: ["发送第一步行动", "从当前世界重新编译材料"],
   current: ["接着当前对话继续", "保留原生对话，重新编译当前提示和材料"],
-  retry: ["在当前对话重试本轮", "沿用上一次保存的请求。"],
+  retry: [
+    "在当前对话重试本轮",
+    "用本世界的有效连接重试，保留已保存的输入和对话。",
+  ],
   resume: ["接着暂停的本轮生成", "沿用暂停前保存的请求。"],
 } as const;
 
@@ -214,7 +217,7 @@ export function PlayComposer({
               <p className={styles.hint}>
                 {uiText(
                   currentAction === "retry"
-                    ? "原样重试使用已保存请求，不采用新编排方案。"
+                    ? "重试保留已保存的编排和对话，使用当前世界的有效连接。"
                     : currentAction === "resume"
                       ? "继续本轮沿用暂停前保存的请求。"
                       : "正常发送和空输入续写使用最新编排方案；本轮工具执行期间保持不变。",

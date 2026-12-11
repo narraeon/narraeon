@@ -1,3 +1,4 @@
+import type { V1OrchestrationView } from "../../src/protocol/orchestrationSession.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -300,7 +301,7 @@ test("object-bound previews and production setting, play, and revision dispatch 
   expect((await config(world)).connection.source).toBe("workspace");
 });
 
-test("an in-flight tool loop and cold retry keep the original route, prompt selection, and encoding after local changes", async () => {
+test("an in-flight tool loop keeps its route while a cold manual retry uses the current connection and saved prompt", async () => {
   const fixture = await setup();
   const { target, p, q, choose, createWorld, connection, start, send, calls } =
     fixture;
@@ -343,7 +344,18 @@ test("an in-flight tool loop and cold retry keep the original route, prompt sele
       playerText,
     });
   expect(await append("retry", "")).toMatchObject({ status: "ready" });
-  expect(calls[2]).toEqual(calls[1]);
+  expect(calls[2]?.url).toContain("second.provider.invalid");
+  expect(calls[2]?.body).toContain("P INNER MONOLOGUE");
+  expect(calls[2]?.body).toContain("FIRST CONNECTION PROMPT");
+  expect(
+    (
+      JSON.parse(calls[2]!.body) as { messages: { role: string }[] }
+    ).messages.filter((item: { role: string }) => item.role === "tool"),
+  ).toEqual(
+    (
+      JSON.parse(calls[1]!.body) as { messages: { role: string }[] }
+    ).messages.filter((item: { role: string }) => item.role === "tool"),
+  );
   await append("next", "Read my next action.");
   expect(calls[3]?.url).toContain("second.provider.invalid");
   expect(calls[3]?.body).toContain("SECOND CONNECTION PROMPT");
@@ -368,7 +380,7 @@ test("an in-flight tool loop and cold retry keep the original route, prompt sele
 });
 
 test.each(["setting", "revision"] as const)(
-  "%s retries the original authoring send after a cold reopen and a local connection change",
+  "%s retries saved authoring input on the current connection after a cold reopen",
   async (surface) => {
     const fixture = await setup();
     const { target, p, q, createWorld, choose, connection, calls, send } =
@@ -435,11 +447,182 @@ test.each(["setting", "revision"] as const)(
           },
     );
     expect(resumed.runStatus).toBe("ready");
-    expect(calls[1]).toEqual(calls[0]);
+    expect(calls[1]?.url).toContain("second.provider.invalid");
+    expect(calls[1]?.body).toContain("P AUTHOR RULE");
+    expect(calls[1]?.body).not.toContain("Q AUTHOR RULE");
     await dispatch("new-author-send", { kind: "continue_context", sessionId });
     expect(calls[2]?.url).toContain("second.provider.invalid");
     expect(calls[2]?.body).toContain("Q AUTHOR RULE");
     expect(calls[2]?.body).not.toContain("P AUTHOR RULE");
+  },
+);
+
+test.each([
+  ["play", false],
+  ["play", true],
+  ["setting", false],
+  ["setting", true],
+  ["revision", false],
+  ["revision", true],
+  ["orchestration", false],
+] as const)(
+  "%s manual retry follows the current effective connection (object override: %s) after the old one is deleted",
+  async (surface, local) => {
+    const f = await setup();
+    const first = await f.connection("first");
+    const second = await f.connection("second", "chat_completions", 777);
+    const fallback = await f.connection("fallback");
+    const incompatible = await f.connection(
+      "incompatible",
+      "anthropic_messages",
+    );
+    await f.send({ type: "model.select", connectionId: first });
+    const object =
+      surface === "setting" ? f.target : await f.createWorld("retry-effective");
+    type View =
+      | V1PlayCallChainView
+      | V1SettingImprovementView
+      | V1WorldRevisionView
+      | V1OrchestrationView;
+    const dispatch = () =>
+      surface === "play"
+        ? f.start(object, "failed")
+        : f.send<View>(
+            surface === "setting"
+              ? {
+                  type: "setting-improvement.message",
+                  packageId: object.id,
+                  requestId: "failed",
+                  message: "Preserve this failed input",
+                  continuation: { kind: "fresh_context" },
+                }
+              : surface === "revision"
+                ? {
+                    type: "world.revision.message",
+                    worldId: object.id,
+                    requestId: "failed",
+                    message: "Preserve this failed input",
+                    continuation: { kind: "fresh_context" },
+                  }
+                : {
+                    type: "orchestration.message",
+                    presetId: f.q.id,
+                    expectedRevision: f.q.revision,
+                    surface: "playPrompts",
+                    requestId: "failed",
+                    message: "Preserve this failed input",
+                    continuation: { kind: "fresh_context" },
+                  },
+          );
+    const toolName =
+      surface === "play"
+        ? "state_list"
+        : surface === "setting"
+          ? "setting_list"
+          : surface === "revision"
+            ? "world_revision_list"
+            : "orchestration_list";
+    f.onSend(async (count) => {
+      if (count === 1) return tool(toolName, "settled-on-a");
+      if (count === 2) return reply("Interrupted", "length");
+      if (count === 3) {
+        await f.send({ type: "model.select", connectionId: fallback });
+        if (local) await f.choose(object, { kind: "connection", id: fallback });
+        return tool(toolName, "settled-on-b");
+      }
+      return reply();
+    });
+    const failed = await dispatch();
+    expect(failed.canRetry).toBe(true);
+    // Object overrides beat the workspace default; orchestration uses that default.
+    await f.send({
+      type: "model.select",
+      connectionId: !local ? second : fallback,
+    });
+    if (local) await f.choose(object, { kind: "connection", id: second });
+    await f.send({ type: "model.delete", connectionId: first });
+    await f.reopen();
+    const resume = (): Promise<View> => {
+      if (surface === "play")
+        return f.send({
+          type: "play.chain.append",
+          worldId: object.id,
+          chainId: (failed as V1PlayCallChainView).chainId,
+          exchangeId: "retry",
+          playerText: "",
+        });
+      const sessionId = (failed as V1SettingImprovementView).sessionId;
+      return f.send(
+        surface === "setting"
+          ? {
+              type: "setting-improvement.resume",
+              packageId: object.id,
+              sessionId,
+              requestId: "retry",
+            }
+          : surface === "revision"
+            ? {
+                type: "world.revision.resume",
+                worldId: object.id,
+                sessionId,
+                requestId: "retry",
+              }
+            : {
+                type: "orchestration.resume",
+                presetId: f.q.id,
+                sessionId,
+                requestId: "retry",
+              },
+      );
+    };
+    await f.send({ type: "model.select", connectionId: incompatible });
+    if (local) await f.choose(object, { kind: "connection", id: incompatible });
+    await expect(resume()).rejects.toMatchObject({
+      code: "model_protocol_mismatch",
+    });
+    expect(f.calls).toHaveLength(2);
+    await f.send({
+      type: "model.select",
+      connectionId: !local ? second : fallback,
+    });
+    if (local) await f.choose(object, { kind: "connection", id: second });
+    const recovered = await resume();
+    expect("status" in recovered ? recovered.status : recovered.runStatus).toBe(
+      "ready",
+    );
+    expect(f.calls).toHaveLength(4);
+    expect(f.calls[0]?.url).toContain("first.provider.invalid");
+    expect(f.calls[1]?.url).toContain("first.provider.invalid");
+    expect(f.calls[2]?.url).toContain("second.provider.invalid");
+    expect(f.calls[3]?.url).toContain("second.provider.invalid");
+    expect(JSON.parse(f.calls[2]!.body)).toMatchObject({
+      model: "second-model",
+      max_tokens: 777,
+    });
+    expect(JSON.parse(f.calls[3]!.body)).toMatchObject({
+      model: "second-model",
+      max_tokens: 777,
+    });
+    expect(f.calls[2]?.body).toContain(
+      surface === "play" ? "I check the scene." : "Preserve this failed input",
+    );
+    expect(f.calls[2]?.body).toContain("FIRST CONNECTION PROMPT");
+    const settledTools = (index: number) =>
+      (
+        JSON.parse(f.calls[index]!.body) as {
+          messages: { role: string; tool_call_id?: string }[];
+        }
+      ).messages.filter(({ role }) => role === "tool");
+    expect(settledTools(2)).toEqual(settledTools(1));
+    expect(
+      settledTools(2).some(
+        ({ tool_call_id }) => tool_call_id === "settled-on-a",
+      ),
+    ).toBe(true);
+    expect(
+      f.calls.filter(({ url }) => url.includes("first.provider.invalid")),
+    ).toHaveLength(2);
+    await f.reopen();
   },
 );
 
@@ -691,6 +874,7 @@ async function setup() {
       this: void,
       name: string,
       provider: "chat_completions" | "anthropic_messages" = "chat_completions",
+      maxOutputTokens = 10_000,
     ) {
       const library = await send<ModelConnectionLibraryView>({
         type: "model.save",
@@ -703,7 +887,7 @@ async function setup() {
           modelId: `${name}-model`,
           modelPrompt: name.toUpperCase() + " CONNECTION PROMPT",
           contextWindowTokens: 128_000,
-          maxOutputTokens: 10_000,
+          maxOutputTokens,
         },
       });
       return library.activeConnectionId!;
@@ -761,7 +945,7 @@ function reply(content = "Fixture response.", finish = "stop") {
   });
 }
 
-function tool() {
+function tool(name = "state_list", id = "fixture-tool") {
   return Response.json({
     choices: [
       {
@@ -770,9 +954,9 @@ function tool() {
           content: null,
           tool_calls: [
             {
-              id: "fixture-tool",
+              id,
               type: "function",
-              function: { name: "state_list", arguments: "{}" },
+              function: { name, arguments: "{}" },
             },
           ],
         },

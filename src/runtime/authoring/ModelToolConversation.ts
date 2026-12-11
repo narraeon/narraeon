@@ -1,3 +1,5 @@
+import { authoringActiveBinding } from "./AuthoringRequestSnapshot.ts";
+import { retargetRequestForRetry } from "../model/AssistantPrefill.ts";
 import type { GenerationActivity } from "../GenerationActivity.ts";
 import {
   ModelResponseFormatError,
@@ -150,10 +152,13 @@ export function authoringExchange(
   binding: ModelHostBinding = session.modelBinding,
 ): ModelHostExchange {
   const snapshot = session.requests?.at(-1);
-  const config = snapshot?.modelConfig;
+  const retry = snapshot?.retryAttempts?.at(-1);
+  const config = retry?.modelConfig ?? snapshot?.modelConfig;
   const bootstrap = retargetFrozenCompilation(
-    snapshot?.bootstrap ?? session.bootstrap,
-    config === undefined ? binding : (snapshot?.modelBinding ?? binding),
+    retry?.compilation ?? snapshot?.bootstrap ?? session.bootstrap,
+    config === undefined
+      ? binding
+      : (retry?.modelBinding ?? snapshot?.modelBinding ?? binding),
   );
   return {
     bootstrap,
@@ -174,16 +179,18 @@ export function authoringExchange(
   };
 }
 
+/** Keep the original send immutable while freezing this retry's connection and preview. */
 export function recordAuthoringRetryPreview(
   session: ModelToolConversationState,
   host: ModelHost,
   retryId: string,
   boundaries?: ModelHostExchange["worldRevisionBoundaries"],
+  retarget = true,
 ): void {
   const snapshot = session.requests?.at(-1);
   if (snapshot === undefined) return;
   const partial = session.partialResponse?.request;
-  const request =
+  let request =
     partial?.assistantPrefill !== undefined
       ? structuredClone(partial)
       : authoringExchange(
@@ -192,6 +199,7 @@ export function recordAuthoringRetryPreview(
           boundaries,
           host.binding(),
         );
+  if (retarget) request = retargetRequestForRetry(request, host);
   if (boundaries !== undefined) request.worldRevisionBoundaries = boundaries;
   if (session.retryDispatch !== undefined)
     request.exchange = session.retryDispatch.exchange;
@@ -202,10 +210,11 @@ export function recordAuthoringRetryPreview(
       requestId: retryId,
       compilation: structuredClone(request.bootstrap),
       modelBinding: structuredClone(
-        snapshot.modelConfig === undefined
-          ? host.binding()
-          : (snapshot.modelBinding ?? host.binding()),
+        retarget ? host.binding() : authoringActiveBinding(session),
       ),
+      ...(request.modelConfig === undefined
+        ? {}
+        : { modelConfig: structuredClone(request.modelConfig) }),
       ...(host.binding().provider === "google_interactions" &&
       host.previewAuthoringRequest !== undefined
         ? { wireRequest: host.previewAuthoringRequest(request) }

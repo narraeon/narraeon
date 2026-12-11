@@ -20,6 +20,8 @@ const reasons: Record<ComposerFreshContextReason, string> = {
 export function ModelRecoveryActions({
   freshContextReason,
   disabled,
+  continueDisabled = disabled,
+  resendDisabled = disabled,
   onContinue,
   acceptPartial,
   onResend,
@@ -29,6 +31,8 @@ export function ModelRecoveryActions({
 }: {
   freshContextReason?: ComposerFreshContextReason | undefined;
   disabled: boolean;
+  continueDisabled?: boolean | undefined;
+  resendDisabled?: boolean | undefined;
   onContinue?: (() => void) | undefined;
   acceptPartial?: AcceptPartialAction | undefined;
   onResend?: (() => void) | undefined;
@@ -53,7 +57,7 @@ export function ModelRecoveryActions({
   return (
     <div className="play-failure-actions">
       {onContinue && (
-        <button type="button" disabled={disabled} onClick={onContinue}>
+        <button type="button" disabled={continueDisabled} onClick={onContinue}>
           {uiText("续写")}
         </button>
       )}
@@ -68,7 +72,7 @@ export function ModelRecoveryActions({
         </button>
       )}
       {onResend && (
-        <button type="button" disabled={disabled} onClick={onResend}>
+        <button type="button" disabled={resendDisabled} onClick={onResend}>
           {uiText(resendLabel)}
         </button>
       )}

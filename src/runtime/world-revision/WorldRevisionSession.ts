@@ -616,7 +616,10 @@ export class WorldRevisionSession {
         throw new WorldRevisionWorkspaceError(
           `The saved revision request cannot be recovered (${recovery.freshContextReason}); use a new context.`,
         );
-      const frozen = session.requests?.at(-1)?.modelBinding;
+      const frozen =
+        session.runStatus === "paused" || input.recovery === "continue_partial"
+          ? authoringActiveBinding(session)
+          : undefined;
       const host =
         frozen?.connectionFingerprint === undefined
           ? await this.#bindModelHost(input.worldId)
@@ -628,7 +631,13 @@ export class WorldRevisionSession {
           ? await this.#validatedEpochBoundaries(session)
           : undefined;
       session.schemaVersion = 4;
-      recordAuthoringRetryPreview(session, host, requestId, boundaries);
+      recordAuthoringRetryPreview(
+        session,
+        host,
+        requestId,
+        boundaries,
+        frozen === undefined,
+      );
       await this.#store.saveSession(session);
       return {
         session,
