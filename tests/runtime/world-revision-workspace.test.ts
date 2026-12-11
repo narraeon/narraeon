@@ -3737,6 +3737,107 @@ test("世界修订对话可只读导航已提交历史，历史调用不改变�
   ).toContain("地点: 码头");
 });
 
+test("editing a revision message invalidates cursors that predate the changed model context", async () => {
+  const { root, worldId, worlds, workspace } = await createdWorld();
+  await worlds.commitPlayStep({
+    operationId: "history-cursor-edit-seed",
+    worldId,
+    parentHead: "genesis",
+    historyAppend: [
+      { role: "player", exactText: "I look for the bronze key." },
+      { role: "narrator", exactText: "The middle bronze key is on the table." },
+      { role: "player", exactText: "I pick up the bronze key." },
+    ],
+    nextMaterials: [],
+    stateChanges: [],
+  });
+  let host = new ScriptedModelHost({
+    binding: modelBinding,
+    steps: [
+      {
+        outcome: "response",
+        toolCalls: [
+          {
+            id: "read-history-before-edit",
+            name: "history_read",
+            arguments: { ref: "@history-message-message.1.2.narrator" },
+          },
+        ],
+      },
+      {
+        outcome: "response",
+        toolCalls: [
+          {
+            id: "search-history-before-edit",
+            name: "history_search",
+            arguments: { queries: ["bronze key"], limit: 1 },
+          },
+        ],
+      },
+      { outcome: "response", text: "I checked the key's history." },
+    ],
+  });
+  const service = new WorldRevisionSession({
+    store: new FileNativeWorldRevisionStore(root),
+    workspace,
+    worlds,
+    compiler: new FileNativePromptCompiler({ locale: "en" }),
+    locale: () => "en",
+    bindModelHost: () => Promise.resolve(host),
+    bindExistingModelHost: () => Promise.resolve(host),
+    bindPlayPreset: () =>
+      Promise.resolve(builtinDefaultPlayPresetBinding("en")),
+    preview: () => preview,
+  });
+  const first = await service.send({
+    worldId,
+    requestId: "cursor-before-edit",
+    message: "Check the key's history.",
+    continuation: { kind: "fresh_context" },
+  });
+  const page = first.turns[0]?.exchanges[1]?.toolCalls[0]?.result?.markdown;
+  expect(page).toContain("Total matching messages: 2");
+  expect(page).toContain("I pick up the bronze key.");
+  const cursor = /nextCursor: (\S+)/u.exec(page ?? "")?.[1];
+  expect(cursor).toBeDefined();
+
+  host = new ScriptedModelHost({
+    binding: modelBinding,
+    steps: [
+      {
+        outcome: "response",
+        toolCalls: [
+          {
+            id: "continue-history-after-edit",
+            name: "history_search",
+            arguments: { cursor },
+          },
+          {
+            id: "search-history-after-edit",
+            name: "history_search",
+            arguments: { queries: ["middle bronze key"], limit: 1 },
+          },
+        ],
+      },
+      { outcome: "response", text: "I checked the replacement request." },
+    ],
+  });
+  const edited = await service.editMessage({
+    worldId,
+    sessionId: first.sessionId,
+    messageId: first.messages[0]!.id,
+    requestId: "cursor-after-edit",
+    message: "Start the history search over.",
+    filePolicy: "keep",
+  });
+  expect(edited.epochId).toBe(first.epochId);
+  const [oldCursor, newSearch] = edited.turns[0]?.exchanges[0]?.toolCalls ?? [];
+  expect(oldCursor?.result?.markdown).toContain("history_invalid_cursor");
+  expect(newSearch?.result?.markdown).toContain(
+    "The middle bronze key is on the table.",
+  );
+});
+
 authoringTargetContract("world revision", async (steps, delay = false) => {
   const { root, worldId, worlds, workspace } = await createdWorld();
   const path = "state/current-situation.yaml";

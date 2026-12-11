@@ -259,7 +259,7 @@ export class HistoryQuery {
         if (query.contextId !== contextId)
           throw new HistoryQueryError(
             "history_invalid_cursor",
-            "This history search cursor belongs to another model context. Run the original query again.",
+            "This history search cursor no longer matches the model context. Run the original query again.",
           );
         offset = cursor.offset;
       } else {

@@ -920,7 +920,13 @@ export class WorldRevisionSession {
         ? active.transaction
         : await this.#openTransaction(session, epoch, binding, modelBinding);
     const rawResults = transaction.execute(calls, {
-      id: `revision:${session.sessionId}:${epoch.epochId}`,
+      // Editing an earlier message can remove full reads from the transcript.
+      id: JSON.stringify([
+        "revision",
+        session.sessionId,
+        epoch.epochId,
+        session.editReceipts?.at(-1)?.requestId ?? null,
+      ]),
       dispatchedItems,
     });
     const files = transaction.files();

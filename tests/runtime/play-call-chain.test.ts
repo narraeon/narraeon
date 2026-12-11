@@ -7967,24 +7967,24 @@ test("history search finds only originals missing from each dispatched play cont
   expect(receipt("everything")).toContain("Total matching messages: 0");
   expect(receipt("opening")).toContain("Total matching messages: 0");
 
-  await new PlayCallChain(worlds).append({
-    worldId,
-    chainId: "first",
-    exchangeId: "checkpoint",
-    playerText: "I file the archive stamp.",
-    modelHost: new ScriptedModelHost({
+  await start(
+    "checkpoint",
+    "I file the archive stamp.",
+    new ScriptedModelHost({
       binding: modelBinding(),
       steps: [
         {
           outcome: "response",
           toolCalls: [
+            search("before-checkpoint", duplicate),
             { id: "checkpoint", name: "world_checkpoint", arguments: {} },
           ],
         },
         { outcome: "response", text: "The incident is closed." },
       ],
     }),
-  });
+  );
+  expect(receipt("before-checkpoint")).toContain("Total matching messages: 0");
 
   await start(
     "second",
