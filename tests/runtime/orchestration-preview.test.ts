@@ -277,6 +277,16 @@ test.each(
         (m) => m.promptId === "author.tabletop",
       )!.markdown;
       const zh = locale === "zh-CN";
+      const advice = production.logicalMessages.find(
+        (m) => m.promptId === "author.guidance",
+      )!.markdown;
+      expect(advice).toContain(zh ? "只读" : "read-only");
+      expect(advice).toContain(
+        zh ? "错误、风险和偏好" : "errors, risks and preferences",
+      );
+      expect(advice).toContain(
+        zh ? "遵守明确的禁改要求" : "respect explicit prohibitions",
+      );
       if (authorTarget === "setting") {
         expect(guidance).toContain(
           zh ? "初始属性值" : "initial character values",

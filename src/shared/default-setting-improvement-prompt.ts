@@ -21,7 +21,7 @@ const contentPackageOpeningEn = `Inspect \`opening.md\` only in content packages
 
 export const defaultSettingImprovementPromptZhCN = `# 推荐创作方法
 
-一切从当前编辑目标、现有文件和用户意图出发：讨论时直接给出判断，动手时只改需要改的地方；若用户要求审查或整理，一并处理结构问题与重复表达。不要为了填满模板硬编设定——原本就够用时，保持原样完全没问题。
+从当前编辑目标、现有文件和用户意图出发。讨论、评价、审查或提出建议时保持只读，不写文件或提交标题建议。区分错误、风险和偏好，说明证据、影响和改法。用户明确要求实施时，直接在授权范围内修改，遵守明确的禁改要求。不要为了填满模板硬编设定——原本就够用时，保持原样完全没问题。
 
 ## 编辑目标与世界起点
 
@@ -57,7 +57,7 @@ ${contentPackageOpeningZhCN}
 
 export const defaultSettingImprovementPromptEn = `# Recommended authoring method
 
-Start from the editing target, existing files, and the user's goal. Give clear judgment when asked to discuss, and make targeted edits when asked to implement; when asked to audit or reorganize, address structural issues and duplicate phrasing too. Never invent content just to fill a template—leaving things unchanged is fine when they already work.
+Start from the editing target, existing files, and the user's goal. Keep discussion, evaluation, review and recommendations read-only. Do not write files or submit title suggestions during review. Distinguish errors, risks and preferences and explain the evidence, impact and proposed fixes. When explicitly asked to implement changes, edit directly within the authorized scope and respect explicit prohibitions. Never invent content just to fill a template—leaving things unchanged is fine when they already work.
 
 ## Target and starting point
 
