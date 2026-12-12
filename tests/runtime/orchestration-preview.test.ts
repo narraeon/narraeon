@@ -237,13 +237,18 @@ test.each([
   },
 );
 
-test.each(["en", "zh-CN"] as const)(
-  "both author targets match production and exclude real instance data (%s)",
-  (locale) => {
+test.each(
+  (["en", "zh-CN"] as const).flatMap((locale) =>
+    (["d20", "d100", "bag"] as const).map((scheme) => ({ locale, scheme })),
+  ),
+)(
+  "both author targets match production and exclude real instance data ($locale, $scheme)",
+  ({ locale, scheme }) => {
+    const gameplay = { mode: "tabletop", scheme } as const;
     const binding = fixture(locale);
     const compiler = new FileNativePromptCompiler({ locale });
     const common = {
-      gameplay: tabletop,
+      gameplay,
       playPreset: binding,
       modelBinding,
       tools: [],
@@ -265,9 +270,28 @@ test.each(["en", "zh-CN"] as const)(
         authorTarget,
         binding,
         locale,
-        gameplay: tabletop,
+        gameplay,
         connection: { provider: modelBinding.provider },
       });
+      const guidance = production.logicalMessages.find(
+        (m) => m.promptId === "author.tabletop",
+      )!.markdown;
+      const zh = locale === "zh-CN";
+      if (authorTarget === "setting") {
+        expect(guidance).toContain(
+          zh ? "初始属性值" : "initial character values",
+        );
+        expect(guidance).toContain(zh ? "开场正反例" : "Opening examples");
+      } else {
+        expect(guidance).toContain(zh ? "已结算" : "resolved checks");
+        const body = production.logicalMessages
+          .map((m) => m.markdown)
+          .join("\n");
+        expect(body).toContain("opening.md");
+        expect(body).not.toMatch(
+          /开场与整理|Opening and consolidation|开场正反例|Opening examples|走私犯|smuggler|初始属性值|initial character values/u,
+        );
+      }
       for (const message of production.logicalMessages) {
         if (message.promptId === "author.target") continue;
         expect(

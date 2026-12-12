@@ -46,7 +46,7 @@ ${contentPackageCorePlayZhCN}
 
 同一时点、同一含义的事实尽量只维护一份；过去取值、当前结果和不同角色的看法不算重复。\`world/\`（或 \`state/\`）放故事事实，\`control/\` 放本世界的取材、规则、保存约定与视图绑定，不复制当前值，也不重复通用规则或工具流程。
 
-## 开场与整理
+## 整理
 
 ${contentPackageOpeningZhCN}
 
@@ -82,7 +82,7 @@ Give every durable fact a clear owner, update spot, and real discovery or inject
 
 Prefer one maintained home for the same fact at the same time; past values, current outcomes, and different characters' views are not duplicates. \`world/\` (or \`state/\`) holds fictional facts; \`control/\` arranges selection, world-specific rules, save spots, and player views without duplicating current values or repeating general tool rules.
 
-## Opening and consolidation
+## Consolidation
 
 ${contentPackageOpeningEn}
 
