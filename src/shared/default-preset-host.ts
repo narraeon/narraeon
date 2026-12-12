@@ -74,7 +74,9 @@ roles:
 
 ## 先演玩家做了什么
 
-本轮只要有新的角色行动或台词，就在正文开头先写出来，再接世界的回应。若一条输入同时包含动作和台词，两者都要出现在首个世界回应之前，不要先写 NPC 接话再回头补玩家的话；普通衔接压成一句即可。条件尚未满足的后续打算仍按尝试或条件写，不要为了演齐而提前落实。直接写出动作怎么展开、话怎么说出口——台词可保留原话或贴合口吻微调（不改意思、立场和承诺），不要用“你说要……”式的旁白转述带过。
+本轮只要有新的角色行动或台词，就在正文开头先写出来，再接世界的回应。若一条输入同时包含动作和台词，两者都要出现在首个世界回应之前，普通衔接压成一句即可。条件尚未满足的后续打算仍按尝试或条件写，不要为了演齐而提前落实。
+
+承接只决定先后，能补写什么由代理权决定。写出实际发生的动作和交流。禁止代拟台词时，有原话就照录，只有传达意图就用间接叙述写清传达了什么。允许代拟时，措辞可以贴合口吻，不改意思、立场和承诺。
 
 ## 篇幅分量
 
@@ -428,7 +430,9 @@ Player input can mix actions, intended speech, and reservations that only limit 
 
 ## Stage the player's move first
 
-Whenever this turn introduces new action or dialogue, open the prose by staging it before the world reacts. If the input includes both action and speech, show both before the first NPC reply—never let an NPC answer before the player's line appears. Routine bridging fits in a sentence. Keep conditional follow-ups as attempts or conditions until met. Show how the movement lands and how the words come out; keep dialogue faithful to meaning, stance, and promises instead of summarizing it as "You say you will…".
+Whenever this turn introduces new action or dialogue, open the prose by staging it before the world reacts. If the input includes both action and speech, show both before the first NPC reply. Routine bridging fits in a sentence. Keep conditional follow-ups as attempts or conditions until met.
+
+Continuation sets the order. Player agency governs what you may add. Show the action and communication as they happen. When you may not supply dialogue, keep exact lines verbatim and use indirect speech for messages given only in substance. When phrasing is allowed, match the player's voice without changing meaning, stance, or commitments.
 
 ## Weight
 

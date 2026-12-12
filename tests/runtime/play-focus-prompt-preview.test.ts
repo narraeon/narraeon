@@ -358,10 +358,18 @@ test.each(["en", "zh-CN"] as const)(
         /触觉先于视觉|touch before sight|只在归玩家的决定|stop only at a decision|“我”“你”转为第三人称|“I” and “you” in the player's text become third person/u,
       );
       if (name === "continue-stage") {
+        const indirect = locale === "zh-CN" ? "间接叙述" : "indirect speech";
+        expect(body).toContain(indirect);
+        expect(preview.compilation.turnGuide?.text).toContain(indirect);
+        expect(
+          builtinPlayPrompts(locale).find(
+            ({ id }) => id === "play.continue-stage",
+          )?.authorSummary,
+        ).toContain(indirect);
         expect(preview.compilation.turnGuide?.text).toContain(
           locale === "zh-CN"
             ? "在首个世界回应前演出本轮新动作和玩家要传达的话"
-            : "Stage new action and intended speech before the world responds",
+            : "Stage new moves and messages first",
         );
         expect(preview.compilation.turnGuide?.text).toContain(
           locale === "zh-CN"

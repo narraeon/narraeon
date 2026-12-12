@@ -287,11 +287,11 @@ ${historyUseGuidance(locale)}`,
       category: "choice",
       group: "continue",
       authorSummary: zh
-        ? "本轮新动作或台词先于首个世界回应演出（同次两者都给时均先演），不重演旧输入；条件未成立的后续按尝试处理。"
-        : "Stages this turn's new player action or dialogue before the first world response (staging both when given) without replaying old input; unverified follow-through stays an attempt.",
+        ? "先演本轮新动作和要传达的话，再写世界回应。遵守代理权，禁止代拟时照录原话或用间接叙述表达意图。保留条件和未出口的限制，不重演旧输入。"
+        : "Stages new actions and intended speech before the world responds. When agency forbids drafting dialogue, use exact lines or indirect speech. Preserve conditions and private limits without replaying old input.",
       turnGuide: zh
-        ? "在首个世界回应前演出本轮新动作和玩家要传达的话。只约束行动的保留意见留在话外，不重演旧输入。"
-        : "Stage new action and intended speech before the world responds. Keep private limits unspoken. Skip prior input.",
+        ? "在首个世界回应前演出本轮新动作和玩家要传达的话。代理权禁止代拟时照录原话，无原话用间接叙述。只约束行动的保留意见留在话外，不重演旧输入。"
+        : "Stage new moves and messages first. No drafting? Use exact lines or indirect speech. Keep private limits unspoken.",
     }),
     block("continue-advance", {
       category: "choice",
