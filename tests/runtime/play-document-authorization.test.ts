@@ -497,3 +497,57 @@ test("history tools are not repaired and never gain a Runtime note", () => {
   );
   expect(result.markdown ?? "").not.toContain("Runtime note");
 });
+
+test("preflight points to the unread edit and leaves the entire batch retryable", () => {
+  const docs = new FileNativePlayDocuments(files());
+  const read = (ref: string) =>
+    docs.execute({ id: "r", name: "context_read", arguments: { ref } }, []);
+  read("@qin#/location");
+  const batch = () =>
+    docs.execute(
+      {
+        id: "w",
+        name: "world_patch",
+        arguments: {
+          target: "@qin",
+          edits: [
+            { op: "replace", locator: { yaml: ["location"] }, value: "Port" },
+            {
+              op: "replace",
+              locator: { yaml: ["relationship"] },
+              value: "Friend",
+            },
+          ],
+        },
+      },
+      [],
+    );
+  expect(batch().markdown).toContain("edit #2");
+  expect(batch().markdown).toContain(
+    'context_read({"ref":"@qin#/relationship"})',
+  );
+  expect(docs.stateChanges()).toEqual([]);
+  expect(read("@qin#/relationship").ok).toBe(true);
+  expect(batch().ok).toBe(true);
+  expect(docs.stateChanges()).toHaveLength(1);
+});
+
+test("缺失子字段提示已有父节点，元数据提示整文档", () => {
+  const docs = new FileNativePlayDocuments(files());
+  const denied = (edit: WorldDocumentRevisionEdit) =>
+    docs.execute(
+      {
+        id: "w",
+        name: "world_patch",
+        arguments: { target: "@qin", edits: [edit] },
+      },
+      [],
+      { locale: "zh-CN" },
+    ).markdown;
+  expect(denied({ op: "set_metadata", title: "Q" })).toContain(
+    'context_read({"ref":"@qin"})',
+  );
+  expect(
+    denied({ op: "replace", locator: { yaml: ["location", "new"] }, value: 1 }),
+  ).toContain('context_read({"ref":"@qin#/location"})');
+});

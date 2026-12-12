@@ -667,17 +667,28 @@ function applyPlayCandidatePatch(
   const target = documentDescriptorByRef(candidate.snapshot, ref);
   if (target === null) return missingWriteTarget(ref, locale);
   const authorization = reads.documents.get(ref);
-  if (
-    reads.snapshotId !== candidate.snapshot.id ||
-    !permitsPatch(authorization, edits)
-  )
+  const denied = firstDeniedEdit(
+    reads.snapshotId === candidate.snapshot.id ? authorization : undefined,
+    edits,
+  );
+  if (denied !== -1 || authorization === undefined) {
+    const edit = edits[denied];
+    const locator = record(edit) ? edit.locator : undefined;
+    const valid =
+      validYamlLocator(locator) || validMarkdownLocator(locator, true);
+    const location = valid ? renderLocator(locator) : "metadata";
+    const handle = valid
+      ? recoveryHandle(candidate.snapshot, ref, locator, edits.slice(0, denied))
+      : "@" + ref;
+    const call = "context_read(" + JSON.stringify({ ref: handle }) + ")";
     return toolFailure(
       locale === "zh-CN"
-        ? `写入 @${ref} 超出了当前授权。请用 context_read 精确读取缺少授权的节点，或整份读取文档以更新元数据。`
-        : `The edit exceeds the current write scope for @${ref}. Use context_read on each uncovered node before writing it, or read the full document to update metadata.`,
+        ? `写入 @${ref} 超出了当前授权。第 ${denied + 1} 条编辑（${location}）缺少授权。预检拒绝整批，零写入。请先调用 ${call}，再重发整批。`
+        : `The edit exceeds the current write scope for @${ref}. Missing scope for edit #${denied + 1} (${location}). Preflight rejected the entire batch, zero writes. Call ${call} before writing it, then resend the batch.`,
       "protocol",
       locale,
     );
+  }
   try {
     assertToolReferenceHandles(edits, locale);
     const revised = candidate.snapshot.revise({
@@ -745,25 +756,71 @@ function applyPlayCandidatePatch(
   }
 }
 
-function permitsPatch(
+function recoveryHandle(
+  snapshot: WorldDocumentStore,
+  shortRef: string,
+  locator: AuthorizedLocator,
+  prior: unknown[],
+): string {
+  const root = "@" + shortRef;
+  const path = "yaml" in locator ? locator.yaml : locator.markdown;
+  for (let n = path.length; n > 0; n--) {
+    const prefix =
+      "yaml" in locator
+        ? { yaml: locator.yaml.slice(0, n) }
+        : { markdown: locator.markdown.slice(0, n) };
+    if (
+      prior.some((edit) => {
+        const scope = patchScopeEdit(edit);
+        return scope && !scopesAfterPatch([prefix], [scope]).length;
+      })
+    )
+      continue;
+    const selected = snapshot.query({
+      kind: "select_node",
+      document: { shortRef },
+      locator: prefix,
+    });
+    if (selected.kind !== "select_node") continue;
+    const parts = path.slice(0, n);
+    if (
+      parts.some(
+        (part) =>
+          part === "" ||
+          ("yaml" in locator && parseYamlHandleSegment(String(part)) !== part),
+      )
+    )
+      return root;
+    return (
+      root +
+      "#/" +
+      parts
+        .map((part) => encodeURIComponent(String(part).toWellFormed()))
+        .join("/")
+    );
+  }
+  return root;
+}
+
+function firstDeniedEdit(
   authorization: AuthorizedLocator[] | null | undefined,
   edits: unknown[],
-): authorization is AuthorizedLocator[] | null {
-  if (authorization == null) return authorization === null;
-  for (const edit of edits) {
-    if (!record(edit) || edit.op === "set_metadata") return false;
+): number {
+  if (authorization == null) return authorization === null ? -1 : 0;
+  for (const [index, edit] of edits.entries()) {
+    if (!record(edit) || edit.op === "set_metadata") return index;
     const { locator } = edit;
     if (
       (!validYamlLocator(locator) && !validMarkdownLocator(locator, true)) ||
       !authorization.some((allowed) => includesScope(allowed, locator))
     )
-      return false;
+      return index;
     // A batch cannot spend the scope for a deleted item on its unread successor.
     const scopeEdit = patchScopeEdit(edit);
     if (scopeEdit !== null)
       authorization = scopesAfterPatch(authorization, [scopeEdit]);
   }
-  return true;
+  return -1;
 }
 
 function patchScopeEdit(edit: unknown): PatchScopeEdit | null {
