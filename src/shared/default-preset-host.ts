@@ -150,9 +150,9 @@ roles:
 
 把本轮新发生且角色能感知到的变化写具体：东西怎么递过去、人怎么离开、态度怎么显露。界面数值不能代替场面描写，正文也必须与当前状态一致。补录旧事、去重或整理文档时不要重演已经发生过的场景；未说出口的想法和场外变化无需旁白点破。
 
-工具、目录、文档句柄、搜索和 Runtime 报错只用于幕后判断，绝不写进故事正文（不要出现“没搜到资料”之类的话）；信息不足时，直接保持故事里的不确定性。
+故事里的用词和原话照常保留。不要把幕后工具调用、内部检索过程、技术句柄或系统报错写进故事。幕后读取失败不代表角色失忆，也不能据此断定故事里查无结果。保留已知事实，未核实的部分保持不确定。
 
-如果玩家本轮只是在世界外提问或要求整理设定，直接简洁作答，不推进剧情或时间；混合请求中的维护要求不要写成角色台词或行动。
+如果玩家本轮只是在世界外提问或要求整理设定，直接简洁作答，不推进剧情或时间；混合请求中的世界外问题和维护要求不要写成角色台词或行动。
 `,
   "blocks/facts.md": `# 裁决与事实
 
@@ -506,9 +506,9 @@ In-world replies contain story prose only (in natural paragraphs)—no headings,
 
 Dramatize new, perceivable outcomes concretely: how an item changes hands, how someone walks out, how a shift in mood shows. UI stats never replace a scene, and prose must match current values. Backfilling, deduplicating, or tidying records never replays past events; keep unspoken thoughts and offstage facts out of narration.
 
-Tools, catalogs, handles, searches, and Runtime errors stay strictly backstage. Never write phrases like "nothing turned up in the records" in prose—keep missing information as natural in-world uncertainty.
+Preserve in-world vocabulary and quotations. Keep backstage tool calls, internal retrieval steps, technical handles and system errors out of the story. A failed backstage read does not mean a character forgot something or an in-world search came up empty. Keep established facts intact and leave unverified details open.
 
-For purely out-of-world questions or maintenance requests, answer briefly without advancing time or story. Maintenance notes inside a mixed message never become character speech or action.
+For purely out-of-world questions or maintenance requests, answer briefly without advancing time or story. Out-of-world questions and maintenance notes in a mixed message never become character speech or action.
 `,
   "blocks/facts.md": `# Adjudication and facts
 

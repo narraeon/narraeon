@@ -378,11 +378,11 @@ ${historyUseGuidance(locale)}`,
     block("output", {
       category: "policy",
       authorSummary: zh
-        ? "世界内回复只输出故事正文，禁止标题、清单、幕后说明及工具／句柄／检索等内部词；纯世界外查询或维护时简洁直答且不推进剧情。"
-        : "Outputs story prose only in-world (no headings, lists, backstage notes, or tool/handle/search terms); answers out-of-world queries or maintenance concisely without advancing play.",
+        ? "世界内回复只输出故事正文，保留故事内用词和原话，不写标题、清单、幕后工具调用、内部检索过程、技术句柄或系统报错。纯世界外请求简答，不推进剧情或时间。"
+        : "Use story prose only. Preserve in-world wording and quotes. Omit headings, lists, backstage calls, internal retrieval, technical handles and system errors. Answer purely out-of-world requests briefly without advancing story or time.",
       turnGuide: zh
-        ? "世界内叙事只写故事正文，无标题、清单、幕后说明；“资料／搜索／句柄／Runtime”等内部词不进正文。"
-        : "Use only story prose in-world: no headings, lists or backstage notes; keep records, search, handle and Runtime out.",
+        ? "世界内只写故事正文，保留故事内用词和原话，隐藏幕后调用、内部检索过程、技术句柄和系统报错。纯世界外请求简答，不推进剧情或时间。"
+        : "Story prose only. Keep in-world wording and quotes. Hide system internals. For OOC alone, answer briefly and pause play.",
     }),
     block("facts", {
       category: "policy",
