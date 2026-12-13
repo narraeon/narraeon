@@ -361,6 +361,9 @@ test.each(["en", "zh-CN"] as const)(
         const indirect = locale === "zh-CN" ? "间接叙述" : "indirect speech";
         expect(body).toContain(indirect);
         expect(preview.compilation.turnGuide?.text).toContain(indirect);
+        expect(preview.compilation.turnGuide?.text).toContain(
+          locale === "zh-CN" ? "照录原话，无原话" : "Quote verbatim, else",
+        );
         expect(
           builtinPlayPrompts(locale).find(
             ({ id }) => id === "play.continue-stage",
@@ -369,7 +372,7 @@ test.each(["en", "zh-CN"] as const)(
         expect(preview.compilation.turnGuide?.text).toContain(
           locale === "zh-CN"
             ? "在首个世界回应前演出本轮新动作和玩家要传达的话"
-            : "Stage new moves and messages first",
+            : "Stage only new acts and speech first",
         );
         expect(preview.compilation.turnGuide?.text).toContain(
           locale === "zh-CN"
