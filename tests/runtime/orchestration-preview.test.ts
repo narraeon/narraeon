@@ -297,7 +297,18 @@ test.each(
         const body = production.logicalMessages
           .map((m) => m.markdown)
           .join("\n");
-        expect(body).toContain("opening.md");
+        expect(body).toContain(
+          zh
+            ? "opening.md 不可读取或修改"
+            : "opening.md cannot be read or changed",
+        );
+        expect(guidance).toContain(
+          zh ? "当前判定方案" : "current resolution scheme",
+        );
+        expect(guidance).toContain(zh ? "既往经历" : "past experiences");
+        expect(guidance).toContain(
+          zh ? "未受影响的资源余量" : "unaffected resource balances",
+        );
         expect(body).not.toMatch(
           /开场与整理|Opening and consolidation|开场正反例|Opening examples|走私犯|smuggler|初始属性值|initial character values/u,
         );
