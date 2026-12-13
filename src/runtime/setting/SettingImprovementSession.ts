@@ -723,21 +723,10 @@ export class SettingImprovementSession {
       layout: "content_package",
       files: [...files],
     });
-    let injected: { shortRef: string; slot: string }[] = [];
+    let preview: PromptPreview | null = null;
     let injectedUnavailable: string | undefined;
     try {
-      const preview = this.#preview(
-        snapshot,
-        modelBinding,
-        playPreset,
-        modelPrompt,
-      );
-      injected = preview.compilation.coverage.flatMap(
-        ({ slot, status, readAuthorization }) =>
-          status === "resolved" && readAuthorization !== undefined
-            ? [{ shortRef: readAuthorization.shortRef, slot }]
-            : [],
-      );
+      preview = this.#preview(snapshot, modelBinding, playPreset, modelPrompt);
     } catch (error: unknown) {
       injectedUnavailable =
         error instanceof Error ? error.message : "unknown preview failure";
@@ -748,7 +737,7 @@ export class SettingImprovementSession {
       locale,
       revision,
       sourcePrefix: "content-package:preload",
-      injected,
+      preview,
       ...(injectedUnavailable === undefined ? {} : { injectedUnavailable }),
     });
   }

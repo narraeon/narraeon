@@ -580,7 +580,7 @@
       "results": [
         {
           "toolCallId": "list-root",
-          "markdown": "# Setting directory\n\n- [special] opening.md\n- [special] control/frame.yaml\n- [special] control/blocks/world.md\n- [special] control/player-views.yaml\n- [dir] world/continuity/\n- @current-situation · Current situation · world/current-situation.yaml\n\nComplete: yes",
+          "markdown": "# Setting directory\n\nListing grants no write access.\n- [special] opening.md · author: unread\n- [special] control/frame.yaml · author: unread\n- [special] control/blocks/world.md · author: unread\n- [special] control/player-views.yaml · author: unread\n- [dir] world/continuity/\n- @current-situation · Current situation · world/current-situation.yaml · author: unread · play: on-demand only · player: none\n\nComplete: yes",
           "isError": false,
           "changes": []
         },
@@ -1326,7 +1326,7 @@
       "results": [
         {
           "toolCallId": "list-root",
-          "markdown": "# 设定目录\n\n- [special] opening.md\n- [special] control/frame.yaml\n- [special] control/blocks/world.md\n- [special] control/player-views.yaml\n- [dir] world/continuity/\n- @current-situation · 当前情境 · world/current-situation.yaml\n\nComplete: yes",
+          "markdown": "# 设定目录\n\n目录不授予写权。\n- [special] opening.md · 创作：未完整读取\n- [special] control/frame.yaml · 创作：未完整读取\n- [special] control/blocks/world.md · 创作：未完整读取\n- [special] control/player-views.yaml · 创作：未完整读取\n- [dir] world/continuity/\n- @current-situation · 当前情境 · world/current-situation.yaml · 创作：未完整读取 · 游玩：仅按需发现 · 玩家视图：无绑定\n\nComplete: yes",
           "isError": false,
           "changes": []
         },

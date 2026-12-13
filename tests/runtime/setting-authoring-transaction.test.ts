@@ -1266,6 +1266,14 @@ test("移动文档的覆盖报告把旧路径标为已移动，删除仍标为�
       },
     },
   ]);
+  const directory = {
+    id: "list",
+    name: "setting_list",
+    arguments: { directory: "world/lore" },
+  };
+  const listing = transaction.execute([directory])[0]!.markdown;
+  expect(listing).toMatch(/world\/lore\/oath.md.*fully read.*on-demand only/u);
+  expect(listing).not.toContain("old-oath.md");
   const movedMarkdown = moved.at(-1)?.markdown ?? "";
   expect(movedMarkdown).toContain(
     "world/lore/old-oath.md — moved to world/lore/oath.md",
@@ -1284,6 +1292,9 @@ test("移动文档的覆盖报告把旧路径标为已移动，删除仍标为�
       arguments: { document: "world/lore/oath.md" },
     },
   ]);
+  expect(transaction.execute([directory])[0]!.markdown).not.toContain(
+    "oath.md",
+  );
   expect(deleted.at(-1)?.markdown).toContain(
     "world/lore/oath.md — removed from",
   );
@@ -1552,4 +1563,92 @@ test.each([
   );
   expect(result?.markdown).toContain(message);
   expect(alexSource(tx)).toBe(before);
+});
+
+test("directory tracks intermediate frame and container bindings without granting reads", () => {
+  const baseFiles = minimalFileNativeContentScaffold("en");
+  baseFiles.push({
+    path: "world/guest.yaml",
+    contents: baseFiles
+      .find((f) => f.path === "world/current-situation.yaml")!
+      .contents.replace("situation.current", "guest.one")
+      .replace("current-situation", "guest"),
+  });
+  const frame = "control/frame.yaml";
+  const views = "control/player-views.yaml";
+  const original = baseFiles.find((f) => f.path === frame)!.contents;
+  const tx = new SettingAuthoringTransaction({
+    baseFiles,
+    locale: "en",
+    preview: productionPreview,
+  });
+  const list = { id: "list", name: "setting_list", arguments: {} };
+  const write = (path: string, contents: string) => ({
+    id: path,
+    name: "setting_write_file",
+    arguments: { path, contents },
+  });
+  const results = tx.execute([
+    ...[frame, views].map((path) => ({
+      id: path,
+      name: "setting_read",
+      arguments: { path },
+    })),
+    write(
+      frame,
+      original +
+        '  - slot: { kind: node, document: "@guest", locator: { yaml: [location] } }\n',
+    ),
+    list,
+    write(
+      views,
+      `format: narraeon.player-views/v1
+views:
+  - id: status
+    title: Status
+    items:
+      - id: present
+        label: Present
+        select: { document: "@guest", locator: { yaml: [present] } }
+`,
+    ),
+    list,
+    {
+      id: "patch",
+      name: "setting_patch",
+      arguments: {
+        document: "@guest",
+        op: "replace",
+        locator: ["location"],
+        value: "Port",
+      },
+    },
+    write(
+      frame,
+      original + '  - slot: { kind: document, document: "@guest" }\n',
+    ),
+    list,
+  ]);
+  expect(results[3]?.markdown).toContain(
+    'play: selected node only ["location"]',
+  );
+  expect(results[3]?.markdown).not.toContain("status/present");
+  expect(results[5]?.markdown).toContain('player: status/present ["present"]');
+  expect(results[6]?.isError).toBe(true);
+  const [, unavailable, , restored] = tx.execute([
+    write(frame, original.replace("  - slot: { kind: current_situation }", "")),
+    list,
+    write(frame, original),
+    list,
+  ]);
+  expect(unavailable?.markdown).toContain(
+    "Play preview unavailable: The world frame",
+  );
+  expect(unavailable?.markdown).not.toContain("player:");
+  expect(restored?.markdown).toMatch(
+    /@guest.*play: on-demand only.*status\/present/u,
+  );
+  expect(results[8]?.markdown).toMatch(
+    /@guest.*author: unread.*play: full text injected/u,
+  );
 });

@@ -32,6 +32,21 @@ const preview = {
   leakage: { status: "clean", checkedFields: [] },
 } as unknown as PromptPreview;
 
+const nodePreview = {
+  compilation: {
+    coverage: [
+      {
+        status: "resolved",
+        slot: "node",
+        readAuthorization: {
+          shortRef: "current-situation",
+          locator: { yaml: ["地点"] },
+        },
+      },
+    ],
+    logicalMessages: [],
+  },
+} as unknown as PromptPreview;
 const contentFiles = minimalFileNativeContentScaffold("zh-CN");
 const contentRevision = contentTreeFingerprint(contentFiles);
 
@@ -49,7 +64,7 @@ function preloadFor(revision = contentRevision) {
     locale: "zh-CN",
     revision,
     sourcePrefix: "content-package:preload",
-    injected: [{ shortRef: "current-situation", slot: "current_situation" }],
+    preview: nodePreview,
   });
 }
 
@@ -68,6 +83,7 @@ describe("authoring preload", () => {
     ]);
     const directory = blocks[0]!.markdown;
     expect(directory).toContain("@current-situation");
+    expect(directory).toContain('创作：已读全文 · 游玩：仅节点注入 ["地点"]');
     expect(directory).toContain("- [special] opening.md");
     // The directory grants no read authority; only the preloaded bodies do.
     expect(record.opaquePaths).toEqual([
@@ -101,7 +117,7 @@ describe("authoring preload", () => {
       locale: "zh-CN",
       revision: "rev-rainy",
       sourcePrefix: "content-package:preload",
-      injected: [],
+      preview,
     });
     const directory = blocks[0]!.markdown;
     expect(directory).toContain(
@@ -240,9 +256,12 @@ describe("authoring preload", () => {
       locale: "zh-CN",
       revision: "rev-world",
       sourcePrefix: "world-revision:preload",
-      injected: [{ shortRef: "current-situation", slot: "current_situation" }],
+      preview: nodePreview,
     });
     expect(blocks[0]!.source).toBe("world-revision:preload/directory");
+    expect(blocks[0]!.markdown).toContain(
+      '创作：已读全文 · 游玩：仅节点注入 ["地点"]',
+    );
     expect(blocks.map(({ source }) => source)).toContain(
       "world-revision:preload/state/current-situation.yaml",
     );

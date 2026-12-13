@@ -723,10 +723,10 @@ export class WorldRevisionSession {
       layout: "world_state",
       files: epoch.files,
     });
-    let injected: { shortRef: string; slot: string }[] = [];
+    let preview: PromptPreview | null = null;
     let injectedUnavailable: string | undefined;
     try {
-      const preview = this.#preview({
+      preview = this.#preview({
         snapshot,
         modelBinding,
         modelPrompt,
@@ -735,12 +735,6 @@ export class WorldRevisionSession {
         epoch,
         maintenance,
       });
-      injected = preview.compilation.coverage.flatMap(
-        ({ slot, status, readAuthorization }) =>
-          status === "resolved" && readAuthorization !== undefined
-            ? [{ shortRef: readAuthorization.shortRef, slot }]
-            : [],
-      );
     } catch (error: unknown) {
       injectedUnavailable =
         error instanceof Error ? error.message : "unknown preview failure";
@@ -751,7 +745,7 @@ export class WorldRevisionSession {
       locale,
       revision: epoch.revision,
       sourcePrefix: "world-revision:preload",
-      injected,
+      preview,
       ...(injectedUnavailable === undefined ? {} : { injectedUnavailable }),
     });
   }
