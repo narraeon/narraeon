@@ -416,7 +416,7 @@ export class OrchestrationEditorSession {
     return new FileNativePromptCompiler({ locale }).compileAuthoringMessages({
       logicalMessages,
       modelBinding: host.binding(),
-      tools: orchestrationEditorTools(availableExtension),
+      tools: orchestrationEditorTools(availableExtension, locale),
       mergeConsecutiveMessages: false,
     });
   }

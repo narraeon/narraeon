@@ -28,6 +28,7 @@ import { parseOrderedPlayPrompts } from "../play/OrderedPlayPrompts.ts";
 export type EditorEntries = Record<OrchestrationSurface, OrderedPlayPrompt[]>;
 
 export interface EntryRead {
+  authorTarget?: "setting" | "world-revision" | undefined;
   surface: OrchestrationSurface;
   entryId: string;
   length: number;
@@ -51,10 +52,11 @@ export function readEditorEntries(
 export function promptCatalog(
   surface: OrchestrationSurface,
   locale: AppLocale,
+  authorTarget?: EntryRead["authorTarget"],
 ) {
   return surface === "playPrompts"
     ? builtinPlayPrompts(locale)
-    : builtinAuthorPrompts(locale);
+    : builtinAuthorPrompts(locale, authorTarget);
 }
 
 export function editorEntry(
@@ -223,56 +225,70 @@ export interface EditOperation {
   provenance?: unknown;
 }
 
-const editFields = {
-  operationId: {
-    type: "string",
-    description: "Unique operation identity for this orchestration response.",
-  },
-  entryId: {
-    type: "string",
-    description:
-      "Stable ID of the edit target, including the entry to move. Completely read an existing target in an earlier response. For create, choose a new unique ID.",
-  },
-  op: {
-    type: "string",
-    enum: ["create", "update", "move", "delete", "replace_builtin"],
-  },
-  newEntryId: {
-    type: "string",
-    description: "New user block identity required by replace_builtin.",
-  },
-  kind: { type: "string", enum: ["user", "tail"] },
-  name: { type: "string" },
-  body: { type: "string" },
-  enabled: { type: "boolean" },
-  messageRole: { type: "string", enum: ["system", "user", "assistant"] },
-  turnGuide: {
-    type: "string",
-    description:
-      "Single static line. An empty string explicitly clears a builtin's line.",
-  },
-  restoreTurnGuide: {
-    type: "boolean",
-    description:
-      "Set true to remove an override and restore the builtin default.",
-  },
-  gameplay: { type: "string", enum: ["tabletop", "all"] },
-  beforeId: {
-    type: "string",
-    description:
-      "Place the entry immediately before this same-surface anchor. Use one anchor. Positioning alone requires no anchor read.",
-  },
-  afterId: {
-    type: "string",
-    description:
-      "Place the entry immediately after this same-surface anchor. Use one anchor. Positioning alone requires no anchor read.",
-  },
-};
+function editFields(zh: boolean) {
+  return {
+    operationId: {
+      type: "string",
+      description: zh
+        ? "本次响应内唯一的操作 ID。"
+        : "Unique operation identity for this orchestration response.",
+    },
+    entryId: {
+      type: "string",
+      description: zh
+        ? "目标条目 ID，移动时填被移动条目。已有目标须在此前响应完整精读，新建时使用新 ID。"
+        : "Stable ID of the edit target, including the entry to move. Completely read an existing target in an earlier response. For create, choose a new unique ID.",
+    },
+    op: {
+      type: "string",
+      enum: ["create", "update", "move", "delete", "replace_builtin"],
+    },
+    newEntryId: {
+      type: "string",
+      description: zh
+        ? "replace_builtin 所需的新用户块 ID。"
+        : "New user block identity required by replace_builtin.",
+    },
+    kind: { type: "string", enum: ["user", "tail"] },
+    name: { type: "string" },
+    body: { type: "string" },
+    enabled: { type: "boolean" },
+    messageRole: { type: "string", enum: ["system", "user", "assistant"] },
+    turnGuide: {
+      type: "string",
+      description: zh
+        ? "单行静态提示，空串显式清空内置行。"
+        : "Single static line. An empty string explicitly clears a builtin's line.",
+    },
+    restoreTurnGuide: {
+      type: "boolean",
+      description: zh
+        ? "设为 true 移除覆盖并恢复内置默认行。"
+        : "Set true to remove an override and restore the builtin default.",
+    },
+    gameplay: { type: "string", enum: ["tabletop", "all"] },
+    beforeId: {
+      type: "string",
+      description: zh
+        ? "放在同面锚点之前。仅选一个锚点，单纯定位无需精读锚点。"
+        : "Place the entry immediately before this same-surface anchor. Use one anchor. Positioning alone requires no anchor read.",
+    },
+    afterId: {
+      type: "string",
+      description: zh
+        ? "放在同面锚点之后。仅选一个锚点，单纯定位无需精读锚点。"
+        : "Place the entry immediately after this same-surface anchor. Use one anchor. Positioning alone requires no anchor read.",
+    },
+  };
+}
 
 type OperationProperties = Record<string, object>;
 
-export function editOperationsSchema(provenance?: object) {
-  const properties: OperationProperties = { ...editFields };
+export function editOperationsSchema(
+  provenance?: object,
+  locale: AppLocale = "en",
+) {
+  const properties: OperationProperties = { ...editFields(locale === "zh-CN") };
   if (provenance !== undefined) properties.provenance = provenance;
   return {
     type: "array",
