@@ -32,6 +32,21 @@ const preview = {
   leakage: { status: "clean", checkedFields: [] },
 } as unknown as PromptPreview;
 
+const nodePreview = {
+  compilation: {
+    coverage: [
+      {
+        status: "resolved",
+        slot: "node",
+        readAuthorization: {
+          shortRef: "current-situation",
+          locator: { yaml: ["地点"] },
+        },
+      },
+    ],
+    logicalMessages: [],
+  },
+} as unknown as PromptPreview;
 const contentFiles = minimalFileNativeContentScaffold("zh-CN");
 const contentRevision = contentTreeFingerprint(contentFiles);
 
@@ -49,7 +64,7 @@ function preloadFor(revision = contentRevision) {
     locale: "zh-CN",
     revision,
     sourcePrefix: "content-package:preload",
-    injected: [{ shortRef: "current-situation", slot: "current_situation" }],
+    preview: nodePreview,
   });
 }
 
@@ -68,6 +83,7 @@ describe("authoring preload", () => {
     ]);
     const directory = blocks[0]!.markdown;
     expect(directory).toContain("@current-situation");
+    expect(directory).toContain('创作：已读全文 · 游玩：仅节点注入 ["地点"]');
     expect(directory).toContain("- [special] opening.md");
     // The directory grants no read authority; only the preloaded bodies do.
     expect(record.opaquePaths).toEqual([
@@ -101,7 +117,7 @@ describe("authoring preload", () => {
       locale: "zh-CN",
       revision: "rev-rainy",
       sourcePrefix: "content-package:preload",
-      injected: [],
+      preview,
     });
     const directory = blocks[0]!.markdown;
     expect(directory).toContain(
@@ -240,9 +256,12 @@ describe("authoring preload", () => {
       locale: "zh-CN",
       revision: "rev-world",
       sourcePrefix: "world-revision:preload",
-      injected: [{ shortRef: "current-situation", slot: "current_situation" }],
+      preview: nodePreview,
     });
     expect(blocks[0]!.source).toBe("world-revision:preload/directory");
+    expect(blocks[0]!.markdown).toContain(
+      '创作：已读全文 · 游玩：仅节点注入 ["地点"]',
+    );
     expect(blocks.map(({ source }) => source)).toContain(
       "world-revision:preload/state/current-situation.yaml",
     );
@@ -359,3 +378,59 @@ describe("authoring preload in the compiled request", () => {
     );
   });
 });
+
+for (const locale of ["en", "zh-CN"] as const)
+  for (const prefix of ["setting", "world_revision"] as const) {
+    test(`${prefix} in ${locale} rejects play envelopes and settles authorized sibling patches in order`, () => {
+      const files = minimalFileNativeContentScaffold(locale);
+      const state = files
+        .filter((f) => f.path !== "opening.md")
+        .map((f) => ({ ...f, path: f.path.replace(/^world\//u, "state/") }));
+      const options = { locale, preview: () => preview };
+      const tx =
+        prefix === "setting"
+          ? new SettingAuthoringTransaction({ ...options, baseFiles: files })
+          : new WorldRevisionAuthoringTransaction({
+              ...options,
+              baseFiles: state,
+              immutableBaseFiles: state,
+              history: { scope: "world", entries: [] },
+            });
+      const document = "@current-situation";
+      const patch = (id: string, args: Record<string, unknown>) => ({
+        id,
+        name: prefix + "_patch",
+        arguments: { document, ...args },
+      });
+      const edit = { op: "add", locator: ["first"], value: false };
+      expect(tx.execute([patch("unread", edit)])[0]?.isError).toBe(true);
+      const read = {
+        id: "read",
+        name: prefix + "_read",
+        arguments: { path: document },
+      };
+      expect(tx.execute([read])[0]?.isError).toBe(false);
+      const results = tx.execute([
+        patch("first", edit),
+        patch("wrapped", { ...edit, locator: { yaml: ["bad"] } }),
+        patch("batch", { edits: [edit] }),
+        patch("second", { op: "add", locator: ["second"], value: 42 }),
+        read,
+      ]);
+      expect(results.map((r) => r.isError)).toEqual([
+        false,
+        true,
+        true,
+        false,
+        false,
+      ]);
+      for (const r of results.slice(1, 3)) {
+        expect(r.markdown).toContain(prefix + "_patch");
+        expect(r.markdown).toContain('"locator":["items",0]');
+        expect(r.markdown).toContain(locale === "en" ? "one op" : "一个 op");
+      }
+      expect(results[4]?.markdown).toContain("first: false");
+      expect(results[4]?.markdown).toContain("second: 42");
+      expect(results[4]?.markdown).not.toContain("bad:");
+    });
+  }

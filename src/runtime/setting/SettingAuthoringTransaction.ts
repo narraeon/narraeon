@@ -1,3 +1,4 @@
+import { PlayerViewRenderer } from "../../shared/PlayerViewRenderer.ts";
 import { createHash } from "node:crypto";
 import { localDisplayNameLimit } from "../DerivedDisplayName.ts";
 import { isPackageFollowupControlPath } from "../content/PackageFollowups.ts";
@@ -470,20 +471,73 @@ export function authoringToolDefinitions(
       description: descriptions.patch,
       inputSchema: schema(
         {
-          document: text,
+          document: {
+            ...text,
+            description: localized(
+              locale,
+              "Fully read document @ref or logical path. Pass the node path separately in locator.",
+              "已完整读取的文档 @ref 或逻辑路径。节点位置另传 locator。",
+            ),
+          },
           op: {
+            description: localized(
+              locale,
+              "One op per call. Send independent authorized patches as separate calls in the same response. Wait for receipts when a patch depends on a read or earlier result.",
+              "一次调用一个 op。已授权的独立修改可在同一响应中分别调用。依赖读取或先前结果时，等回执再修改。",
+            ),
             type: "string",
             enum: patchOps,
           },
           locator: {
+            description: localized(
+              locale,
+              "Pass a path array directly. YAML uses keys and zero-based indexes. Markdown uses exact heading titles from top to bottom without # or the document title. For add_section select the parent, using [] only for a new top-level section. Omit for set_metadata.",
+              "直接传路径数组。YAML 用键和从零开始的下标。Markdown 从上到下传准确标题，不含 # 和文档标题。add_section 指向父节，仅新增顶层节时用 []。set_metadata 省略此项。",
+            ),
             type: "array",
             items: { type: ["string", "integer"] },
           },
-          value: {},
-          markdown: text,
-          title: { type: "string", minLength: 1, maxLength: 120 },
-          summary: { type: "string", minLength: 1, maxLength: 240 },
+          value: {
+            description: localized(
+              locale,
+              "Keep the native JSON type for add or replace. For append pass one element, including its original type.",
+              "add、replace 保留值的原始 JSON 类型。append 只传一个原类型元素。",
+            ),
+          },
+          markdown: {
+            ...text,
+            description: localized(
+              locale,
+              "Complete section with its heading and subsections for add_section or replace_section.",
+              "add_section 或 replace_section 的完整小节，含标题和子节。",
+            ),
+          },
+          title: {
+            description: localized(
+              locale,
+              "New heading text for rename_section or document title for set_metadata.",
+              "rename_section 的新标题文字或 set_metadata 的文档标题。",
+            ),
+            type: "string",
+            minLength: 1,
+            maxLength: 120,
+          },
+          summary: {
+            description: localized(
+              locale,
+              "New document summary for set_metadata.",
+              "set_metadata 的新文档摘要。",
+            ),
+            type: "string",
+            minLength: 1,
+            maxLength: 240,
+          },
           aliases: {
+            description: localized(
+              locale,
+              "Complete replacement alias list for set_metadata. Use [] to clear.",
+              "set_metadata 的完整新别名列表，用 [] 清空。",
+            ),
             type: "array",
             maxItems: 16,
             items: { type: "string", minLength: 1, maxLength: 64 },
@@ -707,7 +761,10 @@ export class SettingAuthoringTransaction {
   readonly #additionalToolNames: readonly string[];
   #snapshot: WorldDocumentStore;
   #reads: ReadAuthorizations;
-  #review: SettingAuthoringReview;
+  #review: SettingAuthoringReview | undefined;
+  #currentReview() {
+    return (this.#review ??= this.#inspect());
+  }
 
   constructor(input: {
     baseFiles: readonly ContentTreeFile[];
@@ -750,7 +807,7 @@ export class SettingAuthoringTransaction {
   }
 
   review(): SettingAuthoringReview {
-    return structuredClone(this.#review);
+    return structuredClone(this.#currentReview());
   }
 
   authorization(revision: string): SettingAuthoringAuthorization {
@@ -834,16 +891,18 @@ export class SettingAuthoringTransaction {
           result.ok ? fileDiff(before, this.#snapshot.files) : [],
         ),
       );
-      if (result.ok) lastSuccessfulWrite = results.length - 1;
+      if (result.ok) {
+        lastSuccessfulWrite = results.length - 1;
+        if (results.at(-1)!.changes.length) this.#review = undefined;
+      }
     }
 
     if (lastSuccessfulWrite >= 0) {
-      this.#review = this.#inspect();
       const settled = results[lastSuccessfulWrite]!;
       // The stored review stays cumulative for the whole user request; the
       // model only needs what this tool response changed.
       settled.markdown = `${settled.markdown}\n\n${renderAutomaticReview(
-        this.#review,
+        this.#currentReview(),
         fileDiff(responseBase, this.#snapshot.files),
         this.#snapshot,
         this.#surface,
@@ -867,13 +926,23 @@ export class SettingAuthoringTransaction {
   }
 
   #executeRead(call: NormalizedCall): QueryResult {
-    if (call.operation === "list")
+    if (call.operation === "list") {
+      const review = this.#currentReview();
       return listDocuments(
         this.#snapshot,
         call.arguments,
         this.#surface,
         this.#locale,
+        directoryScope(
+          this.#snapshot,
+          this.#reads,
+          review.preview,
+          this.#surface,
+          this.#locale,
+          review.diagnostics.map((d) => d.message).join(" · "),
+        ),
       );
+    }
     if (call.operation === "search")
       return searchDocuments(
         this.#snapshot,
@@ -1090,12 +1159,28 @@ function renderAutomaticReview(
   ].join("\n");
 }
 
-function buildSettingAuthoringPlayCoverage(
+// The same preview feeds the cumulative review, per-response diff and directory.
+const coverageByPreview = new WeakMap<
+  PromptPreview,
+  {
+    snapshot: WorldDocumentStore;
+    coverage: ReturnType<typeof computeDocumentCoverage>;
+  }
+>();
+function documentCoverage(
   snapshot: WorldDocumentStore,
   preview: PromptPreview,
-  diff: readonly SettingAuthoringDiff[],
-  surface: SettingAuthoringSurface,
-): SettingAuthoringPlayCoverage {
+) {
+  const cached = coverageByPreview.get(preview);
+  if (cached?.snapshot === snapshot) return cached.coverage;
+  const coverage = computeDocumentCoverage(snapshot, preview);
+  coverageByPreview.set(preview, { snapshot, coverage });
+  return coverage;
+}
+function computeDocumentCoverage(
+  snapshot: WorldDocumentStore,
+  preview: PromptPreview,
+) {
   const documents = listQueryableWorldDocuments(snapshot);
   const byShortRef = new Map(
     documents.map((document) => [document.shortRef, document]),
@@ -1153,6 +1238,22 @@ function buildSettingAuthoringPlayCoverage(
     incrementPlayCoverageTotal(totals, access);
   }
 
+  return {
+    totals,
+    accessByPath,
+    enabledWorldInstructionPaths,
+    injectedSelections,
+  };
+}
+
+function buildSettingAuthoringPlayCoverage(
+  snapshot: WorldDocumentStore,
+  preview: PromptPreview,
+  diff: readonly SettingAuthoringDiff[],
+  surface: SettingAuthoringSurface,
+): SettingAuthoringPlayCoverage {
+  const { totals, accessByPath, enabledWorldInstructionPaths } =
+    documentCoverage(snapshot, preview);
   return {
     totals,
     changed: diff.map(({ path, before, after }) => {
@@ -1268,34 +1369,7 @@ function renderPlayCoverage(
   surface: SettingAuthoringSurface,
   locale: AppLocale,
 ): string {
-  const labels: Record<SettingAuthoringPlayAccess, string> =
-    locale === "zh-CN"
-      ? {
-          full_injected: "全文注入",
-          node_injected: "仅节点注入",
-          catalog_summary: "仅目录摘要",
-          referenced_from_injected: "由已注入内容直接引用",
-          on_demand: "仅按需发现",
-          opening_genesis: "仅作为创世叙事提交",
-          play_control: "游玩控制",
-          unused_control: "未被 control/frame.yaml 启用",
-          player_view: "玩家视图精确投影",
-          moved: "文档身份已延续到新路径",
-          removed: `已从${surface.phrases["zh-CN"].tree}删除`,
-        }
-      : {
-          full_injected: "full text injected",
-          node_injected: "selected node only",
-          catalog_summary: "catalog summary only",
-          referenced_from_injected: "directly referenced from injected content",
-          on_demand: "on-demand only",
-          opening_genesis: "genesis narrative only",
-          play_control: "play-author control",
-          unused_control: "not enabled by control/frame.yaml",
-          player_view: "exact player-view projection",
-          moved: "identity continues at the new path",
-          removed: `removed from ${surface.phrases.en.bareTree}`,
-        };
+  const labels = accessLabels(surface, locale);
   const maximumReportedChanges = 64;
   const reportedChanges = coverage.changed.slice(0, maximumReportedChanges);
   const changed = reportedChanges.map(({ path, access, movedTo }) => {
@@ -1616,6 +1690,18 @@ function worldRevisionCommand(
   }
   if (call.operation === "patch") {
     const args = call.arguments;
+    if ("edits" in args || (isRecord(args.locator) && "yaml" in args.locator)) {
+      const tool = authoringToolName(surface, "patch");
+      const example =
+        '{"document":"@example","op":"replace","locator":["items",0],"value":42}';
+      throw new SettingAuthoringError(
+        localized(
+          locale,
+          `${tool} takes one op per call. Pass locator as an array directly, without a yaml wrapper or edits. Example: ${example}`,
+          `${tool} 每次调用只传一个 op。locator 直接传数组，不用 yaml 包装或 edits。示例：${example}`,
+        ),
+      );
+    }
     const op = requiredPatchOp(args, surface);
     const document = revisionTarget(
       requiredString(args.document, "document"),
@@ -2346,6 +2432,7 @@ function listDocuments(
   args: Record<string, unknown>,
   surface: SettingAuthoringSurface,
   locale: AppLocale,
+  scope: DirectoryScope,
 ): QueryResult {
   const tool = authoringToolName(surface, "list");
   const root = surface.root;
@@ -2372,29 +2459,24 @@ function listDocuments(
     if (result.kind === "error")
       return renderQueryFailure(result, surface, locale);
     if (result.kind !== "catalog") throw new Error("Unexpected catalog result");
-    entries.push(...result.entries.map(catalogEntryLine));
+    entries.push(
+      ...result.entries.map((entry) => catalogEntryLine(entry, scope)),
+    );
     cursor = result.page.nextCursor;
   } while (cursor !== null);
-  if (relative === "")
-    entries.unshift(
-      ...snapshot.files
-        .filter(({ path }) => !path.startsWith(`${root}/`))
-        .map(({ path, encoding }) =>
-          encoding === undefined ? `- [special] ${path}` : `- [binary] ${path}`,
-        ),
-    );
   return success(
-    `# ${localized(locale, surface.phrases.en.directoryHeading, surface.phrases["zh-CN"].directoryHeading)}\n\n${entries.join("\n") || localized(locale, "(empty)", "（空）")}\n\nComplete: yes`,
+    renderDirectory(snapshot, surface, locale, scope, entries, relative === ""),
   );
 }
 
 function catalogEntryLine(
   entry: WorldDocumentCatalogResult["entries"][number],
+  scope: DirectoryScope,
 ): string {
   if (entry.kind === "directory") return `- [dir] ${entry.logicalPath}/`;
   if (entry.document === undefined)
     return `- [damaged] ${entry.logicalPath} · ${entry.diagnostics.map(({ code }) => code).join(", ")}`;
-  return `- @${entry.document.shortRef} · ${entry.document.title} · ${entry.logicalPath}`;
+  return `- @${entry.document.shortRef} · ${entry.document.title} · ${entry.logicalPath} · ${scope.describe(entry.document)}`;
 }
 
 function searchDocuments(
@@ -3052,7 +3134,7 @@ export interface AuthoringPreloadInput {
   /** Source prefix, e.g. `world-revision:preload`. */
   sourcePrefix: string;
   /** Documents the play preview injects whole or by node, with the slot that selected them. */
-  injected: readonly { shortRef: string; slot: string }[];
+  preview: PromptPreview | null;
   /** Why the injected set is unknown, when the play preview could not be built. */
   injectedUnavailable?: string;
 }
@@ -3077,12 +3159,14 @@ export function buildAuthoringPreload(
     damagedWorldPaths: new Set(),
     opaquePaths: new Set(),
   };
-  const blocks: AuthoringPreloadBlock[] = [
-    {
-      source: `${sourcePrefix}/directory`,
-      markdown: preloadDirectory(snapshot, surface, locale),
-    },
-  ];
+  const blocks: AuthoringPreloadBlock[] = [];
+  const injected =
+    input.preview?.compilation.coverage.flatMap(
+      ({ slot, status, readAuthorization }) =>
+        status === "resolved" && readAuthorization !== undefined
+          ? [{ shortRef: readAuthorization.shortRef, slot }]
+          : [],
+    ) ?? [];
   const controlPaths = snapshot.files
     .map(({ path }) => path)
     .filter(isPreloadControlPath)
@@ -3099,7 +3183,7 @@ export function buildAuthoringPreload(
       });
   }
   const seen = new Set<string>();
-  for (const { shortRef, slot } of input.injected) {
+  for (const { shortRef, slot } of injected) {
     if (seen.has(shortRef)) continue;
     seen.add(shortRef);
     const document = snapshot.query({
@@ -3121,6 +3205,22 @@ export function buildAuthoringPreload(
       markdown: `${localized(locale, `Injected by slot ${slot}`, `由槽位 ${slot} 注入`)}\n\n${result.markdown}`,
     });
   }
+  blocks.unshift({
+    source: `${sourcePrefix}/directory`,
+    markdown: renderDirectory(
+      snapshot,
+      surface,
+      locale,
+      directoryScope(
+        snapshot,
+        reads,
+        input.preview,
+        surface,
+        locale,
+        input.injectedUnavailable,
+      ),
+    ),
+  });
   if (input.injectedUnavailable !== undefined)
     blocks.push({
       source: `${sourcePrefix}/injected-unavailable`,
@@ -3196,18 +3296,25 @@ function controlRank(path: string): number {
   return index === -1 ? preloadControlFiles.length : index;
 }
 
-function preloadDirectory(
+function renderDirectory(
   snapshot: WorldDocumentStore,
   surface: SettingAuthoringSurface,
   locale: AppLocale,
+  scope: DirectoryScope,
+  entries: string[] = preloadCatalogLines(snapshot, surface.root, "", scope),
+  includeSpecial = true,
 ): string {
-  const entries = snapshot.files
-    .filter(({ path }) => !path.startsWith(`${surface.root}/`))
-    .map(({ path, encoding }) =>
-      encoding === undefined ? `- [special] ${path}` : `- [binary] ${path}`,
+  if (includeSpecial)
+    entries.unshift(
+      ...snapshot.files
+        .filter(({ path }) => !path.startsWith(`${surface.root}/`))
+        .map(({ path, encoding }) =>
+          encoding === undefined
+            ? `- [special] ${path} · ${scope.special(path)}`
+            : `- [binary] ${path}`,
+        ),
     );
-  entries.push(...preloadCatalogLines(snapshot, surface.root, ""));
-  return `# ${localized(locale, surface.phrases.en.directoryHeading, surface.phrases["zh-CN"].directoryHeading)}\n\n${entries.join("\n") || localized(locale, "(empty)", "（空）")}\n\nComplete: yes`;
+  return `# ${localized(locale, surface.phrases.en.directoryHeading, surface.phrases["zh-CN"].directoryHeading)}\n\n${scope.note}\n${entries.join("\n") || localized(locale, "(empty)", "（空）")}\n\nComplete: yes`;
 }
 
 /**
@@ -3219,6 +3326,7 @@ function preloadCatalogLines(
   snapshot: WorldDocumentStore,
   root: string,
   directory: string,
+  scope: DirectoryScope,
 ): string[] {
   const lines: string[] = [];
   let cursor: string | null = null;
@@ -3234,16 +3342,134 @@ function preloadCatalogLines(
     if (result.kind !== "catalog") throw new Error("Unexpected catalog result");
     for (const entry of result.entries) {
       if (entry.kind === "document") {
-        lines.push(catalogEntryLine(entry));
+        lines.push(catalogEntryLine(entry, scope));
         continue;
       }
       const child = entry.logicalPath.slice(`${root}/`.length);
-      const childLines = preloadCatalogLines(snapshot, root, child);
+      const childLines = preloadCatalogLines(snapshot, root, child, scope);
       lines.push(
-        ...(childLines.length === 0 ? [catalogEntryLine(entry)] : childLines),
+        ...(childLines.length === 0
+          ? [catalogEntryLine(entry, scope)]
+          : childLines),
       );
     }
     cursor = result.page.nextCursor;
   } while (cursor !== null);
   return lines;
+}
+
+function accessLabels(surface: SettingAuthoringSurface, locale: AppLocale) {
+  const labels: Record<SettingAuthoringPlayAccess, string> =
+    locale === "zh-CN"
+      ? {
+          full_injected: "全文注入",
+          node_injected: "仅节点注入",
+          catalog_summary: "仅目录摘要",
+          referenced_from_injected: "由已注入内容直接引用",
+          on_demand: "仅按需发现",
+          opening_genesis: "仅作为创世叙事提交",
+          play_control: "游玩控制",
+          unused_control: "未被 control/frame.yaml 启用",
+          player_view: "玩家视图精确投影",
+          moved: "文档身份已延续到新路径",
+          removed: `已从${surface.phrases["zh-CN"].tree}删除`,
+        }
+      : {
+          full_injected: "full text injected",
+          node_injected: "selected node only",
+          catalog_summary: "catalog summary only",
+          referenced_from_injected: "directly referenced from injected content",
+          on_demand: "on-demand only",
+          opening_genesis: "genesis narrative only",
+          play_control: "play-author control",
+          unused_control: "not enabled by control/frame.yaml",
+          player_view: "exact player-view projection",
+          moved: "identity continues at the new path",
+          removed: `removed from ${surface.phrases.en.bareTree}`,
+        };
+  return labels;
+}
+
+type DirectoryScope = ReturnType<typeof directoryScope>;
+
+function directoryScope(
+  snapshot: WorldDocumentStore,
+  reads: ReadAuthorizations,
+  preview: PromptPreview | null,
+  surface: SettingAuthoringSurface,
+  locale: AppLocale,
+  reason?: string,
+) {
+  const zh = locale === "zh-CN";
+  const coverage = preview && documentCoverage(snapshot, preview);
+  const labels = accessLabels(surface, locale);
+  const players = new Map<string, string[]>();
+  const nodes = new Map<string, string[]>();
+  const control = snapshot.files.find(
+    (f) => f.path === "control/player-views.yaml",
+  )?.contents;
+  if (coverage) {
+    for (const { shortRef, locator } of coverage.injectedSelections) {
+      if (locator)
+        nodes.set(shortRef, [
+          ...(nodes.get(shortRef) ?? []),
+          JSON.stringify("yaml" in locator ? locator.yaml : locator.markdown),
+        ]);
+    }
+    if (control)
+      for (const {
+        shortRef,
+        viewId,
+        itemId,
+        locator,
+      } of new PlayerViewRenderer().inspect({ snapshot, control }).bindings) {
+        const path =
+          locator === null
+            ? zh
+              ? "全文"
+              : "whole document"
+            : JSON.stringify(
+                "yaml" in locator ? locator.yaml : locator.markdown,
+              );
+        players.set(shortRef, [
+          ...(players.get(shortRef) ?? []),
+          `${viewId}/${itemId} ${path}`,
+        ]);
+      }
+  }
+  function authorLabel(read: boolean) {
+    return zh
+      ? read
+        ? "创作：已读全文"
+        : "创作：未完整读取"
+      : read
+        ? "author: fully read"
+        : "author: unread";
+  }
+  return {
+    special: (path: string) => authorLabel(reads.opaquePaths.has(path)),
+    note: [
+      zh ? "目录不授予写权。" : "Listing grants no write access.",
+      ...(!coverage && reason
+        ? [(zh ? "游玩预览不可用：" : "Play preview unavailable: ") + reason]
+        : []),
+    ].join(" "),
+    describe(document: WorldDocumentDescriptor) {
+      const read = reads.worldDocumentIds.has(document.documentId);
+      const author = authorLabel(read);
+      const access = coverage?.accessByPath.get(document.logicalPath);
+      if (!access) return author;
+      const paths =
+        access === "node_injected"
+          ? " " + nodes.get(document.shortRef)?.join(", ")
+          : "";
+      const player =
+        players.get(document.shortRef)?.join(", ") ?? (zh ? "无绑定" : "none");
+      return [
+        author,
+        (zh ? "游玩：" : "play: ") + labels[access] + paths,
+        (zh ? "玩家视图：" : "player: ") + player,
+      ].join(" · ");
+    },
+  };
 }
