@@ -694,6 +694,8 @@ test.each(["zh-CN", "en"] as const)(
     const expectedVerbatimSection = `### preset:prompt/cloned-agency-person\n\n${customCloneBody}\n\n---`;
     const customTurnGuideOverride = "CUSTOM_ENDING_OVERRIDE_LINE";
     const modifiedPlayPrompts = defaultOrderedPlayPrompts().flatMap((entry) => {
+      if (entry.kind === "builtin" && entry.builtin === "play.style-action")
+        return [{ ...entry, enabled: true }];
       if (entry.kind === "builtin" && entry.builtin === "play.person-second") {
         return [{ ...entry, enabled: false }];
       }
@@ -763,6 +765,9 @@ test.each(["zh-CN", "en"] as const)(
     const facts = catalog.find((item) => item.id === "play.facts")!;
     const ownership = catalog.find((item) => item.id === "play.ownership")!;
     expect(settingRef).toContain(facts.authorSummary!);
+    expect(settingRef).toContain(
+      locale === "zh-CN" ? "已成立的代价" : "established costs",
+    );
     expect(settingRef).not.toContain(facts.body.trim());
     expect(settingRef).toContain(ownership.authorSummary!);
     expect(settingRef).not.toContain(ownership.body.trim());

@@ -424,7 +424,7 @@ ${historyUseGuidance("zh-CN")}`,
   },
 };
 
-const playCallChainToolNames = new Set<RegisteredRuntimeToolName>([
+const mainPlayTools = [
   "state_list",
   "history_list",
   "history_search",
@@ -436,11 +436,19 @@ const playCallChainToolNames = new Set<RegisteredRuntimeToolName>([
   "world_retire",
   "world_checkpoint",
   ...resolutionToolNames,
-]);
+] as const satisfies readonly RegisteredRuntimeToolName[];
+type MainPlayTool = (typeof mainPlayTools)[number];
+const playCallChainToolNames = new Set<RegisteredRuntimeToolName>(
+  mainPlayTools,
+);
 
 function futurePlayCapabilities(gameplay: Gameplay, locale: AppLocale) {
   const zh = locale === "zh-CN";
-  const purposes: Partial<Record<RegisteredRuntimeToolName, string>> = {
+  const check = zh ? "判定（规则见下）" : "check (rules below)";
+  const purposes: Record<MainPlayTool, string> = {
+    d20_check: check,
+    percentile_check: check,
+    bag_check: check,
     state_list: zh ? "列状态目录" : "list state directories",
     history_list: zh ? "浏览已提交历史" : "browse committed history",
     history_search: zh ? "搜历史原文" : "search history",
@@ -457,10 +465,9 @@ function futurePlayCapabilities(gameplay: Gameplay, locale: AppLocale) {
     calculate: zh ? "算术" : "arithmetic",
   };
   const tools = runtimeToolNamesForGameplay(gameplay)
-    .filter((name) => playCallChainToolNames.has(name))
+    .filter((name): name is MainPlayTool => playCallChainToolNames.has(name))
     .map((name) => {
-      const purpose =
-        purposes[name] ?? (zh ? "判定（规则见下）" : "check (rules below)");
+      const purpose = purposes[name];
       return name + (name === "context_read" ? "" : " ") + purpose;
     });
   return {

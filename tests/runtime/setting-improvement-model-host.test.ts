@@ -10,15 +10,15 @@ test.each([
   {
     locale: "zh-CN" as const,
     heading: "创建后游玩语义边界（只读参考）",
-    hostGroup: "第二人称“你”叙事",
-    narrativeGroup: "世界内回复只输出故事正文",
+    perspectiveSummary: "第二人称“你”叙事",
+    outputSummary: "世界内回复只输出故事正文",
     warning: "不要模仿这些块的句式、节奏或镜头写入 world/",
   },
   {
     locale: "en" as const,
     heading: "Post-creation play semantics (read-only reference)",
-    hostGroup: "second person",
-    narrativeGroup: "story prose",
+    perspectiveSummary: "second person",
+    outputSummary: "story prose",
     warning:
       "Do not imitate their sentences, pacing or staged gestures in world/",
   },
@@ -49,11 +49,11 @@ test.each([
     .join("\n");
 
   expect(worldContext).toContain(scenario.heading);
-  expect(worldContext).toContain(scenario.hostGroup);
-  expect(worldContext).toContain(scenario.narrativeGroup);
+  expect(worldContext).toContain(scenario.perspectiveSummary);
+  expect(worldContext).toContain(scenario.outputSummary);
   expect(worldContext).toContain(scenario.warning);
-  expect(worldContext.indexOf(scenario.hostGroup)).toBeLessThan(
-    worldContext.indexOf(scenario.narrativeGroup),
+  expect(worldContext.indexOf(scenario.perspectiveSummary)).toBeLessThan(
+    worldContext.indexOf(scenario.outputSummary),
   );
 });
 

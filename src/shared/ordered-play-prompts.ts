@@ -206,7 +206,7 @@ export function builtinPlayPrompts(locale: AppLocale): BuiltinPlayPrompt[] {
         horror:
           "附加悬疑恐怖文风：以不确定感与受限视角营造张力，写生理感官与声音质感，不替玩家定级危险、不给安全保证，也不凭空编造不存在的威胁。",
         action:
-          "附加动作战斗文风：按顺序写清位置、起手、应对与结果，交手短句、间隙放长；利用具体环境，伤势与体力严格按世界事实累积。",
+          "附加动作战斗文风：按顺序写清位置、起手、应对、结果及已成立的代价，交手短句、间隙放长；利用具体环境，伤势与体力严格按世界事实累积。",
         literary:
           "附加克制留白文风：情绪借具体动作与小事暗示而不直呼其名，对话留表里层与余味；留白不模糊交易、伤势、承诺等结果事实，意象合乎实际经过的时间。",
       }
@@ -219,7 +219,7 @@ export function builtinPlayPrompts(locale: AppLocale): BuiltinPlayPrompt[] {
         horror:
           "Adds horror/suspense style: builds tension from uncertainty, limited sightlines, physical sensations, and sound without rating danger, promising safety, or inventing nonexistent threats.",
         action:
-          "Adds action/combat style: tracks positions, sequence, outcomes, and environment clearly with varied sentence pacing; accumulates wounds and fatigue strictly from world facts.",
+          "Adds action/combat style: tracks positions, sequence, outcomes, established costs, and environment clearly with varied sentence pacing; accumulates wounds and fatigue strictly from world facts.",
         literary:
           "Adds restrained literary style: conveys emotion through concrete actions, details, and subtext while keeping outcomes (deals, wounds, promises) unambiguous and imagery true to elapsed time.",
       };

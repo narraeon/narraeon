@@ -1043,6 +1043,9 @@ test("model previews report equal-length saved text changes without exposing eit
   const author = toolReceipt<ModelPreview>(request, "author").data;
   expect(author.authorTarget).toBe("world-revision");
   expect(
+    author.entries.find(({ builtin }) => builtin === "author.target")?.markdown,
+  ).toContain("context_read({ref})");
+  expect(
     author.entries.find(({ builtin }) => builtin === "author.play-reference")
       ?.markdown,
   ).toContain("Dry beats");
