@@ -1443,7 +1443,7 @@ function executeContextSearch(
       "limit",
       "cursor",
     ]) ||
-    (args.source !== "state" && args.source !== "history") ||
+    args.source !== "state" ||
     typeof args.query !== "string" ||
     args.query.length < 1 ||
     args.query.length > 256 ||
@@ -1469,24 +1469,15 @@ function executeContextSearch(
         : "limit must be between 1 and 50.",
       locale,
     );
-  if (args.source === "state")
-    return searchState(snapshot, locale, {
-      query,
-      caseSensitive,
-      ...(args.within === undefined ? {} : { within: args.within }),
-      limit,
-      ...(typeof args.cursor === "string" || args.cursor === null
-        ? { cursor: args.cursor }
-        : {}),
-    });
-
-  return toolFailure(
-    locale === "zh-CN"
-      ? "请使用 history_search 搜索已提交的历史。"
-      : "Use history_search for committed history.",
-    "protocol",
-    locale,
-  );
+  return searchState(snapshot, locale, {
+    query,
+    caseSensitive,
+    ...(args.within === undefined ? {} : { within: args.within }),
+    limit,
+    ...(typeof args.cursor === "string" || args.cursor === null
+      ? { cursor: args.cursor }
+      : {}),
+  });
 }
 
 function searchState(
@@ -1651,7 +1642,7 @@ function executeContextList(
   declaredDirectories: readonly string[],
   locale: AppLocale,
 ): ContextToolResult {
-  if (!record(args) || (args.source !== "state" && args.source !== "history"))
+  if (!record(args) || args.source !== "state")
     return stateReadArgumentError(
       locale === "zh-CN"
         ? '状态目录请用 {source:"state", parent:"@dir-/"}，已提交历史请用 history_list。'
