@@ -55,15 +55,17 @@ for (const scene of scenes)
       const obj = JSON.parse(choices[0].message.content);
       if (Object.keys(obj).length === 1) rows = obj.player_options;
     } catch {}
+    if (model !== "deepseek-flash") throw Error("Unexpected response model");
+    const accepted = valid(v, rows);
     console.log(
-      scene.split("：")[0],
-      flex,
-      model,
-      usage?.prompt_tokens,
-      usage?.completion_tokens,
-      valid(v, rows),
-      JSON.stringify(
-        rows?.map?.((r) => [r.label, r.prompt, r.description].filter(Boolean)),
-      ),
+      JSON.stringify({
+        scene: scene.split("：")[0],
+        variant: flex ? "flexible" : "fixed",
+        model,
+        input: usage?.prompt_tokens ?? null,
+        output: usage?.completion_tokens ?? null,
+        accepted,
+        options: accepted ? rows : [],
+      }),
     );
   }

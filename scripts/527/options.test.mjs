@@ -11,6 +11,11 @@ for (const locale of ["zh-CN", "en"])
     const old = variant(locale, false);
     const snapshot = structuredClone(old);
     const candidate = variant(locale, true);
+    assert.match(
+      candidate.prompt,
+      locale === "en" ? /two to four/ : /二至四种/,
+    );
+    assert.match(old.prompt, locale === "en" ? /provide four/ : /给出四种/);
     for (let n = 0; n <= 5; n++) {
       assert.equal(valid(candidate, rows.slice(0, n)), n >= 2 && n <= 4);
       assert.equal(valid(old, rows.slice(0, n)), n === 4);
