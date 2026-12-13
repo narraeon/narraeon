@@ -5475,3 +5475,58 @@ test("setting authoring retries a frozen step without duplicating the author tur
   ).readSession(fixture.packageId, result.sessionId);
   expect(reopened.turns).toEqual(result.turns);
 }, 10000);
+
+test("one response publishes both authorized patches once despite a rejected sibling", async () => {
+  const root = await temporaryRoot("narraeon-author-patches-");
+  let publications = 0;
+  const content = new ContentWorkspace(root, {
+    locale: () => "en",
+    currentTree: {
+      beforeCurrentTreeReplace: () => {
+        publications++;
+      },
+    },
+  });
+  const created = await content.createCurrentTreeContentPackage();
+  const patch = (id: string, locator: unknown) => ({
+    id,
+    name: "setting_patch",
+    arguments: {
+      document: "@current-situation",
+      op: "add",
+      locator,
+      value: id,
+    },
+  });
+  const host = new ScriptedModelHost({
+    binding,
+    steps: [
+      {
+        outcome: "response",
+        toolCalls: [
+          patch("first", ["first"]),
+          patch("invalid", { yaml: ["bad"] }),
+          patch("last", ["last"]),
+        ],
+      },
+      { outcome: "response", text: "Done.", toolCalls: [] },
+    ],
+  });
+  const view = await sendFresh(
+    serviceFor(root, content, host),
+    created.localId,
+    "patch-batch",
+    "Add two fields.",
+  );
+  expect(
+    view.turns[0]?.exchanges[0]?.toolCalls.map((c) => c.result?.isError),
+  ).toEqual([false, true, false]);
+  expect(publications).toBe(1);
+  const tree = await content.readCurrentTreeContentPackage(created.localId);
+  const body = tree.files.find(
+    (f) => f.path === "world/current-situation.yaml",
+  )!.contents;
+  expect(body).toContain("first: first");
+  expect(body).toContain("last: last");
+  expect(body).not.toContain("bad:");
+});
