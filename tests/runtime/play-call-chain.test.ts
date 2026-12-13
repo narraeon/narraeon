@@ -5976,7 +5976,8 @@ test("游玩主链在 64 次请求后暂停，重启、继续和取消均保留�
   expect(receipts).toHaveLength(64);
   expect(receipts[0]).toMatchObject({
     toolCallId: "write-once",
-    markdown: expect.stringContaining("@current-situation write succeeded"),
+    markdown:
+      '@current-situation write succeeded\nFinal: yaml:情况 = "门已经打开。"',
   });
   expect(receipts.at(-1)).toMatchObject({ toolCallId: "read-63" });
   expect(coldChain.cancel({ worldId, chainId, exchangeId: "resume" })).toEqual({
@@ -7671,7 +7672,8 @@ test("工具中间步文本不进入叙事，状态与终态叙事分别推进�
   );
   expect(patchDetail).toMatchObject({
     kind: "tool_result",
-    markdown: expect.stringContaining("@current-situation write succeeded"),
+    markdown:
+      '@current-situation write succeeded\nFinal: yaml:情况 = "Alex已经把宿舍门打开。"',
   });
   if (patchDetail.kind !== "tool_result")
     throw new Error("Expected a tool-result timeline detail");
