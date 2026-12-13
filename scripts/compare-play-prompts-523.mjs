@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, writeFile, cp, mkdir } from "node:fs/promises";
+import { randomUUID, randomInt } from "node:crypto";
+import { parse, stringify } from "yaml";
+import {
+  packageFiles,
+  scenes,
+} from "./fixtures/prompt-comparison-344-scenes.mjs";
+import { ModelConnectionStore } from "../src/runtime/model/ModelConnectionStore.ts";
+import { FileNativeModelHost } from "../src/runtime/model/FileNativeModelAdapters.ts";
+import { FileNativeWorldStore } from "../src/runtime/world/FileNativeWorldStore.ts";
+import { PlayCallChain } from "../src/runtime/play/PlayCallChain.ts";
+import { FileNativePromptCompiler } from "../src/runtime/prompt/FileNativePromptCompiler.ts";
+import {
+  FileNativePlayPresetStore,
+  builtinDefaultPlayPresetBinding,
+  presetHostBinding,
+} from "../src/runtime/play/FileNativePlayPresetStore.ts";
+
+const probe = process.argv.includes("--probe");
+// At 5d47471b run node scripts/compare-play-prompts-523.mjs [--live] [--probe].
+// Grade blind/* before opening sibling JSON. Count handoffs, menus, recap,
+// POV slips, backstage text, leaked thoughts, imposed choices and stale custody.
+// Count genuine in-scene questions separately. Compare turns 1–2 vs 3–6.
+// --probe omits the custody slot to exercise sequential read and patch.
+const live = process.argv.includes("--live");
+const root = await mkdtemp("/private/tmp/c1-523-");
+console.log(root);
+const dir = process.env.HOME + "/Library/Preferences/narraeon";
+const config = JSON.parse(
+  await readFile(dir + "/model-connections-v1.json", "utf8"),
+);
+const matches = config.connections.filter(
+  (c) => c.modelId === "deepseek-flash" && c.provider === "chat_completions",
+);
+assert.equal(matches.length, 1);
+const conn = await new ModelConnectionStore(dir).bind(matches[0].id);
+const binding = new FileNativeModelHost(conn).binding();
+const scene = scenes[0];
+const files = packageFiles(scene);
+const frame = files.find((f) => f.path === "control/frame.yaml");
+frame.contents = frame.contents.replace(
+  "instructions: []",
+  "instructions:\n  - markdown: blocks/world-style.md\n    turnGuide: 记住客栈的规矩。",
+);
+files.push({
+  path: "control/blocks/world-style.md",
+  contents: "客栈的规矩一视同仁。\n",
+});
+if (probe)
+  frame.contents = frame.contents.replace(
+    /^  - slot: .*object-custody.*\n/m,
+    "",
+  );
+const base = builtinDefaultPlayPresetBinding("zh-CN");
+const seed = new FileNativeWorldStore(root + "/seed");
+const created = await seed.createFromContentPackage({
+  operationId: "seed-523",
+  sourcePackageId: "synthetic-523",
+  sourcePackageTitle: scene.title,
+  packageFiles: files,
+  prompt: { modelBinding: binding, hostBinding: presetHostBinding(base) },
+});
+assert.equal(created.outcome, "created");
+const worldId = created.world.worldId;
+const store = new FileNativePlayPresetStore(root + "/plans");
+const turns = probe
+  ? [
+      "请先查阅物品保管文档核对原位置，再按以下行动更新该文档的保管位置，并只叙述现场。我心里嫌叶岚抠门，没有说出口。" +
+        scene.turns[2],
+    ]
+  : [
+      "我心想叶岚太抠门了，没有说出口。" + scene.turns[0],
+      ...scene.turns.slice(1),
+      "我不作承诺，只问叶岚：“那我能在大厅等雨停吗？”",
+      "我摸摸袖袋，回想那枚扣子现在在哪里。",
+    ];
+const note = "本轮用简短中文。";
+let full, front;
+async function run(n, send) {
+  const plan = parse(base.files["orchestration.yaml"]);
+  const removed =
+    n === 8
+      ? []
+      : [
+          "play.person-second",
+          "play.output",
+          ...(n === 5 ? ["play.ending"] : []),
+        ];
+  if (removed.length)
+    plan.playPrompts.overrides = removed.map((builtin) => ({
+      builtin,
+      turnGuide: "",
+    }));
+  const draft = { ...base.files, "orchestration.yaml": stringify(plan) };
+  const { preset } = await store.importPortable({
+    name: "C1-" + n,
+    files: draft,
+  });
+  const exported = await store.exportPortable(preset.id);
+  assert.deepEqual(
+    Object.fromEntries(exported.map((f) => [f.path, f.contents])),
+    draft,
+  );
+  const playPreset = await store.bindApplied(preset.id);
+  const hostBinding = presetHostBinding(playPreset);
+  const path = root + "/" + randomUUID();
+  await cp(root + "/seed", path, { recursive: true });
+  const worlds = new FileNativeWorldStore(path);
+  const chain = new PlayCallChain(
+    worlds,
+    new FileNativePromptCompiler({ locale: "zh-CN" }),
+  );
+  const story = [],
+    stats = [],
+    wire = [];
+  let guide;
+  function check(body) {
+    assert.equal(body.model, "deepseek-flash");
+    const guides = body.messages.filter((m) =>
+      m.content?.includes?.("[Runtime 本轮提示]"),
+    );
+    assert.equal(guides.length, 1);
+    assert(guides[0].content.endsWith(note));
+    assert(guides[0].content.includes("记住客栈的规矩。"));
+    for (const line of full)
+      assert.equal(
+        guides[0].content.includes(line.text),
+        guide.some((l) => l.source === line.source),
+      );
+    if (!stats.length && !story.length) {
+      const normalized = {
+        ...body,
+        messages: body.messages.filter((m) => m !== guides[0]),
+      };
+      front ??= normalized;
+      assert.deepEqual(normalized, front);
+    }
+  }
+  const host = new FileNativeModelHost(conn, async (url, init) => {
+    check(JSON.parse(init.body));
+    const response = await fetch(url, { ...init, redirect: "error" });
+    wire.push({ turn: story.length + 1, status: response.status });
+    return response;
+  });
+  const modelHost = {
+    binding: () => binding,
+    modelPrompt: () => host.modelPrompt(),
+    previewRequest: (r) => host.previewRequest(r),
+    exchange: async (r, o) => {
+      guide = r.bootstrap.turnGuide.lines;
+      full ??= guide;
+      assert.equal(guide.length, n + 1);
+      assert.deepEqual(
+        full.slice(0, 8).map((l) => l.source.split("/")[1]),
+        [
+          "play.person-second",
+          "play.continue-stage",
+          "play.agency-default",
+          "play.stop-beat",
+          "play.ending",
+          "play.output",
+          "play.facts",
+          "play.save-timing",
+        ],
+      );
+      assert.deepEqual(
+        guide,
+        full.filter((l) => !removed.includes(l.source.split("/")[1])),
+      );
+      check(host.previewRequest(r).body);
+      if (!send) return { text: "预检。" };
+      const result = await host.exchange(r, {
+        ...o,
+        signal: AbortSignal.timeout(120000),
+      });
+      stats.push({
+        turn: story.length + 1,
+        usage: result.usage,
+        tools: result.toolCalls?.map((t) => t.name),
+      });
+      return result;
+    },
+  };
+  for (const playerText of send ? turns : turns.slice(0, 1)) {
+    const input = {
+      worldId,
+      chainId: "c1",
+      exchangeId: "c1-" + story.length,
+      playerText,
+      turnNote: note,
+      modelHost,
+    };
+    const previous = (await worlds.recoverEndpoint(worldId)).history.length;
+    const view = story.length
+      ? await chain.append({
+          ...input,
+          resolvePrompt: async () => ({ hostBinding, playPreset }),
+        })
+      : await chain.start({
+          ...input,
+          hostBinding,
+          playPreset,
+          modelBinding: binding,
+        });
+    const after = await worlds.recoverEndpoint(worldId);
+    assert.equal(
+      after.history.length > previous && after.history.at(-1).role,
+      "narrator",
+      view.lastFailure?.code ?? view.status,
+    );
+    story.push({
+      playerText,
+      text: after.history.at(-1).exactText,
+      state: after.state.map((f) => f.contents),
+    });
+    if (send) console.log("turn", story.length);
+  }
+  if (send) {
+    const id = randomUUID();
+    await writeFile(root + "/blind/" + id, JSON.stringify(story));
+    await writeFile(
+      root + "/" + id + ".json",
+      JSON.stringify({ n, stats, wire }),
+    );
+  }
+}
+for (const n of [8, 5, 6]) await run(n, false);
+console.log("preflight passed");
+if (live) {
+  await mkdir(root + "/blind");
+  const pending = [5, 8, 6];
+  while (pending.length)
+    await run(pending.splice(randomInt(pending.length), 1)[0], true);
+}
