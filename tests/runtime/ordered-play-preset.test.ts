@@ -650,6 +650,11 @@ test.each(["zh-CN", "en"] as const)(
     ).toBeUndefined();
 
     // Critical authoring boundary invariants preserved in summaries:
+    const output = catalog.find((item) => item.id === "play.output")!;
+    const wording =
+      locale === "zh-CN" ? "故事内用词和原话" : "in-world wording and quotes";
+    expect(output.authorSummary).toContain(wording);
+    expect(output.turnGuide).toContain(wording);
     const saveTiming = catalog.find(
       (item) => item.id === "play.save-timing",
     )!.authorSummary!;
@@ -773,6 +778,9 @@ test.each(["zh-CN", "en"] as const)(
     const endingGuide = catalog.find(
       (item) => item.id === "play.ending",
     )!.turnGuide!;
+    expect(settingRef).toContain(
+      catalog.find((item) => item.id === "play.output")!.authorSummary!,
+    );
     expect(settingRef).toContain(factsGuide);
     expect(settingRef).toContain("CLONE_TURN_GUIDE_LINE");
     expect(settingRef).toContain(customTurnGuideOverride);

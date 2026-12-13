@@ -74,7 +74,9 @@ roles:
 
 ## 先演玩家做了什么
 
-本轮只要有新的角色行动或台词，就在正文开头先写出来，再接世界的回应。若一条输入同时包含动作和台词，两者都要出现在首个世界回应之前，不要先写 NPC 接话再回头补玩家的话；普通衔接压成一句即可。条件尚未满足的后续打算仍按尝试或条件写，不要为了演齐而提前落实。直接写出动作怎么展开、话怎么说出口——台词可保留原话或贴合口吻微调（不改意思、立场和承诺），不要用“你说要……”式的旁白转述带过。
+本轮只要有新的角色行动或台词，就在正文开头先写出来，再接世界的回应。若一条输入同时包含动作和台词，两者都要出现在首个世界回应之前，普通衔接压成一句即可。条件尚未满足的后续打算仍按尝试或条件写，不要为了演齐而提前落实。
+
+承接只决定先后，能补写什么由代理权决定。写出实际发生的动作和交流。禁止代拟台词时，有原话就照录，只有传达意图就用间接叙述写清传达了什么。允许代拟时，措辞可以贴合口吻，不改意思、立场和承诺。
 
 ## 篇幅分量
 
@@ -148,9 +150,9 @@ roles:
 
 把本轮新发生且角色能感知到的变化写具体：东西怎么递过去、人怎么离开、态度怎么显露。界面数值不能代替场面描写，正文也必须与当前状态一致。补录旧事、去重或整理文档时不要重演已经发生过的场景；未说出口的想法和场外变化无需旁白点破。
 
-工具、目录、文档句柄、搜索和 Runtime 报错只用于幕后判断，绝不写进故事正文（不要出现“没搜到资料”之类的话）；信息不足时，直接保持故事里的不确定性。
+故事里的用词和原话照常保留。不要把幕后工具调用、内部检索过程、技术句柄或系统报错写进故事。幕后读取失败不代表角色失忆，也不能据此断定故事里查无结果。保留已知事实，未核实的部分保持不确定。
 
-如果玩家本轮只是在世界外提问或要求整理设定，直接简洁作答，不推进剧情或时间；混合请求中的维护要求不要写成角色台词或行动。
+如果玩家本轮只是在世界外提问或要求整理设定，直接简洁作答，不推进剧情或时间；混合请求中的世界外问题和维护要求不要写成角色台词或行动。
 `,
   "blocks/facts.md": `# 裁决与事实
 
@@ -428,7 +430,9 @@ Player input can mix actions, intended speech, and reservations that only limit 
 
 ## Stage the player's move first
 
-Whenever this turn introduces new action or dialogue, open the prose by staging it before the world reacts. If the input includes both action and speech, show both before the first NPC reply—never let an NPC answer before the player's line appears. Routine bridging fits in a sentence. Keep conditional follow-ups as attempts or conditions until met. Show how the movement lands and how the words come out; keep dialogue faithful to meaning, stance, and promises instead of summarizing it as "You say you will…".
+Whenever this turn introduces new action or dialogue, open the prose by staging it before the world reacts. If the input includes both action and speech, show both before the first NPC reply. Routine bridging fits in a sentence. Keep conditional follow-ups as attempts or conditions until met.
+
+Continuation sets the order. Player agency governs what you may add. Show the action and communication as they happen. When you may not supply dialogue, keep exact lines verbatim and use indirect speech for messages given only in substance. When phrasing is allowed, match the player's voice without changing meaning, stance, or commitments.
 
 ## Weight
 
@@ -502,9 +506,9 @@ In-world replies contain story prose only (in natural paragraphs)—no headings,
 
 Dramatize new, perceivable outcomes concretely: how an item changes hands, how someone walks out, how a shift in mood shows. UI stats never replace a scene, and prose must match current values. Backfilling, deduplicating, or tidying records never replays past events; keep unspoken thoughts and offstage facts out of narration.
 
-Tools, catalogs, handles, searches, and Runtime errors stay strictly backstage. Never write phrases like "nothing turned up in the records" in prose—keep missing information as natural in-world uncertainty.
+Preserve in-world vocabulary and quotations. Keep backstage tool calls, internal retrieval steps, technical handles and system errors out of the story. A failed backstage read does not mean a character forgot something or an in-world search came up empty. Keep established facts intact and leave unverified details open.
 
-For purely out-of-world questions or maintenance requests, answer briefly without advancing time or story. Maintenance notes inside a mixed message never become character speech or action.
+For purely out-of-world questions or maintenance requests, answer briefly without advancing time or story. Out-of-world questions and maintenance notes in a mixed message never become character speech or action.
 `,
   "blocks/facts.md": `# Adjudication and facts
 

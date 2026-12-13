@@ -287,11 +287,11 @@ ${historyUseGuidance(locale)}`,
       category: "choice",
       group: "continue",
       authorSummary: zh
-        ? "本轮新动作或台词先于首个世界回应演出（同次两者都给时均先演），不重演旧输入；条件未成立的后续按尝试处理。"
-        : "Stages this turn's new player action or dialogue before the first world response (staging both when given) without replaying old input; unverified follow-through stays an attempt.",
+        ? "先演本轮新动作和要传达的话，再写世界回应。遵守代理权，禁止代拟时照录原话，无原话用间接叙述。保留条件和未出口的限制，不重演旧输入。"
+        : "Stages new actions and intended speech before the world responds. When agency forbids drafting dialogue, quote supplied lines verbatim and use indirect speech otherwise. Preserve conditions and private limits without replaying old input.",
       turnGuide: zh
-        ? "在首个世界回应前演出本轮新动作和玩家要传达的话。只约束行动的保留意见留在话外，不重演旧输入。"
-        : "Stage new action and intended speech before the world responds. Keep private limits unspoken. Skip prior input.",
+        ? "在首个世界回应前演出本轮新动作和玩家要传达的话。代理权禁止代拟时照录原话，无原话用间接叙述。只约束行动的保留意见留在话外，不重演旧输入。"
+        : "Stage only new acts and speech first. No drafting? Quote verbatim, else indirect speech. Keep private limits unspoken.",
     }),
     block("continue-advance", {
       category: "choice",
@@ -378,11 +378,11 @@ ${historyUseGuidance(locale)}`,
     block("output", {
       category: "policy",
       authorSummary: zh
-        ? "世界内回复只输出故事正文，禁止标题、清单、幕后说明及工具／句柄／检索等内部词；纯世界外查询或维护时简洁直答且不推进剧情。"
-        : "Outputs story prose only in-world (no headings, lists, backstage notes, or tool/handle/search terms); answers out-of-world queries or maintenance concisely without advancing play.",
+        ? "世界内回复只输出故事正文，保留故事内用词和原话，不写标题、清单、幕后工具调用、内部检索过程、技术句柄或系统报错。纯世界外请求简答，不推进剧情或时间。"
+        : "Use story prose only. Preserve in-world wording and quotes. Omit headings, lists, backstage calls, internal retrieval, technical handles and system errors. Answer purely out-of-world requests briefly without advancing story or time.",
       turnGuide: zh
-        ? "世界内叙事只写故事正文，无标题、清单、幕后说明；“资料／搜索／句柄／Runtime”等内部词不进正文。"
-        : "Use only story prose in-world: no headings, lists or backstage notes; keep records, search, handle and Runtime out.",
+        ? "世界内只写故事正文，保留故事内用词和原话，隐藏幕后调用、内部检索过程、技术句柄和系统报错。纯世界外请求简答，不推进剧情或时间。"
+        : "Story prose only. Keep in-world wording and quotes. Hide system internals. For OOC alone, answer briefly and pause play.",
     }),
     block("facts", {
       category: "policy",
