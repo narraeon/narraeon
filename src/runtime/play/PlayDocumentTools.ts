@@ -355,7 +355,13 @@ export class FileNativePlayDocuments {
       void _source;
       return legacy
         ? render(legacyHistorySearch(query(), parameters))
-        : toolFailure("Use history_search for committed history.");
+        : toolFailure(
+            locale === "zh-CN"
+              ? "请使用 history_search 搜索已提交的历史。"
+              : "Use history_search for committed history.",
+            "protocol",
+            locale,
+          );
     }
     if (
       call.name === "context_read" &&
@@ -380,7 +386,11 @@ export class FileNativePlayDocuments {
       );
     }
     if (call.name === "context_search")
-      return executeContextSearch(this.#candidate.snapshot, call.arguments);
+      return executeContextSearch(
+        this.#candidate.snapshot,
+        call.arguments,
+        locale,
+      );
     if (call.name === "state_list")
       return executeStateList(
         this.#candidate.snapshot,
@@ -1421,6 +1431,7 @@ interface ContextToolResult {
 function executeContextSearch(
   snapshot: WorldDocumentStore,
   args: unknown,
+  locale: AppLocale,
 ): ContextToolResult {
   if (
     !record(args) ||
@@ -1442,21 +1453,24 @@ function executeContextSearch(
     (args.limit !== undefined && typeof args.limit !== "number") ||
     !validOptionalCursor(args.cursor)
   )
-    return {
-      ok: false,
-      markdown:
-        "# Runtime argument error\n\ncontext_search accepts only a literal query and strict source, within, caseSensitive, limit, and cursor arguments; semantic filters are not accepted.",
-    };
+    return stateReadArgumentError(
+      locale === "zh-CN"
+        ? "context_search 仅接受字面查询和 source、within、caseSensitive、limit、cursor 参数，不接受语义筛选。"
+        : "context_search accepts only a literal query and strict source, within, caseSensitive, limit, and cursor arguments; semantic filters are not accepted.",
+      locale,
+    );
   const caseSensitive = args.caseSensitive === true;
   const query = args.query;
   const limit = typeof args.limit === "number" ? args.limit : 10;
   if (!Number.isInteger(limit) || limit < 1 || limit > 50)
-    return {
-      ok: false,
-      markdown: "# Runtime argument error\n\nlimit must be between 1 and 50.",
-    };
+    return stateReadArgumentError(
+      locale === "zh-CN"
+        ? "limit 必须是 1 到 50 之间的整数。"
+        : "limit must be between 1 and 50.",
+      locale,
+    );
   if (args.source === "state")
-    return searchState(snapshot, {
+    return searchState(snapshot, locale, {
       query,
       caseSensitive,
       ...(args.within === undefined ? {} : { within: args.within }),
@@ -1466,11 +1480,18 @@ function executeContextSearch(
         : {}),
     });
 
-  return toolFailure("Use history_search for committed history.");
+  return toolFailure(
+    locale === "zh-CN"
+      ? "请使用 history_search 搜索已提交的历史。"
+      : "Use history_search for committed history.",
+    "protocol",
+    locale,
+  );
 }
 
 function searchState(
   snapshot: WorldDocumentStore,
+  locale: AppLocale,
   input: {
     query: string;
     caseSensitive: boolean;
@@ -1481,11 +1502,12 @@ function searchState(
 ): ContextToolResult {
   const within = parseStateSearchScope(input.within);
   if (within === invalidStateHandle)
-    return {
-      ok: false,
-      markdown:
-        "# Runtime argument error\n\nA state search scope must be an @dir-* or document @short-ref returned by the Runtime.",
-    };
+    return stateReadArgumentError(
+      locale === "zh-CN"
+        ? "状态搜索范围必须是 Runtime 返回的 @dir-* 或文档 @短引用。"
+        : "A state search scope must be an @dir-* or document @short-ref returned by the Runtime.",
+      locale,
+    );
   const result = snapshot.query({
     kind: "literal_search",
     query: input.query,
@@ -1494,19 +1516,62 @@ function searchState(
     limit: input.limit,
     ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
   });
-  if (result.kind === "error") return renderStateQueryFailure(result);
-  if (result.kind !== "literal_search") return unexpectedStateQueryResult();
+  const zh = locale === "zh-CN";
+  if (result.kind === "error") {
+    if (!zh) return renderStateQueryFailure(result, locale);
+    return stateReadArgumentError(
+      result.diagnostics
+        .map(
+          ({ code }) =>
+            code +
+            ": " +
+            (code === "cursor_invalid"
+              ? "游标无效，请保持查询条件不变或从第一页重新搜索。"
+              : "请检查查询词和搜索范围，确保文档引用有效。"),
+        )
+        .join("\n"),
+      locale,
+    );
+  }
+  if (result.kind !== "literal_search")
+    return unexpectedStateQueryResult(locale);
   const renderedHits = result.matches
-    .map(
-      ({ document, referenceProjection, range }) =>
-        `- @${document.shortRef} · ${document.title} · line ${range.start.line}, column ${range.start.column}\n  Exact match: ${JSON.stringify(referenceProjection.text)}\n  Exact-match excerpt (mechanical references appear as @short-refs):\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`,
+    .map(({ document, referenceProjection, range }) =>
+      zh
+        ? `- @${document.shortRef} · ${document.title} · 第 ${range.start.line} 行，第 ${range.start.column} 列\n  命中原文：${JSON.stringify(referenceProjection.text)}\n  原文片段（机械引用显示为 @短引用）：\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`
+        : `- @${document.shortRef} · ${document.title} · line ${range.start.line}, column ${range.start.column}\n  Exact match: ${JSON.stringify(referenceProjection.text)}\n  Exact-match excerpt (mechanical references appear as @short-refs):\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`,
     )
     .join("\n");
+  if (zh) {
+    const { coverage, page } = result;
+    return {
+      ok: true,
+      markdown: [
+        "# 字面搜索",
+        "",
+        input.within === undefined
+          ? "范围：状态"
+          : stateReceiptScope(input.within, locale),
+        "规范化：NFKC，" + (input.caseSensitive ? "保留大小写" : "转为小写"),
+        "覆盖：" +
+          (coverage.status === "complete"
+            ? "完整"
+            : `部分（已排除 ${coverage.excludedDocuments} 份损坏文档）`),
+        `命中总数：${page.total}`,
+        renderedHits || "零命中不能证明世界中不存在该事实。",
+        "",
+        "---",
+        `本页：${page.start}..${page.end} / ${page.total} 处命中`,
+        "完整返回：" + (page.complete ? "是" : "否"),
+        ...(page.nextCursor === null ? [] : ["下一页游标：" + page.nextCursor]),
+      ].join("\n"),
+    };
+  }
   const scope =
     input.within === undefined ? "state" : `state · ${input.within}`;
   return {
     ok: true,
-    markdown: `# Literal search\n\nScope: ${scope}\nNormalization: ${input.caseSensitive ? "original text" : "NFKC + case folding"}\nCoverage: ${result.coverage.status === "complete" ? "complete" : `partial (${result.coverage.excludedDocuments} damaged documents excluded)`}\nTotal matches: ${result.page.total}\n${renderedHits || "Zero literal matches do not prove that the fact is absent from the world."}\n\n---\nThis page: ${result.page.start}..${result.page.end} / ${result.page.total} matches\nComplete: ${result.page.complete ? "yes" : "no"}${result.page.nextCursor === null ? "" : `\nNext-page cursor: ${result.page.nextCursor}`}`,
+    markdown: `# Literal search\n\nScope: ${scope}\nNormalization: ${input.caseSensitive ? "NFKC, case preserved" : "NFKC, lowercased"}\nCoverage: ${result.coverage.status === "complete" ? "complete" : `partial (${result.coverage.excludedDocuments} damaged documents excluded)`}\nTotal matches: ${result.page.total}\n${renderedHits || "Zero literal matches do not prove that the fact is absent from the world."}\n\n---\nThis page: ${result.page.start}..${result.page.end} / ${result.page.total} matches\nComplete: ${result.page.complete ? "yes" : "no"}${result.page.nextCursor === null ? "" : `\nNext-page cursor: ${result.page.nextCursor}`}`,
   };
 }
 
