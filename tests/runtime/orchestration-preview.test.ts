@@ -1,3 +1,4 @@
+import { convertSillyTavernPreset } from "../../src/shared/sillytavern-preset.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -324,7 +325,9 @@ test.each(
       ).toBe(
         production.logicalMessages
           .find(({ promptId }) => promptId === "author.target")
-          ?.blocks[1]?.markdown.trim(),
+          ?.blocks.slice(1)
+          .map((block) => block.markdown.trim())
+          .join("\n\n"),
       );
       expect(result.turnGuide).toBeUndefined();
       expect(result.placeholders.map(({ kind }) => kind)).toEqual([
@@ -333,6 +336,124 @@ test.each(
       ]);
       expect(JSON.stringify(result)).not.toContain("Hidden");
     }
+  },
+);
+
+test.each(["en", "zh-CN"] as const)(
+  "author targets expose only applicable future tools across presets (%s)",
+  (locale) => {
+    const compiler = new FileNativePromptCompiler({ locale });
+    const base = builtinDefaultPlayPresetBinding(locale);
+    const { files } = convertSillyTavernPreset(
+      JSON.stringify({
+        prompts: [
+          {
+            identifier: "a",
+            name: "A",
+            role: "system",
+            content: "Imported policy",
+          },
+        ],
+        prompt_order: [
+          { character_id: 100001, order: [{ identifier: "a", enabled: true }] },
+        ],
+      }),
+      { name: "Import", locale, selected: ["a"] },
+    );
+    const parsed = parsePlayPresetFiles(files);
+    if (parsed.kind !== "valid") throw parsed.error;
+    const imported = { ...base, files, definition: parsed.definition };
+    const off: PlayPresetBinding = {
+      ...base,
+      promptSwitches: [
+        {
+          surface: "author",
+          entry: "builtin:author.play-reference",
+          enabled: false,
+        },
+      ],
+    };
+    const schemes = {
+      d20: "d20_check",
+      d100: "percentile_check",
+      bag: "bag_check",
+    };
+    for (const gameplay of [
+      fictionGameplay,
+      { mode: "tabletop", scheme: "d20" },
+      tabletop,
+      { mode: "tabletop", scheme: "bag" },
+    ] as const)
+      for (const binding of [base, imported, off])
+        for (const authorTarget of ["setting", "world-revision"] as const) {
+          const common = {
+            gameplay,
+            modelBinding,
+            playPreset: binding,
+            tools: [],
+          };
+          const compiled =
+            authorTarget === "setting"
+              ? compiler.compileSettingImprovement({
+                  ...common,
+                  contentPackageTitle: "Test",
+                })
+              : compiler.compileWorldRevision({
+                  ...common,
+                  worldTitle: "Test",
+                  epoch: { id: "e", baseHead: "h" },
+                });
+          const preview = compileOrchestrationPreview({
+            surface: "author",
+            authorTarget,
+            binding,
+            locale,
+            gameplay,
+            connection: { provider: modelBinding.provider },
+          });
+          const target = preview.entries.find(
+            (e) => e.id === "author.target",
+          )!.markdown!;
+          expect(target).toBe(
+            compiled.logicalMessages
+              .find((m) => m.promptId === "author.target")!
+              .blocks.slice(1)
+              .map((b) => b.markdown.trim())
+              .join("\n\n"),
+          );
+          for (const name of [
+            "state_list",
+            "context_read({ref})",
+            "context_search",
+            "history_list",
+            "history_search",
+            "history_read",
+            "world_patch",
+            "world_create",
+            "world_retire",
+            "world_checkpoint",
+          ])
+            expect(target).toContain(name);
+          for (const name of Object.values(schemes))
+            expect(target.includes(name)).toBe(
+              gameplay.mode === "tabletop" && schemes[gameplay.scheme] === name,
+            );
+          for (const name of ["calculate", "roll_dice"])
+            expect(target.includes(name)).toBe(gameplay.mode === "tabletop");
+          expect(target).not.toContain("artifact_");
+          expect(compiled.tools).toEqual([]);
+          const reference = compiled.logicalMessages.find(
+            (m) => m.promptId === "author.play-reference",
+          )?.markdown;
+          expect(reference !== undefined).toBe(binding !== off);
+          if (binding === imported)
+            expect(reference).toContain("Imported policy");
+          expect(
+            preview.entries.find((e) => e.id === "author.play-reference")
+              ?.markdown,
+          ).toBe(reference);
+          expect(preview.turnGuide).toBeUndefined();
+        }
   },
 );
 

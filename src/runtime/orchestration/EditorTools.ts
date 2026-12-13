@@ -768,10 +768,11 @@ function preview(
         messageRole: entry.messageRole,
         gameplay: entry.gameplay,
       };
-      // The generated reference is compiler output, not a saved prompt. Keep
-      // it on the selected author preview, where it can be consulted directly.
+      // Keep generated author target capabilities and semantics available
+      // without exposing saved prompts or binding a real instance.
       if (
-        entry.builtin !== "author.play-reference" ||
+        (entry.builtin !== "author.play-reference" &&
+          entry.builtin !== "author.target") ||
         entry.markdown === undefined
       )
         return structure;

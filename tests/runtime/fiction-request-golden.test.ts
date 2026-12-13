@@ -140,6 +140,8 @@ import { worldRevisionToolDefinitions } from "../../src/runtime/world-revision/W
  * The four authoring digests also reflect the new play reference summaries,
  * guidance for revisions and reviews (#513, #514), and bilingual author patch
  * field descriptions (#519).
+ * #411 adds future play capabilities and consolidates default reminders in
+ * author references. Only the four authoring digests change.
  * Saved historical requests and user-authored copies retain their original text.
  */
 function digest(value: unknown): string {
@@ -432,11 +434,11 @@ const expectedDigests: Record<string, string> = {
   "preview/zh-CN/ordered-default/openai_responses/bootstrap":
     "db81720514828dd4e754e3dc29204768a32cecc20cdbab7c9fc02be9fe5aa25f",
   "revision/en":
-    "9ee73016832980db6b86f705d136c57fede45ed1a3f7c464e60623adc7e14d20",
+    "466ca0bfd30239ce9d3c467394df0e5bc5aec2800014b969586af3857311443f",
   "revision/zh-CN":
-    "6b076141d4fdd4db9ada1bdf75d52674c66747805e00f0eb4bcf7277ed1a6c6e",
+    "6f7839c67cc31cbac41aee7d91743cc389ffdb9b3a27234f7853f9af424ddbe6",
   "setting/en":
-    "12ea06c5782824f44c3662f4d5d75234416cce0b2c7188112de6dc43439c088d",
+    "07cad6488d79a2a382dda432e41f5c2fc2988ce0f561f5c70ae9f82ee094a3ab",
   "setting/zh-CN":
-    "e289b0c121ed7b756af8615ac3e7f92997ee510c3797299545ca976393c8ea28",
+    "36bb49a76ec3eb4dcbedb50c3f8f0bf4f2b9b2ab98e92c43af962293101efcec",
 };

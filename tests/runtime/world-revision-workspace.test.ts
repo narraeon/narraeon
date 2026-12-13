@@ -4311,7 +4311,8 @@ test("world author rules refresh after restart without changing the active tool 
   expect(material).toContain("frame.maintenance.clock");
   expect(material).toContain(String.raw`\uXXXX`);
   expect(material).toContain("turnGuide");
-  expect(material).toContain("Turn guide (per-send suffix)");
+  expect(material).toContain("Continued play semantics (read-only reference)");
+  expect(material).not.toContain("Turn guide (per-send suffix)");
   expect(script.requests[1]!.bootstrap).toEqual(script.requests[0]!.bootstrap);
   expect(JSON.stringify(script.requests[1]!.bootstrap)).not.toContain(
     "NEXT_WORLD_AUTHOR_RULE",
@@ -4337,7 +4338,10 @@ test("world author rules refresh after restart without changing the active tool 
     continuedMaterial.indexOf("narraeon.package-followups/v1"),
   );
   expect(continuedMaterial).not.toContain("Recommended authoring method");
-  expect(continuedMaterial).not.toContain("Turn guide (per-send suffix)");
+  expect(continuedMaterial).not.toContain(
+    "Continued play semantics (read-only reference)",
+  );
+  expect(continuedMaterial).toContain("context_read({ref})");
   expect(JSON.stringify(script.requests[2]!.bootstrap)).toContain(
     epoch!.epochId,
   );
