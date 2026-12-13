@@ -1,3 +1,4 @@
+import { builtinAuthorPrompts } from "../../src/shared/ordered-author-prompts.ts";
 import { createHash, randomUUID } from "node:crypto";
 import {
   mkdir,
@@ -1893,4 +1894,236 @@ test("an oversized or invalid batch never grants edit authorization", async () =
   expect(outcome.runStatus, outcome.lastFailure ?? undefined).toBe("ready");
   expect(outcome.changes).toEqual([]);
   expect(outcome.revision).toBe(revision);
+});
+
+test.each(["en", "zh-CN"] as const)(
+  "author reads use the selected catalog and keep paging evidence separate (%s)",
+  async (locale) => {
+    const f = await setup();
+    f.configure(locale, "");
+    const surface = "authorPrompts";
+    const revision = f.initial.revision;
+    const entryIds = ["author.mechanics", "author.guidance", "author.tabletop"];
+    const entryId = "author.guidance";
+    const world = { surface, revision, authorTarget: "world-revision" };
+    f.respond((request) => {
+      if (request.exchange === 1)
+        return reply(
+          "",
+          tool("start", "orchestration_read", {
+            surface,
+            revision,
+            entryId,
+            limit: 20,
+          }),
+          tool("ref", "orchestration_reference_read", {
+            topic: "builtin",
+            surface,
+            authorTarget: "world-revision",
+            builtinId: entryId,
+          }),
+          tool("rest", "orchestration_read", { ...world, entryId, offset: 20 }),
+          tool("list", "orchestration_list", {
+            surface,
+            authorTarget: "world-revision",
+          }),
+          tool("play", "orchestration_read", {
+            ...world,
+            surface: "playPrompts",
+            entryId,
+          }),
+          tool("preview", "orchestration_preview", {
+            ...world,
+            gameplay: "d20",
+          }),
+          ...["setting", "world-revision"].map((authorTarget) =>
+            tool("table-" + authorTarget, "orchestration_reference_read", {
+              topic: "builtin",
+              surface,
+              authorTarget,
+              builtinId: "author.tabletop",
+              limit: 16384,
+            }),
+          ),
+          tool("fiction", "orchestration_preview", {
+            surface,
+            revision,
+            authorTarget: "setting",
+          }),
+          tool("setting", "orchestration_read", {
+            surface,
+            revision,
+            authorTarget: "setting",
+            entryIds: ["author.mechanics", "author.tabletop"],
+            limit: 16384,
+          }),
+        );
+      if (request.exchange === 2) {
+        const setting = builtinAuthorPrompts(locale);
+        expect(toolReceipt(request, "setting").data).toMatchObject({
+          entries: setting
+            .filter(
+              (x) => x.id === "author.mechanics" || x.id === "author.tabletop",
+            )
+            .map(({ id, body }) => ({ id, text: body, bodySource: "builtin" })),
+        });
+        return reply(
+          "",
+          edit(
+            "mixed",
+            revision,
+            [
+              {
+                op: "update",
+                operationId: "disable-guidance",
+                entryId,
+                enabled: false,
+              },
+            ],
+            surface,
+          ),
+          tool("finish-setting", "orchestration_read", {
+            surface,
+            revision,
+            entryId,
+            offset: 20,
+          }),
+          tool("batch", "orchestration_read", {
+            ...world,
+            entryIds,
+            limit: 16384,
+          }),
+        );
+      }
+      expect(toolReceipt(request, "mixed").data.error).toMatch(/read/i);
+      const data = (id: string) => toolReceipt(request, id).data;
+      const expected = builtinAuthorPrompts(locale, "world-revision").filter(
+        (x) => entryIds.includes(x.id),
+      );
+      const guidanceBody = expected.find((item) => item.id === entryId)!.body;
+      expect(data("finish-setting")).toMatchObject({
+        text: defaultSettingImprovementPromptForLocale(locale).slice(20),
+        completeForEditing: true,
+      });
+      for (const authorTarget of ["setting", "world-revision"] as const) {
+        expect(data("table-" + authorTarget)).toMatchObject({
+          authorTarget,
+          gameplay: "tabletop",
+          text: builtinAuthorPrompts(locale, authorTarget).find(
+            (item) => item.id === "author.tabletop",
+          )!.body,
+        });
+      }
+      for (const id of ["fiction", "preview"]) {
+        const preview = toolReceipt<CompiledOrchestrationPreview>(
+          request,
+          id,
+        ).data;
+        expect(
+          preview.entries.find((item) => item.id === "author.tabletop")
+            ?.applies,
+        ).toBe(id === "preview");
+      }
+      expect(data("rest")).toMatchObject({
+        authorTarget: "world-revision",
+        text: guidanceBody.slice(20),
+        completeForEditing: false,
+      });
+      expect(data("start")).toMatchObject({
+        authorTarget: "setting",
+        text: defaultSettingImprovementPromptForLocale(locale).slice(0, 20),
+      });
+      expect(data("ref")).toMatchObject({ text: guidanceBody });
+      const list = toolReceipt<{
+        surfaces: {
+          authorTarget: string;
+          entries: { id: string; bodyLength: number }[];
+        }[];
+      }>(request, "list").data;
+      expect(list.surfaces[0]?.authorTarget).toBe("world-revision");
+      expect(
+        list.surfaces[0]?.entries.find((item) => item.id === entryId)
+          ?.bodyLength,
+      ).toBe(guidanceBody.length);
+      expect(data("play").error).toBeTruthy();
+      expect(data("preview")).toMatchObject({ authorTarget: "world-revision" });
+      expect(data("batch")).toMatchObject({
+        entries: expected.map(({ id, body }) => ({
+          id,
+          text: body,
+          completeForEditing: true,
+        })),
+      });
+      return reply("done");
+    });
+    const result = await f.editor().send({ ...f.send("targets"), surface });
+    expect(result.runStatus, result.lastFailure ?? undefined).toBe("ready");
+  },
+);
+
+test.each(["en", "zh-CN"] as const)(
+  "editor sends localized descriptions and authorTarget hints (%s)",
+  async (locale) => {
+    const f = await setup();
+    f.configure(locale, "");
+    await f.editor().send(f.send("localized"));
+    for (const item of f.requests[0]!.bootstrap.toolUniverse) {
+      const language = locale === "en" ? /[a-z]+/u : /\p{Script=Han}/u;
+      expect(item.description).toMatch(language);
+      if (item.name !== "orchestration_edit")
+        expect(item.inputSchema).toMatchObject({
+          properties: {
+            authorTarget: {
+              enum: ["setting", "world-revision"],
+              description: expect.stringMatching(language) as unknown,
+            },
+          },
+        });
+    }
+  },
+);
+
+test("custom author text stays verbatim across targets", async () => {
+  const f = await setup();
+  const surface = "authorPrompts";
+  const body = "Original {{char}} text";
+  const entryId = "custom-author";
+  f.respond((request) => {
+    if (request.exchange === 1)
+      return reply(
+        "",
+        edit(
+          "create",
+          f.initial.revision,
+          [createEntry(entryId, body)],
+          surface,
+        ),
+      );
+    if (request.exchange === 2) {
+      const revision = toolReceipt(request, "create").data.revision;
+      return reply(
+        "",
+        ...["setting", "world-revision"].map((authorTarget) =>
+          tool(authorTarget, "orchestration_read", {
+            surface,
+            revision,
+            entryId,
+            authorTarget,
+          }),
+        ),
+      );
+    }
+    for (const authorTarget of ["setting", "world-revision"])
+      expect(toolReceipt(request, authorTarget).data).toMatchObject({
+        authorTarget,
+        kind: "user",
+        bodySource: "saved",
+        text: body,
+      });
+    return reply("done");
+  });
+  const result = await f
+    .editor()
+    .send({ ...f.send("custom-targets"), surface });
+  expect(result.runStatus, result.lastFailure ?? undefined).toBe("ready");
 });

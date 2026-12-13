@@ -51,6 +51,7 @@ interface ToolResult {
 
 export interface OrchestrationEditorExtension {
   readonly tools: PromptCompilation["tools"];
+  localizedTools?(locale: AppLocale): PromptCompilation["tools"];
   readonly provenanceSchema?: object;
   readonly requiresSourceSnapshot?: true;
   summarize(
@@ -131,69 +132,131 @@ function definition(
 
 export function orchestrationEditorTools(
   extension?: OrchestrationEditorExtension,
+  locale: AppLocale = "en",
 ): PromptCompilation["tools"] {
+  const zh = locale === "zh-CN";
+  const hint = (description: string) => ({ ...textProperty, description });
+  const surface = {
+    ...surfaceProperty,
+    description: zh ? "游玩面或作者面。" : "Play or author prompts.",
+  };
+  const authorTarget = {
+    type: "string",
+    enum: ["setting", "world-revision"],
+    description: zh
+      ? "仅用于 authorPrompts。默认 setting（内容包），世界修订选 world-revision。"
+      : "Only for authorPrompts. Defaults to setting (package). Use world-revision for a running world.",
+  };
+  const revision = hint(
+    zh
+      ? "目录返回的有效 revision。"
+      : "Effective revision from orchestration_list.",
+  );
+  const offset = {
+    ...numberProperty,
+    description: zh
+      ? "UTF-16 起点，续读传 nextOffset。"
+      : "UTF-16 start. Resume at nextOffset.",
+  };
+  const limit = {
+    type: "integer",
+    minimum: 1,
+    maximum: maxEntryReadLength,
+    description: zh
+      ? "每条最多读取的 UTF-16 单元数。"
+      : "Maximum UTF-16 units per entry.",
+  };
   return [
     definition(
       "orchestration_list",
-      "Read effective and applied revisions plus ordered prompt summaries. Omit surface for both playPrompts and authorPrompts. For advice, start with summaries and read bodies as needed. For kind=builtin, omitted builtin and defaultEnabled equal id and enabled respectively. A missing turnGuideOverride inherits defaultTurnGuide; an empty string clears it. Use entry IDs for draft tools and builtin IDs for default references. Listing grants no edit authorization.",
-      { surface: surfaceProperty },
+      zh
+        ? "列出有效版本、已应用版本和有序摘要。省略 surface 列出两面，authorTarget 仅影响作者面。先按摘要筛选。内置项省略 builtin、defaultEnabled 时分别等于 id、enabled。省略 turnGuideOverride 继承默认行，空串清空。目录不授予编辑权。"
+        : "Read effective and applied revisions plus ordered prompt summaries. Omit surface for both playPrompts and authorPrompts. For advice, start with summaries and read bodies as needed. For kind=builtin, omitted builtin and defaultEnabled equal id and enabled respectively. A missing turnGuideOverride inherits defaultTurnGuide; an empty string clears it. Use entry IDs for draft tools and builtin IDs for default references. Listing grants no edit authorization.",
+      { surface, authorTarget },
     ),
     definition(
       "orchestration_read",
-      "Precisely read one entry (entryId) or up to 8 explicit entries (entryIds) in the same surface and revision. Use summaries to shortlist before reading. Offset and limit apply to each entry and count UTF-16 code units. Continue a partial body using nextOffset, or independent single reads if offsets differ. Editing requires complete reads of each entry.",
+      zh
+        ? "按条目 ID 精读同一面和版本。用户块和尾部返回保存原文，内置块按目标展开。批量共用 UTF-16 起点和长度，按 nextOffset 在同一目标续读。编辑前须在此前响应中完整读完每个目标条目。"
+        : "Precisely read one entry (entryId) or up to 8 explicit entries (entryIds) in the same surface and revision. User and tail text is saved verbatim. Builtins expand for the selected target. Keep the same target across pages. Offset and limit apply to each entry and count UTF-16 code units. Continue a partial body using nextOffset, or independent single reads if offsets differ. Editing requires complete reads of each entry.",
       {
-        surface: surfaceProperty,
-        revision: textProperty,
-        entryId: textProperty,
+        surface,
+        authorTarget,
+        revision,
+        entryId: hint(
+          zh
+            ? "单条条目 ID，与 entryIds 二选一。"
+            : "Single entry ID. Choose entryId or entryIds.",
+        ),
         entryIds: {
+          description: zh
+            ? "同一面最多 8 个不同条目 ID。"
+            : "Up to eight distinct IDs on one surface.",
           type: "array",
           items: textProperty,
           minItems: 1,
           maxItems: maxBatchReadEntries,
           uniqueItems: true,
         },
-        offset: numberProperty,
-        limit: { type: "integer", minimum: 1, maximum: maxEntryReadLength },
+        offset,
+        limit,
       },
       ["surface", "revision"],
     ),
     definition(
       "orchestration_preview",
-      "Check one surface's compiled order, roles, gameplay scope, and protocol diagnostics against the applied revision. Preview authorPrompts to see the enabled future-play reference for the chosen authorTarget and gameplay. World and author materials remain placeholders. Use orchestration_read for saved bodies.",
+      zh
+        ? "按玩法和目标预览顺序、角色、适用范围、协议诊断和相对已应用版的差异。作者面包含已启用的未来游玩参考。实例材料用占位符，正文用 orchestration_read 核对。"
+        : "Check one surface's compiled order, roles, gameplay scope, and protocol diagnostics against the applied revision. Preview authorPrompts to see the enabled future-play reference for the chosen authorTarget and gameplay. World and author materials remain placeholders. Use orchestration_read for saved bodies.",
       {
-        surface: surfaceProperty,
-        revision: textProperty,
+        surface,
+        authorTarget,
+        revision,
         gameplay: {
+          description: zh
+            ? "默认互动小说。"
+            : "Defaults to interactive fiction.",
           type: "string",
           enum: ["interactive-fiction", "d20", "d100", "bag"],
         },
-        authorTarget: { type: "string", enum: ["setting", "world-revision"] },
       },
       ["surface", "revision"],
     ),
     definition(
       "orchestration_reference_read",
-      "Read a builtin's current default body, the SillyTavern static macro reference, or a section of the editing guide.",
+      zh
+        ? "按内置 ID 查阅所选目标的默认正文，或查阅静态宏参考、编辑指南。仅内置参考可指定作者目标。参考不授予编辑权。"
+        : "Read a builtin's current default body, the SillyTavern static macro reference, or a section of the editing guide. Only builtin accepts authorTarget. References grant no edit rights.",
       {
         topic: {
+          description: zh
+            ? "内置正文、静态宏或编辑指南。"
+            : "Builtin body, static macros or editing guide.",
           type: "string",
           enum: ["builtin", "sillytavern-macros", "runtime-guide"],
         },
-        surface: surfaceProperty,
-        builtinId: textProperty,
-        offset: numberProperty,
-        limit: numberProperty,
+        surface,
+        authorTarget,
+        builtinId: hint(
+          zh
+            ? "内置参考需要内置 ID 和 surface。"
+            : "Builtin references require a builtin ID and surface.",
+        ),
+        offset,
+        limit,
       },
       ["topic"],
     ),
-    ...(extension?.tools ?? []),
+    ...(extension?.localizedTools?.(locale) ?? extension?.tools ?? []),
     definition(
       "orchestration_edit",
-      "Publish one validated draft batch on one surface. Use replace_builtin for changes to replaceable builtin prefix text. The author applies the draft.",
+      zh
+        ? "一次提交同一面的草稿操作。用 replace_builtin 替换允许改写的内置前缀。由作者应用草稿。"
+        : "Publish one validated draft batch on one surface. Use replace_builtin for changes to replaceable builtin prefix text. The author applies the draft.",
       {
-        surface: surfaceProperty,
-        expectedRevision: textProperty,
-        operations: editOperationsSchema(extension?.provenanceSchema),
+        surface,
+        expectedRevision: revision,
+        operations: editOperationsSchema(extension?.provenanceSchema, locale),
       },
       ["surface", "expectedRevision", "operations"],
     ),
@@ -457,21 +520,42 @@ function assertRevision(expected: unknown, revision: string): void {
     );
 }
 
+function resolveTarget(
+  surface: OrchestrationSurface,
+  value: unknown,
+): EntryRead["authorTarget"] {
+  if (surface === "playPrompts") {
+    if (value !== undefined)
+      throw new Error("Author target is only available for author prompts");
+    return undefined;
+  }
+  if (value === undefined || value === "setting") return "setting";
+  if (value === "world-revision") return value;
+  throw new Error("Invalid author target");
+}
+
 function list(
   raw: unknown,
   target: OrchestrationDraftTarget,
   entries: EditorEntries,
   locale: AppLocale,
 ) {
-  const args = fields(raw, ["surface"]);
+  const args = fields(raw, ["surface", "authorTarget"]);
   const surfaces =
     args.surface === undefined ? editorSurfaces : [editorSurface(args.surface)];
   return {
     revision: target.revision,
     currentRevision: target.currentRevision,
     surfaces: surfaces.map((surface) => {
-      const catalog = promptCatalog(surface, locale);
+      const authorTarget = resolveTarget(
+        surface,
+        args.surface === undefined && surface === "playPrompts"
+          ? undefined
+          : args.authorTarget,
+      );
+      const catalog = promptCatalog(surface, locale, authorTarget);
       return {
+        authorTarget,
         surface,
         entries: entries[surface].map((entry, index) => {
           const {
@@ -528,16 +612,19 @@ function read(
     "surface",
     "entryId",
     "entryIds",
+    "authorTarget",
     "revision",
     "offset",
     "limit",
   ]);
   const surface = editorSurface(args.surface);
   assertRevision(args.revision, target.revision);
+  const authorTarget = resolveTarget(surface, args.authorTarget);
   const scope = {
+    authorTarget,
     surface,
     entries: entries[surface],
-    catalog: promptCatalog(surface, locale),
+    catalog: promptCatalog(surface, locale, authorTarget),
     worldLabel: worldName(locale),
     revision: target.revision,
   };
@@ -565,6 +652,7 @@ function read(
     const candidate = { ...auth, reads: structuredClone(auth.reads) };
     const range = { offset: args.offset, limit };
     const result = {
+      authorTarget,
       surface,
       revision: target.revision,
       entries: ids.map((id: unknown) => readEntry(id, range, scope, candidate)),
@@ -583,6 +671,7 @@ function readEntry(
   entryId: unknown,
   args: Record<string, unknown>,
   scope: {
+    authorTarget: EntryRead["authorTarget"];
     surface: OrchestrationSurface;
     entries: EditorEntries[OrchestrationSurface];
     catalog: ReturnType<typeof promptCatalog>;
@@ -591,7 +680,8 @@ function readEntry(
   },
   auth: EditorAuthorization,
 ) {
-  const { surface, entries, catalog, worldLabel, revision } = scope;
+  const { authorTarget, surface, entries, catalog, worldLabel, revision } =
+    scope;
   if (!validId(entryId)) throw new Error("Invalid entry ID");
   const index = entries.findIndex(({ id }) => id === entryId);
   const entry = entries[index];
@@ -599,18 +689,35 @@ function readEntry(
   const details = editorEntry(entry, index, catalog, worldLabel);
   const part = slice(details.text, args);
   let read = auth.reads.find(
-    (item) => item.surface === surface && item.entryId === entryId,
+    (item) =>
+      item.surface === surface &&
+      item.entryId === entryId &&
+      (item.authorTarget ??
+        (surface === "authorPrompts" ? "setting" : undefined)) === authorTarget,
   );
   if (read === undefined) {
-    read = { surface, entryId, length: details.text.length, ranges: [] };
+    read = {
+      authorTarget,
+      surface,
+      entryId,
+      length: details.text.length,
+      ranges: [],
+    };
     auth.reads.push(read);
   }
   read.ranges = mergeRanges([...read.ranges, [part.offset, part.end]]);
   return {
     ...details,
+    authorTarget,
+    bodySource:
+      entry.kind === "builtin"
+        ? "builtin"
+        : entry.kind === "world"
+          ? "placeholder"
+          : "saved",
     ...part,
     revision,
-    completeForEditing: completelyRead(auth, surface, entryId),
+    completeForEditing: fullRange(read),
     ...(entry.kind === "builtin" ? { builtin: entry.builtin } : {}),
   };
 }
@@ -624,16 +731,9 @@ function preview(
 ) {
   const args = fields(raw, ["surface", "revision", "gameplay", "authorTarget"]);
   assertRevision(args.revision, target.revision);
-  const surface =
-    editorSurface(args.surface) === "playPrompts" ? "play" : "author";
-  if (
-    args.authorTarget !== undefined &&
-    args.authorTarget !== "setting" &&
-    args.authorTarget !== "world-revision"
-  )
-    throw new Error("Invalid author preview target");
-  if (surface === "play" && args.authorTarget !== undefined)
-    throw new Error("Author target is only available for author prompts");
+  const selectedSurface = editorSurface(args.surface);
+  const surface = selectedSurface === "playPrompts" ? "play" : "author";
+  const authorTarget = resolveTarget(selectedSurface, args.authorTarget);
   const gameplay = parseGameplay(
     args.gameplay === undefined || args.gameplay === "interactive-fiction"
       ? { mode: "interactive-fiction" }
@@ -646,9 +746,7 @@ function preview(
       gameplay,
       locale,
       includeExactSavedText: true,
-      ...(args.authorTarget === undefined
-        ? {}
-        : { authorTarget: args.authorTarget as "setting" | "world-revision" }),
+      ...(authorTarget === undefined ? {} : { authorTarget }),
       connection: {
         provider: binding.provider,
         ...(modelPrompt === undefined ? {} : { modelPrompt }),
@@ -766,17 +864,29 @@ function reference(raw: unknown, locale: AppLocale) {
     "topic",
     "surface",
     "builtinId",
+    "authorTarget",
     "offset",
     "limit",
   ]);
+  if (args.topic !== "builtin" && args.authorTarget !== undefined)
+    throw new Error("Author target requires a builtin reference");
   let body: string;
   switch (args.topic) {
     case "builtin": {
-      const catalog = promptCatalog(editorSurface(args.surface), locale);
+      const surface = editorSurface(args.surface);
+      const authorTarget = resolveTarget(surface, args.authorTarget);
+      const catalog = promptCatalog(surface, locale, authorTarget);
       const entry = catalog.find(({ id }) => id === args.builtinId);
       if (!entry) throw new Error("Unknown builtin reference");
-      body = entry.body;
-      break;
+      return {
+        topic: args.topic,
+        surface,
+        authorTarget,
+        builtinId: entry.id,
+        gameplay: entry.gameplay,
+        bodySource: "builtin",
+        ...slice(entry.body, args),
+      };
     }
     case "sillytavern-macros":
       body = locale === "zh-CN" ? macroReference.zh : macroReference.en;
@@ -843,10 +953,14 @@ function completelyRead(
   surface: OrchestrationSurface,
   entryId: string,
 ): boolean {
-  const entry = auth.reads.find(
-    (item) => item.surface === surface && item.entryId === entryId,
+  return auth.reads.some(
+    (item) =>
+      item.surface === surface && item.entryId === entryId && fullRange(item),
   );
-  return entry?.ranges[0]?.[0] === 0 && entry.ranges[0][1] === entry.length;
+}
+
+function fullRange(entry: EntryRead) {
+  return entry.ranges[0]?.[0] === 0 && entry.ranges[0][1] === entry.length;
 }
 
 function fields(value: unknown, accepted: string[]) {
