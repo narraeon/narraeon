@@ -169,10 +169,12 @@ export class FileNativePlayDocuments {
     const reverted =
       write.targets?.length &&
       write.targets.every(
-        ({ locator, before }) =>
+        ({ locator, before, comparison }) =>
           before !== undefined &&
           before ===
-            valueFingerprint(yamlValue(this.snapshot, write.shortRef, locator)),
+            valueFingerprint(
+              yamlValue(this.snapshot, write.shortRef, comparison ?? locator),
+            ),
       );
     if (write.changed && committed && !reverted) {
       if (write.retired === undefined) {
@@ -196,7 +198,7 @@ export class FileNativePlayDocuments {
     }
     const summary = [
       `@${write.shortRef} ${writeReceiptStatus[locale][status]}`,
-      write.editDetails,
+      committed || !write.changed ? write.editDetails : "",
       committed && write.changed && write.targets
         ? finalPatchValues(
             this.snapshot,
@@ -944,6 +946,7 @@ function valueFingerprint(value: WorldDocumentValue | undefined): string {
 
 interface ReceiptTarget {
   before?: string;
+  comparison?: AuthorizedLocator;
   locator: AuthorizedLocator;
   created?: { siblings: string[]; expected: unknown };
 }
@@ -971,38 +974,27 @@ function receiptTargets(
   scope: AuthorizedLocator[] | null,
 ) {
   const targets = new Map<string, ReceiptTarget>();
-  for (const { status, editIndex } of outcomes) {
+  for (const { status, editIndex, existingKeys } of outcomes) {
     const edit = edits[editIndex];
     if (status !== "applied" || !record(edit)) continue;
     const { locator } = edit;
     if (!validYamlLocator(locator) && !validMarkdownLocator(locator, true))
       continue;
     const target: ReceiptTarget = { locator };
-    if (
-      "yaml" in locator &&
-      !edits.some((item) => record(item) && item.op === "set_metadata")
-    )
-      target.before = valueFingerprint(yamlValue(snapshot, ref, locator));
     const key = JSON.stringify(locator);
-    if (edit.op === "replace" && "yaml" in locator) {
-      const field = locator.yaml.at(-1);
+    if ("yaml" in locator) {
       const parent = { yaml: locator.yaml.slice(0, -1) };
+      if (typeof locator.yaml.at(-1) === "number") target.comparison = parent;
+      if (!edits.some((item) => record(item) && item.op === "set_metadata"))
+        target.before = valueFingerprint(
+          yamlValue(snapshot, ref, target.comparison ?? locator),
+        );
       if (
-        typeof field === "string" &&
-        (scope === null || scope.some((s) => includesScope(s, parent))) &&
-        !Array.from(targets.values()).some((t) =>
-          includesScope(t.locator, locator),
-        )
-      ) {
-        const mapping = yamlValue(snapshot, ref, parent);
-        if (record(mapping) && !Object.hasOwn(mapping, field)) {
-          const siblings = Object.keys(mapping)
-            .filter((k) => k !== "$document")
-            .slice(0, 4);
-          if (siblings.length)
-            target.created = { siblings, expected: edit.value };
-        }
-      }
+        existingKeys &&
+        !targets.has(key) &&
+        (scope === null || scope.some((s) => includesScope(s, parent)))
+      )
+        target.created = { siblings: [...existingKeys], expected: edit.value };
     }
     targets.set(key, target);
   }

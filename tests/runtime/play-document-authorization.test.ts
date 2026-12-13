@@ -606,3 +606,32 @@ test("append then remove reports only final length and no transient item or arra
     "@qin unchanged\nFinal: yaml:bag (length 1)",
   );
 });
+
+test("settlement respects shifted duplicate array items, removed siblings and failed commits", () => {
+  const current = files();
+  current["state/characters/qin.yaml"] += "items: [1, 1]\nwallet: {a: 1}\n";
+  const docs = new FileNativePlayDocuments(current);
+  docs.execute(
+    { id: "r", name: "context_read", arguments: { ref: "@qin" } },
+    [],
+  );
+  const write = (...edits: WorldDocumentRevisionEdit[]) =>
+    docs.execute(
+      { id: "w", name: "world_patch", arguments: { target: "@qin", edits } },
+      [],
+    ).candidateWrite!;
+  const removal = write({ op: "remove", locator: { yaml: ["items", 0] } });
+  expect(docs.settledWriteReceipt(removal, true)).toContain("write succeeded");
+  const replace = write(
+    { op: "remove", locator: { yaml: ["wallet", "a"] } },
+    { op: "replace", locator: { yaml: ["wallet", "b"] }, value: 2 },
+  );
+  expect(docs.settledWriteReceipt(replace, true)).not.toContain("new key");
+  const mixed = write(
+    { op: "replace", locator: { yaml: ["location"] }, value: "Park" },
+    { op: "append", locator: { yaml: ["location"] }, value: 3 },
+  );
+  expect(docs.settledWriteReceipt(mixed, false)).not.toMatch(
+    /edits applied|Resend/,
+  );
+});
