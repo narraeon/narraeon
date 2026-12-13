@@ -97,6 +97,13 @@ export function tabletopPlayBody(locale: AppLocale): string {
   return `${tabletopPlayContract(locale)}\n\n${tabletopPlayGuidance(locale)}`;
 }
 
-export function tabletopAuthorBody(locale: AppLocale): string {
+export function tabletopAuthorBody(
+  locale: AppLocale,
+  target: "setting" | "world-revision" = "setting",
+): string {
+  if (target === "world-revision")
+    return locale === "zh-CN"
+      ? "修订正在游玩的跑团世界时，沿用当前判定方案和数值尺度。以现值为准，只调整获授权的数值、规则或资料，并核对直接受影响的玩家视图绑定，保持公开信息与主持秘密分离。保留已结算的判定结果、既往经历和未受影响的资源余量，不重置进度或补写剧情。"
+      : "Revise the ongoing tabletop world using its current resolution scheme and numeric scale. Work from current values. Change only authorized stats, rules or records and check directly affected player-view bindings, keeping GM secrets separate from public information. Preserve the outcomes of resolved checks, past experiences and unaffected resource balances. Never reset progress or add story events.";
   return `${tabletopAuthorContract(locale)}\n\n${tabletopAuthorGuidance(locale)}`;
 }

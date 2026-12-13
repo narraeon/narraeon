@@ -43,7 +43,7 @@ export function builtinAuthorPrompts(
       name: zh ? "跑团创作建议" : "Tabletop authoring guidance",
       required: false,
       category: "policy",
-      body: tabletopAuthorBody(locale),
+      body: tabletopAuthorBody(locale, target),
       gameplay: "tabletop",
     },
     {
