@@ -1646,7 +1646,7 @@ function executeContextList(
   declaredDirectories: readonly string[],
   locale: AppLocale,
 ): ContextToolResult {
-  if (!record(args) || args.source !== "state")
+  if (!record(args) || (args.source !== "state" && args.source !== "history"))
     return stateReadArgumentError(
       locale === "zh-CN"
         ? '状态目录请用 {source:"state", parent:"@dir-/"}，已提交历史请用 history_list。'
