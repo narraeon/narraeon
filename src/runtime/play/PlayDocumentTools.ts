@@ -77,6 +77,7 @@ export interface PlayDocumentToolResult extends ContextToolResult {
     changed: boolean;
     retired?: boolean;
     editDetails?: string;
+    targets?: ReceiptTarget[];
     sizeAdvice?: string;
     notes?: string[];
   };
@@ -165,7 +166,15 @@ export class FileNativePlayDocuments {
     locale: AppLocale = "en",
   ): string {
     let status: keyof typeof writeReceiptStatus.en = "unchanged";
-    if (write.changed && committed) {
+    const reverted =
+      write.targets?.length &&
+      write.targets.every(
+        ({ locator, before }) =>
+          before !== undefined &&
+          before ===
+            valueFingerprint(yamlValue(this.snapshot, write.shortRef, locator)),
+      );
+    if (write.changed && committed && !reverted) {
       if (write.retired === undefined) {
         status = "written";
       } else {
@@ -188,6 +197,15 @@ export class FileNativePlayDocuments {
     const summary = [
       `@${write.shortRef} ${writeReceiptStatus[locale][status]}`,
       write.editDetails,
+      committed && write.changed && write.targets
+        ? finalPatchValues(
+            this.snapshot,
+            write.shortRef,
+            write.targets,
+            this.#reads.documents.get(write.shortRef),
+            locale,
+          )
+        : "",
       write.sizeAdvice,
     ]
       .filter(Boolean)
@@ -746,6 +764,13 @@ function applyPlayCandidatePatch(
       candidateWrite: {
         shortRef: target.shortRef,
         changed,
+        targets: receiptTargets(
+          previousSnapshot,
+          ref,
+          edits,
+          revised.editOutcomes,
+          authorization,
+        ),
         ...(editDetails === "" ? {} : { editDetails }),
       },
     };
@@ -895,6 +920,126 @@ function legacyPatchAuthorization(
     return scopeEdit === null ? [] : [scopeEdit];
   });
   return { shortRef: args.target.replace(/^@/u, ""), edits };
+}
+
+function valueFingerprint(value: WorldDocumentValue | undefined): string {
+  return createHash("sha256")
+    .update(JSON.stringify(value) ?? "absent")
+    .digest("hex");
+}
+
+interface ReceiptTarget {
+  before?: string;
+  locator: AuthorizedLocator;
+  created?: { siblings: string[]; expected: unknown };
+}
+
+function yamlValue(
+  snapshot: WorldDocumentStore,
+  shortRef: string,
+  locator: AuthorizedLocator,
+) {
+  const selected = snapshot.query({
+    kind: "select_node",
+    document: { shortRef },
+    locator,
+  });
+  return selected.kind === "select_node" && selected.node.codec === "yaml"
+    ? selected.node.value
+    : undefined;
+}
+
+function receiptTargets(
+  snapshot: WorldDocumentStore,
+  ref: string,
+  edits: unknown[],
+  outcomes: readonly WorldDocumentEditOutcome[],
+  scope: AuthorizedLocator[] | null,
+) {
+  const targets = new Map<string, ReceiptTarget>();
+  for (const { status, editIndex } of outcomes) {
+    const edit = edits[editIndex];
+    if (status !== "applied" || !record(edit)) continue;
+    const { locator } = edit;
+    if (!validYamlLocator(locator) && !validMarkdownLocator(locator, true))
+      continue;
+    const target: ReceiptTarget = { locator };
+    if (
+      "yaml" in locator &&
+      !edits.some((item) => record(item) && item.op === "set_metadata")
+    )
+      target.before = valueFingerprint(yamlValue(snapshot, ref, locator));
+    const key = JSON.stringify(locator);
+    if (edit.op === "replace" && "yaml" in locator) {
+      const field = locator.yaml.at(-1);
+      const parent = { yaml: locator.yaml.slice(0, -1) };
+      if (
+        typeof field === "string" &&
+        (scope === null || scope.some((s) => includesScope(s, parent))) &&
+        !Array.from(targets.values()).some((t) =>
+          includesScope(t.locator, locator),
+        )
+      ) {
+        const mapping = yamlValue(snapshot, ref, parent);
+        if (record(mapping) && !Object.hasOwn(mapping, field)) {
+          const siblings = Object.keys(mapping)
+            .filter((k) => k !== "$document")
+            .slice(0, 4);
+          if (siblings.length)
+            target.created = { siblings, expected: edit.value };
+        }
+      }
+    }
+    targets.set(key, target);
+  }
+  return [...targets.values()];
+}
+
+function finalPatchValues(
+  snapshot: WorldDocumentStore,
+  ref: string,
+  targets: ReceiptTarget[],
+  scope: AuthorizedLocator[] | null | undefined,
+  locale: AppLocale,
+) {
+  const zh = locale === "zh-CN";
+  const lines: string[] = [];
+  for (const { locator, created } of targets) {
+    let line = renderLocator(locator);
+    if (
+      "yaml" in locator &&
+      (scope === null || scope?.some((s) => includesScope(s, locator)))
+    ) {
+      const value = yamlValue(snapshot, ref, locator);
+      if (Array.isArray(value))
+        line += zh ? `（长度 ${value.length}）` : ` (length ${value.length})`;
+      else if (
+        value !== undefined &&
+        (value === null || typeof value !== "object")
+      ) {
+        const scalar = JSON.stringify(value);
+        if (scalar.length <= 48) line += " = " + scalar;
+      }
+      if (
+        created &&
+        value !== undefined &&
+        JSON.stringify(value) === JSON.stringify(created.expected)
+      ) {
+        const names = created.siblings
+          .map((k) => JSON.stringify(k))
+          .filter((k) => k.length <= 32)
+          .join(", ");
+        line += zh ? "（新建字段）" : " (new key)";
+        if (names) line += zh ? " 同级键：" + names : " sibling keys: " + names;
+      }
+    }
+    if (lines.join(" · ").length + line.length > 480) {
+      lines.push("…");
+      break;
+    }
+    lines.push(line);
+  }
+  return lines.length ? (zh ? "最终：" : "Final: ") + lines.join(" · ") : "";
 }
 
 function formatToolEditDetails(

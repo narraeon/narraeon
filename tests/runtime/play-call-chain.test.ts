@@ -5976,7 +5976,7 @@ test("游玩主链在 64 次请求后暂停，重启、继续和取消均保留�
   expect(receipts).toHaveLength(64);
   expect(receipts[0]).toMatchObject({
     toolCallId: "write-once",
-    markdown: "@current-situation write succeeded",
+    markdown: expect.stringContaining("@current-situation write succeeded"),
   });
   expect(receipts.at(-1)).toMatchObject({ toolCallId: "read-63" });
   expect(coldChain.cancel({ worldId, chainId, exchangeId: "resume" })).toEqual({
@@ -7671,12 +7671,14 @@ test("工具中间步文本不进入叙事，状态与终态叙事分别推进�
   );
   expect(patchDetail).toMatchObject({
     kind: "tool_result",
-    markdown: "@current-situation write succeeded",
+    markdown: expect.stringContaining("@current-situation write succeeded"),
   });
   if (patchDetail.kind !== "tool_result")
     throw new Error("Expected a tool-result timeline detail");
   expect(patchDetail.markdown).not.toContain("Alex守在宿舍门边。");
-  expect(patchDetail.markdown).not.toContain("Alex已经把宿舍门打开。");
+  expect(patchDetail.markdown).toContain(
+    'Final: yaml:情况 = "Alex已经把宿舍门打开。"',
+  );
   expect(sent(modelHost.requests[1]!).at(-1)).toMatchObject({
     kind: "runtime_notice",
     notice: "tool_step",
@@ -8568,7 +8570,9 @@ test("已提交写入回执报告下次真实目录覆盖并回显更新后的�
   expect(receipt).toMatchObject({ kind: "tool", toolCallId: "write" });
   if (receipt?.kind !== "tool")
     throw new Error("Missing committed write receipt");
-  expect(receipt.markdown).toBe("@ledger write succeeded");
+  expect(receipt.markdown).toBe(
+    "@ledger write succeeded\nFinal: yaml:金币 = 8",
+  );
   expect(receipt.markdown).not.toContain("金币: 8");
   const event = first.events.find(
     (item) => item.kind === "tool_result" && item.callId === "write",
@@ -8820,7 +8824,7 @@ test("维护诊断失败不阻断已提交写入、终态叙事或冷恢复", as
   const writeReceipt = sent(host.requests[1]!).at(-1);
   expect(writeReceipt).toMatchObject({ kind: "tool", toolCallId: "write" });
   expect(writeReceipt?.kind === "tool" ? writeReceipt.markdown : "").toBe(
-    "@current-situation write succeeded",
+    '@current-situation write succeeded\nFinal: yaml:情况 = "Alex 已打开门。"',
   );
   expect(JSON.stringify(sent(host.requests.at(-1)!).at(-1))).not.toContain(
     "maintenance unavailable",

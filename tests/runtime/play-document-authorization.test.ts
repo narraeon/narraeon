@@ -551,3 +551,47 @@ test("缺失子字段提示已有父节点，元数据提示整文档", () => {
     denied({ op: "replace", locator: { yaml: ["location", "new"] }, value: 1 }),
   ).toContain('context_read({"ref":"@qin#/location"})');
 });
+
+test("settlement reflects the last resource balance and only flags surviving new mapping keys", () => {
+  const docs = new FileNativePlayDocuments(files());
+  docs.execute(
+    { id: "r", name: "context_read", arguments: { ref: "@qin" } },
+    [],
+  );
+  const first = patch(docs, "coins", "8").candidateWrite!;
+  const last = patch(docs, "coins", "6").candidateWrite!;
+  expect(docs.settledWriteReceipt(first, true)).toContain('coins = "6"');
+  expect(docs.settledWriteReceipt(first, true)).not.toContain("new key");
+  expect(docs.settledWriteReceipt(last, true, "zh-CN")).toContain("最终");
+  expect(docs.settledWriteReceipt(last, false)).not.toContain("6");
+  const created = patch(docs, "coin", "4").candidateWrite!;
+  expect(docs.settledWriteReceipt(created, true)).toContain("new key");
+  expect(docs.settledWriteReceipt(created, true)).not.toContain(
+    "private suspicion",
+  );
+});
+
+test("append then remove reports only final length and no transient item or array contents", () => {
+  const docs = new FileNativePlayDocuments(files());
+  docs.execute(
+    { id: "r", name: "context_read", arguments: { ref: "@qin" } },
+    [],
+  );
+  const write = (edit: WorldDocumentRevisionEdit) =>
+    docs.execute(
+      {
+        id: "w",
+        name: "world_patch",
+        arguments: { target: "@qin", edits: [edit] },
+      },
+      [],
+    ).candidateWrite!;
+  const locator = { yaml: ["bag"] };
+  const added = write({ op: "add", locator, value: ["private"] });
+  const append = write({ op: "append", locator, value: "transient" });
+  write({ op: "remove", locator: { yaml: ["bag", 1] } });
+  expect(docs.settledWriteReceipt(added, true)).not.toContain("new key");
+  expect(docs.settledWriteReceipt(append, true)).toBe(
+    "@qin unchanged\nFinal: yaml:bag (length 1)",
+  );
+});
