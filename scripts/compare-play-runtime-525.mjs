@@ -1,3 +1,4 @@
+import { candidate } from "./fixtures/prompt-comparison-525-candidate.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, cp } from "node:fs/promises";
 import { packageFiles } from "./fixtures/prompt-comparison-344-scenes.mjs";
@@ -11,6 +12,7 @@ import {
   presetHostBinding,
 } from "../src/runtime/play/FileNativePlayPresetStore.ts";
 
+// Run with --live for paid calls. Without it only the world lifecycle is exercised.
 const live = process.argv.includes("--live");
 const root = await mkdtemp("/private/tmp/c3-525-");
 console.log(root);
@@ -80,7 +82,7 @@ async function turn(name, from, playerText, extra = "") {
     if (extra)
       hits[0].content = hits[0].content.replace(facts, facts + "\n" + extra);
     await writeFile(
-      path + "/request-" + stats.length + ".json",
+      root + "/" + name + "-request-" + stats.length + ".json",
       JSON.stringify(body),
     );
     return fetch(url, {
@@ -151,10 +153,5 @@ for (const [name, from, input] of [
   ["deposit", "issued", "我问阿禾：“不交押金能把账本借给我吗？”"],
 ]) {
   await turn(name, from, input);
-  await turn(
-    name + "-facts",
-    from,
-    input,
-    "既有成果在成立范围内可继续依靠；改变其效力须有独立原因。",
-  );
+  await turn(name + "-facts", from, input, candidate);
 }

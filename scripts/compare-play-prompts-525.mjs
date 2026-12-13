@@ -1,8 +1,9 @@
+import { candidate } from "./fixtures/prompt-comparison-525-candidate.mjs";
 import { run } from "./compare-play-prompts-524.mjs";
 await run({
   issue: 525,
   target: "play.facts",
-  candidate: "既有成果在成立范围内可继续依靠；改变其效力须有独立原因。",
+  candidate,
   inputs: [
     "我已赢得馆员信任，她愿为我查目录。我问她：“能查一下吗？”",
     "我已获今日入库许可，守门人已核实。我尝试进入。",
