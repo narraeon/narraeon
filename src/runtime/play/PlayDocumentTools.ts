@@ -704,7 +704,11 @@ function applyPlayCandidatePatch(
     const locator = record(edit) ? edit.locator : undefined;
     const valid =
       validYamlLocator(locator) || validMarkdownLocator(locator, true);
-    const location = valid ? renderLocator(locator) : "metadata";
+    const location = valid
+      ? renderLocator(locator)
+      : record(edit) && edit.op === "set_metadata"
+        ? "set_metadata"
+        : "@" + ref;
     const handle = valid
       ? recoveryHandle(candidate.snapshot, ref, locator, edits.slice(0, denied))
       : "@" + ref;

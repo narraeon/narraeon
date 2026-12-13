@@ -199,6 +199,17 @@ test.each([
   } else current["state/characters/qin.yaml"] += scenario.contents;
   const original = new FileNativePlayDocuments(current);
   original.bindBootstrap(compile(original));
+  const denied = original.execute(
+    {
+      id: "denied",
+      name: "world_patch",
+      arguments: { target: "@qin", edits: [scenario.edit] },
+    },
+    [],
+    { locale: "zh-CN" },
+  );
+  expect(denied.markdown).toContain(JSON.stringify({ ref: scenario.ref }));
+  expect(denied.markdown).not.toContain("Clinic visit");
   expect(
     original.execute(
       { id: "read", name: "context_read", arguments: { ref: scenario.ref } },
