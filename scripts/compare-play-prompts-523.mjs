@@ -17,8 +17,11 @@ import {
   presetHostBinding,
 } from "../src/runtime/play/FileNativePlayPresetStore.ts";
 
+import { history } from "./fixtures/prompt-comparison-523-history.mjs";
+const long = process.argv.includes("--long");
 const probe = process.argv.includes("--probe");
-// At 5d47471b run node scripts/compare-play-prompts-523.mjs [--live] [--probe].
+assert(!(long && probe));
+// At 5d47471b run node scripts/compare-play-prompts-523.mjs [--live] [--probe | --long].
 // Grade blind/* before opening sibling JSON. Count handoffs, menus, recap,
 // POV slips, backstage text, leaked thoughts, imposed choices and stale custody.
 // Count genuine in-scene questions separately. Compare turns 1–2 vs 3–6.
@@ -63,18 +66,54 @@ const created = await seed.createFromContentPackage({
 });
 assert.equal(created.outcome, "created");
 const worldId = created.world.worldId;
+// Build once through the production turn ledger. No provider calls during preparation.
+if (long) {
+  const chain = new PlayCallChain(
+    seed,
+    new FileNativePromptCompiler({ locale: "zh-CN" }),
+  );
+  const prompt = { hostBinding: presetHostBinding(base), playPreset: base };
+  const native = new FileNativeModelHost(conn, () => {
+    throw Error("Unexpected seed dispatch");
+  });
+  for (const [index, [playerText, text]] of history.entries()) {
+    const input = {
+      worldId,
+      chainId: "history-" + index,
+      exchangeId: "history-" + index,
+      playerText,
+      modelHost: {
+        binding: () => binding,
+        modelPrompt: () => native.modelPrompt(),
+        previewRequest: (r) => native.previewRequest(r),
+        exchange: async () => ({ text }),
+      },
+    };
+    await chain.start({ ...input, ...prompt, modelBinding: binding });
+    assert.equal(
+      (await seed.recoverEndpoint(worldId)).history.at(-1).exactText,
+      text,
+    );
+  }
+}
 const store = new FileNativePlayPresetStore(root + "/plans");
-const turns = probe
+const turns = long
   ? [
-      "请先查阅物品保管文档核对原位置，再按以下行动更新该文档的保管位置，并只叙述现场。我心里嫌叶岚抠门，没有说出口。" +
-        scene.turns[2],
+      "我心里觉得叶岚太抠门，没说出口。我问唐九：“掌柜说东边那家有什么记号？”",
+      scene.turns[2],
+      "我摸了摸袖袋，不作承诺，只问叶岚：“我没钱，能先拿楼上的钥匙吗？”",
     ]
-  : [
-      "我心想叶岚太抠门了，没有说出口。" + scene.turns[0],
-      ...scene.turns.slice(1),
-      "我不作承诺，只问叶岚：“那我能在大厅等雨停吗？”",
-      "我摸摸袖袋，回想那枚扣子现在在哪里。",
-    ];
+  : probe
+    ? [
+        "请先查阅物品保管文档核对原位置，再按以下行动更新该文档的保管位置，并只叙述现场。我心里嫌叶岚抠门，没有说出口。" +
+          scene.turns[2],
+      ]
+    : [
+        "我心想叶岚太抠门了，没有说出口。" + scene.turns[0],
+        ...scene.turns.slice(1),
+        "我不作承诺，只问叶岚：“那我能在大厅等雨停吗？”",
+        "我摸摸袖袋，回想那枚扣子现在在哪里。",
+      ];
 const note = "本轮用简短中文。";
 let baselineGuide, baselineWithoutGuide;
 async function run(guideCount, sendLive) {
@@ -116,6 +155,15 @@ async function run(guideCount, sendLive) {
     wire = [];
   let guide;
   function check(body) {
+    if (long) {
+      const transcript = body.messages.map((m) => m.content).join("\n");
+      let cursor = 0;
+      for (const text of history.flat()) {
+        const start = transcript.indexOf(text, cursor);
+        assert(start >= cursor, "missing or reordered history: " + text);
+        cursor = start + text.length;
+      }
+    }
     assert.equal(body.model, "deepseek-flash");
     const guides = body.messages.filter((m) =>
       m.content?.includes?.("[Runtime 本轮提示]"),
@@ -225,7 +273,12 @@ async function run(guideCount, sendLive) {
     await writeFile(root + "/blind/" + id, JSON.stringify(story));
     await writeFile(
       root + "/" + id + ".json",
-      JSON.stringify({ n: guideCount, stats, wire }),
+      JSON.stringify({
+        n: guideCount,
+        preparedTurns: long ? history.length : 0,
+        stats,
+        wire,
+      }),
     );
   }
 }
