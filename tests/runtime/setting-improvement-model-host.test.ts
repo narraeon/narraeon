@@ -10,15 +10,15 @@ test.each([
   {
     locale: "zh-CN" as const,
     heading: "创建后游玩语义边界（只读参考）",
-    hostGroup: "游玩作者语义（编排顺序）",
-    narrativeGroup: "preset:builtin/play.output",
+    hostGroup: "第二人称“你”叙事",
+    narrativeGroup: "世界内回复只输出故事正文",
     warning: "不要模仿这些块的句式、节奏或镜头写入 world/",
   },
   {
     locale: "en" as const,
     heading: "Post-creation play semantics (read-only reference)",
-    hostGroup: "Play author semantics (arranged order)",
-    narrativeGroup: "preset:builtin/play.output",
+    hostGroup: "second person",
+    narrativeGroup: "story prose",
     warning:
       "Do not imitate their sentences, pacing or staged gestures in world/",
   },
@@ -109,35 +109,17 @@ test.each([
     );
     expect(serialized).not.toContain("内容包当前树写入边界");
     expect(serialized).toContain("创建后游玩语义边界（只读参考）");
-    expect(serialized).toContain("游玩作者语义（编排顺序）");
-    expect(serialized).toContain("preset:builtin/play.output");
     expect(serialized).toContain("不要模仿这些块的句式、节奏或镜头写入 world/");
     expect(serialized).toContain("不要把跨世界规则复制进 control/");
     expect(serialized).toContain(
       "frame 选定材料仅在全新游玩上下文中作为初始工具结果提供",
     );
     expect(serialized).toContain("世界内回复只输出故事正文");
-    expect(serialized).toContain("preset:builtin/play.save-timing");
     expect(serialized).toContain("玩家视图绑定值变化");
-    // Blocks follow the preset's list order: the output block precedes the
-    // state-maintenance blocks, and the per-send turn guide closes the group.
-    expect(serialized.indexOf("游玩作者语义（编排顺序）")).toBeLessThan(
-      serialized.indexOf("preset:builtin/play.output"),
-    );
-    expect(serialized.indexOf("preset:builtin/play.output")).toBeLessThan(
-      serialized.indexOf("世界内回复只输出故事正文"),
-    );
     expect(serialized.indexOf("世界内回复只输出故事正文")).toBeLessThan(
-      serialized.indexOf("preset:builtin/play.save-timing"),
+      serialized.indexOf("玩家视图绑定值变化"),
     );
-    expect(serialized.indexOf("preset:builtin/play.save-timing")).toBeLessThan(
-      serialized.indexOf(
-        provider === "openai_responses"
-          ? "本轮提示（游玩请求）"
-          : "本轮提示（每次发送的尾部）",
-      ),
-    );
-    expect(serialized).toContain("play-preset:turn-guide");
+    expect(serialized).not.toContain("play-preset:turn-guide");
     expect(serialized).not.toContain("UNLISTED-PRESET-BLOCK-MUST-NOT-LEAK");
     for (const name of [
       "setting_list",

@@ -324,6 +324,41 @@ describe("tabletop-scoped prompts in authoring compilation", () => {
   }
 
   test.each(["en", "zh-CN"] as const)(
+    "future play capabilities survive disabled reference in %s",
+    (locale) => {
+      const binding = presetBinding({
+        authorPrompts: defaultAuthorList().map((entry) =>
+          entry.kind === "builtin" && entry.builtin === "author.play-reference"
+            ? { ...entry, enabled: false }
+            : entry,
+        ),
+      });
+      for (const gameplay of [
+        fiction,
+        tabletop,
+        { mode: "tabletop", scheme: "d100" },
+        { mode: "tabletop", scheme: "bag" },
+      ] as const) {
+        const compiled = authoring(gameplay, binding, locale);
+        const target = compiled.logicalMessages.find(
+          (m) => m.promptId === "author.target",
+        )!.markdown;
+        expect(target).toContain("context_read({ref})");
+        expect(target).toContain("@document#/");
+        expect(target).not.toContain("artifact_");
+        expect(compiled.tools).toEqual(
+          settingImprovementToolDefinitions(locale, gameplay),
+        );
+        expect(
+          compiled.logicalMessages.some(
+            (m) => m.promptId === "author.play-reference",
+          ),
+        ).toBe(false);
+      }
+    },
+  );
+
+  test.each(["en", "zh-CN"] as const)(
     "%s compiled authoring guidance follows the tabletop toggle and mode",
     (locale) => {
       const authorPrompts = defaultAuthorList();
@@ -357,7 +392,7 @@ describe("tabletop-scoped prompts in authoring compilation", () => {
     const reference = onTabletop.logicalMessages
       .flatMap(({ blocks }) => blocks)
       .find(({ source }) => source === "play-preset:author-reference")!;
-    expect(reference.markdown).toContain("### preset:builtin/play.tabletop");
+    expect(reference.markdown).toContain("Tabletop GM boundary");
 
     const onFiction = authoring(fiction, binding);
     expect(sources(onFiction)).not.toContain(

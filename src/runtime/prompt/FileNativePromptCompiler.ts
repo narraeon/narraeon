@@ -29,7 +29,6 @@ import {
 } from "../../shared/ordered-play-prompts.ts";
 import {
   playerInputText,
-  turnGuideHeader,
   turnGuideText,
   turnGuideWithTurnNote,
   type TurnGuideLine,
@@ -438,6 +437,41 @@ const playCallChainToolNames = new Set<RegisteredRuntimeToolName>([
   "world_checkpoint",
   ...resolutionToolNames,
 ]);
+
+function futurePlayCapabilities(gameplay: Gameplay, locale: AppLocale) {
+  const zh = locale === "zh-CN";
+  const purposes: Partial<Record<RegisteredRuntimeToolName, string>> = {
+    state_list: zh ? "列状态目录" : "list state directories",
+    history_list: zh ? "浏览已提交历史" : "browse committed history",
+    history_search: zh ? "搜历史原文" : "search history",
+    history_read: zh ? "读历史原文" : "read original history",
+    context_search: zh ? "搜状态正文" : "search state documents",
+    context_read: zh
+      ? "({ref}) 读整份 @document 或已有节点 @document#/字段/键，不能传路径"
+      : "({ref}) read a whole @document or existing node @document#/field/key, never a file path",
+    world_patch: zh ? "在授权范围内编辑状态" : "edit authorized state",
+    world_create: zh ? "新建状态文档" : "create state documents",
+    world_retire: zh ? "退役或恢复文档" : "retire or restore documents",
+    world_checkpoint: zh ? "登记检查点" : "register a checkpoint",
+    roll_dice: zh ? "辅助掷骰" : "auxiliary dice",
+    calculate: zh ? "算术" : "arithmetic",
+  };
+  const tools = runtimeToolNamesForGameplay(gameplay)
+    .filter((name) => playCallChainToolNames.has(name))
+    .map((name) => {
+      const purpose =
+        purposes[name] ?? (zh ? "判定（规则见下）" : "check (rules below)");
+      return name + (name === "context_read" ? "" : " ") + purpose;
+    });
+  return {
+    source: "runtime:future-play",
+    markdown:
+      (zh
+        ? "未来主持工具（仅供核实）："
+        : "Future host tools (reference only): ") +
+      tools.join(zh ? "；" : "; "),
+  };
+}
 
 export type FileNativeToolName = RegisteredRuntimeToolName;
 
@@ -1624,6 +1658,7 @@ export function orderedAuthorPromptMessages(input: {
     } else if (builtin?.id === "author.target") {
       blocks = [
         ...(input.identity === undefined ? [] : [input.identity]),
+        futurePlayCapabilities(input.gameplay, input.locale),
         ...(input.gameplay.mode === "tabletop"
           ? [
               tabletopAuthoringRulesBlock(
@@ -1634,7 +1669,6 @@ export function orderedAuthorPromptMessages(input: {
             ]
           : []),
       ];
-      if (blocks.length === 0) continue;
     } else if (builtin?.id === "author.play-reference") {
       blocks = [
         {
@@ -1644,7 +1678,6 @@ export function orderedAuthorPromptMessages(input: {
             input.locale,
             input.target,
             input.gameplay,
-            input.provider,
           ),
         },
       ];
@@ -1676,7 +1709,6 @@ function settingImprovementPresetReference(
   locale: AppLocale,
   target: AuthoringConversationPromptInput["target"],
   gameplay: Gameplay,
-  provider: ProviderKind | undefined,
 ): string {
   const revision = target === "world-revision";
   const worldInstructionPlaceholder = {
@@ -1713,7 +1745,7 @@ function settingImprovementPresetReference(
                     ? "世界指令在此展开；启用块原文见本请求的 Runtime 预载。"
                     : "World instructions expand here; enabled block text appears in this request's Runtime preload."
                   : locale === "zh-CN"
-                    ? "世界指令在此展开；frame 选定材料仅在全新游玩上下文中作为初始工具结果提供。请通过本轮创作工具检查实际内容。"
+                    ? "世界指令在此展开；frame 选定材料仅在全新游玩上下文中作为初始工具结果提供。"
                     : "World instructions expand here; frame-selected material is supplied as an initial tool result only for a fresh play context. Inspect actual content through the current authoring tools.",
               },
             ];
@@ -1739,57 +1771,44 @@ function settingImprovementPresetReference(
         });
   const narrativeBlocks =
     ordered === undefined ? playNarrativeBlocks(binding) : [];
-  // The preset half of the turn guide: the world frame's lines are read from
-  // the package or world itself through the authoring tools.
-  const turnGuideLines =
-    ordered === undefined
-      ? []
-      : ordered.flatMap(({ entry, turnGuide }) => {
-          const line = turnGuide?.text;
-          return line === undefined
-            ? []
-            : [
-                `- ${line} （${entry.kind === "builtin" ? `preset:builtin/${entry.builtin}` : `preset:prompt/${entry.id}`}）`,
-              ];
-        });
-  const turnGuideBlocks =
-    turnGuideLines.length === 0
-      ? []
-      : [
-          {
-            source: "play-preset:turn-guide",
-            markdown: [turnGuideHeader(locale, false), ...turnGuideLines].join(
-              "\n",
-            ),
-          },
-        ];
   const heading =
     locale === "zh-CN"
       ? `# ${revision ? "继续游玩" : "创建后游玩"}语义边界（只读参考）`
       : `# ${revision ? "Continued" : "Post-creation"} play semantics (read-only reference)`;
-  const summaryNote =
-    ordered === undefined
-      ? ""
-      : locale === "zh-CN"
-        ? "（内置块以边界摘要呈现，自定义／克隆块保留原文）"
-        : " (built-in blocks shown as boundary summaries, custom/cloned blocks verbatim)";
+  const tree = revision ? "state/" : "world/";
   const explanation =
     locale === "zh-CN"
-      ? `以下是当前编排方案实际启用的游玩作者语义${summaryNote}，用于核对兼容性、重复规则和概念权重；未启用的政策不视为已有保证。不要模仿这些块的句式、节奏或镜头写入 ${revision ? "state/" : "world/"}，也不要把跨世界规则复制进 control/。需要配合时，表达最少的当前事实、稳定不变量或本世界特有的控制约束。本轮用于${revision ? "运行中世界的讨论与修订，保留当前时点已演变的事实；应用后继续游玩" : "内容包讨论与当前树编辑；创建世界后开始游玩"}。此参考不要求本轮生成玩家故事。`
-      : `These are the current orchestration's enabled play-author semantics${summaryNote}, used to check compatibility, duplicate rules and conceptual weight. Disabled policies are not guarantees. Do not imitate their sentences, pacing or staged gestures in ${revision ? "state/" : "world/"}, or copy cross-world rules into control/. Express the minimum current facts, stable invariants or world-specific constraints needed. This conversation ${revision ? "discusses and revises a running world at its evolved current time; play continues after Apply" : "discusses and edits the content package; play begins after world creation"}. This reference does not request a player story in this conversation.`;
+      ? `仅核对兼容性，未启用的规则无保证。不要模仿这些块的句式、节奏或镜头写入 ${tree}，不要把跨世界规则复制进 control/。${revision ? "保留当前事实，应用后继续游玩。" : ""}`
+      : `Check compatibility only. Disabled rules are not guaranteed. Do not imitate their sentences, pacing or staged gestures in ${tree}, or copy cross-world rules into control/.${revision ? " Preserve current facts; play continues after Apply." : ""}`;
+  if (ordered !== undefined) {
+    const tails = ordered.flatMap(({ entry, turnGuide }) =>
+      turnGuide === undefined ||
+      (entry.kind === "builtin" && entry.turnGuide === undefined)
+        ? []
+        : [`- ${turnGuide.text} (${turnGuide.source})`],
+    );
+    return [
+      heading,
+      explanation,
+      ...authorBlocks.map((block) =>
+        "verbatim" in block && block.verbatim
+          ? `### ${block.source}\n\n${block.markdown}\n\n---`
+          : `- ${block.markdown.trim()}`,
+      ),
+      ...(tails.length
+        ? [locale === "zh-CN" ? "游玩尾行：" : "Play reminders:", ...tails]
+        : []),
+    ].join("\n");
+  }
   const none =
     locale === "zh-CN"
       ? "（当前编排方案没有启用主持或叙事作者块。）"
       : "(The current orchestration enables no host or narrative author blocks.)";
   const groups = [
     settingImprovementReferenceGroup(
-      ordered === undefined
-        ? locale === "zh-CN"
-          ? "主持调用链作者语义"
-          : "Host call-chain author semantics"
-        : locale === "zh-CN"
-          ? "游玩作者语义（编排顺序）"
-          : "Play author semantics (arranged order)",
+      locale === "zh-CN"
+        ? "主持调用链作者语义"
+        : "Host call-chain author semantics",
       locale === "zh-CN"
         ? "这些块约束未来游玩的呈现、裁决或状态维护；把它们当作边界，不当作世界事实或设定语体。"
         : "These blocks constrain presentation, adjudication, or state maintenance during future play. Treat them as boundaries, not world facts or a voice for setting documents.",
@@ -1803,23 +1822,6 @@ function settingImprovementPresetReference(
         ? "这些块只在未来游玩生成玩家可见正文时生效；不得把它们当作本轮 YAML 或 Markdown 设定正文的范文。"
         : "These blocks apply only when future play produces player-visible story. Do not use them as prose models for YAML or Markdown setting documents in this conversation.",
       narrativeBlocks,
-    ),
-    settingImprovementReferenceGroup(
-      provider === "openai_responses" || provider === undefined
-        ? locale === "zh-CN"
-          ? "本轮提示（游玩请求）"
-          : "Turn guide (play requests)"
-        : locale === "zh-CN"
-          ? "本轮提示（每次发送的尾部）"
-          : "Turn guide (per-send suffix)",
-      provider === "openai_responses" || provider === undefined
-        ? locale === "zh-CN"
-          ? "每次游玩请求按编排顺序使用已启用块的尾部行，提醒模型本轮的写作要求。"
-          : "Each play request uses the enabled blocks’ turn-guide lines in their arranged order as reminders for writing that turn."
-        : locale === "zh-CN"
-          ? "这些行在每次游玩发送时追加在玩家输入之后，由已启用块的尾部行按同一顺序拼成；它们是提醒，不是世界事实。"
-          : "These lines are appended after the player input on every play send, assembled from the enabled blocks' turn-guide lines in the same order. They are reminders, not world facts.",
-      turnGuideBlocks,
     ),
   ].filter((group) => group !== null);
   return [

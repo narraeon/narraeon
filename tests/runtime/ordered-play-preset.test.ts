@@ -721,9 +721,28 @@ test.each(["zh-CN", "en"] as const)(
 
     const customBinding: PlayPresetBinding = {
       ...baseBinding,
+      promptSwitches: [
+        { surface: "play", entry: "entry:local-off", enabled: false },
+      ],
       definition: {
         ...baseBinding.definition,
-        playPrompts: modifiedPlayPrompts,
+        playPrompts: [
+          ...modifiedPlayPrompts,
+          {
+            kind: "tail",
+            id: "free-tail",
+            enabled: true,
+            name: "Tail",
+            body: "INDEPENDENT_REMINDER",
+          },
+          {
+            kind: "tail",
+            id: "local-off",
+            enabled: true,
+            name: "Off",
+            body: "LOCAL_OFF_REMINDER",
+          },
+        ],
       },
     };
 
@@ -743,7 +762,6 @@ test.each(["zh-CN", "en"] as const)(
     // Enabled builtins render concise authorSummary, not full multi-paragraph body.
     const facts = catalog.find((item) => item.id === "play.facts")!;
     const ownership = catalog.find((item) => item.id === "play.ownership")!;
-    expect(settingRef).toContain("### preset:builtin/play.facts");
     expect(settingRef).toContain(facts.authorSummary!);
     expect(settingRef).not.toContain(facts.body.trim());
     expect(settingRef).toContain(ownership.authorSummary!);
@@ -757,15 +775,22 @@ test.each(["zh-CN", "en"] as const)(
     // User clone block stays verbatim (including leading 4-space indent & trailing whitespace) in arranged order.
     expect(settingRef).toContain(expectedVerbatimSection);
     expect(
-      settingRef.indexOf("### preset:builtin/play.continue-stage"),
+      settingRef.indexOf(
+        catalog.find((item) => item.id === "play.continue-stage")!
+          .authorSummary!,
+      ),
     ).toBeLessThan(
       settingRef.indexOf("### preset:prompt/cloned-agency-person"),
     );
     expect(
       settingRef.indexOf("### preset:prompt/cloned-agency-person"),
-    ).toBeLessThan(settingRef.indexOf("### preset:builtin/play.stop-beat"));
+    ).toBeLessThan(
+      settingRef.indexOf(
+        catalog.find((item) => item.id === "play.stop-beat")!.authorSummary!,
+      ),
+    );
 
-    // Turn-guide section preserves default lines, user clone line, builtin override, and empty-string clear.
+    // Turn-guide section merges default lines into summaries and preserves overrides, user clone line, builtin override, and empty-string clear.
     const factsGuide = facts.turnGuide!;
     const outputGuide = catalog.find(
       (item) => item.id === "play.output",
@@ -773,9 +798,11 @@ test.each(["zh-CN", "en"] as const)(
     const endingGuide = catalog.find(
       (item) => item.id === "play.ending",
     )!.turnGuide!;
-    expect(settingRef).toContain(factsGuide);
+    expect(settingRef).not.toContain(factsGuide);
     expect(settingRef).toContain("CLONE_TURN_GUIDE_LINE");
     expect(settingRef).toContain(customTurnGuideOverride);
+    expect(settingRef).toContain("INDEPENDENT_REMINDER");
+    expect(settingRef).not.toContain("LOCAL_OFF_REMINDER");
     expect(settingRef).not.toContain(endingGuide);
     expect(settingRef).not.toContain(outputGuide);
 
@@ -794,7 +821,6 @@ test.each(["zh-CN", "en"] as const)(
         ({ source }) => source === "play-preset:author-reference",
       )!.markdown;
     const tabletop = catalog.find((item) => item.id === "play.tabletop")!;
-    expect(revRef).toContain("### preset:builtin/play.tabletop");
     expect(revRef).toContain(tabletop.authorSummary!);
     expect(revRef).not.toContain(tabletop.body.trim());
     expect(revRef).toContain(expectedVerbatimSection);
