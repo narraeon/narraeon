@@ -2464,18 +2464,8 @@ function listDocuments(
     );
     cursor = result.page.nextCursor;
   } while (cursor !== null);
-  if (relative === "")
-    entries.unshift(
-      ...snapshot.files
-        .filter(({ path }) => !path.startsWith(`${root}/`))
-        .map(({ path, encoding }) =>
-          encoding === undefined
-            ? `- [special] ${path} · ${scope.special(path)}`
-            : `- [binary] ${path}`,
-        ),
-    );
   return success(
-    `# ${localized(locale, surface.phrases.en.directoryHeading, surface.phrases["zh-CN"].directoryHeading)}\n\n${scope.note}\n${entries.join("\n") || localized(locale, "(empty)", "（空）")}\n\nComplete: yes`,
+    renderDirectory(snapshot, surface, locale, scope, entries, relative === ""),
   );
 }
 
@@ -3217,7 +3207,7 @@ export function buildAuthoringPreload(
   }
   blocks.unshift({
     source: `${sourcePrefix}/directory`,
-    markdown: preloadDirectory(
+    markdown: renderDirectory(
       snapshot,
       surface,
       locale,
@@ -3306,20 +3296,24 @@ function controlRank(path: string): number {
   return index === -1 ? preloadControlFiles.length : index;
 }
 
-function preloadDirectory(
+function renderDirectory(
   snapshot: WorldDocumentStore,
   surface: SettingAuthoringSurface,
   locale: AppLocale,
   scope: DirectoryScope,
+  entries: string[] = preloadCatalogLines(snapshot, surface.root, "", scope),
+  includeSpecial = true,
 ): string {
-  const entries = snapshot.files
-    .filter(({ path }) => !path.startsWith(`${surface.root}/`))
-    .map(({ path, encoding }) =>
-      encoding === undefined
-        ? `- [special] ${path} · ${scope.special(path)}`
-        : `- [binary] ${path}`,
+  if (includeSpecial)
+    entries.unshift(
+      ...snapshot.files
+        .filter(({ path }) => !path.startsWith(`${surface.root}/`))
+        .map(({ path, encoding }) =>
+          encoding === undefined
+            ? `- [special] ${path} · ${scope.special(path)}`
+            : `- [binary] ${path}`,
+        ),
     );
-  entries.push(...preloadCatalogLines(snapshot, surface.root, "", scope));
   return `# ${localized(locale, surface.phrases.en.directoryHeading, surface.phrases["zh-CN"].directoryHeading)}\n\n${scope.note}\n${entries.join("\n") || localized(locale, "(empty)", "（空）")}\n\nComplete: yes`;
 }
 

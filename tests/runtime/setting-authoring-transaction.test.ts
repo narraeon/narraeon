@@ -1652,3 +1652,56 @@ views:
     /@guest.*author: unread.*play: full text injected/u,
   );
 });
+
+test("an external tree replacement refreshes discovery and drops old author reads", () => {
+  const baseFiles = minimalFileNativeContentScaffold("en");
+  const current = baseFiles.find(
+    (f) => f.path === "world/current-situation.yaml",
+  )!;
+  baseFiles.push({
+    path: "world/guest.yaml",
+    contents: current.contents
+      .replace("situation.current", "guest.one")
+      .replace("current-situation", "guest"),
+  });
+  const tx = new SettingAuthoringTransaction({
+    baseFiles,
+    locale: "en",
+    preview: productionPreview,
+  });
+  const list = { id: "list", name: "setting_list", arguments: {} };
+  const [, before] = tx.execute([
+    { id: "read", name: "setting_read", arguments: { path: "@guest" } },
+    list,
+  ]);
+  expect(before?.markdown).toMatch(/@guest.*fully read.*on-demand only/u);
+  const changed = baseFiles.map((f) =>
+    f === current
+      ? { ...f, contents: f.contents + "guest: { $ref: guest.one }\n" }
+      : f,
+  );
+  const next = new SettingAuthoringTransaction({
+    baseFiles: changed,
+    locale: "en",
+    preview: productionPreview,
+    revision: "new",
+    authorization: tx.authorization("old"),
+  });
+  const [after, write] = next.execute([
+    list,
+    {
+      id: "patch",
+      name: "setting_patch",
+      arguments: {
+        document: "@guest",
+        op: "add",
+        locator: ["note"],
+        value: "stale",
+      },
+    },
+  ]);
+  expect(after?.markdown).toMatch(
+    /@guest.*unread.*directly referenced from injected content/u,
+  );
+  expect(write?.isError).toBe(true);
+});
