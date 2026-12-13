@@ -181,6 +181,8 @@ export interface WorldDocumentEditOutcome {
   readonly commandIndex: number;
   readonly editIndex: number;
   readonly status: "applied" | "no_op" | "failed";
+  /** Existing sibling keys when replace inserted a mapping entry. */
+  readonly existingKeys?: readonly string[];
   /** Present for no_op (the target was absent) and failed edits. */
   readonly diagnostic?: WorldDocumentDiagnostic;
 }

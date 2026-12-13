@@ -5,6 +5,7 @@ import {
   type YAMLMap,
   isMap,
   isSeq,
+  isScalar,
   parseDocument,
   stringify,
   visit,
@@ -1127,6 +1128,7 @@ type WorldDocumentYamlValueResolver = (
 type RevisionEditResult =
   | {
       readonly kind: "applied";
+      readonly existingKeys?: readonly string[];
       readonly contents: string;
       readonly metadata: WorldDocumentMetadataInput;
     }
@@ -1141,7 +1143,12 @@ function revisionEditOutcome(
 ): WorldDocumentEditOutcome {
   return freeze(
     result.kind === "applied"
-      ? { commandIndex, editIndex, status: "applied" as const }
+      ? {
+          commandIndex,
+          editIndex,
+          status: "applied" as const,
+          ...(result.existingKeys ? { existingKeys: result.existingKeys } : {}),
+        }
       : {
           commandIndex,
           editIndex,
@@ -1311,6 +1318,20 @@ function applyYamlRevisionEdit(
   }
   const value = resolveValue(edit.value, locator);
   if ("diagnostics" in value) return editFailed(value.diagnostics[0]!);
+  const parent = document.getIn(locator.slice(0, -1), true);
+  const existingKeys =
+    edit.op === "replace" && isMap(parent) && !document.hasIn(locator)
+      ? parent.items
+          .slice(0, 5)
+          .flatMap(({ key }) =>
+            isScalar(key) &&
+            typeof key.value === "string" &&
+            key.value !== "$document"
+              ? [key.value]
+              : [],
+          )
+          .slice(0, 4)
+      : [];
   const emptyFlowMap = findEmptyYamlFlowMap(document, locator);
   if (!upsertYamlValue(document, locator, value.value))
     return editFailed(
@@ -1333,7 +1354,9 @@ function applyYamlRevisionEdit(
         metadata,
       };
   }
-  return serialized(metadata);
+  return existingKeys.length
+    ? { ...serialized(metadata), existingKeys }
+    : serialized(metadata);
 }
 
 interface EmptyYamlFlowMap {

@@ -77,6 +77,7 @@ export interface PlayDocumentToolResult extends ContextToolResult {
     changed: boolean;
     retired?: boolean;
     editDetails?: string;
+    targets?: ReceiptTarget[];
     sizeAdvice?: string;
     notes?: string[];
   };
@@ -165,7 +166,17 @@ export class FileNativePlayDocuments {
     locale: AppLocale = "en",
   ): string {
     let status: keyof typeof writeReceiptStatus.en = "unchanged";
-    if (write.changed && committed) {
+    const reverted =
+      write.targets?.length &&
+      write.targets.every(
+        ({ locator, before, comparison }) =>
+          before !== undefined &&
+          before ===
+            valueFingerprint(
+              yamlValue(this.snapshot, write.shortRef, comparison ?? locator),
+            ),
+      );
+    if (write.changed && committed && !reverted) {
       if (write.retired === undefined) {
         status = "written";
       } else {
@@ -187,7 +198,16 @@ export class FileNativePlayDocuments {
     }
     const summary = [
       `@${write.shortRef} ${writeReceiptStatus[locale][status]}`,
-      write.editDetails,
+      committed || !write.changed ? write.editDetails : "",
+      committed && write.changed && write.targets
+        ? finalPatchValues(
+            this.snapshot,
+            write.shortRef,
+            write.targets,
+            this.#reads.documents.get(write.shortRef),
+            locale,
+          )
+        : "",
       write.sizeAdvice,
     ]
       .filter(Boolean)
@@ -337,7 +357,13 @@ export class FileNativePlayDocuments {
       void _source;
       return legacy
         ? render(legacyHistorySearch(query(), parameters))
-        : toolFailure("Use history_search for committed history.");
+        : toolFailure(
+            locale === "zh-CN"
+              ? "请使用 history_search 搜索已提交的历史。"
+              : "Use history_search for committed history.",
+            "protocol",
+            locale,
+          );
     }
     if (
       call.name === "context_read" &&
@@ -362,7 +388,11 @@ export class FileNativePlayDocuments {
       );
     }
     if (call.name === "context_search")
-      return executeContextSearch(this.#candidate.snapshot, call.arguments);
+      return executeContextSearch(
+        this.#candidate.snapshot,
+        call.arguments,
+        locale,
+      );
     if (call.name === "state_list")
       return executeStateList(
         this.#candidate.snapshot,
@@ -667,17 +697,32 @@ function applyPlayCandidatePatch(
   const target = documentDescriptorByRef(candidate.snapshot, ref);
   if (target === null) return missingWriteTarget(ref, locale);
   const authorization = reads.documents.get(ref);
-  if (
-    reads.snapshotId !== candidate.snapshot.id ||
-    !permitsPatch(authorization, edits)
-  )
+  const denied = firstDeniedEdit(
+    reads.snapshotId === candidate.snapshot.id ? authorization : undefined,
+    edits,
+  );
+  if (denied !== -1 || authorization === undefined) {
+    const edit = edits[denied];
+    const locator = record(edit) ? edit.locator : undefined;
+    const valid =
+      validYamlLocator(locator) || validMarkdownLocator(locator, true);
+    const location = valid
+      ? renderLocator(locator)
+      : record(edit) && edit.op === "set_metadata"
+        ? "set_metadata"
+        : "@" + ref;
+    const handle = valid
+      ? recoveryHandle(candidate.snapshot, ref, locator, edits.slice(0, denied))
+      : "@" + ref;
+    const call = "context_read(" + JSON.stringify({ ref: handle }) + ")";
     return toolFailure(
       locale === "zh-CN"
-        ? `写入 @${ref} 超出了当前授权。请用 context_read 精确读取缺少授权的节点，或整份读取文档以更新元数据。`
-        : `The edit exceeds the current write scope for @${ref}. Use context_read on each uncovered node before writing it, or read the full document to update metadata.`,
+        ? `写入 @${ref} 超出了当前授权。第 ${denied + 1} 条编辑（${location}）缺少授权。预检拒绝整批，零写入。请先调用 ${call}，再重发整批。`
+        : `The edit exceeds the current write scope for @${ref}. Missing scope for edit #${denied + 1} (${location}). Preflight rejected the entire batch, zero writes. Call ${call} before writing it, then resend the batch.`,
       "protocol",
       locale,
     );
+  }
   try {
     assertToolReferenceHandles(edits, locale);
     const revised = candidate.snapshot.revise({
@@ -735,6 +780,13 @@ function applyPlayCandidatePatch(
       candidateWrite: {
         shortRef: target.shortRef,
         changed,
+        targets: receiptTargets(
+          previousSnapshot,
+          ref,
+          edits,
+          revised.editOutcomes,
+          authorization,
+        ),
         ...(editDetails === "" ? {} : { editDetails }),
       },
     };
@@ -745,25 +797,71 @@ function applyPlayCandidatePatch(
   }
 }
 
-function permitsPatch(
+function recoveryHandle(
+  snapshot: WorldDocumentStore,
+  shortRef: string,
+  locator: AuthorizedLocator,
+  prior: unknown[],
+): string {
+  const root = "@" + shortRef;
+  const path = "yaml" in locator ? locator.yaml : locator.markdown;
+  for (let n = path.length; n > 0; n--) {
+    const prefix =
+      "yaml" in locator
+        ? { yaml: locator.yaml.slice(0, n) }
+        : { markdown: locator.markdown.slice(0, n) };
+    if (
+      prior.some((edit) => {
+        const scope = patchScopeEdit(edit);
+        return scope && !scopesAfterPatch([prefix], [scope]).length;
+      })
+    )
+      continue;
+    const selected = snapshot.query({
+      kind: "select_node",
+      document: { shortRef },
+      locator: prefix,
+    });
+    if (selected.kind !== "select_node") continue;
+    const parts = path.slice(0, n);
+    if (
+      parts.some(
+        (part) =>
+          part === "" ||
+          ("yaml" in locator && parseYamlHandleSegment(String(part)) !== part),
+      )
+    )
+      return root;
+    return (
+      root +
+      "#/" +
+      parts
+        .map((part) => encodeURIComponent(String(part).toWellFormed()))
+        .join("/")
+    );
+  }
+  return root;
+}
+
+function firstDeniedEdit(
   authorization: AuthorizedLocator[] | null | undefined,
   edits: unknown[],
-): authorization is AuthorizedLocator[] | null {
-  if (authorization == null) return authorization === null;
-  for (const edit of edits) {
-    if (!record(edit) || edit.op === "set_metadata") return false;
+): number {
+  if (authorization == null) return authorization === null ? -1 : 0;
+  for (const [index, edit] of edits.entries()) {
+    if (!record(edit) || edit.op === "set_metadata") return index;
     const { locator } = edit;
     if (
       (!validYamlLocator(locator) && !validMarkdownLocator(locator, true)) ||
       !authorization.some((allowed) => includesScope(allowed, locator))
     )
-      return false;
+      return index;
     // A batch cannot spend the scope for a deleted item on its unread successor.
     const scopeEdit = patchScopeEdit(edit);
     if (scopeEdit !== null)
       authorization = scopesAfterPatch(authorization, [scopeEdit]);
   }
-  return true;
+  return -1;
 }
 
 function patchScopeEdit(edit: unknown): PatchScopeEdit | null {
@@ -838,6 +936,116 @@ function legacyPatchAuthorization(
     return scopeEdit === null ? [] : [scopeEdit];
   });
   return { shortRef: args.target.replace(/^@/u, ""), edits };
+}
+
+function valueFingerprint(value: WorldDocumentValue | undefined): string {
+  return createHash("sha256")
+    .update(JSON.stringify(value) ?? "absent")
+    .digest("hex");
+}
+
+interface ReceiptTarget {
+  before?: string;
+  comparison?: AuthorizedLocator;
+  locator: AuthorizedLocator;
+  created?: { siblings: string[]; expected: unknown };
+}
+
+function yamlValue(
+  snapshot: WorldDocumentStore,
+  shortRef: string,
+  locator: AuthorizedLocator,
+) {
+  const selected = snapshot.query({
+    kind: "select_node",
+    document: { shortRef },
+    locator,
+  });
+  return selected.kind === "select_node" && selected.node.codec === "yaml"
+    ? selected.node.value
+    : undefined;
+}
+
+function receiptTargets(
+  snapshot: WorldDocumentStore,
+  ref: string,
+  edits: unknown[],
+  outcomes: readonly WorldDocumentEditOutcome[],
+  scope: AuthorizedLocator[] | null,
+) {
+  const targets = new Map<string, ReceiptTarget>();
+  for (const { status, editIndex, existingKeys } of outcomes) {
+    const edit = edits[editIndex];
+    if (status !== "applied" || !record(edit)) continue;
+    const { locator } = edit;
+    if (!validYamlLocator(locator) && !validMarkdownLocator(locator, true))
+      continue;
+    const target: ReceiptTarget = { locator };
+    const key = JSON.stringify(locator);
+    if ("yaml" in locator) {
+      const parent = { yaml: locator.yaml.slice(0, -1) };
+      if (typeof locator.yaml.at(-1) === "number") target.comparison = parent;
+      if (!edits.some((item) => record(item) && item.op === "set_metadata"))
+        target.before = valueFingerprint(
+          yamlValue(snapshot, ref, target.comparison ?? locator),
+        );
+      if (
+        existingKeys &&
+        !targets.has(key) &&
+        (scope === null || scope.some((s) => includesScope(s, parent)))
+      )
+        target.created = { siblings: [...existingKeys], expected: edit.value };
+    }
+    targets.set(key, target);
+  }
+  return [...targets.values()];
+}
+
+function finalPatchValues(
+  snapshot: WorldDocumentStore,
+  ref: string,
+  targets: ReceiptTarget[],
+  scope: AuthorizedLocator[] | null | undefined,
+  locale: AppLocale,
+) {
+  const zh = locale === "zh-CN";
+  const lines: string[] = [];
+  for (const { locator, created } of targets) {
+    let line = renderLocator(locator);
+    if (
+      "yaml" in locator &&
+      (scope === null || scope?.some((s) => includesScope(s, locator)))
+    ) {
+      const value = yamlValue(snapshot, ref, locator);
+      if (Array.isArray(value))
+        line += zh ? `（长度 ${value.length}）` : ` (length ${value.length})`;
+      else if (
+        value !== undefined &&
+        (value === null || typeof value !== "object")
+      ) {
+        const scalar = JSON.stringify(value);
+        if (scalar.length <= 48) line += " = " + scalar;
+      }
+      if (
+        created &&
+        value !== undefined &&
+        JSON.stringify(value) === JSON.stringify(created.expected)
+      ) {
+        const names = created.siblings
+          .map((k) => JSON.stringify(k))
+          .filter((k) => k.length <= 32)
+          .join(", ");
+        line += zh ? "（新建字段）" : " (new key)";
+        if (names) line += zh ? " 同级键：" + names : " sibling keys: " + names;
+      }
+    }
+    if (lines.join(" · ").length + line.length > 480) {
+      lines.push("…");
+      break;
+    }
+    lines.push(line);
+  }
+  return lines.length ? (zh ? "最终：" : "Final: ") + lines.join(" · ") : "";
 }
 
 function formatToolEditDetails(
@@ -1219,6 +1427,7 @@ interface ContextToolResult {
 function executeContextSearch(
   snapshot: WorldDocumentStore,
   args: unknown,
+  locale: AppLocale,
 ): ContextToolResult {
   if (
     !record(args) ||
@@ -1230,7 +1439,7 @@ function executeContextSearch(
       "limit",
       "cursor",
     ]) ||
-    (args.source !== "state" && args.source !== "history") ||
+    args.source !== "state" ||
     typeof args.query !== "string" ||
     args.query.length < 1 ||
     args.query.length > 256 ||
@@ -1240,35 +1449,36 @@ function executeContextSearch(
     (args.limit !== undefined && typeof args.limit !== "number") ||
     !validOptionalCursor(args.cursor)
   )
-    return {
-      ok: false,
-      markdown:
-        "# Runtime argument error\n\ncontext_search accepts only a literal query and strict source, within, caseSensitive, limit, and cursor arguments; semantic filters are not accepted.",
-    };
+    return stateReadArgumentError(
+      locale === "zh-CN"
+        ? "context_search 仅接受字面查询和 source、within、caseSensitive、limit、cursor 参数，不接受语义筛选。"
+        : "context_search accepts only a literal query and strict source, within, caseSensitive, limit, and cursor arguments; semantic filters are not accepted.",
+      locale,
+    );
   const caseSensitive = args.caseSensitive === true;
   const query = args.query;
   const limit = typeof args.limit === "number" ? args.limit : 10;
   if (!Number.isInteger(limit) || limit < 1 || limit > 50)
-    return {
-      ok: false,
-      markdown: "# Runtime argument error\n\nlimit must be between 1 and 50.",
-    };
-  if (args.source === "state")
-    return searchState(snapshot, {
-      query,
-      caseSensitive,
-      ...(args.within === undefined ? {} : { within: args.within }),
-      limit,
-      ...(typeof args.cursor === "string" || args.cursor === null
-        ? { cursor: args.cursor }
-        : {}),
-    });
-
-  return toolFailure("Use history_search for committed history.");
+    return stateReadArgumentError(
+      locale === "zh-CN"
+        ? "limit 必须是 1 到 50 之间的整数。"
+        : "limit must be between 1 and 50.",
+      locale,
+    );
+  return searchState(snapshot, locale, {
+    query,
+    caseSensitive,
+    ...(args.within === undefined ? {} : { within: args.within }),
+    limit,
+    ...(typeof args.cursor === "string" || args.cursor === null
+      ? { cursor: args.cursor }
+      : {}),
+  });
 }
 
 function searchState(
   snapshot: WorldDocumentStore,
+  locale: AppLocale,
   input: {
     query: string;
     caseSensitive: boolean;
@@ -1279,11 +1489,12 @@ function searchState(
 ): ContextToolResult {
   const within = parseStateSearchScope(input.within);
   if (within === invalidStateHandle)
-    return {
-      ok: false,
-      markdown:
-        "# Runtime argument error\n\nA state search scope must be an @dir-* or document @short-ref returned by the Runtime.",
-    };
+    return stateReadArgumentError(
+      locale === "zh-CN"
+        ? "状态搜索范围必须是 Runtime 返回的 @dir-* 或文档 @短引用。"
+        : "A state search scope must be an @dir-* or document @short-ref returned by the Runtime.",
+      locale,
+    );
   const result = snapshot.query({
     kind: "literal_search",
     query: input.query,
@@ -1292,19 +1503,62 @@ function searchState(
     limit: input.limit,
     ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
   });
-  if (result.kind === "error") return renderStateQueryFailure(result);
-  if (result.kind !== "literal_search") return unexpectedStateQueryResult();
+  const zh = locale === "zh-CN";
+  if (result.kind === "error") {
+    if (!zh) return renderStateQueryFailure(result, locale);
+    return stateReadArgumentError(
+      result.diagnostics
+        .map(
+          ({ code }) =>
+            code +
+            ": " +
+            (code === "cursor_invalid"
+              ? "游标无效，请保持查询条件不变或从第一页重新搜索。"
+              : "请检查查询词和搜索范围，确保文档引用有效。"),
+        )
+        .join("\n"),
+      locale,
+    );
+  }
+  if (result.kind !== "literal_search")
+    return unexpectedStateQueryResult(locale);
   const renderedHits = result.matches
-    .map(
-      ({ document, referenceProjection, range }) =>
-        `- @${document.shortRef} · ${document.title} · line ${range.start.line}, column ${range.start.column}\n  Exact match: ${JSON.stringify(referenceProjection.text)}\n  Exact-match excerpt (mechanical references appear as @short-refs):\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`,
+    .map(({ document, referenceProjection, range }) =>
+      zh
+        ? `- @${document.shortRef} · ${document.title} · 第 ${range.start.line} 行，第 ${range.start.column} 列\n  命中原文：${JSON.stringify(referenceProjection.text)}\n  原文片段（机械引用显示为 @短引用）：\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`
+        : `- @${document.shortRef} · ${document.title} · line ${range.start.line}, column ${range.start.column}\n  Exact match: ${JSON.stringify(referenceProjection.text)}\n  Exact-match excerpt (mechanical references appear as @short-refs):\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`,
     )
     .join("\n");
+  if (zh) {
+    const { coverage, page } = result;
+    return {
+      ok: true,
+      markdown: [
+        "# 字面搜索",
+        "",
+        input.within === undefined
+          ? "范围：状态"
+          : stateReceiptScope(input.within, locale),
+        "规范化：NFKC，" + (input.caseSensitive ? "保留大小写" : "转为小写"),
+        "覆盖：" +
+          (coverage.status === "complete"
+            ? "完整"
+            : `部分（已排除 ${coverage.excludedDocuments} 份损坏文档）`),
+        `命中总数：${page.total}`,
+        renderedHits || "零命中不能证明世界中不存在该事实。",
+        "",
+        "---",
+        `本页：${page.start}..${page.end} / ${page.total} 处命中`,
+        "完整返回：" + (page.complete ? "是" : "否"),
+        ...(page.nextCursor === null ? [] : ["下一页游标：" + page.nextCursor]),
+      ].join("\n"),
+    };
+  }
   const scope =
     input.within === undefined ? "state" : `state · ${input.within}`;
   return {
     ok: true,
-    markdown: `# Literal search\n\nScope: ${scope}\nNormalization: ${input.caseSensitive ? "original text" : "NFKC + case folding"}\nCoverage: ${result.coverage.status === "complete" ? "complete" : `partial (${result.coverage.excludedDocuments} damaged documents excluded)`}\nTotal matches: ${result.page.total}\n${renderedHits || "Zero literal matches do not prove that the fact is absent from the world."}\n\n---\nThis page: ${result.page.start}..${result.page.end} / ${result.page.total} matches\nComplete: ${result.page.complete ? "yes" : "no"}${result.page.nextCursor === null ? "" : `\nNext-page cursor: ${result.page.nextCursor}`}`,
+    markdown: `# Literal search\n\nScope: ${scope}\nNormalization: ${input.caseSensitive ? "NFKC, case preserved" : "NFKC, lowercased"}\nCoverage: ${result.coverage.status === "complete" ? "complete" : `partial (${result.coverage.excludedDocuments} damaged documents excluded)`}\nTotal matches: ${result.page.total}\n${renderedHits || "Zero literal matches do not prove that the fact is absent from the world."}\n\n---\nThis page: ${result.page.start}..${result.page.end} / ${result.page.total} matches\nComplete: ${result.page.complete ? "yes" : "no"}${result.page.nextCursor === null ? "" : `\nNext-page cursor: ${result.page.nextCursor}`}`,
   };
 }
 

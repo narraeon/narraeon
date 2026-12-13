@@ -199,6 +199,17 @@ test.each([
   } else current["state/characters/qin.yaml"] += scenario.contents;
   const original = new FileNativePlayDocuments(current);
   original.bindBootstrap(compile(original));
+  const denied = original.execute(
+    {
+      id: "denied",
+      name: "world_patch",
+      arguments: { target: "@qin", edits: [scenario.edit] },
+    },
+    [],
+    { locale: "zh-CN" },
+  );
+  expect(denied.markdown).toContain(JSON.stringify({ ref: scenario.ref }));
+  expect(denied.markdown).not.toContain("Clinic visit");
   expect(
     original.execute(
       { id: "read", name: "context_read", arguments: { ref: scenario.ref } },
@@ -496,4 +507,131 @@ test("history tools are not repaired and never gain a Runtime note", () => {
     [],
   );
   expect(result.markdown ?? "").not.toContain("Runtime note");
+});
+
+test("preflight points to the unread edit and leaves the entire batch retryable", () => {
+  const docs = new FileNativePlayDocuments(files());
+  const read = (ref: string) =>
+    docs.execute({ id: "r", name: "context_read", arguments: { ref } }, []);
+  read("@qin#/location");
+  const batch = () =>
+    docs.execute(
+      {
+        id: "w",
+        name: "world_patch",
+        arguments: {
+          target: "@qin",
+          edits: [
+            { op: "replace", locator: { yaml: ["location"] }, value: "Port" },
+            {
+              op: "replace",
+              locator: { yaml: ["relationship"] },
+              value: "Friend",
+            },
+          ],
+        },
+      },
+      [],
+    );
+  expect(batch().markdown).toContain("edit #2");
+  expect(batch().markdown).toContain(
+    'context_read({"ref":"@qin#/relationship"})',
+  );
+  expect(docs.stateChanges()).toEqual([]);
+  expect(read("@qin#/relationship").ok).toBe(true);
+  expect(batch().ok).toBe(true);
+  expect(docs.stateChanges()).toHaveLength(1);
+});
+
+test("缺失子字段提示已有父节点，元数据提示整文档", () => {
+  const docs = new FileNativePlayDocuments(files());
+  const denied = (edit: WorldDocumentRevisionEdit) =>
+    docs.execute(
+      {
+        id: "w",
+        name: "world_patch",
+        arguments: { target: "@qin", edits: [edit] },
+      },
+      [],
+      { locale: "zh-CN" },
+    ).markdown;
+  expect(denied({ op: "set_metadata", title: "Q" })).toContain(
+    'context_read({"ref":"@qin"})',
+  );
+  expect(
+    denied({ op: "replace", locator: { yaml: ["location", "new"] }, value: 1 }),
+  ).toContain('context_read({"ref":"@qin#/location"})');
+});
+
+test("settlement reflects the last resource balance and only flags surviving new mapping keys", () => {
+  const docs = new FileNativePlayDocuments(files());
+  docs.execute(
+    { id: "r", name: "context_read", arguments: { ref: "@qin" } },
+    [],
+  );
+  const first = patch(docs, "coins", "8").candidateWrite!;
+  const last = patch(docs, "coins", "6").candidateWrite!;
+  expect(docs.settledWriteReceipt(first, true)).toContain('coins = "6"');
+  expect(docs.settledWriteReceipt(first, true)).not.toContain("new key");
+  expect(docs.settledWriteReceipt(last, true, "zh-CN")).toContain("最终");
+  expect(docs.settledWriteReceipt(last, false)).not.toContain("6");
+  const created = patch(docs, "coin", "4").candidateWrite!;
+  expect(docs.settledWriteReceipt(created, true)).toContain("new key");
+  expect(docs.settledWriteReceipt(created, true)).not.toContain(
+    "private suspicion",
+  );
+});
+
+test("append then remove reports only final length and no transient item or array contents", () => {
+  const docs = new FileNativePlayDocuments(files());
+  docs.execute(
+    { id: "r", name: "context_read", arguments: { ref: "@qin" } },
+    [],
+  );
+  const write = (edit: WorldDocumentRevisionEdit) =>
+    docs.execute(
+      {
+        id: "w",
+        name: "world_patch",
+        arguments: { target: "@qin", edits: [edit] },
+      },
+      [],
+    ).candidateWrite!;
+  const locator = { yaml: ["bag"] };
+  const added = write({ op: "add", locator, value: ["private"] });
+  const append = write({ op: "append", locator, value: "transient" });
+  write({ op: "remove", locator: { yaml: ["bag", 1] } });
+  expect(docs.settledWriteReceipt(added, true)).not.toContain("new key");
+  expect(docs.settledWriteReceipt(append, true)).toBe(
+    "@qin unchanged\nFinal: yaml:bag (length 1)",
+  );
+});
+
+test("settlement respects shifted duplicate array items, removed siblings and failed commits", () => {
+  const current = files();
+  current["state/characters/qin.yaml"] += "items: [1, 1]\nwallet: {a: 1}\n";
+  const docs = new FileNativePlayDocuments(current);
+  docs.execute(
+    { id: "r", name: "context_read", arguments: { ref: "@qin" } },
+    [],
+  );
+  const write = (...edits: WorldDocumentRevisionEdit[]) =>
+    docs.execute(
+      { id: "w", name: "world_patch", arguments: { target: "@qin", edits } },
+      [],
+    ).candidateWrite!;
+  const removal = write({ op: "remove", locator: { yaml: ["items", 0] } });
+  expect(docs.settledWriteReceipt(removal, true)).toContain("write succeeded");
+  const replace = write(
+    { op: "remove", locator: { yaml: ["wallet", "a"] } },
+    { op: "replace", locator: { yaml: ["wallet", "b"] }, value: 2 },
+  );
+  expect(docs.settledWriteReceipt(replace, true)).not.toContain("new key");
+  const mixed = write(
+    { op: "replace", locator: { yaml: ["location"] }, value: "Park" },
+    { op: "append", locator: { yaml: ["location"] }, value: 3 },
+  );
+  expect(docs.settledWriteReceipt(mixed, false)).not.toMatch(
+    /edits applied|Resend/,
+  );
 });
