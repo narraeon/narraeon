@@ -135,6 +135,7 @@ import { worldRevisionToolDefinitions } from "../../src/runtime/world-revision/W
  * #510 describes how history_search skips originals already in the model context.
  * All 72 play digests and both revision digests moved. The two setting
  * digests stayed the same.
+ * #519 adds bilingual author patch field guidance to the four authoring digests.
  * Saved historical requests and user-authored copies retain their original text.
  */
 function digest(value: unknown): string {
@@ -427,11 +428,11 @@ const expectedDigests: Record<string, string> = {
   "preview/zh-CN/ordered-default/openai_responses/bootstrap":
     "d2c074a5df8dce5d75148ab8a640dadc1e988e646fb9567d6468789a6e17b228",
   "revision/en":
-    "31c59c7d198ca3c8889ec378a060ce509787a97fa48a5e500cabec479616a43f",
+    "7b10acc19481b594e100796589f4b20584f421fab5d8b01f2c6c214a056d2aea",
   "revision/zh-CN":
-    "07fa4f4c6fb1361e4c593ff491a01b013a124cff40e16a22ea144268be96bf90",
+    "55726e3257e9bee07f31ecc1dc49ada40ac00306a32511015cafdaee7159a869",
   "setting/en":
-    "b3e3e17b1b63c61ce5fa10ba7fe12cfe1e8d7e9986a043e445b5e2b26e477046",
+    "8c680cd093085895a944ce45c4f336c859b32f1c3cf0d955238bc5a83b13bb53",
   "setting/zh-CN":
-    "a0b6d4ebf6669473a11a0d9eb910c6fc9dd74be143e0bfca0937ed601564e9a5",
+    "32542eb53a60128b3c25a4dde55e210573f8809b9308a18c258c3e0a39b04ceb",
 };

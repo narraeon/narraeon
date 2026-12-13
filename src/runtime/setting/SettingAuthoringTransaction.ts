@@ -471,20 +471,73 @@ export function authoringToolDefinitions(
       description: descriptions.patch,
       inputSchema: schema(
         {
-          document: text,
+          document: {
+            ...text,
+            description: localized(
+              locale,
+              "Fully read document @ref or logical path. Pass the node path separately in locator.",
+              "已完整读取的文档 @ref 或逻辑路径。节点位置另传 locator。",
+            ),
+          },
           op: {
+            description: localized(
+              locale,
+              "One op per call. Send independent authorized patches as separate calls in the same response. Wait for receipts when a patch depends on a read or earlier result.",
+              "一次调用一个 op。已授权的独立修改可在同一响应中分别调用。依赖读取或先前结果时，等回执再修改。",
+            ),
             type: "string",
             enum: patchOps,
           },
           locator: {
+            description: localized(
+              locale,
+              "Pass a path array directly. YAML uses keys and zero-based indexes. Markdown uses exact heading titles from top to bottom without # or the document title. For add_section select the parent, using [] only for a new top-level section. Omit for set_metadata.",
+              "直接传路径数组。YAML 用键和从零开始的下标。Markdown 从上到下传准确标题，不含 # 和文档标题。add_section 指向父节，仅新增顶层节时用 []。set_metadata 省略此项。",
+            ),
             type: "array",
             items: { type: ["string", "integer"] },
           },
-          value: {},
-          markdown: text,
-          title: { type: "string", minLength: 1, maxLength: 120 },
-          summary: { type: "string", minLength: 1, maxLength: 240 },
+          value: {
+            description: localized(
+              locale,
+              "Keep the native JSON type for add or replace. For append pass one element, including its original type.",
+              "add、replace 保留值的原始 JSON 类型。append 只传一个原类型元素。",
+            ),
+          },
+          markdown: {
+            ...text,
+            description: localized(
+              locale,
+              "Complete section with its heading and subsections for add_section or replace_section.",
+              "add_section 或 replace_section 的完整小节，含标题和子节。",
+            ),
+          },
+          title: {
+            description: localized(
+              locale,
+              "New heading text for rename_section or document title for set_metadata.",
+              "rename_section 的新标题文字或 set_metadata 的文档标题。",
+            ),
+            type: "string",
+            minLength: 1,
+            maxLength: 120,
+          },
+          summary: {
+            description: localized(
+              locale,
+              "New document summary for set_metadata.",
+              "set_metadata 的新文档摘要。",
+            ),
+            type: "string",
+            minLength: 1,
+            maxLength: 240,
+          },
           aliases: {
+            description: localized(
+              locale,
+              "Complete replacement alias list for set_metadata. Use [] to clear.",
+              "set_metadata 的完整新别名列表，用 [] 清空。",
+            ),
             type: "array",
             maxItems: 16,
             items: { type: "string", minLength: 1, maxLength: 64 },
@@ -1637,6 +1690,18 @@ function worldRevisionCommand(
   }
   if (call.operation === "patch") {
     const args = call.arguments;
+    if ("edits" in args || (isRecord(args.locator) && "yaml" in args.locator)) {
+      const tool = authoringToolName(surface, "patch");
+      const example =
+        '{"document":"@example","op":"replace","locator":["items",0],"value":42}';
+      throw new SettingAuthoringError(
+        localized(
+          locale,
+          `${tool} takes one op per call. Pass locator as an array directly, without a yaml wrapper or edits. Example: ${example}`,
+          `${tool} 每次调用只传一个 op。locator 直接传数组，不用 yaml 包装或 edits。示例：${example}`,
+        ),
+      );
+    }
     const op = requiredPatchOp(args, surface);
     const document = revisionTarget(
       requiredString(args.document, "document"),

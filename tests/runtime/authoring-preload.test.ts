@@ -378,3 +378,59 @@ describe("authoring preload in the compiled request", () => {
     );
   });
 });
+
+for (const locale of ["en", "zh-CN"] as const)
+  for (const prefix of ["setting", "world_revision"] as const) {
+    test(`${prefix} in ${locale} rejects play envelopes and settles authorized sibling patches in order`, () => {
+      const files = minimalFileNativeContentScaffold(locale);
+      const state = files
+        .filter((f) => f.path !== "opening.md")
+        .map((f) => ({ ...f, path: f.path.replace(/^world\//u, "state/") }));
+      const options = { locale, preview: () => preview };
+      const tx =
+        prefix === "setting"
+          ? new SettingAuthoringTransaction({ ...options, baseFiles: files })
+          : new WorldRevisionAuthoringTransaction({
+              ...options,
+              baseFiles: state,
+              immutableBaseFiles: state,
+              history: { scope: "world", entries: [] },
+            });
+      const document = "@current-situation";
+      const patch = (id: string, args: Record<string, unknown>) => ({
+        id,
+        name: prefix + "_patch",
+        arguments: { document, ...args },
+      });
+      const edit = { op: "add", locator: ["first"], value: false };
+      expect(tx.execute([patch("unread", edit)])[0]?.isError).toBe(true);
+      const read = {
+        id: "read",
+        name: prefix + "_read",
+        arguments: { path: document },
+      };
+      expect(tx.execute([read])[0]?.isError).toBe(false);
+      const results = tx.execute([
+        patch("first", edit),
+        patch("wrapped", { ...edit, locator: { yaml: ["bad"] } }),
+        patch("batch", { edits: [edit] }),
+        patch("second", { op: "add", locator: ["second"], value: 42 }),
+        read,
+      ]);
+      expect(results.map((r) => r.isError)).toEqual([
+        false,
+        true,
+        true,
+        false,
+        false,
+      ]);
+      for (const r of results.slice(1, 3)) {
+        expect(r.markdown).toContain(prefix + "_patch");
+        expect(r.markdown).toContain('"locator":["items",0]');
+        expect(r.markdown).toContain(locale === "en" ? "one op" : "一个 op");
+      }
+      expect(results[4]?.markdown).toContain("first: false");
+      expect(results[4]?.markdown).toContain("second: 42");
+      expect(results[4]?.markdown).not.toContain("bad:");
+    });
+  }

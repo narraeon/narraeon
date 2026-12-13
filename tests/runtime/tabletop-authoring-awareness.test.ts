@@ -21,7 +21,10 @@ import {
 import { previewInputWithGameplay } from "../support/tabletopFixtures.ts";
 import { builtinAuthorPrompts } from "../../src/shared/ordered-author-prompts.ts";
 import { builtinPlayPrompts } from "../../src/shared/ordered-play-prompts.ts";
-import { worldRevisionRuntimeContract } from "../../src/runtime/world-revision/WorldRevisionAuthoringTransaction.ts";
+import {
+  worldRevisionRuntimeContract,
+  worldRevisionToolDefinitions,
+} from "../../src/runtime/world-revision/WorldRevisionAuthoringTransaction.ts";
 
 const fiction: Gameplay = { mode: "interactive-fiction" };
 const d20: Gameplay = { mode: "tabletop", scheme: "d20" };
@@ -52,7 +55,7 @@ function compileRevision(
     gameplay,
     playPreset: builtinDefaultPlayPresetBinding(locale),
     modelBinding: input.modelBinding,
-    tools: settingImprovementToolDefinitions(locale, gameplay),
+    tools: worldRevisionToolDefinitions(locale, gameplay),
   });
 }
 
@@ -245,3 +248,37 @@ describe("chaos-bag guidance lives with the bag scheme", () => {
     }
   });
 });
+
+test.each(["en", "zh-CN"] as const)(
+  "compiled author patch fields explain single operations in %s",
+  (locale) => {
+    for (const [compiled, name] of [
+      [compileSetting(fiction, locale), "setting_patch"],
+      [compileRevision(fiction, locale), "world_revision_patch"],
+    ] as const) {
+      const tool = compiled.tools.find((t) => t.name === name)!;
+      const { properties } = tool.inputSchema as {
+        properties: Record<string, { description: string }>;
+      };
+      for (const field of [
+        "document",
+        "locator",
+        "op",
+        "value",
+        "markdown",
+        "title",
+        "summary",
+        "aliases",
+      ]) {
+        expect(properties[field]?.description).toMatch(
+          locale === "en" ? /[a-z]/u : /[一-龥]/u,
+        );
+      }
+      expect(properties.locator?.description).toContain("[]");
+      expect(properties.value?.description).toContain("append");
+      expect(properties.op?.description).toContain(
+        locale === "en" ? "same response" : "同一响应",
+      );
+    }
+  },
+);
