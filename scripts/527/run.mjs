@@ -54,7 +54,10 @@ for (const scene of scenes)
     try {
       const obj = JSON.parse(choices[0].message.content);
       if (Object.keys(obj).length === 1) rows = obj.player_options;
-    } catch {}
+    } catch {
+      // Invalid model output counts as a rejected sample.
+      rows = undefined;
+    }
     if (model !== "deepseek-flash") throw Error("Unexpected response model");
     const accepted = valid(v, rows);
     console.log(

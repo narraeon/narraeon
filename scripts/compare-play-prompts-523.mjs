@@ -52,7 +52,7 @@ files.push({
 });
 if (probe)
   frame.contents = frame.contents.replace(
-    /^  - slot: .*object-custody.*\n/m,
+    /^ {2}- slot: .*object-custody.*\n/m,
     "",
   );
 const base = builtinDefaultPlayPresetBinding("zh-CN");

@@ -47,11 +47,12 @@ test("first-party renderer requests drafts only", async (t) => {
     const { files } = variant("zh-CN", flex);
     await page.setContent("<textarea></textarea><iframe></iframe>");
     await page.evaluate(() => {
-      window.commands = [];
-      window.onmessage = ({ data }) => {
-        window.commands.push(data.command);
+      globalThis.commands = [];
+      globalThis.onmessage = ({ data }) => {
+        globalThis.commands.push(data.command);
         if (data.command === "composer.set_draft")
-          document.querySelector("textarea").value = data.payload.text;
+          globalThis.document.querySelector("textarea").value =
+            data.payload.text;
       };
     });
     const frame = page.frames()[1];
@@ -60,7 +61,7 @@ test("first-party renderer requests drafts only", async (t) => {
     await frame.addScriptTag({ content: files["scripts/player-options.js"] });
     await frame.evaluate(
       (data) =>
-        window.postMessage(
+        globalThis.postMessage(
           {
             namespace: "narraeon.extension.v1",
             type: "render.update",
@@ -77,14 +78,14 @@ test("first-party renderer requests drafts only", async (t) => {
       assert.equal(await buttons.nth(i).innerText(), rows[i].label);
       await buttons.nth(i).click();
       await page.waitForFunction(
-        (text) => document.querySelector("textarea").value === text,
+        (text) => globalThis.document.querySelector("textarea").value === text,
         rows[i].prompt,
       );
     }
     await page.locator("textarea").fill("自由输入");
     assert.equal(await page.locator("textarea").inputValue(), "自由输入");
     assert.deepEqual(
-      await page.evaluate(() => window.commands),
+      await page.evaluate(() => globalThis.commands),
       Array(n).fill("composer.set_draft"),
     );
   }

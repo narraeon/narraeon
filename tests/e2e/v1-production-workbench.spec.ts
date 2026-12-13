@@ -968,7 +968,8 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   await expect(reasoning).toContainText(
     "First verify the character's current location and the player's action.",
   );
-  const writeReceipt = "@current-situation 写入成功";
+  // Long values report the settled location without echoing the prose.
+  const writeReceipt = "@current-situation 写入成功\n最终：yaml:situation";
   await expect(callChain).toContainText("调用 world_patch");
   await expect(callChain).not.toContainText(writeReceipt);
   const toolCall = callChain
