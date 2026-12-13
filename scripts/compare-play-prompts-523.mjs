@@ -76,16 +76,16 @@ const turns = probe
       "我摸摸袖袋，回想那枚扣子现在在哪里。",
     ];
 const note = "本轮用简短中文。";
-let full, front;
-async function run(n, send) {
+let baselineGuide, baselineWithoutGuide;
+async function run(guideCount, sendLive) {
   const plan = parse(base.files["orchestration.yaml"]);
   const removed =
-    n === 8
+    guideCount === 8
       ? []
       : [
           "play.person-second",
           "play.output",
-          ...(n === 5 ? ["play.ending"] : []),
+          ...(guideCount === 5 ? ["play.ending"] : []),
         ];
   if (removed.length)
     plan.playPrompts.overrides = removed.map((builtin) => ({
@@ -94,7 +94,7 @@ async function run(n, send) {
     }));
   const draft = { ...base.files, "orchestration.yaml": stringify(plan) };
   const { preset } = await store.importPortable({
-    name: "C1-" + n,
+    name: "C1-" + guideCount,
     files: draft,
   });
   const exported = await store.exportPortable(preset.id);
@@ -123,7 +123,7 @@ async function run(n, send) {
     assert.equal(guides.length, 1);
     assert(guides[0].content.endsWith(note));
     assert(guides[0].content.includes("记住客栈的规矩。"));
-    for (const line of full)
+    for (const line of baselineGuide)
       assert.equal(
         guides[0].content.includes(line.text),
         guide.some((l) => l.source === line.source),
@@ -133,8 +133,8 @@ async function run(n, send) {
         ...body,
         messages: body.messages.filter((m) => m !== guides[0]),
       };
-      front ??= normalized;
-      assert.deepEqual(normalized, front);
+      baselineWithoutGuide ??= normalized;
+      assert.deepEqual(normalized, baselineWithoutGuide);
     }
   }
   const host = new FileNativeModelHost(conn, async (url, init) => {
@@ -149,10 +149,10 @@ async function run(n, send) {
     previewRequest: (r) => host.previewRequest(r),
     exchange: async (r, o) => {
       guide = r.bootstrap.turnGuide.lines;
-      full ??= guide;
-      assert.equal(guide.length, n + 1);
+      baselineGuide ??= guide;
+      assert.equal(guide.length, guideCount + 1);
       assert.deepEqual(
-        full.slice(0, 8).map((l) => l.source.split("/")[1]),
+        baselineGuide.slice(0, 8).map((l) => l.source.split("/")[1]),
         [
           "play.person-second",
           "play.continue-stage",
@@ -166,10 +166,10 @@ async function run(n, send) {
       );
       assert.deepEqual(
         guide,
-        full.filter((l) => !removed.includes(l.source.split("/")[1])),
+        baselineGuide.filter((l) => !removed.includes(l.source.split("/")[1])),
       );
       check(host.previewRequest(r).body);
-      if (!send) return { text: "预检。" };
+      if (!sendLive) return { text: "预检。" };
       const result = await host.exchange(r, {
         ...o,
         signal: AbortSignal.timeout(120000),
@@ -182,7 +182,7 @@ async function run(n, send) {
       return result;
     },
   };
-  for (const playerText of send ? turns : turns.slice(0, 1)) {
+  for (const playerText of sendLive ? turns : turns.slice(0, 1)) {
     const input = {
       worldId,
       chainId: "c1",
@@ -214,18 +214,22 @@ async function run(n, send) {
       text: after.history.at(-1).exactText,
       state: after.state.map((f) => f.contents),
     });
-    if (send) console.log("turn", story.length);
+    if (sendLive) console.log("turn", story.length);
   }
-  if (send) {
+  if (sendLive) {
+    if (probe && stats.filter((step) => step.tools?.length).length < 2) {
+      console.warn("Probe did not exercise multiple tool continuations");
+      process.exitCode = 1;
+    }
     const id = randomUUID();
     await writeFile(root + "/blind/" + id, JSON.stringify(story));
     await writeFile(
       root + "/" + id + ".json",
-      JSON.stringify({ n, stats, wire }),
+      JSON.stringify({ n: guideCount, stats, wire }),
     );
   }
 }
-for (const n of [8, 5, 6]) await run(n, false);
+for (const guideCount of [8, 5, 6]) await run(guideCount, false);
 console.log("preflight passed");
 if (live) {
   await mkdir(root + "/blind");
