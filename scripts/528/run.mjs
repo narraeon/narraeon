@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,6 +13,7 @@ import {
 import { execFileSync } from "node:child_process";
 const model = "deepseek-flash";
 const output = resolve(process.argv[2]);
+process.chdir(fileURLToPath(new URL("../../", import.meta.url)));
 const baseCommit = "5d47471b1b7ee0fa325ed1721500b2b646848886";
 execFileSync(
   "git",
@@ -23,6 +25,7 @@ execFileSync(
     "src",
     "tests",
     "package-lock.json",
+    "package.json",
   ],
   { stdio: "ignore" },
 );
@@ -65,6 +68,7 @@ const save = (name, value) =>
 
 for (const [index, [id, message]] of questions.entries()) {
   for (const arm of index % 2 ? ["short", "full"] : ["full", "short"]) {
+    if (process.argv[3] === "--short-only" && arm === "full") continue;
     process.env.NODE_OPTIONS =
       arm === "short"
         ? "--import=" + new URL("./hook.mjs", import.meta.url).href
@@ -168,6 +172,8 @@ async function evaluate(profile, arm, id, message) {
 
     await save(arm + "-" + id + ".json", row);
     console.log(arm, id, row.runStatus, row.changes, row.dispatches.length);
+    if (row.runStatus !== "ready" || !row.text.trim())
+      throw Error("Incomplete trial: " + arm + "/" + id);
   } finally {
     await pool.stopAll();
     await rm(root, { recursive: true, force: true });

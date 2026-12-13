@@ -6,6 +6,11 @@ for (const locale of ["zh-CN", "en"])
   test(locale, () => {
     const full = orchestrationEditorSystem(locale);
     const { system, pages } = candidate(locale);
+    assert.ok(
+      system.includes(
+        full.slice(full.indexOf("\n3. **") + 1, full.indexOf("## 3.")),
+      ),
+    );
     assert.equal(pages.length, 3);
     for (const { offset, limit, title } of pages) {
       const body = full.slice(offset, offset + limit);

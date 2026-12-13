@@ -10,10 +10,12 @@ export function candidate(locale) {
     orchestrationEditorSystemVersion !== "orchestration-editor/v9"
   )
     throw Error("Unexpected guide");
+  const application = chapters[2].indexOf("\n3. **") + 1;
+  if (!application) throw Error("Missing draft rules");
   const pages = [2, 4, 5].map((i) => ({
     title: chapters[i].split("\n")[0],
     offset: full.indexOf(chapters[i]),
-    limit: chapters[i].length,
+    limit: i === 2 ? application : chapters[i].length,
   }));
   const instructions =
     locale === "zh-CN"
@@ -24,6 +26,7 @@ export function candidate(locale) {
     system: [
       chapters[0],
       chapters[1],
+      chapters[2].slice(application),
       chapters[3],
       chapters[6],
       instructions,
