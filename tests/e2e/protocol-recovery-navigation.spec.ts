@@ -343,6 +343,46 @@ for (const surface of surfaces) {
   });
 }
 
+test("revision: a late System play reference opens the list without selecting an unrelated entry", async ({
+  page,
+}) => {
+  await configure(page, "anthropic_messages");
+  const scheme = await applyPromptOrder(page, "revision", "late-reference");
+  await openSurface(page, "revision");
+  const rejected = await send(
+    page,
+    "revision",
+    "Read the harbor ledger.",
+    true,
+  );
+  const receipt: unknown = await rejected.json();
+  expect(receipt).toMatchObject({
+    error: {
+      code: "prompt_role_order_unsupported",
+      details: {
+        orchestration: {
+          id: scheme.id,
+          revision: scheme.revision,
+          surface: "authorPrompts",
+        },
+      },
+    },
+  });
+  expect(receipt).not.toHaveProperty("error.details.orchestration.entryId");
+  expect(providerCalls).toEqual([]);
+  await viewOrchestration(page).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/#/orchestrations/${scheme.id}(?:[/?#]|$)`, "u"),
+  );
+  await expect(
+    page.getByRole("tab", { name: "设定完善", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  const list = page.getByRole("list", { name: "提示词顺序", exact: true });
+  await expect(list).toBeVisible();
+  await expect(list.getByRole("button", { pressed: true })).toHaveCount(0);
+  await expect(page.getByText(orderRule, { exact: true })).toBeVisible();
+});
+
 function reply(call: number) {
   return `Fixture settled response ${call}.`;
 }
@@ -465,7 +505,7 @@ function createScheme(page: Page, name: string) {
 async function applyPromptOrder(
   page: Page,
   surface: Surface,
-  order: "user-last" | "late-system",
+  order: "user-last" | "late-system" | "late-reference",
 ) {
   const { preset } = await createScheme(page, "Scheme used by the request");
   const key = surface === "play" ? "playPrompts" : "authorPrompts";
@@ -487,6 +527,17 @@ async function applyPromptOrder(
     messageRole: "system",
     body: "The harbor keeper writes in the ledger.",
   };
+  const ordered = [...prompts, reader];
+  if (order === "late-system") ordered.push(lateSystem);
+  if (order === "late-reference") {
+    const index = prompts.findIndex(
+      (entry) =>
+        entry.kind === "builtin" && entry.builtin === "author.play-reference",
+    );
+    if (index < 0) throw new Error("Missing author play reference");
+    const [reference] = ordered.splice(index, 1);
+    ordered.push({ ...reference!, enabled: true, messageRole: "system" });
+  }
   await runtime(page, {
     type: "play.save",
     presetId: preset.id,
@@ -494,11 +545,7 @@ async function applyPromptOrder(
     files: preset.files,
     structure: {
       ...preset.structure,
-      [key]: [
-        ...prompts,
-        reader,
-        ...(order === "user-last" ? [] : [lateSystem]),
-      ],
+      [key]: ordered,
     },
   });
   await runtime(page, { type: "play.select", presetId: preset.id });
