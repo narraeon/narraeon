@@ -2602,6 +2602,9 @@ test.each([false, true])(
         text: "Finished after continuing.",
         toolCalls: [],
       },
+      { outcome: "failure", message: "disconnected" },
+      { outcome: "response", text: "Recovered." },
+      { outcome: "response", text: "Unchanged." },
     ]);
 
     const paused = await sendFresh(
@@ -2669,6 +2672,54 @@ test.each([false, true])(
         requestId: "resume-ready",
       }),
     ).rejects.toThrow("Only a paused authoring conversation can be continued");
+    if (correcting) return;
+    const initial = continued.bootstrap.provider.preload;
+    expect(initial?.markdown).toContain("Runtime preload note");
+    for (const request of fixture.host.requests) {
+      expect(request.bootstrap.provider.preload).toEqual(initial);
+      expect(
+        request.tools.some((tool) => tool.name === "runtime_load_context"),
+      ).toBe(false);
+    }
+    const next = {
+      packageId: fixture.packageId,
+      continuation: {
+        kind: "continue_context" as const,
+        sessionId: paused.sessionId,
+      },
+    };
+    await restarted.send({
+      ...next,
+      requestId: "changed",
+      message: "Check the updated tree.",
+    });
+    const changed = fixture.host.requests.at(-1)!;
+    expect(changed.bootstrap.provider.preload?.markdown).not.toEqual(
+      initial?.markdown,
+    );
+    const cold = serviceFor(fixture.root, fixture.content, fixture.host);
+    const retried = await cold.resume({
+      packageId: fixture.packageId,
+      sessionId: paused.sessionId,
+      requestId: "cold-retry",
+    });
+    expect(retried.runStatus).toBe("ready");
+    expect(fixture.host.requests.at(-1)!.bootstrap).toEqual(changed.bootstrap);
+    await cold.send({
+      ...next,
+      requestId: "unchanged",
+      message: "Check again.",
+    });
+    const unchanged = fixture.host.requests.at(-1)!;
+    expect(unchanged.bootstrap.provider.preload).toEqual(
+      changed.bootstrap.provider.preload,
+    );
+    expect(
+      unchanged.appended.filter((item) => item.kind === "tool"),
+    ).toHaveLength(65);
+    expect(JSON.stringify(unchanged.appended)).not.toContain(
+      "Runtime preload note",
+    );
   },
 );
 

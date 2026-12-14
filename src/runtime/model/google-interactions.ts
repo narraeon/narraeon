@@ -1,6 +1,7 @@
 import { modelReasoningPolicyIssue } from "../../protocol/modelConnections.ts";
 import {
   bootstrapPrefixEnd,
+  providerPrefixMessages,
   leadingSystemOrder,
   renderPromptDeltaMessage,
 } from "../prompt/FileNativePromptCompiler.ts";
@@ -76,12 +77,7 @@ export const googleExchangeTimeoutMs = 60 * 60 * 1000;
 function googleSystemSources(
   request: ModelHostExchange,
 ): { promptId?: string; sources: string[] }[] {
-  const logical = request.bootstrap.logicalMessages.filter(
-    (message) =>
-      message.role !== "player_input" &&
-      (request.bootstrap.provider.preload === undefined ||
-        message.role !== "world_context"),
-  );
+  const logical = providerPrefixMessages(request.bootstrap);
   const ordered = logical.some((message) => message.messageRole !== undefined);
   const { split } = leadingSystemOrder(
     logical.map((message) => ({ role: message.messageRole ?? "system" })),
@@ -111,13 +107,10 @@ function googleSystemSources(
 }
 
 function googleLateSystemSource(request: ModelHostExchange): string {
-  const logical = request.bootstrap.logicalMessages.flatMap((message) =>
-    message.role === "player_input" ||
-    (request.bootstrap.provider.preload !== undefined &&
-      message.role === "world_context")
-      ? []
-      : [{ message, role: message.messageRole ?? "system" }],
-  );
+  const logical = providerPrefixMessages(request.bootstrap).map((message) => ({
+    message,
+    role: message.messageRole ?? "system",
+  }));
   const first = leadingSystemOrder(logical).conflicts[0]?.message;
   return first === undefined
     ? ""

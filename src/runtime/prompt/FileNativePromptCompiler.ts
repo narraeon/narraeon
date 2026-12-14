@@ -565,22 +565,9 @@ export class FileNativePromptCompiler {
       locale: this.#locale,
       provider: input.modelBinding.provider,
     });
-    // Preloaded material follows every author prompt so the stable prefix stays byte-identical.
-    if (input.preload !== undefined && input.preload.length > 0) {
-      const preloadBlocks = input.preload.map(({ source, markdown }) => ({
-        source,
-        markdown,
-      }));
-      logicalMessages.push({
-        messageRole: "system",
-        promptId: "runtime.preload",
-        role: "world_context",
-        markdown: joinBlocks(preloadBlocks),
-        blocks: preloadBlocks,
-      });
-    }
     return this.compileAuthoringMessages({
       logicalMessages,
+      preload: input.preload,
       modelBinding: input.modelBinding,
       tools: input.tools,
       orchestration: {
@@ -593,8 +580,9 @@ export class FileNativePromptCompiler {
     });
   }
 
-  /** Encode an isolated Runtime-authored conversation without loading world material. */
+  /** Encode the ordered author prompts and any separately supplied snapshot. */
   compileAuthoringMessages(input: {
+    preload?: AuthoringConversationPromptInput["preload"];
     logicalMessages: PromptCompilation["logicalMessages"];
     modelBinding: FileNativePromptInput["modelBinding"];
     tools: PromptCompilation["tools"];
@@ -602,7 +590,7 @@ export class FileNativePromptCompiler {
     orchestration?: PromptRoleOrderTarget;
   }): PromptCompilation {
     validateModel(input.modelBinding);
-    const logicalMessages = input.logicalMessages;
+    const logicalMessages = [...input.logicalMessages];
     const tools = structuredClone(input.tools);
     const toolStrategy =
       this.#toolStrategyOverride ??
@@ -623,6 +611,28 @@ export class FileNativePromptCompiler {
         checkGoogleOrder: true,
       },
     );
+    // Keep the source projection, but send the snapshot outside the ordered prompts.
+    if (input.preload?.length) {
+      const blocks = input.preload.map(({ source, markdown }) => ({
+        source,
+        markdown,
+      }));
+      const markdown = joinBlocks(blocks);
+      logicalMessages.push({
+        promptId: "runtime.preload",
+        role: "world_context",
+        markdown,
+        blocks,
+      });
+      provider.preload = {
+        callId: "runtime_initial_world_context",
+        markdown,
+        notice:
+          this.#locale === "zh-CN"
+            ? "Runtime 预载：本次作者发送时的工作树快照。此读取不可调用，后续成功的工具结果会更新相应内容。"
+            : "Runtime preload: worktree snapshot at the start of this author request. This read is not callable. Later successful tool results update the corresponding values.",
+      };
+    }
     const stableText = cacheStableText(logicalMessages, provider);
     const cache = stableCacheBoundary(stableText, tools, toolStrategy);
     return {
@@ -3791,6 +3801,22 @@ export function responsesCacheBreakpointIndex(
     .findLastIndex(({ content }) => typeof content === "string");
 }
 
+/** Author play references remain in the prefix alongside the other prompts. */
+export function providerPrefixMessages({
+  provider,
+  logicalMessages,
+}: PromptCompilation) {
+  return logicalMessages.filter(
+    (message) =>
+      message.role !== "player_input" &&
+      (provider.preload === undefined ||
+        message.role !== "world_context" ||
+        message.blocks.some(
+          (block) => block.source === "play-preset:author-reference",
+        )),
+  );
+}
+
 function retargetStableCacheBreakpoints(
   bootstrap: PromptCompilation,
   strategy: ModelPromptCacheStrategy,
@@ -3804,11 +3830,7 @@ function retargetStableCacheBreakpoints(
     for (const block of blocks) delete block.cache_control;
   if (strategy === "provider_managed") return [];
 
-  const prefix = logicalMessages.filter(
-    ({ role }) =>
-      role !== "player_input" &&
-      (provider.preload === undefined || role !== "world_context"),
-  );
+  const prefix = providerPrefixMessages(bootstrap);
   // A migrated authoring bootstrap can encode a separate Runtime block from
   // a logical message whose other text remains at its original position.
   const exactOwner = (text: unknown) =>

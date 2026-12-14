@@ -100,8 +100,19 @@ export function providerToolStrategy(
 export function initialWorldContext(request: ModelHostExchange) {
   const preload = request.bootstrap.provider.preload;
   if (preload === undefined) return undefined;
+  // Keep the frozen ID canonical. Only the synthetic wire pair can be renamed.
+  const used = new Set<string>();
+  for (const item of request.appended) {
+    if (item.kind === "tool") used.add(item.toolCallId);
+    if (item.kind === "assistant")
+      for (const call of item.toolCalls) used.add(call.id);
+  }
+  let callId = preload.callId;
+  for (let suffix = 1; used.has(callId); suffix++)
+    callId = preload.callId + "_" + suffix;
   return {
     ...preload,
+    callId,
     name: "runtime_load_context",
     notice: {
       role: "user",

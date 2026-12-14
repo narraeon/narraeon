@@ -457,7 +457,7 @@ test.each(["en", "zh-CN"] as const)(
   },
 );
 
-test("protocol diagnostics distinguish missing connections, fixed Anthropic errors and conditional author preload", () => {
+test("protocol diagnostics distinguish missing connections, fixed Anthropic errors and isolated author preload", () => {
   const binding = fixture("en");
   const common = { binding, locale: "en", gameplay: fictionGameplay } as const;
   expect(
@@ -507,7 +507,7 @@ test("protocol diagnostics distinguish missing connections, fixed Anthropic erro
         { source: "fixture:package", markdown: "Preloaded instruction" },
       ],
     }),
-  ).toThrow(expect.objectContaining({ code: "prompt_role_order_unsupported" }));
+  ).not.toThrow();
   expect(
     compileOrchestrationPreview({
       ...common,
@@ -515,8 +515,8 @@ test("protocol diagnostics distinguish missing connections, fixed Anthropic erro
       connection: { provider: anthropic.provider },
     }).protocol,
   ).toMatchObject({
-    status: "conditional",
-    conflictingIds: ["runtime.preload"],
+    status: "compatible",
+    conflictingIds: [],
   });
 });
 
