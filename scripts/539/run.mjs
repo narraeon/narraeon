@@ -148,6 +148,7 @@ try {
   await save("author", author);
   await save("after", await read());
   console.log("author", author.result?.runStatus, author.error?.code);
+  assert.equal(author.result?.runStatus, "ready");
   phase = "create";
   const {
     world: { worldId },
@@ -175,7 +176,6 @@ try {
     assert.equal(result.status, "ready");
   }
   if (problem) throw problem;
-  assert.equal(author.result?.runStatus, "ready");
   assert(step > task.turns.length);
 } finally {
   await rm(root, { recursive: true, force: true });
