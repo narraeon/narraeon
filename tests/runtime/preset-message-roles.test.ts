@@ -689,7 +689,7 @@ test("Google play moves world material to preload before checking actual request
 });
 
 test.each(["anthropic_messages", "google_interactions"] as const)(
-  "%s locates an authored System joined to the Runtime preload, and falls back for a preload alone",
+  "%s isolates Runtime preload and locates the first authored late System",
   async (provider) => {
     const { binding } = await fixture();
     const authorPrompts = binding.definition.authorPrompts!;
@@ -722,11 +722,8 @@ test.each(["anthropic_messages", "google_interactions"] as const)(
       surface: "authorPrompts",
     };
     for (const compileAuthor of compileBoth)
-      expect(compileAuthor).toThrow(
-        expect.objectContaining({
-          code: "prompt_role_order_unsupported",
-          details: { provider, orchestration: target },
-        }),
+      expect(compileAuthor().provider.preload?.markdown).toBe(
+        "Preloaded material",
       );
 
     authorPrompts.push(

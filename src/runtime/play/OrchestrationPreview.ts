@@ -261,7 +261,6 @@ export function compileOrchestrationPreview(
       source: "Runtime authoring preload",
       timing: "after-author-prompts",
     });
-    parts.push({ role: "system", promptId: authorPreloadId, optional: true });
   }
   const mergeConsecutiveMessages =
     binding.definition.mergeConsecutiveMessages ?? true;

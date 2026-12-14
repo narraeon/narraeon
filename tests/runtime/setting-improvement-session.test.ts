@@ -1,3 +1,5 @@
+import { previewChat } from "../../src/runtime/model/openai-chat.ts";
+import { resolveConnection } from "../../src/runtime/model/FileNativeModelConnection.ts";
 import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import type { AppLocale } from "../../src/protocol/appPreferences.ts";
 import { continuationPrompt } from "../../src/runtime/model/AssistantPrefill.ts";
@@ -2602,6 +2604,9 @@ test.each([false, true])(
         text: "Finished after continuing.",
         toolCalls: [],
       },
+      { outcome: "failure", message: "disconnected" },
+      { outcome: "response", text: "Recovered." },
+      { outcome: "response", text: "Unchanged." },
     ]);
 
     const paused = await sendFresh(
@@ -2669,6 +2674,80 @@ test.each([false, true])(
         requestId: "resume-ready",
       }),
     ).rejects.toThrow("Only a paused authoring conversation can be continued");
+    if (correcting) return;
+    const initial = continued.bootstrap.provider.preload;
+    expect(initial?.markdown).toContain("Runtime preload note");
+    for (const request of fixture.host.requests) {
+      expect(request.bootstrap.provider.preload).toEqual(initial);
+      expect(
+        request.tools.some((tool) => tool.name === "runtime_load_context"),
+      ).toBe(false);
+    }
+    const next = {
+      packageId: fixture.packageId,
+      continuation: {
+        kind: "continue_context" as const,
+        sessionId: paused.sessionId,
+      },
+    };
+    await restarted.send({
+      ...next,
+      requestId: "changed",
+      message: "Check the updated tree.",
+    });
+    const changed = fixture.host.requests.at(-1)!;
+    expect(changed.bootstrap.provider.preload?.markdown).not.toEqual(
+      initial?.markdown,
+    );
+    const cold = serviceFor(fixture.root, fixture.content, fixture.host);
+    const retried = await cold.resume({
+      packageId: fixture.packageId,
+      sessionId: paused.sessionId,
+      requestId: "cold-retry",
+    });
+    expect(retried.runStatus).toBe("ready");
+    expect(fixture.host.requests.at(-1)!.bootstrap).toEqual(changed.bootstrap);
+    await cold.send({
+      ...next,
+      requestId: "unchanged",
+      message: "Check again.",
+    });
+    const unchanged = fixture.host.requests.at(-1)!;
+    expect(unchanged.bootstrap.provider.preload).toEqual(
+      changed.bootstrap.provider.preload,
+    );
+    expect(
+      unchanged.appended.filter((item) => item.kind === "tool"),
+    ).toHaveLength(65);
+    const connection = resolveConnection({
+      ...binding,
+      baseUrl: "https://fixture.invalid/v1",
+      apiKey: "offline",
+    });
+    expect(fixture.host.requests).toHaveLength(68);
+    for (const request of fixture.host.requests) {
+      const body = JSON.stringify(previewChat(connection, request).body);
+      expect(body.match(/Runtime preload note/g)).toHaveLength(1);
+      expect(body.match(/"runtime_initial_world_context"/g)).toHaveLength(2);
+      const receipts = request.appended.filter((item) => item.kind === "tool");
+      expect(body.match(/"tool_call_id":/g)).toHaveLength(receipts.length + 1);
+      if (receipts.length)
+        expect(body.indexOf("Runtime preload note")).toBeLessThan(
+          body.indexOf("published-opening"),
+        );
+    }
+    const saved = await new FileNativeSettingImprovementStore(
+      fixture.root,
+    ).read(paused.sessionId);
+    for (const snapshot of saved.requests!) {
+      expect(snapshot.preload?.opaquePaths).toContain(
+        "control/blocks/world.md",
+      );
+      expect(snapshot.preload?.opaquePaths).not.toContain("opening.md");
+    }
+    expect(JSON.stringify(unchanged.appended)).not.toContain(
+      "Runtime preload note",
+    );
   },
 );
 
