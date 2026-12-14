@@ -1,3 +1,4 @@
+import { quotedPaths } from "./run.mjs";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -19,9 +20,11 @@ for (const file of (await readdir(dir))
     );
     continue;
   }
+  const quoted = quotedPaths(key[id].kind);
   const covered = new Set(
     row.preload.map((x) => x.replace(/^- (\[special\] )?/, "")),
   );
+  for (const path of quoted) covered.add(path);
   for (const [name, path, error] of row.calls)
     if (name === "setting_read" && error === false) covered.add(path);
   const missing = row.files
@@ -31,6 +34,7 @@ for (const file of (await readdir(dir))
         !covered.has("@" + f.contents.match(/^ {2}ref: (.+)$/m)?.[1]),
     )
     .map((f) => f.path);
-  const { answer, files, ...trace } = row;
-  console.log(JSON.stringify({ id, ...key[id], missing, ...trace }));
+  delete row.answer;
+  delete row.files;
+  console.log(JSON.stringify({ id, ...key[id], quoted, missing, ...row }));
 }
