@@ -1640,6 +1640,8 @@ export function effectiveAuthorPromptEntries(
   }));
 }
 
+const authorReferenceSource = "play-preset:author-reference";
+
 export function orderedAuthorPromptMessages(input: {
   playPreset: PlayPresetBinding;
   locale: AppLocale;
@@ -1689,7 +1691,7 @@ export function orderedAuthorPromptMessages(input: {
     } else if (builtin?.id === "author.play-reference") {
       blocks = [
         {
-          source: "play-preset:author-reference",
+          source: authorReferenceSource,
           markdown: settingImprovementPresetReference(
             input.playPreset,
             input.locale,
@@ -3811,9 +3813,7 @@ export function providerPrefixMessages({
       message.role !== "player_input" &&
       (provider.preload === undefined ||
         message.role !== "world_context" ||
-        message.blocks.some(
-          (block) => block.source === "play-preset:author-reference",
-        )),
+        message.blocks.some((block) => block.source === authorReferenceSource)),
   );
 }
 

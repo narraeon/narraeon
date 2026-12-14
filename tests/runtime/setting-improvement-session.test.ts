@@ -1,3 +1,5 @@
+import { previewChat } from "../../src/runtime/model/openai-chat.ts";
+import { resolveConnection } from "../../src/runtime/model/FileNativeModelConnection.ts";
 import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import type { AppLocale } from "../../src/protocol/appPreferences.ts";
 import { continuationPrompt } from "../../src/runtime/model/AssistantPrefill.ts";
@@ -2717,6 +2719,32 @@ test.each([false, true])(
     expect(
       unchanged.appended.filter((item) => item.kind === "tool"),
     ).toHaveLength(65);
+    const connection = resolveConnection({
+      ...binding,
+      baseUrl: "https://fixture.invalid/v1",
+      apiKey: "offline",
+    });
+    expect(fixture.host.requests).toHaveLength(68);
+    for (const request of fixture.host.requests) {
+      const body = JSON.stringify(previewChat(connection, request).body);
+      expect(body.match(/Runtime preload note/g)).toHaveLength(1);
+      expect(body.match(/"runtime_initial_world_context"/g)).toHaveLength(2);
+      const receipts = request.appended.filter((item) => item.kind === "tool");
+      expect(body.match(/"tool_call_id":/g)).toHaveLength(receipts.length + 1);
+      if (receipts.length)
+        expect(body.indexOf("Runtime preload note")).toBeLessThan(
+          body.indexOf("published-opening"),
+        );
+    }
+    const saved = await new FileNativeSettingImprovementStore(
+      fixture.root,
+    ).read(paused.sessionId);
+    for (const snapshot of saved.requests!) {
+      expect(snapshot.preload?.opaquePaths).toContain(
+        "control/blocks/world.md",
+      );
+      expect(snapshot.preload?.opaquePaths).not.toContain("opening.md");
+    }
     expect(JSON.stringify(unchanged.appended)).not.toContain(
       "Runtime preload note",
     );

@@ -236,11 +236,10 @@ test("an old inline snapshot stays inline on restore", () => {
       },
     ],
   });
-  expect(validPromptCompilation(old)).toBe(true);
-  const replay = retargetFrozenCompilation(
-    JSON.parse(JSON.stringify(old)),
-    modelBinding,
-  );
+  const restored: unknown = JSON.parse(JSON.stringify(old));
+  if (!validPromptCompilation(restored))
+    throw new Error("Invalid legacy bootstrap");
+  const replay = retargetFrozenCompilation(restored, modelBinding);
   expect(replay.provider).toEqual(old.provider);
   expect(replay.provider.preload).toBeUndefined();
   expect(JSON.stringify(replay.provider.system)).toContain("OLD_TREE");

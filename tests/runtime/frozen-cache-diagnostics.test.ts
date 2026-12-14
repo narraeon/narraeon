@@ -488,3 +488,71 @@ test.each(["chat_completions", "openai_responses"] as const)(
     expect(cacheMarkerCount(disabled.bootstrap.provider)).toBe(0);
   },
 );
+
+test.each([
+  "openai_responses",
+  "chat_completions",
+  "google_interactions",
+  "anthropic_messages",
+] as const)(
+  "%s dispatch and preview retain the last play reference before the author snapshot",
+  async (provider) => {
+    const { host, send } = captureHost(
+      provider,
+      provider === "openai_responses"
+        ? { dialect: "cliproxyapi", responsesCacheControl: true }
+        : {},
+    );
+    const playPreset = builtinDefaultPlayPresetBinding("en");
+    const entries = playPreset.definition.authorPrompts!;
+    const index = entries.findIndex(
+      (entry) =>
+        entry.kind === "builtin" && entry.builtin === "author.play-reference",
+    );
+    const [reference] = entries.splice(index, 1);
+    if (reference?.kind !== "builtin")
+      throw new Error("Missing play reference");
+    entries.push({ ...reference, enabled: true, messageRole: "user" });
+    const original = new FileNativePromptCompiler({
+      locale: "en",
+    }).compileSettingImprovement({
+      contentPackageTitle: "Offline",
+      gameplay: fictionGameplay,
+      playPreset,
+      modelBinding: { ...host.binding(), cacheStrategy: "provider_managed" },
+      tools: [],
+      preload: [{ source: "fixture", markdown: "CURRENT_TREE" }],
+    });
+    const request = retargetRequestForRetry(requestFor(original), host);
+    request.appended = [{ kind: "user", text: "START" }];
+    const body = await send(request);
+    expect(host.previewRequest(request).body).toEqual(body);
+    const text = JSON.stringify(body);
+    const ref = original.logicalMessages.at(-2)!;
+    expect(ref.role).toBe("world_context");
+    expect(text).toContain(
+      JSON.stringify(ref.markdown.slice(-50)).slice(1, -1),
+    );
+    expect(text.match(/CURRENT_TREE/g)).toHaveLength(1);
+    if (provider === "openai_responses") {
+      expect(request.bootstrap.cache.breakpoints).toEqual(["world_context"]);
+      const marked = body.input!.filter((item) => item.cache_control);
+      expect(marked).toHaveLength(1);
+      expect(marked[0]).toMatchObject({ role: "user" });
+      expect(marked[0]?.content).toContain(ref.markdown.slice(-50));
+    }
+    if (provider === "anthropic_messages") {
+      expect(
+        body.messages!.flatMap((item) =>
+          Array.isArray(item.content) ? item.content : [],
+        ),
+      ).toContainEqual(
+        expect.objectContaining({
+          type: "tool_result",
+          content: "CURRENT_TREE",
+          cache_control: { type: "ephemeral" },
+        }),
+      );
+    }
+  },
+);

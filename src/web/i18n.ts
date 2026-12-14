@@ -288,8 +288,8 @@ const englishMessages: Record<string, string> = {
     "When supplied, the player’s request for this turn becomes the final turn-guide line.",
   "设定完善使用内容包身份与当前树。世界修订使用世界身份与独占期。创作工具与结算、创作建议、未来游玩参考随目标切换。":
     "Setting improvement uses the content-package identity and current tree. World revision uses the world identity and exclusive epoch. Authoring tools and settlement, authoring guidance, and future play reference vary by target.",
-  "有完整预载材料时，Runtime 会在作者提示块后加入一条 System 消息。":
-    "When preload material is available, Runtime adds a System message after the authoring prompts.",
+  "有预载材料时，Runtime 会在作者提示块后用一次独立的模拟读取传入工作树快照。":
+    "When material is available, Runtime supplies the worktree snapshot through a separate simulated read after the authoring prompts.",
   "实时连接已停止。请重新加载以重新连接；模型生成不会重新发送。":
     "The live connection has stopped. Reload to reconnect; this will not resend model generation.",
   "正在重新加载…": "Reloading…",

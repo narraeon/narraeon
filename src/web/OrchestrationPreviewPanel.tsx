@@ -40,7 +40,7 @@ const placeholderText: Record<OrchestrationPlaceholderKind, string> = {
   "author-target":
     "设定完善使用内容包身份与当前树。世界修订使用世界身份与独占期。创作工具与结算、创作建议、未来游玩参考随目标切换。",
   "author-preload":
-    "有完整预载材料时，Runtime 会在作者提示块后加入一条 System 消息。",
+    "有预载材料时，Runtime 会在作者提示块后用一次独立的模拟读取传入工作树快照。",
 };
 
 export function OrchestrationPreviewPanel({
