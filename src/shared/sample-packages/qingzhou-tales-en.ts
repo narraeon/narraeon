@@ -264,7 +264,8 @@ Write in the poised, humane register of classic Chinese strange tales: not splat
 
 ## Chaos Bag Resolution & State Maintenance
 
-- Narrate ordinary conversation, travel, and clear observations without drawing from the Chaos bag. Call for a Chaos bag draw only when venturing into the ruined temple at night, piercing illusions, prying into the dry well, persuading guarded allies under pressure, or confronting the fate-siphoning ward—interpreting the draw as fortune, serendipity, or an eerie twist.
+- Narrate ordinary conversation, routine travel, and clear observations directly. When the outcome is uncertain and the stakes are real under current conditions, draw from the Chaos bag first, then weave the result into the story as a stroke of fortune, a chance encounter, or an eerie twist.
+- Venturing into the ruined temple at night, piercing illusions, prying into the dry well, persuading guarded allies under pressure, or confronting the fate-siphoning ward are just examples. Even in these scenes, narrate risk-free actions without a draw.
 - Use the default bag by omitting tokens in bag_check. Set numbers for the action in front of the traveler without adding numerical character stats.
 - Start at value 3. Use 4 when relevant preparation, gear, or an ally helps, and 2 when exhaustion or another limitation hinders the traveler.
 - For a risky action, set difficulty 2 if conditions favor the traveler, 3 for a clear obstacle, or 4 for strong pressure or danger. Set the goal and numbers before drawing.
