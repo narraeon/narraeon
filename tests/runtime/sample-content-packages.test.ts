@@ -404,6 +404,9 @@ describe.each(appLocales)("long-story ZIP and scene change (%s)", (locale) => {
         );
       }
       if (story.sampleId === "qingzhou-tales") {
+        expect(opening + JSON.stringify(readViews)).not.toMatch(
+          /白素心|白姑娘|狐女|Bai Suxin|Miss Bai|fox spirit/i,
+        );
         const threads = readViews[story.board]!["unresolved-threads"];
         expect(JSON.stringify(threads)).toMatch(/停下翻书|pause mid-page/i);
         expect(JSON.stringify(threads)).toMatch(/兰若|Lanruo/i);
@@ -475,6 +478,15 @@ describe.each(appLocales)("long-story ZIP and scene change (%s)", (locale) => {
           .join("\n");
       };
       const preload = wireText(0);
+      if (story.sampleId === "qingzhou-tales") {
+        expect(preload).toContain(zh ? "白素心" : "Bai Suxin");
+        expect(preload).toContain(zh ? "青丘狐女" : "fox spirit of Qingqiu");
+        expect(preload).toContain(
+          zh
+            ? "叙述中称她为白斗篷女客"
+            : "call her “the woman in the white cloak”",
+        );
+      }
       const catalog = preload
         .split("\n")
         .filter((line) => line.includes("[ref: @"))

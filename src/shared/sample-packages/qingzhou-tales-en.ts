@@ -71,7 +71,7 @@ Deadline: The magistrate gives him five full days from the start of the first wa
 Behavior: Direct and evidence-minded; if the player brings concrete leads, he will share old county records or join a night visit.
 Knowledge:
   Knows: Each victim drank warm osmanthus tea served by the postmaster and heard faint bronze bells from the courtyard’s dry well on the night their tally vanished.
-  Limits: Has not connected the missing tallies to Willow Brook Manor or Lanruo Temple, and does not know Bai Suxin’s true nature.
+  Limits: Has not connected the missing tallies to Willow Brook Manor or Lanruo Temple, and does not know the true nature of the woman in the white cloak.
 `,
   },
   {
@@ -86,7 +86,7 @@ Motive: During the month leading up to the first teahouse night, he noticed fort
 Behavior: Measured and fond of tea-table conversation; if the player acts with integrity, he may offer a calming charm or teach how to tell benign spirit-aura from malice.
 Knowledge:
   Knows: On the night before the first teahouse night, his peachwood talisman cracked without warning as he passed the Dry-Well Post’s outer wall. He takes it as a sure sign of a deliberately laid fate-stealing ward inside.
-  Observation: Notices a clean herbal fragrance and faint spirit-aura around Bai Suxin, with no taint of blood or malice, so he holds his hand and watches quietly.
+  Observation: Notices a clean herbal fragrance and faint spirit-aura around the woman in the white cloak at the next table, with no taint of blood or malice, so he holds his hand and watches quietly.
 `,
   },
   {
@@ -98,6 +98,7 @@ Knowledge:
   summary: A courteous traveler in a white cloak who frequents the roads west of Qingzhou.
   aliases: [Miss Bai]
 Identity: A century-old fox spirit of Qingqiu who quietly watches over the Zhou household at Willow Brook.
+Name in narration: She has yet to introduce herself at their first meeting. Until the traveler learns her name, call her “the woman in the white cloak” in narration. After that, use the name the traveler knows. Giving her name does not reveal that she is a fox spirit.
 Motive: About ten years before the first teahouse night, Scholar Zhou Yan’s father saved her when she was wounded. Before the opening, she sensed miasma from the Dry-Well Post draining Willow Brook’s fortune, weakening Zhou Yan, and alarming his bride. She came to shield the household and find the culprit.
 Behavior: Courteous, wary of Master Xuanwei at first, yet deeply loyal to kindness and kept promises; if treated without prejudice, she will speak candidly and lend her aid.
 Knowledge:
