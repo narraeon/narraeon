@@ -282,6 +282,7 @@ npm run test:package
 - [docs/product-foundation.md](docs/product-foundation.md) —— 顶层 V1 产品与架构宪法
 - [docs/specs/](docs/specs/) —— 按子系统划分的权威工程、协议、存储与界面专题规格（完整导航见 `docs/product-foundation.md`）
 - [docs/adr/](docs/adr/) —— 架构决策
+- [提示词排障指南](docs/prompt-troubleshooting.md) —— 从一次实际回答查到编排、内容包、工具写回和玩家视图
 - [docs/content-package-setting-authoring.md](docs/content-package-setting-authoring.md) 与 [docs/world-state-maintenance.md](docs/world-state-maintenance.md) —— 作者创作教程、状态维护实践与实模验证指南
 
 ## License
