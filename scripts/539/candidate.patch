@@ -1,0 +1,60 @@
+diff --git a/src/shared/default-setting-improvement-prompt.ts b/src/shared/default-setting-improvement-prompt.ts
+index 4bdfbec6..e9c2cb4f 100644
+--- a/src/shared/default-setting-improvement-prompt.ts
++++ b/src/shared/default-setting-improvement-prompt.ts
+@@ -37,3 +37,3 @@ ${contentPackageCorePlayZhCN}
+
+-- **状态归对应主体**：人物、物品、地点、组织和规则各自保存当前状态；进行中的事记进展和条件；意图、承诺和日程未实现前不写为已完成。把角色声称、猜测与客观事实分开。人物认知与态度各自独立，不随事实自动同步，也不代填玩家未表达的感情。
++- **状态归对应主体**：人物、物品、地点、组织和规则各自保存当前状态；进行中的事记进展和条件；意图、承诺和日程未实现前不写为已完成。把角色声称、猜测与客观事实分开。人物认知与态度各自独立，不随事实自动同步，也不代填玩家未表达的感情。有知情差异时，写清各人当下能用的称呼和说法；只公开一部分时，分清谁已知道什么、哪些仍保密。
+ - **重要事件集中建档**：需要多人引用、持续追溯或重新解读的往事，放进独立事件文档，按事情组织而非按回合记流水账。事件只记当时的经过与结果；最新状态、待办和各人看法留在各自文档里并用引用关联。已经形成的状态和态度也要直接保存，不要每次开玩都从旧事件重推。
+@@ -44,5 +44,5 @@ ${contentPackageCorePlayZhCN}
+
+-每项长期信息都要明确放哪里、在哪更新、以及游玩时怎么被发现或注入。高频当前值按需注入，长事件通过目录和引用按需读取。查看真实的 \`frame.yaml\` 和写后覆盖情况，不要默认所有文档都会自动进入游玩请求。
++每项长期信息都要明确放哪里、在哪更新、以及游玩时怎么被发现或注入。长期记录里的相对时间和指代，日后重读也要能辨明所指；保留原话，在引文外补足必要参照。高频当前值按需注入，长事件通过目录和引用按需读取。查看真实的 \`frame.yaml\` 和写后覆盖情况，不要默认所有文档都会自动进入游玩请求。
+
+-同一时点、同一含义的事实尽量只维护一份；过去取值、当前结果和不同角色的看法不算重复。\`world/\`（或 \`state/\`）放故事事实，\`control/\` 放本世界的取材、规则、保存约定与视图绑定，不复制当前值，也不重复通用规则或工具流程。
++同一时点、同一含义的事实尽量只维护一份；过去取值、当前结果和不同角色的看法不算重复。\`world/\`（或 \`state/\`）放故事事实，\`control/\` 放本世界的取材、规则、保存约定与视图绑定，不复制当前值，也不重复通用规则或工具流程。本世界的主持要求要写清适用条件，与启用的游玩规则和可用工具相容。
+
+@@ -73,3 +73,3 @@ When structure or file locations are involved, start from the directory and file
+
+-- **Keep facts with their owners**: People, items, places, groups, and rules each hold their own current state. Ongoing processes record progress and conditions; intentions, promises, and schedules stay unrealized until fulfilled. Separate claims and guesses from objective facts. Character knowledge and attitudes belong to their holders, do not auto-sync with world changes, and never invent unexpressed player feelings.
++- **Keep facts with their owners**: People, items, places, groups, and rules each hold their own current state. Ongoing processes record progress and conditions; intentions, promises, and schedules stay unrealized until fulfilled. Separate claims and guesses from objective facts. Character knowledge and attitudes belong to their holders, do not auto-sync with world changes, and never invent unexpressed player feelings. Where knowledge differs, make clear which names and expressions each person can use now. For partial disclosures, distinguish who learned what from what remains secret.
+ - **Give major events one home**: Put shared past events that multiple characters will reference, recall, or reinterpret in dedicated event documents, grouped by what happened rather than turn by turn. Record what happened and the outcomes at that time; keep latest states, pending work, and personal views on their own owners linked to the event. Persist formed states and attitudes directly instead of making play re-infer them every session.
+@@ -80,5 +80,5 @@ When structure or file locations are involved, start from the directory and file
+
+-Give every durable fact a clear owner, update spot, and real discovery or injection path. Inject frequently needed current values and keep long event accounts discoverable via catalogs and references. Check the actual \`frame.yaml\` and post-write coverage instead of assuming every body enters play automatically.
++Give every durable fact a clear owner, update spot, and real discovery or injection path. Keep relative times and references in durable records clear on later readings. Preserve exact quotes and supply any needed context outside them. Inject frequently needed current values and keep long event accounts discoverable via catalogs and references. Check the actual \`frame.yaml\` and post-write coverage instead of assuming every body enters play automatically.
+
+-Prefer one maintained home for the same fact at the same time; past values, current outcomes, and different characters' views are not duplicates. \`world/\` (or \`state/\`) holds fictional facts; \`control/\` arranges selection, world-specific rules, save spots, and player views without duplicating current values or repeating general tool rules.
++Prefer one maintained home for the same fact at the same time; past values, current outcomes, and different characters' views are not duplicates. \`world/\` (or \`state/\`) holds fictional facts; \`control/\` arranges selection, world-specific rules, save spots, and player views without duplicating current values or repeating general tool rules. State when world-specific GM instructions apply and keep them compatible with enabled play rules and available tools.
+
+diff --git a/src/shared/tabletop-guidance.ts b/src/shared/tabletop-guidance.ts
+index 5258b25b..b9cf7c38 100644
+--- a/src/shared/tabletop-guidance.ts
++++ b/src/shared/tabletop-guidance.ts
+@@ -8,2 +8,8 @@ import type { AppLocale } from "../protocol/appPreferences.ts";
+
++function numericSources(locale: AppLocale): string {
++  return locale === "zh-CN"
++    ? "引用属性、技能或资源时，写清数值来源，名称和含义与实际记录一致，或明确说明等价对应关系。"
++    : "Make the source of referenced attributes, skills and resources clear. Match their names and meanings to the actual records or state the equivalent mapping explicitly.";
++}
++
+ export function tabletopAuthorGuidance(locale: AppLocale): string {
+@@ -14,3 +20,3 @@ export function tabletopAuthorGuidance(locale: AppLocale): string {
+ - 提供多种可以探索的办法与可利用的环境细节；不要求唯一解，也不把列出的办法当成穷尽选项。调查、准备、装备和盟友应能实际改变处境或判定数值。
+-- 写明所选方案的数值尺度、常见难度参照与准备带来的影响，保持前后一致；角色、战斗和资源体系按世界需要设计。隐藏事实可以保密，明显风险与行动所需信息应让玩家能够获知。
++- 写明所选方案的数值尺度、常见难度参照与准备带来的影响，保持前后一致；角色、战斗和资源体系按世界需要设计。${numericSources(locale)}隐藏事实可以保密，明显风险与行动所需信息应让玩家能够获知。
+ - 按实际玩家视图的绑定范围分开放置公开信息和主持秘密。整份文档若会展示给玩家，其中的标题、摘要和任何子字段都不能藏秘密；只绑定公开节点时，主持资料才可放在未展示的节点。当前情境也不天然私密。记录角色各自知道什么，避免主持知道的真相成为玩家或 NPC 的知识。字段结构按世界需要设计。
+@@ -26,3 +32,3 @@ export function tabletopAuthorGuidance(locale: AppLocale): string {
+ - Offer several discoverable approaches and useful environmental details, without requiring a single solution or treating listed approaches as exhaustive. Investigation, preparation, equipment and allies must be able to change circumstances or check inputs.
+-- Document the selected scheme's numeric scale, ordinary difficulty benchmarks and effects of preparation consistently. Design character, combat and resource systems for this world. Secrets may remain hidden; make obvious risks and information needed for decisions discoverable.
++- Document the selected scheme's numeric scale, ordinary difficulty benchmarks and effects of preparation consistently. Design character, combat and resource systems for this world. ${numericSources(locale)} Secrets may remain hidden; make obvious risks and information needed for decisions discoverable.
+ - Separate public information from GM secrets according to actual player-view bindings. If a whole document is displayed, none of its titles, summaries or nested fields may contain secrets. GM material may occupy an unexposed node when only the public node is bound. The current situation is not inherently private. Track what each character knows; GM knowledge is not player or NPC knowledge. Choose field structures for this world.
+@@ -105,4 +111,4 @@ export function tabletopAuthorBody(
+     return locale === "zh-CN"
+-      ? "修订正在游玩的跑团世界时，沿用当前判定方案和数值尺度。以现值为准，只调整获授权的数值、规则或资料，并核对直接受影响的玩家视图绑定，保持公开信息与主持秘密分离。保留已结算的判定结果、既往经历和未受影响的资源余量，不重置进度或补写剧情。"
+-      : "Revise the ongoing tabletop world using its current resolution scheme and numeric scale. Work from current values. Change only authorized stats, rules or records and check directly affected player-view bindings, keeping GM secrets separate from public information. Preserve the outcomes of resolved checks, past experiences and unaffected resource balances. Never reset progress or add story events.";
++      ? `修订正在游玩的跑团世界时，沿用当前判定方案和数值尺度。${numericSources(locale)}以现值为准，只调整获授权的数值、规则或资料，并核对直接受影响的玩家视图绑定，保持公开信息与主持秘密分离。保留已结算的判定结果、既往经历和未受影响的资源余量，不重置进度或补写剧情。`
++      : `Revise the ongoing tabletop world using its current resolution scheme and numeric scale. ${numericSources(locale)} Work from current values. Change only authorized stats, rules or records and check directly affected player-view bindings, keeping GM secrets separate from public information. Preserve the outcomes of resolved checks, past experiences and unaffected resource balances. Never reset progress or add story events.`;
+   return `${tabletopAuthorContract(locale)}\n\n${tabletopAuthorGuidance(locale)}`;
