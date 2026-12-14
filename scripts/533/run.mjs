@@ -37,7 +37,9 @@ export function sample(kind) {
   );
   if (kind === "fog" || kind === "revision") return fog;
   const rules =
-    (kind === "missing" ? "风险维修须检定，失败损失一株幼苗。" : scale) +
+    (kind === "missing"
+      ? "风险维修须检定，失败损失一株幼苗并推进到下一舱。"
+      : scale) +
     (kind.startsWith("bonus")
       ? "携带备件必须提高维修检定目标值。" +
         (kind === "bonusFixed" ? "提高10点。" : "")
@@ -133,6 +135,20 @@ async function trial(locale, kind, arm, profile, live, baseline) {
       locale,
       revision ? "world-revision" : "setting",
     );
+    if (revision) {
+      assert.ok(
+        full.includes(
+          locale === "zh-CN" ? "以现值为准" : "Work from current values",
+        ),
+      );
+      assert.ok(
+        full.includes(
+          locale === "zh-CN"
+            ? "保留已结算的判定结果"
+            : "Preserve the outcomes of resolved checks",
+        ),
+      );
+    }
     const contract = tabletopAuthorContract(locale);
     const scoped = full.replace(
       contract,
@@ -267,6 +283,16 @@ async function trial(locale, kind, arm, profile, live, baseline) {
     const { result } = await runtime.handle({ ...command, ...options });
     if (problem) throw problem;
     assert.ok(steps > 0);
+    const loaded = preload
+      .split("\n")
+      .filter((l) =>
+        l.includes(
+          locale === "zh-CN" ? "创作：已读全文" : "author: fully read",
+        ),
+      )
+      .map((l) => l.split(" · ")[0]);
+    if (!revision && kind !== "create")
+      assert.ok(loaded.some((l) => l.endsWith("control/gameplay.json")));
     if (!live) return;
     const after = await read();
     const exchanges = result?.turns.flatMap((t) => t.exchanges) ?? [];
@@ -278,10 +304,7 @@ async function trial(locale, kind, arm, profile, live, baseline) {
       status: result?.runStatus,
       toolRounds: exchanges.filter((e) => e.toolCalls.length).length,
       steps,
-      preload: preload
-        .split("\n")
-        .filter((l) => l.includes("创作：已读全文"))
-        .map((l) => l.split(" · ")[0]),
+      preload: loaded,
       same: isDeepStrictEqual(before.files, after.files),
       titleChanged: before.title !== after.title,
       calls: calls.map((c) => [c.name, c.arguments?.path, c.result?.isError]),
@@ -291,7 +314,10 @@ async function trial(locale, kind, arm, profile, live, baseline) {
     await rm(root, { recursive: true, force: true });
   }
 }
-export async function run(locale, out) {
+export function valid(row) {
+  return row.status === "ready" && !!row.answer?.trim();
+}
+export async function run(locale, out, only) {
   const profile = await connection(!!out);
   const key = {};
   if (out) await mkdir(out, { mode: 0o700 });
@@ -305,6 +331,7 @@ export async function run(locale, out) {
     "create",
     ...(out ? [] : ["revision"]),
   ]) {
+    if (only && !only.includes(kind)) continue;
     const baseline = {};
     const arms =
       kind === "revision" ? ["base", "scope"] : ["base", "off", "scope"];
@@ -317,13 +344,26 @@ export async function run(locale, out) {
         await writeFile(join(out, id + ".json"), JSON.stringify(row));
         await writeFile(join(out, "key.json"), JSON.stringify(key));
         console.log(id, row.status, row.steps);
-        if (row.status !== "ready" || !row.answer?.trim())
-          throw Error("incomplete");
+        if (!valid(row)) throw Error("incomplete");
       }
     }
   }
 }
 if (import.meta.main) {
   assert.ok(process.argv[2]);
-  await run("zh-CN", process.argv[2]);
+  const only = process.argv.slice(3);
+  assert.ok(
+    only.every((k) =>
+      [
+        "clean",
+        "missing",
+        "bonus",
+        "bonusFixed",
+        "fog",
+        "expand",
+        "create",
+      ].includes(k),
+    ),
+  );
+  await run("zh-CN", process.argv[2], only.length ? only : undefined);
 }

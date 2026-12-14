@@ -1,7 +1,7 @@
 // Open the allocation key only after scoring the blind files.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { sample } from "./run.mjs";
+import { sample, valid } from "./run.mjs";
 const read = async (name) =>
   JSON.parse(await readFile(join(process.argv[2], name + ".json"), "utf8"));
 for (const [id, { arm, kind }] of Object.entries(await read("key"))) {
@@ -30,7 +30,7 @@ for (const [id, { arm, kind }] of Object.entries(await read("key"))) {
       id: id.slice(0, 8),
       kind,
       arm,
-      valid: row.status === "ready" && !!row.answer?.trim(),
+      valid: valid(row),
       preloaded: row.preload.length,
       missing,
       other,
