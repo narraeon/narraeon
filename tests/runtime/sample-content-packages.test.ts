@@ -954,6 +954,107 @@ test("English background survives play, a later advancement, and a cold history 
   ]);
 });
 
+describe.each(appLocales)(
+  "world expansion directory handles (%s)",
+  (locale) => {
+    test.each(["canal-escort", "driftline-echoes"] as const)(
+      "%s",
+      async (sampleId) => {
+        const { runtime } = await setup();
+        const { files, worldId } = await importPlayableSample(
+          runtime,
+          locale,
+          sampleId,
+        );
+        const block = files.find(
+          ({ path }) => path === "control/blocks/world.md",
+        )!.contents;
+        const guidance = block
+          .split("\n")
+          .find((line) => line.includes("parent"))!;
+        expect(guidance).toMatch(
+          /world_create.*@dir-\/characters.*@dir-\/locations.*state_list/,
+        );
+        expect(block).not.toMatch(/world\/(characters|locations)\//);
+        expect(block).toContain("@important-events");
+
+        const network = vi
+          .spyOn(globalThis, "fetch")
+          .mockResolvedValueOnce(
+            toolResponse("list", "state_list", { parent: "@dir-/" }),
+          );
+        function receipt(init: RequestInit | undefined, id: string) {
+          const { messages } = JSON.parse(String(init?.body)) as {
+            messages: { tool_call_id?: string; content: string }[];
+          };
+          return messages.find((message) => message.tool_call_id === id)!
+            .content;
+        }
+        function create(name: string, parent: string) {
+          return toolResponse(name, "world_create", {
+            parent,
+            codec: "yaml",
+            refHint: name,
+            title: name,
+            summary: name,
+            aliases: [],
+            body: "marker: " + name + "\n",
+          });
+        }
+        for (const [directory, name] of [
+          ["characters", "pilot"],
+          ["locations", "dock"],
+        ] as const) {
+          network
+            .mockImplementationOnce(async (_, init) => {
+              const parent = receipt(init, "list")
+                .match(/@dir-\/[\w-]+/g)!
+                .find((handle) => handle === "@dir-/" + directory)!;
+              return create(name, parent);
+            })
+            .mockImplementationOnce(async (_, init) =>
+              toolResponse("read-" + name, "context_read", {
+                ref: receipt(init, name).match(/^@[\w-]+/)?.[0],
+              }),
+            );
+        }
+        network
+          .mockResolvedValueOnce(create("path", "world/characters/"))
+          .mockResolvedValueOnce(create("unknown", "@dir-/unknown"))
+          .mockResolvedValueOnce(
+            toolResponse("final-list", "state_list", { parent: "@dir-/" }),
+          )
+          .mockResolvedValueOnce(narrativeResponse("Done."))
+          .mockRejectedValue(new Error("Unexpected request"));
+        const chain = await request<V1PlayCallChainView>(runtime, {
+          type: "play.chain.start",
+          worldId,
+          chainId: "growth",
+          exchangeId: "first",
+          playerText: "Look around.",
+        });
+        expect(chain.status).toBe("ready");
+        expect(String(network.mock.calls[0]?.[1]?.body)).toContain(guidance);
+        for (const [id, ok] of [
+          ["pilot", true],
+          ["dock", true],
+          ["path", false],
+          ["unknown", false],
+        ] as const)
+          expect(chain.events).toContainEqual(
+            expect.objectContaining({ kind: "tool_result", callId: id, ok }),
+          );
+        const finalRequest = network.mock.calls.at(-1)?.[1];
+        expect(receipt(finalRequest, "read-pilot")).toContain("marker: pilot");
+        expect(receipt(finalRequest, "read-dock")).toContain("marker: dock");
+        expect(receipt(finalRequest, "final-list")).toEqual(
+          receipt(finalRequest, "list"),
+        );
+      },
+    );
+  },
+);
+
 async function importPlayableSample(
   runtime: V1Runtime,
   locale: (typeof appLocales)[number],
