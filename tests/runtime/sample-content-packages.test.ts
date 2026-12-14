@@ -984,7 +984,9 @@ describe.each(appLocales)(
             toolResponse("list", "state_list", { parent: "@dir-/" }),
           );
         function receipt(init: RequestInit | undefined, id: string) {
-          const { messages } = JSON.parse(String(init?.body)) as {
+          if (typeof init?.body !== "string")
+            throw new Error("Expected a JSON Provider request");
+          const { messages } = JSON.parse(init.body) as {
             messages: { tool_call_id?: string; content: string }[];
           };
           return messages.find((message) => message.tool_call_id === id)!
@@ -1006,16 +1008,18 @@ describe.each(appLocales)(
           ["locations", "dock"],
         ] as const) {
           network
-            .mockImplementationOnce(async (_, init) => {
+            .mockImplementationOnce((_, init) => {
               const parent = receipt(init, "list")
                 .match(/@dir-\/[\w-]+/g)!
                 .find((handle) => handle === "@dir-/" + directory)!;
-              return create(name, parent);
+              return Promise.resolve(create(name, parent));
             })
-            .mockImplementationOnce(async (_, init) =>
-              toolResponse("read-" + name, "context_read", {
-                ref: receipt(init, name).match(/^@[\w-]+/)?.[0],
-              }),
+            .mockImplementationOnce((_, init) =>
+              Promise.resolve(
+                toolResponse("read-" + name, "context_read", {
+                  ref: /^@[\w-]+/.exec(receipt(init, name))?.[0],
+                }),
+              ),
             );
         }
         network
@@ -1034,7 +1038,7 @@ describe.each(appLocales)(
           playerText: "Look around.",
         });
         expect(chain.status).toBe("ready");
-        expect(String(network.mock.calls[0]?.[1]?.body)).toContain(guidance);
+        expect(network.mock.calls[0]?.[1]?.body).toContain(guidance);
         for (const [id, ok] of [
           ["pilot", true],
           ["dock", true],
