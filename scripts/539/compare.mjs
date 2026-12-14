@@ -62,34 +62,61 @@ function inspect(dir, candidate) {
   mask(1, "怎么被发现或注入。高频当前值", "长期记录里的相对时间和指代");
   if (task.gameplay === "d100")
     mask(2, "按世界需要设计。隐藏事实", "名称和含义与实际记录一致");
-  const diagnostics = (n) =>
-    read("snapshot-" + n).playerViews.diagnostics.length;
-  let issues = diagnostics(0),
+  const snapshot = (n) => read("snapshot-" + n);
+  let issues = snapshot(0).playerViews.diagnostics.length,
     start = 1;
-  const chains = new Map();
+  const events = [],
+    missingPlayerEvents = [];
+  let last = 0,
+    exchange = 0;
   for (const [i, text] of task.turns.entries()) {
     const n = i + 1;
-    if (task.freshTurns?.includes(n)) start = n;
+    if (task.freshTurns?.includes(n)) {
+      start = n;
+      last = exchange = 0;
+    }
     const phase = "turn-" + n,
-      turn = read(phase);
+      turn = read(phase),
+      saved = snapshot(n);
     assert.equal(turn.status, "ready");
     assert.equal(turn.chainId, "chain-" + start);
-    const players = turn.events.filter((e) => e.kind === "player");
     assert.deepEqual(
-      players.map((e) => e.text),
-      task.turns.slice(start - 1, n),
+      saved.history.filter((m) => m.role === "player").map((m) => m.exactText),
+      task.turns.slice(0, n),
     );
-    assert.equal(players.at(-1).exchangeId, phase);
-    const wire = requests(phase)[0];
+    const bodies = requests(phase);
     assert.equal(
-      wire.input.findLast((m) => m.role === "user").content,
+      bodies[0].input.findLast((m) => m.role === "user").content,
       "<本轮玩家输入>\n" + text + "\n</本轮玩家输入>",
     );
-    chains.set(start, turn.events);
-    issues += diagnostics(n);
+    // The Runtime view retains only the last 40 events of a chain.
+    const current = turn.events.filter((e) => e.id > last);
+    if (current[0].id === last + 2) {
+      assert.equal(turn.events.length, 40);
+      assert(!current.some((e) => e.kind === "player"));
+      assert.equal(current[0].kind, "assistant");
+      missingPlayerEvents.push({ turn: n, id: ++last });
+    } else {
+      assert.equal(current[0].kind, "player");
+      assert.equal(current[0].exchangeId, phase);
+      assert.equal(current[0].text, text);
+    }
+    for (const event of current) {
+      assert.equal(event.id, ++last);
+      if (event.kind === "assistant") assert.equal(event.exchange, ++exchange);
+    }
+    assert.equal(
+      current.filter((e) => e.kind === "assistant").length,
+      bodies.length,
+    );
+    assert.equal(
+      current.filter((e) => e.kind === "tool_call").length,
+      current.filter((e) => e.kind === "tool_result").length,
+    );
+    events.push(...current);
+    issues += saved.playerViews.diagnostics.length;
   }
   assert.equal(step, wires.length);
-  const events = [...chains.values()].flat();
   const exchanges = author.turns.flatMap((t) => t.exchanges);
   return {
     paired: { config, files: before.files, title: before.title, first },
@@ -105,6 +132,7 @@ function inspect(dir, candidate) {
         events.filter((e) => e.kind === "assistant"),
       ),
       viewDiagnostics: issues,
+      missingPlayerEvents,
     },
   };
 }
