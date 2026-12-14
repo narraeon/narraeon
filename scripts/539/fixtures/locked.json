@@ -1,0 +1,48 @@
+{
+  "id": "locked",
+  "gameplay": "d100",
+  "skeleton": {
+    "title": "染坊歇工",
+    "files": [
+      {
+        "path": "control/frame.yaml",
+        "contents": "format: narraeon.world-frame/v1\nbindings:\n  currentSituation: \"@current-situation\"\ninstructions:\n  - markdown: blocks/world.md\ncontext:\n  - slot: { kind: current_situation }\n  - slot: { kind: additional_materials }\n"
+      },
+      {
+        "path": "control/blocks/world.md",
+        "contents": "主持一座靠水吃饭的小染坊。修水车可以下水捡断齿，也可以拆开轮轴。由玩家决定怎么处理停工。\n"
+      },
+      {
+        "path": "control/player-views.yaml",
+        "contents": "format: narraeon.player-views/v1\nviews:\n  - id: scene\n    title: 现场\n    items:\n      - id: now\n        label: 当前\n        select:\n          document: \"@current-situation\"\n          locator: { yaml: [当前] }\n"
+      },
+      {
+        "path": "control/gameplay.json",
+        "contents": "{\n  \"format\": \"narraeon.gameplay/v1\",\n  \"mode\": \"tabletop\",\n  \"scheme\": \"d100\"\n}\n"
+      },
+      {
+        "path": "opening.md",
+        "contents": "四月初八下午，你回到自家染坊，水车卡在岸边。一个头戴草笠的小伙子在门槛外放下空筐。“昨晚二更，我还听见水车在响。”他抬头看你，像是等着你问话。\n"
+      },
+      {
+        "path": "world/current-situation.yaml",
+        "contents": "$document:\n  id: dye.yard\n  ref: current-situation\n  title: 染坊门口\n  summary: 主人回到停工的染坊\n  aliases: []\n背景: 四月初八下午，染坊门口\n当前: 水车停了，戴草笠的小伙子刚说完话，在等染坊主人答复。\n主角: { $ref: \"dye.owner\" }\n"
+      },
+      {
+        "path": "world/dyer.yaml",
+        "contents": "$document:\n  id: dye.owner\n  ref: dyer\n  title: 染坊主人\n  summary: 主角的手艺和物料\n  aliases: []\n手艺:\n  修造: 65\n  泅水: 40\n物料:\n  麻绳: 2\n"
+      }
+    ]
+  },
+  "request": "沿用这份骨架，把染坊停工的开头直接扩成能玩的中文跑团短篇。开场原文和主角原有本事、物料都保留。门外是主人初次见到的罗生，他是来收旧账的，暂时不想让人知道来意，在附近留宿两夜。我想过一天再核他的说法，也想自己试着修水车。让现有手艺和材料派上用场，给出冒险的代价，现场面板继续用。尽量精简。只改 world/ 和 control/ 下的文件。opening.md 已定稿，一字不改，也不追加。",
+  "turns": [
+    "我请门外的小伙子把空筐放进来。",
+    "“我该怎么称呼你？”",
+    "我关门歇业一晚，第二天再来找他。",
+    "我问他：“你听见水车响的那一晚是几月初几？”",
+    "我取一根麻绳，站在湿滑的岸边套住水车叶片，想借岸边的大树做支点强行拉转水车。"
+  ],
+  "freshTurns": [
+    4
+  ]
+}
