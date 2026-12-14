@@ -41,6 +41,9 @@ for (const locale of ["en", "zh-CN"] as const) {
         if (locale === "zh-CN") {
           expect(worldBlock).not.toContain("叙事提交前");
           expect(worldBlock).toContain("## 连续性文档与保存位置");
+          expect(worldBlock).toContain(
+            "持续变化需要保存时，写回对应主体文档。",
+          );
           expect(worldBlock).toContain("有效的承诺、约定和未决事项");
           expect(worldBlock).toContain("移出已兑现、撤销或失效的条目");
           expect(worldBlock).toContain("`@pending-matters` 的“未了事项”");
@@ -58,6 +61,9 @@ for (const locale of ["en", "zh-CN"] as const) {
           expect(worldBlock).not.toContain("Before submitting narration");
           expect(worldBlock).toContain(
             "## Continuity documents and save locations",
+          );
+          expect(worldBlock).toContain(
+            "When a lasting change needs to be saved, update its owning document.",
           );
           expect(worldBlock).toContain(
             "active promises, arrangements and unresolved matters",
