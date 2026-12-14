@@ -29,11 +29,16 @@ const savedWorkPath = "control/blocks/world.md";
 let provider: ReturnType<typeof createServer>;
 let providerUrl: string;
 const providerCalls: string[] = [];
+let providerBody = "";
 let rejectAtProvider = false;
 
 test.beforeAll(async () => {
   provider = createServer((request, response) => {
-    request.resume();
+    providerBody = "";
+    request.setEncoding("utf8");
+    request.on("data", (chunk: string) => {
+      providerBody += chunk;
+    });
     request.on("end", () => {
       providerCalls.push(request.url ?? "");
       const text = reply(providerCalls.length);
@@ -199,6 +204,29 @@ for (const surface of surfaces) {
     }
   });
 
+  if (surface !== "play")
+    test(`${surface}: sends a trailing User prompt followed by the author snapshot`, async ({
+      page,
+    }) => {
+      await configure(page, "anthropic_messages");
+      await applyPromptOrder(page, surface, "user-last");
+      await openSurface(page, surface);
+      const response = await send(
+        page,
+        surface,
+        "Summarize today's entries.",
+        true,
+      );
+      expect(response.ok(), await response.text()).toBe(true);
+      await expect(page.getByText(reply(1), { exact: true })).toBeVisible();
+      expect(providerCalls).toEqual(["/v1/messages"]);
+      expect(providerBody).toContain("Read the harbor ledger.");
+      expect(providerBody.indexOf("Read the harbor ledger.")).toBeLessThan(
+        providerBody.indexOf("runtime_load_context"),
+      );
+      await expect(viewOrchestration(page)).toHaveCount(0);
+    });
+
   test(`${surface}: opens the scheme and prompt list identified by an actual role-order rejection`, async ({
     page,
   }) => {
@@ -207,7 +235,7 @@ for (const surface of surfaces) {
       surface === "play" ? "google_interactions" : "anthropic_messages",
     );
     const { preset: decoy } = await createScheme(page, "Other scheme");
-    const scheme = await createOrderConflict(page, surface);
+    const scheme = await applyPromptOrder(page, surface, "late-system");
     const target = await openSurface(page, surface);
     const rejected = await send(page, surface, "Read the harbor ledger.", true);
     const receipt: unknown = await rejected.json();
@@ -221,6 +249,7 @@ for (const surface of surfaces) {
     const orchestration = {
       id: scheme.id,
       revision: scheme.revision,
+      entryId: "late-system",
       surface: surface === "play" ? "playPrompts" : "authorPrompts",
     };
     expect(receipt).toMatchObject({
@@ -229,16 +258,6 @@ for (const surface of surfaces) {
         details: { orchestration },
       },
     });
-    if (surface !== "revision") {
-      expect(receipt).toMatchObject({
-        error: { details: { orchestration: { entryId: "late-system" } } },
-      });
-    } else {
-      expect(receipt).not.toMatchObject({
-        error: { details: { orchestration: { entryId: expect.anything() } } },
-      });
-    }
-
     // The failure points to the scheme used for the request even after the
     // workspace applies a different scheme.
     await runtime(page, { type: "play.select", presetId: decoy.id });
@@ -258,54 +277,47 @@ for (const surface of surfaces) {
     await expect(
       page.getByRole("button", { name: "AI 编辑", exact: true }),
     ).toBeVisible();
-    if (surface === "revision") {
-      await expect(list.getByRole("button", { pressed: true })).toHaveCount(0);
-    } else {
-      const late = list.getByRole("button", {
-        name: "Late harbor rule",
+    const late = list.getByRole("button", {
+      name: "Late harbor rule",
+      exact: true,
+    });
+    await expect(late).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      page.getByRole("textbox", { name: "提示词正文", exact: true }),
+    ).toHaveValue("The harbor keeper writes in the ledger.");
+    await late.press("Alt+ArrowUp");
+    const prompts = list.getByRole("button");
+    await expect(prompts.nth(-2)).toHaveAccessibleName("Late harbor rule");
+    await expect(prompts.last()).toHaveAccessibleName("Harbor reader");
+    if (surface === "play") {
+      await page
+        .locator("summary")
+        .filter({ hasText: /^发送给 AI 的内容预览$/u })
+        .click();
+      const preview = page.getByRole("region", {
+        name: "编排预览",
         exact: true,
       });
-      await expect(late).toHaveAttribute("aria-pressed", "true");
+      await expect(preview.getByRole("status")).toHaveText(
+        "协议顺序检查 · 顺序检查通过 · google_interactions",
+      );
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      await button("保存修改").click();
+      await expect(button("保存修改")).toBeDisabled();
+      await button("应用为当前编排方案").click();
       await expect(
-        page.getByRole("textbox", { name: "提示词正文", exact: true }),
-      ).toHaveValue("The harbor keeper writes in the ledger.");
-      await late.press("Alt+ArrowUp");
-      const prompts = list.getByRole("button");
-      await expect(prompts.nth(-2)).toHaveAccessibleName("Late harbor rule");
-      await expect(prompts.last()).toHaveAccessibleName("Harbor reader");
-      if (surface === "play") {
-        await page
-          .locator("summary")
-          .filter({ hasText: /^发送给 AI 的内容预览$/u })
-          .click();
-        const preview = page.getByRole("region", {
-          name: "编排预览",
+        page.getByText("已应用此编排方案；游玩修改将在下一次正常发送时生效。", {
           exact: true,
-        });
-        await expect(preview.getByRole("status")).toHaveText(
-          "协议顺序检查 · 顺序检查通过 · google_interactions",
-        );
-        const button = (name: string) =>
-          page.getByRole("button", { name, exact: true });
-        await button("保存修改").click();
-        await expect(button("保存修改")).toBeDisabled();
-        await button("应用为当前编排方案").click();
-        await expect(
-          page.getByText(
-            "已应用此编排方案；游玩修改将在下一次正常发送时生效。",
-            {
-              exact: true,
-            },
-          ),
-        ).toBeVisible();
-        expect(
-          (
-            await runtime<FileNativePlayPresetLibrary>(page, {
-              type: "play.read",
-            })
-          ).currentPresetId,
-        ).toBe(scheme.id);
-      }
+        }),
+      ).toBeVisible();
+      expect(
+        (
+          await runtime<FileNativePlayPresetLibrary>(page, {
+            type: "play.read",
+          })
+        ).currentPresetId,
+      ).toBe(scheme.id);
     }
     expect(providerCalls).toEqual([]);
   });
@@ -450,7 +462,11 @@ function createScheme(page: Page, name: string) {
   });
 }
 
-async function createOrderConflict(page: Page, surface: Surface) {
+async function applyPromptOrder(
+  page: Page,
+  surface: Surface,
+  order: "user-last" | "late-system",
+) {
   const { preset } = await createScheme(page, "Scheme used by the request");
   const key = surface === "play" ? "playPrompts" : "authorPrompts";
   const prompts = preset.structure?.[key];
@@ -481,7 +497,7 @@ async function createOrderConflict(page: Page, surface: Surface) {
       [key]: [
         ...prompts,
         reader,
-        ...(surface === "revision" ? [] : [lateSystem]),
+        ...(order === "user-last" ? [] : [lateSystem]),
       ],
     },
   });
