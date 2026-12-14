@@ -26,8 +26,11 @@ test.each(appLocales)(
       (f) => f.path === "control/blocks/world.md",
     )!.contents;
     const zh = locale === "zh-CN";
-    for (const text of [guidance, body]) {
+    const tail = bootstrap.turnGuide?.text ?? "";
+    for (const text of [guidance, body, tail]) {
       expect(text).not.toMatch(/只在夜探荒寺|draw only when venturing/i);
+    }
+    for (const text of [guidance, body]) {
       expect(text).toContain(
         zh
           ? "成败难料且有实际后果"
@@ -39,7 +42,7 @@ test.each(appLocales)(
         zh ? "毫无风险的举动也不抽签" : "risk-free actions without a draw",
       );
     }
-    expect(bootstrap.turnGuide?.text).toContain(
+    expect(tail).toContain(
       zh
         ? "先调用判定工具并完整兑现回执"
         : "call the resolution tool first and honor its receipt fully",
