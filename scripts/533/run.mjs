@@ -93,7 +93,7 @@ views:
   };
 }
 const file = "model-connections-v1.json";
-async function connection(live) {
+export async function connection(live) {
   const model = { provider: "openai_responses", modelId: "deepseek-flash" };
   if (!live)
     return {
@@ -115,7 +115,15 @@ async function connection(live) {
   assert.equal(matches.length, 1);
   return { ...matches[0], modelPrompt: "" };
 }
-async function trial(locale, kind, arm, profile, live, baseline) {
+export async function trial(
+  locale,
+  kind,
+  arm,
+  profile,
+  live,
+  baseline,
+  experiment,
+) {
   const root = await mkdtemp(join(tmpdir(), "e2-"));
   try {
     const configRoot = join(root, "config");
@@ -130,7 +138,7 @@ async function trial(locale, kind, arm, profile, live, baseline) {
       { mode: 0o600 },
     );
     const revision = kind === "revision",
-      message = questions[kind] ?? review;
+      message = experiment?.message ?? questions[kind] ?? review;
     const full = tabletopAuthorBody(
       locale,
       revision ? "world-revision" : "setting",
@@ -185,7 +193,9 @@ async function trial(locale, kind, arm, profile, live, baseline) {
         );
         assert.ok(prefix.indexOf(load) < prefix.length - 2);
         const normalized = structuredClone({
-          input: prefix.filter((m) => m.content !== full),
+          input: (experiment ? prefix.slice(0, -1) : prefix).filter(
+            (m) => m.content !== full,
+          ),
           tools: body.tools,
         });
         if (revision)
@@ -240,7 +250,7 @@ async function trial(locale, kind, arm, profile, live, baseline) {
     });
     const read = () => request("content.read", { packageId });
     if (kind !== "create") {
-      const s = sample(kind);
+      const s = experiment?.fixture ?? sample(kind);
       await request("content.rename", { packageId, name: s.title });
       await request("content.replace", {
         packageId,
