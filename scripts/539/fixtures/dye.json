@@ -26,7 +26,7 @@
       },
       {
         "path": "world/current-situation.yaml",
-        "contents": "$document:\n  id: dye.yard\n  ref: current-situation\n  title: 染坊门口\n  summary: 主人回到停工的染坊\n  aliases: []\n背景: 四月初八下午，染坊门口\n当前: 水车停了，戴草笠的小伙子刚说完话，在等染坊主人答复。\n主角: { $ref: \"@dyer\" }\n"
+        "contents": "$document:\n  id: dye.yard\n  ref: current-situation\n  title: 染坊门口\n  summary: 主人回到停工的染坊\n  aliases: []\n背景: 四月初八下午，染坊门口\n当前: 水车停了，戴草笠的小伙子刚说完话，在等染坊主人答复。\n主角: { $ref: \"dye.owner\" }\n"
       },
       {
         "path": "world/dyer.yaml",
