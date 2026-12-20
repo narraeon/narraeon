@@ -342,3 +342,60 @@ test("upgrading with a pending edit in a historical context does not rewind the 
   expect(await worlds.readPlayerRevisionIntent(worldId)).toBe(null);
   expect(await worlds.playTimeline.readAllContexts(worldId)).toHaveLength(2);
 });
+
+test("a same-v2 interrupted reply keeps retry and adoption after cold restart", async () => {
+  protocol.current = 2;
+  const { root, worldId, worlds, chains, story } = await worldArchiveFixture();
+  roots.push(root);
+  const failed = await chains.append({
+    worldId,
+    chainId: story.chainId,
+    exchangeId: "same-protocol-interrupted",
+    playerText: "我留在原地。",
+    modelHost: {
+      binding: () => archiveModelBinding,
+      exchange(_request, observer) {
+        observer?.onDelta?.({ kind: "text", text: "半段仍可采用的叙事" });
+        return Promise.reject(new ModelHostOutcomeUnknownError("stream cut"));
+      },
+    },
+  });
+  expect(failed).toMatchObject({ status: "interrupted", canRetry: true });
+  expect(typeof failed.acceptablePartialEventId).toBe("number");
+  const previous = await worlds.recoverEndpoint(worldId);
+  const restarted = archiveStores(root);
+  const page = await restarted.worlds.playTimeline.readPage(worldId, 40);
+  expect(page.activeFreshContextReason).toBeUndefined();
+  expect(page.activeCanRetry).toBe(true);
+  expect(page.activeAcceptablePartialEventId).toBe(
+    failed.acceptablePartialEventId,
+  );
+  const cold = await restarted.chains.inspectWorld(worldId);
+  expect(cold).toMatchObject({
+    status: "interrupted",
+    canRetry: true,
+    acceptablePartialEventId: failed.acceptablePartialEventId,
+  });
+  const host = new ScriptedModelHost({
+    binding: archiveModelBinding,
+    steps: [{ outcome: "response", text: "你留在昏暗的走廊中。" }],
+  });
+  await expect(
+    restarted.chains.append({
+      worldId,
+      chainId: story.chainId,
+      exchangeId: "same-protocol-retry",
+      playerText: "",
+      modelHost: host,
+    }),
+  ).resolves.toMatchObject({ status: "ready", chainId: story.chainId });
+  expect(host.requests).toHaveLength(1);
+  expect(
+    (await worlds.recoverEndpoint(worldId)).history.map(
+      ({ exactText }) => exactText,
+    ),
+  ).toEqual([
+    ...previous.history.map(({ exactText }) => exactText),
+    "你留在昏暗的走廊中。",
+  ]);
+});

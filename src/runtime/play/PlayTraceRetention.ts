@@ -217,7 +217,8 @@ export function restorePlayDocuments(
 ): FileNativePlayDocuments {
   const documents = new FileNativePlayDocuments(files);
   // A sealed context is still inspectable, but its old calls are not reinterpreted.
-  if (playToolProtocolIsIncompatible(context)) return documents;
+  if (playToolProtocolIsIncompatible(context.playToolProtocolVersion))
+    return documents;
   try {
     // Initial coverage and exact reads grant scopes. Later settled edits can
     // invalidate those scopes even when the same address still resolves.

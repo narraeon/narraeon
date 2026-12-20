@@ -12,10 +12,13 @@ export interface PlayToolProtocolRecord {
 
 export const playToolProtocolChanged = "play_tool_protocol_changed" as const;
 
-export function playToolProtocolIsIncompatible({
-  playToolProtocolVersion = legacyPlayToolProtocolVersion,
-}: PlayToolProtocolRecord): boolean {
-  return playToolProtocolVersion !== PLAY_TOOL_PROTOCOL_VERSION;
+export function playToolProtocolIsIncompatible(
+  recordedVersion: number | undefined,
+): boolean {
+  return (
+    (recordedVersion ?? legacyPlayToolProtocolVersion) !==
+    PLAY_TOOL_PROTOCOL_VERSION
+  );
 }
 
 export function playToolProtocolError(locale: AppLocale): PlayCallChainError {
@@ -31,6 +34,6 @@ export function assertPlayToolProtocol(
   context: PlayToolProtocolRecord,
   locale: AppLocale,
 ): void {
-  if (playToolProtocolIsIncompatible(context))
+  if (playToolProtocolIsIncompatible(context.playToolProtocolVersion))
     throw playToolProtocolError(locale);
 }

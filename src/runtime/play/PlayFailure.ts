@@ -1,7 +1,6 @@
 import {
   playToolProtocolChanged,
   playToolProtocolIsIncompatible,
-  type PlayToolProtocolRecord,
 } from "./PlayToolProtocolCompatibility.ts";
 import { ChatGptPlanInterruptedError } from "../model/ChatGptPlanInference.ts";
 import type {
@@ -17,7 +16,7 @@ import {
 } from "../model/ModelHost.ts";
 
 export function playFreshContextReason(
-  context: PlayToolProtocolRecord & {
+  context: {
     status: string;
     canRetry: boolean;
     lastFailureKind?: PlayFailureKind;
@@ -25,8 +24,10 @@ export function playFreshContextReason(
     freshContextReason?: FreshContextReason;
     importedFromArchive?: boolean;
   },
+  recordedToolProtocolVersion: number | undefined,
 ): FreshContextReason | undefined {
-  if (playToolProtocolIsIncompatible(context)) return playToolProtocolChanged;
+  if (playToolProtocolIsIncompatible(recordedToolProtocolVersion))
+    return playToolProtocolChanged;
   if (context.status !== "interrupted") return undefined;
   if (context.freshContextReason) return context.freshContextReason;
   if (context.importedFromArchive) return "continuation_unavailable";

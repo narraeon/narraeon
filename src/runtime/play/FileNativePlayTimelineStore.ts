@@ -508,7 +508,10 @@ export class FileNativePlayTimelineStore {
       );
     }
 
-    const freshContextReason = playFreshContextReason(value);
+    const freshContextReason = playFreshContextReason(
+      value,
+      value.playToolProtocolVersion,
+    );
     const state: PersistedContextState = {
       schemaVersion: 3,
       chainId: value.chainId,
@@ -1214,7 +1217,9 @@ export class FileNativePlayTimelineStore {
         assertTimelineEventSummary(summary);
         if (summary.id !== pointer.eventId)
           throw new Error("Play timeline summary identity is inconsistent");
-        const protocolChanged = playToolProtocolIsIncompatible(context.index);
+        const protocolChanged = playToolProtocolIsIncompatible(
+          context.index.playToolProtocolVersion,
+        );
         const event = publicAttempt(projectLegacyModelBindingFailure(summary));
         reverse.push({
           kind: "event",
@@ -1675,7 +1680,7 @@ export class FileNativePlayTimelineStore {
       stateValue.chainId !== chainId
     )
       throw new Error("Play context durable identity is inconsistent");
-    if (playToolProtocolIsIncompatible(indexValue)) {
+    if (playToolProtocolIsIncompatible(indexValue.playToolProtocolVersion)) {
       // This is a read-only projection, not a migration or an old retry.
       stateValue.freshContextReason = playToolProtocolChanged;
       stateValue.canRetry = false;
@@ -1843,13 +1848,16 @@ export class FileNativePlayTimelineStore {
         }
         const reason =
           stateValue.freshContextReason ??
-          playFreshContextReason({
-            ...stateValue,
-            ...(indexValue.importedFromArchive
-              ? { importedFromArchive: true }
-              : {}),
-            lastRequest: hasRequest ? true : null,
-          });
+          playFreshContextReason(
+            {
+              ...stateValue,
+              ...(indexValue.importedFromArchive
+                ? { importedFromArchive: true }
+                : {}),
+              lastRequest: hasRequest ? true : null,
+            },
+            indexValue.playToolProtocolVersion,
+          );
         if (reason) {
           stateValue.freshContextReason = reason;
           stateValue.canRetry = false;

@@ -772,7 +772,10 @@ export class PlayCallChain {
             if (
               input.expectedHead !== endpoint.head ||
               session.parentHead !== endpoint.head ||
-              playFreshContextReason(session) ||
+              playFreshContextReason(
+                session,
+                session.playToolProtocolVersion,
+              ) ||
               acceptablePlayPartial(session)?.id !== input.eventId ||
               event?.kind !== "assistant"
             )
@@ -1326,7 +1329,7 @@ export class PlayCallChain {
       parentHead: session.parentHead,
       stale:
         session.parentHead !== worldHead ||
-        playToolProtocolIsIncompatible(session) ||
+        playToolProtocolIsIncompatible(session.playToolProtocolVersion) ||
         (await this.#worlds.archiveNeedsFreshContext(worldId)),
       playPreset: structuredClone(recordedPlayPrompt(session).playPreset),
       updatedAt: session.updatedAt,
@@ -1656,7 +1659,7 @@ export class PlayCallChain {
       const request = structuredClone(source.lastRequest);
       // An older Runtime may have already rewound this published selection.
       // Finish the local timeline projection but never rewrite its saved request.
-      if (!playToolProtocolIsIncompatible(source))
+      if (!playToolProtocolIsIncompatible(source.playToolProtocolVersion))
         request.operationId = `narrative-only:${intent.operationId}`;
       const revised: PersistedPlayCallChain = {
         ...trace,
@@ -1892,7 +1895,9 @@ export class PlayCallChain {
         "The selected event is not a committed player message.",
       );
 
-    const protocolChanged = playToolProtocolIsIncompatible(sourceContext);
+    const protocolChanged = playToolProtocolIsIncompatible(
+      sourceContext.playToolProtocolVersion,
+    );
     if (
       protocolChanged &&
       input.continuation === "fresh_context" &&
@@ -1977,7 +1982,10 @@ export class PlayCallChain {
       intent.worldId,
       intent.chainId,
     );
-    if (loaded === null || !playToolProtocolIsIncompatible(loaded.value))
+    if (
+      loaded === null ||
+      !playToolProtocolIsIncompatible(loaded.value.playToolProtocolVersion)
+    )
       return false;
     const endpoint = await this.#worlds.currentEndpoint(intent.worldId);
     const outline = await this.#worlds.playTimeline.readTimelineOutline(
@@ -3771,7 +3779,7 @@ export class PlayCallChain {
             session.chainId,
           )
         : loaded;
-    if (playToolProtocolIsIncompatible(session)) {
+    if (playToolProtocolIsIncompatible(session.playToolProtocolVersion)) {
       // Seal in place. Only repair the display of a player-accepted reply
       // whose actual Authority write already happened in the previous Runtime.
       if (advance?.advanceKind === "response" && advance.acceptPartial)
@@ -4316,7 +4324,10 @@ function projectContext(
 ): V1PlayCallChainContextView {
   const supersededEventIds = supersededPlayEvents(context.events);
   const superseded = new Set(supersededEventIds);
-  const freshContextReason = playFreshContextReason(context);
+  const freshContextReason = playFreshContextReason(
+    context,
+    context.playToolProtocolVersion,
+  );
   const protocolChanged = freshContextReason === playToolProtocolChanged;
   const acceptablePartial =
     !freshContextReason && acceptablePlayPartial(context);
@@ -4627,7 +4638,7 @@ function playerRevisionCompatibility(
   eventIndex: number,
   modelHost: ModelHost | undefined,
 ): PlayCallChainError | null {
-  if (playToolProtocolIsIncompatible(source))
+  if (playToolProtocolIsIncompatible(source.playToolProtocolVersion))
     return playToolProtocolError(source.bootstrap.locale ?? "en");
   if (source.importedFromArchive)
     return PlayCallChainError.requiresFreshContext(
