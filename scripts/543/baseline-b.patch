@@ -43,24 +43,17 @@ index 5c8fab77..87a3fd06 100644
      const scopeEdits = revised.editOutcomes.flatMap(({ editIndex, status }) => {
        const edit =
 diff --git a/src/runtime/prompt/FileNativeToolRegistry.ts b/src/runtime/prompt/FileNativeToolRegistry.ts
-index 5143d419..c3f907b4 100644
+index 5143d419..818f855b 100644
 --- a/src/runtime/prompt/FileNativeToolRegistry.ts
 +++ b/src/runtime/prompt/FileNativeToolRegistry.ts
-@@ -721,7 +721,7 @@ const toolDescriptions: Record<
-     context_read:
-       "Read the full content of a Runtime-returned @document or @node handle without truncation or pagination. Receipt headings, boundaries, scope and completion markers are not source text; YAML bodies omit $document and Markdown bodies start at the # heading. Never pass file paths, natural-language names, or invented world/... values.",
-     world_patch:
--      "Apply a batch of edits to one authorized state document. Before the first edit, Runtime checks the target, edits array, write authorization for the whole batch, and the shape of every $ref object, rejecting the whole batch without writes if any check fails. After preflight, Runtime settles edits in order and resolves specific $ref targets per edit, so a failed edit is skipped while others can apply.",
-+      'Apply a batch of edits to one authorized state document. Before the first edit, Runtime checks the target, edits array, write authorization for the whole batch, and the shape of every $ref object, rejecting the whole batch without writes if any check fails. After preflight, Runtime settles edits in order and resolves specific $ref targets per edit, so a failed edit is skipped while others can apply. Example: {"target":"@current-situation","edits":[{"op":"replace","locator":{"yaml":["location"]},"value":"Canteen"}]}.',
-     world_create:
-       "Create a state document in a Runtime-known directory. Runtime assigns its identity.",
-     world_retire:
-@@ -747,7 +747,7 @@ const toolDescriptions: Record<
-     context_read:
-       "完整读取 Runtime 返回的 @文档或 @节点句柄，无截断无分页。回执中的读取标题、边界、范围与完成标记不是源文；YAML 正文不含 $document 头，Markdown 正文从 # 标题开始。勿传文件路径、自然语言名或编造的 world/...。",
-     world_patch:
--      "批量编辑一份已获写入资格的状态文档。第一条编辑执行前，Runtime 校验目标、edits 数组、整批的写入资格和每个 $ref 对象的形态，任一预检不通过则整批拒绝、零写入。预检通过后按顺序逐条独立结算，在该条内解析具体 $ref 目标，失败项跳过，其余可照常生效。",
-+      '批量编辑一份已获写入资格的状态文档。第一条编辑执行前，Runtime 校验目标、edits 数组、整批的写入资格和每个 $ref 对象的形态，任一预检不通过则整批拒绝、零写入。预检通过后按顺序逐条独立结算，在该条内解析具体 $ref 目标，失败项跳过，其余可照常生效。例如：{"target":"@current-situation","edits":[{"op":"replace","locator":{"yaml":["地点"]},"value":"食堂"}]}。',
-     world_create:
-       "在 Runtime 已知的目录中新建状态文档。文档身份由 Runtime 分配。",
-     world_retire: "退役或恢复已获写入资格的状态文档。普通编辑用 world_patch。",
+@@ -590,8 +590,8 @@ function createToolDefinitions(
+                 ],
+               },
+             },
+-            "Ordered array of 1 to 32 edits to the same document. Use the branch matching each op. Resend only failures listed in the receipt. The receipt omits the body, so read it with context_read only if a later decision needs exact content or metadata.",
+-            "按顺序对同一文档执行的 1 至 32 条编辑，逐条使用与 op 对应的分支。仅补发回执列出的失败项。回执省略正文，后续判断需要精确正文或元数据时再调用 context_read。",
++            'Ordered array of 1 to 32 edits to the same document. Use the branch matching each op. Resend only failures listed in the receipt. The receipt omits the body, so read it with context_read only if a later decision needs exact content or metadata. Example: {"target":"@current-situation","edits":[{"op":"replace","locator":{"yaml":["location"]},"value":"Canteen"}]}.',
++            '按顺序对同一文档执行的 1 至 32 条编辑，逐条使用与 op 对应的分支。仅补发回执列出的失败项。回执省略正文，后续判断需要精确正文或元数据时再调用 context_read。例如：{"target":"@current-situation","edits":[{"op":"replace","locator":{"yaml":["地点"]},"value":"食堂"}]}。',
+           ),
+         },
+         ["target", "edits"],
