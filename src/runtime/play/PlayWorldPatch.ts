@@ -1,5 +1,6 @@
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import {
+  isRecord,
   markdownHeadingTitleMaxCodePoints,
   validMarkdownHeadingTitle,
 } from "../../shared/world-documents/WorldDocumentSource.ts";
@@ -50,10 +51,6 @@ function isPatchOp(value: unknown): value is PatchOp {
   );
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function yamlPath(op: (typeof yamlOps)[number], path: unknown) {
   const locator = { yaml: path };
   return validYamlLocator(locator) &&
@@ -71,13 +68,13 @@ function markdownPath(op: (typeof markdownSectionOps)[number], path: unknown) {
 /** Only a valid flat path takes this operation-specific pass below the generic depth limit. */
 export function repairPlayPatchPaths(repaired: CoercedToolArguments): void {
   const args = repaired.arguments;
-  if (!record(args) || !Array.isArray(args.edits) || args.edits.length > 32)
+  if (!isRecord(args) || !Array.isArray(args.edits) || args.edits.length > 32)
     return;
   const edits: unknown[] = args.edits;
   let next = edits;
   for (const [index, edit] of edits.entries()) {
     if (
-      !record(edit) ||
+      !isRecord(edit) ||
       typeof edit.path !== "string" ||
       Object.hasOwn(edit, "locator")
     )
@@ -187,7 +184,7 @@ function normalizePlayPatchEdit(
   const fail = (en: string, cn: string, op: PatchOp = defaultOp) => ({
     message: withExample(locale === "zh-CN" ? cn : en, op, locale),
   });
-  if (!record(edit))
+  if (!isRecord(edit))
     return fail(
       "Each edit must be a JSON object.",
       "每条编辑都须为 JSON 对象。",
@@ -195,11 +192,15 @@ function normalizePlayPatchEdit(
   if (!Object.hasOwn(edit, "op"))
     return fail("Missing required field op.", "缺少必填字段 op。");
   const { op } = edit;
-  if (!isPatchOp(op))
+  if (!isPatchOp(op)) {
+    const format = codec === "yaml" ? "YAML" : "Markdown";
+    const contentOps =
+      codec === "yaml" ? yamlOps : [...markdownSectionOps, ...markdownBodyOps];
     return fail(
-      "Unsupported world_patch op. YAML writes use set, append, or remove.",
-      "不支持此 world_patch 操作。YAML 写入使用 set、append 或 remove。",
+      `Unsupported world_patch op. ${format} content edits use ${contentOps.join(", ")}. Use ${metadataOp} for metadata.`,
+      `不支持此 world_patch 操作。${format} 正文请用 ${contentOps.join("、")}；修改元数据请用 ${metadataOp}。`,
     );
+  }
   const yaml = oneOf(yamlOps, op);
   const markdownSection = oneOf(markdownSectionOps, op);
   const markdownBody = oneOf(markdownBodyOps, op);
@@ -296,7 +297,7 @@ function normalizePlayPatchEdit(
     if (op === "remove") return { op, locator };
     if (
       locator.yaml.length === 0 &&
-      (!record(edit.value) || Object.hasOwn(edit.value, "$document"))
+      (!isRecord(edit.value) || Object.hasOwn(edit.value, "$document"))
     )
       return fail(
         "A whole YAML body must be a map without the $document technical header.",

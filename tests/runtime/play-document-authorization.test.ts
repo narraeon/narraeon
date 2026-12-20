@@ -680,6 +680,88 @@ test.each(["@qin", "@qin#/背景", null])(
   },
 );
 
+test.each([
+  ["en", "YAML"],
+  ["zh-CN", "YAML"],
+  ["en", "Markdown"],
+  ["zh-CN", "Markdown"],
+] as const)(
+  "unknown world_patch ops explain the %s %s vocabulary at the original edit number",
+  (locale, codec) => {
+    const current: Record<string, string> = files();
+    const markdown = codec === "Markdown";
+    const yamlPath = "state/characters/qin.yaml";
+    const path = markdown ? "state/characters/qin.md" : yamlPath;
+    if (markdown) {
+      const header = current[yamlPath]!.split("relationship:")[0]!;
+      current[path] = `---\n${header}---\n# Qin\n\n## Notes\n\nOld note.\n`;
+      delete current[yamlPath];
+    }
+    const docs = new FileNativePlayDocuments(current);
+    const zh = locale === "zh-CN";
+    const typo = { op: "typo" };
+    const checkDiagnostic = (receipt: string, index: number) => {
+      expect(receipt).toContain(
+        zh ? `第 ${index} 条编辑失败：不支持` : `edit #${index}: Unsupported`,
+      );
+      expect(receipt).toContain(
+        zh ? `${codec} 正文请用` : `${codec} content edits use`,
+      );
+      const correctOps = markdown
+        ? [
+            "add_section",
+            "replace_section",
+            "rename_section",
+            "remove_section",
+            "replace_body",
+            "replace_preamble",
+          ]
+        : ["set", "append", "remove"];
+      expect(receipt).toContain(correctOps.join(zh ? "、" : ", "));
+      expect(receipt).toContain("set_metadata");
+      expect(receipt).not.toContain(markdown ? "YAML" : "Markdown");
+      expect(receipt).toContain(
+        `${zh ? "示例：" : "Example: "}{"op":"${markdown ? "replace_section" : "set"}","path":[`,
+      );
+      expect(receipt).not.toContain("context_read(");
+    };
+    const failed = docs.execute(patchCall([typo]), [], { locale });
+    expect(failed.ok).toBe(false);
+    checkDiagnostic(failed.markdown, 1);
+    expect(docs.stateChanges()).toEqual([]);
+
+    expect(
+      docs.execute(
+        {
+          id: "read",
+          name: "context_read",
+          arguments: { ref: "@qin" },
+        },
+        [],
+      ).ok,
+    ).toBe(true);
+    const valid = markdown
+      ? {
+          op: "replace_section",
+          path: ["Notes"],
+          markdown: "## Notes\n\nNew note.",
+        }
+      : { op: "set", path: ["location"], value: "New harbor" };
+    const result = docs.execute(patchCall([valid, typo]), [], { locale });
+    expect(result.ok).toBe(true);
+    const receipt = docs.settledWriteReceipt(
+      result.candidateWrite!,
+      true,
+      locale,
+    );
+    checkDiagnostic(receipt, 2);
+    expect(receipt).toContain(zh ? "已应用 1/2 条编辑" : "1/2 edits applied");
+    expect(
+      docs.snapshot.files.find((file) => file.path === path)?.contents,
+    ).toContain(markdown ? "New note." : "location: New harbor");
+  },
+);
+
 test("mixed v2 batches preserve original positions in preflight, settlement and replay", () => {
   const current = files();
   current["state/characters/qin.yaml"] += "bag: [first, second]\n";
