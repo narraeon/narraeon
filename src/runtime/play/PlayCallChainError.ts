@@ -26,7 +26,7 @@ export class PlayCallChainError extends RuntimeDomainError {
           "play.chain.cancel",
           "play.chain.accept-partial",
         ],
-        ...(details === undefined ? {} : { details }),
+        ...(details === undefined ? {} : { details: { ...details } }),
       },
     });
     this.name = "PlayCallChainError";
