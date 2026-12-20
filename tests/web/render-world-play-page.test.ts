@@ -4146,6 +4146,119 @@ describe("世界游玩页面", () => {
     }
   });
 
+  test.each([
+    {
+      locale: "zh-CN" as const,
+      action: "你的行动",
+      send: "从全新上下文发送行动",
+      more: "更多",
+      append: "接着当前对话继续",
+      retry: "重试本轮",
+      accept: "采用这段正文",
+      notice:
+        "游玩工具已升级，已提交的世界进度会保留。下一次行动将开启全新上下文。",
+      interruption:
+        "已提交的玩家行动和工具变更会保留。未完成的回复不会重发或续写。",
+    },
+    {
+      locale: "en" as const,
+      action: "Your action",
+      send: "Send action from a fresh context",
+      more: "More",
+      append: "Continue current session",
+      retry: "Retry this turn",
+      accept: "Use this text",
+      notice:
+        "The play tools have changed. Your saved progress is preserved. Your next action will start a fresh context.",
+      interruption:
+        "Committed player actions and tool changes are preserved. The unfinished reply will not be resent or continued.",
+    },
+  ])(
+    "seals old tools without submitting automatically ($locale)",
+    async (ui) => {
+      setWebLocale(ui.locale);
+      const chain: V1PlayCallChainView = {
+        ...playChainView(
+          "old-tool-protocol",
+          "first",
+          "A prior player message",
+        ),
+        requiresFreshContext: true,
+        freshContextReason: "play_tool_protocol_changed",
+        status: "interrupted",
+        parentHead: "commit:4",
+        // Even a stale retry/prose flag cannot expose the old actions.
+        canRetry: true,
+        canContinuePartial: true,
+        acceptablePartialEventId: 6,
+      };
+      chain.events.push(
+        {
+          id: 5,
+          kind: "player",
+          exchangeId: "pending-old",
+          context: "append",
+          text: "A committed player action",
+          committedHead: "commit:4",
+        },
+        {
+          id: 6,
+          kind: "assistant",
+          text: "An unfinished reply",
+          status: "interrupted",
+          responseKind: "pending",
+          exchange: 2,
+          attempt: 1,
+        },
+      );
+      const request = vi.fn((input: V1Request): Promise<unknown> => {
+        if (input.type === "world.read")
+          return Promise.resolve({
+            ...worldView(chain),
+            head: chain.parentHead,
+          });
+        if (input.type === "play.chain.start")
+          return Promise.resolve(
+            playChainView(input.chainId, input.exchangeId, input.playerText),
+          );
+        return Promise.resolve([]);
+      });
+      renderWorld({ request });
+      await screen.findByText(ui.notice);
+      expect(screen.getByText(ui.interruption)).toBeTruthy();
+      expect(screen.getByText("A committed player action")).toBeTruthy();
+      expect(screen.getByText("An unfinished reply")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: ui.retry })).toBeNull();
+      expect(screen.queryByRole("button", { name: ui.accept })).toBeNull();
+      fireEvent.click(screen.getByLabelText(ui.more));
+      expect(screen.queryByRole("button", { name: ui.append })).toBeNull();
+
+      const send = screen.getByRole<HTMLButtonElement>("button", {
+        name: ui.send,
+      });
+      expect(send.disabled).toBe(true);
+      expect(request).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "play.chain.start" }),
+      );
+      fireEvent.change(screen.getByLabelText(ui.action), {
+        target: { value: "A new action from current progress" },
+      });
+      expect(send.disabled).toBe(false);
+      fireEvent.click(send);
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "play.chain.start",
+            playerText: "A new action from current progress",
+          }),
+        ),
+      );
+      expect(request).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "play.chain.append" }),
+      );
+    },
+  );
+
   test("并发协议切换被 Runtime 拒绝时保留玩家输入和追加入口", async () => {
     const chain = {
       ...playChainView("existing", "first", "Begin."),

@@ -54,6 +54,13 @@ import {
   resolveToolName,
 } from "../prompt/ToolNameAlias.ts";
 import { PlayCallChainError } from "./PlayCallChainError.ts";
+import { PLAY_TOOL_PROTOCOL_VERSION } from "./PlayToolProtocol.ts";
+import {
+  assertPlayToolProtocol,
+  playToolProtocolChanged,
+  playToolProtocolError,
+  playToolProtocolIsIncompatible,
+} from "./PlayToolProtocolCompatibility.ts";
 import {
   preparePlayerRevisionTrace,
   prepareForkTrace,
@@ -434,6 +441,7 @@ export class PlayCallChain {
 
     // Only a resubmission to the current context needs that context loaded.
     await this.#worlds.ensureCurrentStorage(input.worldId);
+    await this.#recoverPlayerRevision(input.worldId);
     const outline = await this.#worlds.playTimeline.readTimelineOutline(
       input.worldId,
     );
@@ -450,6 +458,11 @@ export class PlayCallChain {
       );
       if (duplicate) return projectView(existing);
     }
+    if (outline?.chainIds.includes(input.chainId))
+      throw new PlayCallChainError(
+        "A fresh context must use a new call-chain ID.",
+        "operation_conflict",
+      );
     const activeId = this.#worldChains.get(input.worldId);
     const active =
       activeId === undefined ? undefined : this.#active.get(activeId);
@@ -472,6 +485,7 @@ export class PlayCallChain {
       kind: "play_call_chain",
       chainId: input.chainId,
       continuityContextId: input.chainId,
+      playToolProtocolVersion: PLAY_TOOL_PROTOCOL_VERSION,
       worldId: input.worldId,
       previousContexts: [],
       previousChainId: outline?.chainIds.at(-1) ?? null,
@@ -737,6 +751,7 @@ export class PlayCallChain {
             "The interrupted response belongs to a different play context.",
             "operation_conflict",
           );
+        assertPlayToolProtocol(session, this.#compiler.locale);
         await this.#reconcileSessionAdvance(session);
         return this.#worlds.operations.withExclusiveWorldStateMutation(
           input.worldId,
@@ -1086,6 +1101,7 @@ export class PlayCallChain {
   ): Promise<V1PlayCallChainView> {
     const view = this.#projectActiveView(session);
     if (
+      view.freshContextReason !== playToolProtocolChanged &&
       view.status === "interrupted" &&
       view.parentHead !== (await this.#worlds.currentHead(session.worldId))
     ) {
@@ -1310,6 +1326,7 @@ export class PlayCallChain {
       parentHead: session.parentHead,
       stale:
         session.parentHead !== worldHead ||
+        playToolProtocolIsIncompatible(session) ||
         (await this.#worlds.archiveNeedsFreshContext(worldId)),
       playPreset: structuredClone(recordedPlayPrompt(session).playPreset),
       updatedAt: session.updatedAt,
@@ -1492,6 +1509,7 @@ export class PlayCallChain {
     const source = (
       await this.#worlds.playTimeline.readContext(input.worldId, input.chainId)
     )?.value;
+    if (source) assertPlayToolProtocol(source, this.#compiler.locale);
     if (
       source?.importedFromArchive === true ||
       source === undefined ||
@@ -1636,7 +1654,10 @@ export class PlayCallChain {
       if (source.narrativeOrigin === undefined) delete trace.narrativeOrigin;
       else trace.narrativeOrigin = structuredClone(source.narrativeOrigin);
       const request = structuredClone(source.lastRequest);
-      request.operationId = `narrative-only:${intent.operationId}`;
+      // An older Runtime may have already rewound this published selection.
+      // Finish the local timeline projection but never rewrite its saved request.
+      if (!playToolProtocolIsIncompatible(source))
+        request.operationId = `narrative-only:${intent.operationId}`;
       const revised: PersistedPlayCallChain = {
         ...trace,
         transcript,
@@ -1871,16 +1892,33 @@ export class PlayCallChain {
         "The selected event is not a committed player message.",
       );
 
+    const protocolChanged = playToolProtocolIsIncompatible(sourceContext);
     if (
-      input.continuation === "continue_context" &&
-      (sourceContext.importedFromArchive || input.modelHost !== undefined)
-    ) {
-      const incompatibility = playerRevisionCompatibility(
-        sourceContext,
-        eventIndex,
-        input.modelHost,
-      );
-      if (incompatibility !== null) throw incompatibility;
+      protocolChanged &&
+      input.continuation === "fresh_context" &&
+      input.replacementText === selectedEvent.text &&
+      !sourceContext.events
+        .slice(eventIndex + 1)
+        .some(
+          (event) =>
+            event.kind === "assistant" &&
+            event.status === "completed" &&
+            event.responseKind === "narrative" &&
+            event.committedHead !== undefined,
+        )
+    )
+      throw playToolProtocolError(this.#compiler.locale);
+
+    if (input.continuation === "continue_context") {
+      assertPlayToolProtocol(sourceContext, this.#compiler.locale);
+      if (sourceContext.importedFromArchive || input.modelHost !== undefined) {
+        const incompatibility = playerRevisionCompatibility(
+          sourceContext,
+          eventIndex,
+          input.modelHost,
+        );
+        if (incompatibility !== null) throw incompatibility;
+      }
     }
 
     const intent: PlayerRevisionIntent = {
@@ -1913,16 +1951,62 @@ export class PlayCallChain {
         const intent = await this.#worlds.readPlayerRevisionIntent(worldId);
         if (intent === null) return;
         if (isNarrativeRevisionIntent(intent) && intent.worldId === worldId) {
-          await this.#completeNarrativeRevision(intent);
+          if (!(await this.#discardUnstartedSealedRevision(intent)))
+            await this.#completeNarrativeRevision(intent);
           return;
         }
         if (!isPlayerRevisionIntent(intent) || intent.worldId !== worldId)
           throw new PlayCallChainError(
             "The interrupted player revision record is invalid.",
           );
-        await this.#completePlayerRevision(intent);
+        if (
+          intent.continuation === "fresh_context" ||
+          !(await this.#discardUnstartedSealedRevision(intent))
+        )
+          await this.#completePlayerRevision(intent);
       },
     );
+  }
+
+  /** Do not start a rewind left pending by an older tool protocol. If it already
+   * changed Authority, finish the existing local transaction but keep it sealed. */
+  async #discardUnstartedSealedRevision(
+    intent: PlayerRevisionIntent | NarrativeRevisionIntent,
+  ): Promise<boolean> {
+    const loaded = await this.#worlds.playTimeline.readContext(
+      intent.worldId,
+      intent.chainId,
+    );
+    if (loaded === null || !playToolProtocolIsIncompatible(loaded.value))
+      return false;
+    const endpoint = await this.#worlds.currentEndpoint(intent.worldId);
+    const outline = await this.#worlds.playTimeline.readTimelineOutline(
+      intent.worldId,
+    );
+    const resultChainId =
+      intent.kind === "narrative_revision_intent"
+        ? derivedChainId(
+            intent.chainId,
+            `narrative-revision:${intent.operationId}`,
+            intent.worldId,
+          )
+        : revisionChainId(
+            intent.chainId,
+            intent.operationId,
+            intent.worldId,
+            intent.continuation,
+          );
+    if (
+      outline?.chainIds.at(-1) === resultChainId ||
+      endpoint.head === intent.restoresHead ||
+      (intent.kind === "player_revision_intent" &&
+        endpoint.operationId === intent.operationId)
+    )
+      return false;
+    // The original chain may be historical, and a different current head alone
+    // cannot prove that this intent already changed Authority.
+    await this.#worlds.clearPlayerRevisionIntent(intent.worldId);
+    return true;
   }
 
   /**
@@ -2103,6 +2187,8 @@ export class PlayCallChain {
    * made in this process is reused rather than rewound and repeated.
    */
   async #commitPlayerRevision(intent: PlayerRevisionIntent): Promise<string> {
+    const published = await this.#worlds.currentEndpoint(intent.worldId);
+    if (published.operationId === intent.operationId) return published.head;
     const done = await this.#worlds.getOperationOutcome(intent.operationId);
     if (done.outcome === "committed") return done.head;
     await this.#worlds.rewindPlayerRevision(
@@ -2220,6 +2306,7 @@ export class PlayCallChain {
       schemaVersion: 3,
       kind: "play_call_chain",
       chainId: input.chainId,
+      playToolProtocolVersion: PLAY_TOOL_PROTOCOL_VERSION,
       worldId: intent.worldId,
       previousContexts: [],
       previousChainId,
@@ -2991,6 +3078,7 @@ export class PlayCallChain {
     signal: AbortSignal,
     observer?: PlayCallChainObserver,
   ): Promise<V1PlayCallChainView> {
+    assertPlayToolProtocol(session, this.#compiler.locale);
     let request =
       modelHost.freezeRequest?.(firstRequest) ?? structuredClone(firstRequest);
     let attempt = firstAttempt;
@@ -3604,6 +3692,7 @@ export class PlayCallChain {
         throw new PlayCallChainError(
           "The call chain does not belong to this world.",
         );
+      assertPlayToolProtocol(active, this.#compiler.locale);
       await this.#reconcileSessionAdvance(active);
       if (this.#active.get(chainId) === active) return active;
     }
@@ -3612,6 +3701,7 @@ export class PlayCallChain {
       throw new PlayCallChainError(
         "The call chain does not exist; start from the latest world state.",
       );
+    assertPlayToolProtocol(session, this.#compiler.locale);
     const currentHead = await this.#worlds.currentHead(worldId);
     if (currentHead !== session.parentHead)
       throw new PlayCallChainError(
@@ -3681,6 +3771,22 @@ export class PlayCallChain {
             session.chainId,
           )
         : loaded;
+    if (playToolProtocolIsIncompatible(session)) {
+      // Seal in place. Only repair the display of a player-accepted reply
+      // whose actual Authority write already happened in the previous Runtime.
+      if (advance?.advanceKind === "response" && advance.acceptPartial)
+        await this.#worlds.operations.withExclusiveWorldStateMutation(
+          session.worldId,
+          async () => {
+            const endpoint = await this.#worlds.currentEndpoint(
+              session.worldId,
+            );
+            if (endpoint.operationId === advance.operationId)
+              await this.#completeAcceptedPartial(session, advance, endpoint);
+          },
+        );
+      return;
+    }
     if (advance === null && session.status !== "running") return;
     if (advance?.advanceKind === "response" && advance.acceptPartial) {
       await this.#worlds.operations.withExclusiveWorldStateMutation(
@@ -4211,13 +4317,16 @@ function projectContext(
   const supersededEventIds = supersededPlayEvents(context.events);
   const superseded = new Set(supersededEventIds);
   const freshContextReason = playFreshContextReason(context);
+  const protocolChanged = freshContextReason === playToolProtocolChanged;
   const acceptablePartial =
     !freshContextReason && acceptablePlayPartial(context);
   const response = context.events.findLast(
     (event) => event.kind === "assistant" && event.status === "completed",
   );
   return {
-    ...(context.importedFromArchive ? { requiresFreshContext: true } : {}),
+    ...(context.importedFromArchive || protocolChanged
+      ? { requiresFreshContext: true }
+      : {}),
     chainId: context.chainId,
     baselineHead: context.baselineHead,
     ...(context.baselineHistoryLength === undefined
@@ -4242,7 +4351,10 @@ function projectContext(
               : { usage: structuredClone(response.usage) }),
           },
         }),
-    status: context.status,
+    status:
+      protocolChanged && context.status === "running"
+        ? "interrupted"
+        : context.status,
     canRetry: !freshContextReason && context.canRetry,
     ...(acceptablePartial
       ? { acceptablePartialEventId: acceptablePartial.id }
@@ -4254,7 +4366,17 @@ function projectContext(
     events: context.events
       .filter((event) => !superseded.has(event.id))
       .slice(-projectedEventTail)
-      .map((event) => publicAttempt(projectActivityEvent(event))),
+      .map((event) =>
+        publicAttempt(
+          projectActivityEvent(
+            protocolChanged &&
+              event.kind === "assistant" &&
+              event.status === "streaming"
+              ? { ...event, status: "interrupted" }
+              : event,
+          ),
+        ),
+      ),
     changedDocuments: structuredClone(context.changedDocuments),
     lastFailure: context.lastFailure,
     ...(context.lastFailureKind === undefined
@@ -4505,6 +4627,8 @@ function playerRevisionCompatibility(
   eventIndex: number,
   modelHost: ModelHost | undefined,
 ): PlayCallChainError | null {
+  if (playToolProtocolIsIncompatible(source))
+    return playToolProtocolError(source.bootstrap.locale ?? "en");
   if (source.importedFromArchive)
     return PlayCallChainError.requiresFreshContext(
       "This model context was imported from a backup; start a fresh context before continuing.",

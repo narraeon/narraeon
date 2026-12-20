@@ -98,6 +98,27 @@ import {
   googleTools,
 } from "./support/google-authoring.ts";
 
+const playToolProtocolFixture = vi.hoisted(() => ({
+  version: undefined as number | undefined,
+}));
+
+vi.mock(
+  "../../src/runtime/play/PlayToolProtocol.ts",
+  async (importOriginal) => {
+    const original =
+      await importOriginal<
+        typeof import("../../src/runtime/play/PlayToolProtocol.ts")
+      >();
+    return {
+      get PLAY_TOOL_PROTOCOL_VERSION() {
+        return (
+          playToolProtocolFixture.version ?? original.PLAY_TOOL_PROTOCOL_VERSION
+        );
+      },
+    };
+  },
+);
+
 const roots: string[] = [];
 
 test.each(["frozen", "legacy"] as const)(
@@ -10926,6 +10947,10 @@ test("Provider 结果未知时沿原请求显式重试", async () => {
 test.each(["en", "zh-CN"] as const)(
   "v1.0.0 已升级的旧冻结请求重发保留回合提示与工具定义，新发送不增加提示：%s",
   async (locale) => {
+    playToolProtocolFixture.version = 1;
+    onTestFinished(() => {
+      playToolProtocolFixture.version = undefined;
+    });
     const fixture = JSON.parse(
       gunzipSync(
         await readFile(

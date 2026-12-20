@@ -89,7 +89,7 @@ export function PlayComposer({
     canAppend: boolean;
     canStartFresh: boolean;
     primaryAction: keyof typeof primaryLabels;
-    currentAction: keyof typeof currentActionCopy;
+    currentAction: keyof typeof currentActionCopy | null;
     defaultSubmitEnabled: boolean;
     submitting: boolean;
     onSubmitAlternate: (mode: "append" | "fresh") => Promise<void>;
@@ -128,7 +128,8 @@ export function PlayComposer({
   const composerMoreRef = useRef<HTMLDetailsElement>(null);
   const primaryLabel = uiText(primaryLabels[primaryAction]);
   const iconOnly = primaryAction === "fresh" || primaryAction === "append";
-  const [currentLabel, currentDescription] = currentActionCopy[currentAction];
+  const [currentLabel, currentDescription] =
+    currentActionCopy[currentAction ?? "current"];
 
   // Update after disclosures and notices render without waiting for a resize event.
   useLayoutEffect(() => {
@@ -213,7 +214,7 @@ export function PlayComposer({
         >
           <div ref={statusContentRef} className={styles.statusContent}>
             {children}
-            {showTechnicalInfo ? (
+            {showTechnicalInfo && currentAction !== null ? (
               <p className={styles.hint}>
                 {uiText(
                   currentAction === "retry"
@@ -361,25 +362,27 @@ export function PlayComposer({
               aria-labelledby={submissionModeId + "-send-group"}
             >
               <p id={submissionModeId + "-send-group"}>{uiText("立即发送")}</p>
-              <button
-                type="button"
-                aria-labelledby={submissionModeId + "-append"}
-                aria-describedby={submissionModeId + "-append-description"}
-                disabled={!canAppend}
-                onClick={(event) => {
-                  event.currentTarget
-                    .closest("details")
-                    ?.removeAttribute("open");
-                  void onSubmitAlternate("append");
-                }}
-              >
-                <strong id={submissionModeId + "-append"}>
-                  {uiText(currentLabel)}
-                </strong>
-                <span id={submissionModeId + "-append-description"}>
-                  {uiText(currentDescription)}
-                </span>
-              </button>
+              {currentAction !== null && (
+                <button
+                  type="button"
+                  aria-labelledby={submissionModeId + "-append"}
+                  aria-describedby={submissionModeId + "-append-description"}
+                  disabled={!canAppend}
+                  onClick={(event) => {
+                    event.currentTarget
+                      .closest("details")
+                      ?.removeAttribute("open");
+                    void onSubmitAlternate("append");
+                  }}
+                >
+                  <strong id={submissionModeId + "-append"}>
+                    {uiText(currentLabel)}
+                  </strong>
+                  <span id={submissionModeId + "-append-description"}>
+                    {uiText(currentDescription)}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 aria-labelledby={submissionModeId + "-fresh"}

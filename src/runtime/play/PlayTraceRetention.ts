@@ -18,6 +18,10 @@ import {
 } from "./PlayPromptRun.ts";
 import { isPlayerRoundMarker, playerInputAppend } from "./PlayContinuity.ts";
 import { PlayCallChainError } from "./PlayCallChainError.ts";
+import {
+  playToolProtocolIsIncompatible,
+  type PlayToolProtocolRecord,
+} from "./PlayToolProtocolCompatibility.ts";
 
 interface TraceEndpoint {
   baseline: FileNativeRecoveredEndpoint;
@@ -153,6 +157,9 @@ function assembleRetainedTrace(
   const lastEvent = selection.events.at(-1);
   return {
     ...(source.importedFromArchive ? { importedFromArchive: true } : {}),
+    ...(source.playToolProtocolVersion === undefined
+      ? {}
+      : { playToolProtocolVersion: source.playToolProtocolVersion }),
     continuityContextId: source.continuityContextId ?? source.chainId,
     baselineHead: source.baselineHead,
     baselineHistoryLength:
@@ -204,10 +211,13 @@ function assembleRetainedTrace(
 
 export function restorePlayDocuments(
   files: Readonly<Record<string, string>>,
-  context: Pick<PersistedPlayCallChainContext, "bootstrap" | "completedTools">,
+  context: Pick<PersistedPlayCallChainContext, "bootstrap" | "completedTools"> &
+    PlayToolProtocolRecord,
   events: readonly V1PlayCallChainEvent[],
 ): FileNativePlayDocuments {
   const documents = new FileNativePlayDocuments(files);
+  // A sealed context is still inspectable, but its old calls are not reinterpreted.
+  if (playToolProtocolIsIncompatible(context)) return documents;
   try {
     // Initial coverage and exact reads grant scopes. Later settled edits can
     // invalidate those scopes even when the same address still resolves.

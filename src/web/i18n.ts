@@ -426,6 +426,8 @@ const englishMessages: Record<string, string> = {
   "世界备份已导入，新世界已加入列表。":
     "World backup imported. The new world is now in your list.",
   "世界备份 ZIP 文件": "World backup ZIP file",
+  "游玩工具已升级；修改后须开启全新上下文。":
+    "The play tools have changed. Editing this message requires a fresh context.",
   "此上下文来自备份；修改后须以本机选择开启全新上下文。":
     "This context came from a backup. After editing, start a fresh context with your local choices.",
   导入世界备份: "Import world backup",
@@ -3280,6 +3282,10 @@ Object.assign(englishMessages, {
   续写: "Continue response",
   用新上下文: "Use new context",
   "可以从已保存的部分回复接着生成。": "Continue from the saved partial reply.",
+  "游玩工具已升级，已提交的世界进度会保留。下一次行动将开启全新上下文。":
+    "The play tools have changed. Your saved progress is preserved. Your next action will start a fresh context.",
+  "已提交的玩家行动和工具变更会保留。未完成的回复不会重发或续写。":
+    "Committed player actions and tool changes are preserved. The unfinished reply will not be resent or continued.",
   "缺少这次请求的历史记录，无法还原原请求。":
     "The saved request is missing and cannot be restored.",
   "原上下文的模型续传记录缺失或已损坏。":

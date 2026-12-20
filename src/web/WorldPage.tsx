@@ -337,8 +337,11 @@ export function WorldPage({
   const pending =
     pendingAction ?? (earlierTimelineLoading ? "timeline-page" : null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [playRequestRecovery, setPlayRequestRecovery] =
-    useState<ModelSendRecovery | null>(null);
+  const [playRequestRecovery, setPlayRequestRecovery] = useState<
+    | ModelSendRecovery
+    | { kind: "tool_protocol_changed"; chainId: string }
+    | null
+  >(null);
   const [supersededFailure, setSupersededFailure] = useState<{
     worldId: string;
     chainId: string;
@@ -913,18 +916,25 @@ export function WorldPage({
       : playTimeline?.activeFreshContextReason;
   const activeParentHead =
     playCallChain?.parentHead ?? playTimeline?.activeParentHead;
+  const toolProtocolChanged =
+    reportedFreshContextReason === "play_tool_protocol_changed" ||
+    (playRequestRecovery?.kind === "tool_protocol_changed" &&
+      playRequestRecovery.chainId === activeChainId);
   const activeChainStale =
+    toolProtocolChanged ||
     reportedFreshContextReason === "world_changed" ||
     forceFreshContext ||
     world?.archiveNeedsFreshContext === true ||
     (world !== null &&
       activeParentHead !== undefined &&
       activeParentHead !== world.head);
-  const freshContextReason = activeChainStale
-    ? world?.archiveNeedsFreshContext
-      ? "imported_world"
-      : "world_changed"
-    : reportedFreshContextReason;
+  const freshContextReason = toolProtocolChanged
+    ? "play_tool_protocol_changed"
+    : activeChainStale
+      ? world?.archiveNeedsFreshContext
+        ? "imported_world"
+        : "world_changed"
+      : reportedFreshContextReason;
   const activeCanContinuePartial =
     freshContextReason === undefined &&
     (playCallChain?.canContinuePartial ??
@@ -1158,7 +1168,14 @@ export function WorldPage({
         const recovery = modelSendRecovery(outcome.error);
         const message = errorMessage(outcome.error);
 
-        if (recovery !== null) {
+        if (
+          outcome.error instanceof RuntimeRequestError &&
+          isResponseRecord(outcome.error.details) &&
+          outcome.error.details.reason === "play_tool_protocol_changed"
+        ) {
+          setPlayRequestRecovery({ kind: "tool_protocol_changed", chainId });
+          setFeedback(null);
+        } else if (recovery !== null) {
           setPlayRequestRecovery(recovery);
           setFeedback(null);
         } else if (outcome.retryRejected) {
@@ -1690,6 +1707,7 @@ export function WorldPage({
       worldRevisionLocked
     )
       return;
+    if (toolProtocolChanged) return;
     setPending("play-append");
     setFeedback({ kind: "status", text: uiText("正在重新生成叙事…") });
     try {
@@ -2312,6 +2330,9 @@ export function WorldPage({
                       continuation,
                     )
                   }
+                  hideRegeneration={
+                    toolProtocolChanged && activeStatus === "interrupted"
+                  }
                   onRegenerateNarrative={(chainId, eventId) =>
                     void regenerateNarrative(chainId, eventId)
                   }
@@ -2405,8 +2426,9 @@ export function WorldPage({
                   (retryUsesSavedConnection && currentRecovery !== null)),
               canStartFresh: canStartFresh && modelConfigured,
               primaryAction,
-              currentAction:
-                activeChainId === null
+              currentAction: toolProtocolChanged
+                ? null
+                : activeChainId === null
                   ? "first"
                   : (currentRecovery ?? "current"),
               defaultSubmitEnabled:
@@ -2562,6 +2584,13 @@ export function WorldPage({
                   recovery={failureRecovery}
                 />
               </div>
+            )}
+            {toolProtocolChanged && activeStatus === "interrupted" && (
+              <p className="play-retry-note" role="status">
+                {uiText(
+                  "已提交的玩家行动和工具变更会保留。未完成的回复不会重发或续写。",
+                )}
+              </p>
             )}
             {(!freshContextReason &&
               !activeCanRetry &&

@@ -9,6 +9,8 @@ export interface AcceptPartialAction {
 }
 
 const reasons: Record<ComposerFreshContextReason, string> = {
+  play_tool_protocol_changed:
+    "游玩工具已升级，已提交的世界进度会保留。下一次行动将开启全新上下文。",
   snapshot_missing: "缺少这次请求的历史记录，无法还原原请求。",
   continuation_unavailable: "原上下文的模型续传记录缺失或已损坏。",
   files_changed: "相关文件已经改变，无法从上次保存的位置恢复。",

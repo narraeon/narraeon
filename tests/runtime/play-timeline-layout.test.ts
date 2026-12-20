@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
 import type { ContentTreeFile } from "../../src/runtime/content/ContentWorkspace.ts";
 import { FileNativeModelHost } from "../../src/runtime/model/FileNativeModelAdapters.ts";
@@ -54,6 +54,27 @@ const released = JSON.parse(
   ).toString("utf8"),
 ) as ReleasedFixture;
 
+const playToolProtocolFixture = vi.hoisted(() => ({
+  version: undefined as number | undefined,
+}));
+
+vi.mock(
+  "../../src/runtime/play/PlayToolProtocol.ts",
+  async (importOriginal) => {
+    const original =
+      await importOriginal<
+        typeof import("../../src/runtime/play/PlayToolProtocol.ts")
+      >();
+    return {
+      get PLAY_TOOL_PROTOCOL_VERSION() {
+        return (
+          playToolProtocolFixture.version ?? original.PLAY_TOOL_PROTOCOL_VERSION
+        );
+      },
+    };
+  },
+);
+
 const roots: string[] = [];
 
 afterEach(async () => {
@@ -63,6 +84,10 @@ afterEach(async () => {
 });
 
 test("a v1.0.0-upgraded timeline retains its frozen request, page, diagnostics and exact retry", async () => {
+  playToolProtocolFixture.version = 1;
+  onTestFinished(() => {
+    playToolProtocolFixture.version = undefined;
+  });
   const { root, context } = await restoreReleasedWorld();
   const state = await readJson(join(context, "state.json"));
   const worlds = new FileNativeWorldStore(root);

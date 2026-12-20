@@ -7,6 +7,11 @@ import { validOptionalModelRetries } from "../../protocol/modelRetry.ts";
 import type { PlayRequestContext } from "../../protocol/playRequestContext.ts";
 import { playFreshContextReason } from "./PlayFailure.ts";
 import {
+  playToolProtocolChanged,
+  playToolProtocolIsIncompatible,
+  type PlayToolProtocolRecord,
+} from "./PlayToolProtocolCompatibility.ts";
+import {
   acceptablePlayPartial,
   canAcceptPlayEnding,
   matchesInterruptedPlayProse,
@@ -103,7 +108,7 @@ export interface PersistedCompletedToolCall {
   result: PlayDocumentToolResult;
 }
 
-export interface PersistedPlayCallChainContext {
+export interface PersistedPlayCallChainContext extends PlayToolProtocolRecord {
   /** Source-machine contexts stay readable but can never resume Provider state. */
   importedFromArchive?: true;
   narrativeOrigin?: NarrativeOrigin;
@@ -156,7 +161,7 @@ export interface PersistedPlayCallChain extends PersistedPlayCallChainContext {
   timelineGeneration: string;
 }
 
-interface PersistedContextIndex {
+interface PersistedContextIndex extends PlayToolProtocolRecord {
   importedFromArchive?: true;
   schemaVersion: 3;
   kind: "play_context_index";
@@ -580,7 +585,7 @@ export class FileNativePlayTimelineStore {
   }
 
   /** Read only the small active context index, never its transcript or bootstrap. */
-  async currentContextRequiresFreshContext(worldId: string): Promise<boolean> {
+  async currentContextImportedFromArchive(worldId: string): Promise<boolean> {
     assertIdentity(worldId, "World ID");
     const head = await this.#readTimelineHead(worldId);
     if (head === null) return false;
@@ -669,7 +674,8 @@ export class FileNativePlayTimelineStore {
         lastRequest = await readJson<ModelHostExchange>(requestPath);
       } catch (error: unknown) {
         if (
-          stateValue.status !== "interrupted" ||
+          (stateValue.status !== "interrupted" &&
+            stateValue.freshContextReason !== playToolProtocolChanged) ||
           !isNodeError(error) ||
           error.code !== "ENOENT"
         )
@@ -699,6 +705,9 @@ export class FileNativePlayTimelineStore {
       previousChainId: indexValue.previousChainId,
       timelineGeneration: indexValue.timelineGeneration,
       ...(indexValue.importedFromArchive ? { importedFromArchive: true } : {}),
+      ...(indexValue.playToolProtocolVersion === undefined
+        ? {}
+        : { playToolProtocolVersion: indexValue.playToolProtocolVersion }),
       ...(baseValue.continuityContextId === undefined
         ? {}
         : { continuityContextId: baseValue.continuityContextId }),
@@ -1205,14 +1214,24 @@ export class FileNativePlayTimelineStore {
         assertTimelineEventSummary(summary);
         if (summary.id !== pointer.eventId)
           throw new Error("Play timeline summary identity is inconsistent");
+        const protocolChanged = playToolProtocolIsIncompatible(context.index);
+        const event = publicAttempt(projectLegacyModelBindingFailure(summary));
         reverse.push({
           kind: "event",
           chainId: pointer.chainId,
           current: pointer.chainId === head?.chainId,
-          ...(context.index.importedFromArchive
+          ...(context.index.importedFromArchive || protocolChanged
             ? { requiresFreshContext: true }
             : {}),
-          event: publicAttempt(projectLegacyModelBindingFailure(summary)),
+          ...(protocolChanged
+            ? { freshContextReason: playToolProtocolChanged }
+            : {}),
+          event:
+            protocolChanged &&
+            event.kind === "assistant" &&
+            event.status === "streaming"
+              ? { ...event, status: "interrupted" }
+              : event,
         });
         pointer = { ...pointer, eventId: pointer.eventId - 1 };
         continue;
@@ -1272,6 +1291,7 @@ export class FileNativePlayTimelineStore {
     }
     let activeFreshContextReason = active?.state.freshContextReason;
     if (
+      activeFreshContextReason !== playToolProtocolChanged &&
       active?.state.status === "interrupted" &&
       this.#currentHead &&
       active.state.parentHead !== (await this.#currentHead(worldId))
@@ -1281,7 +1301,11 @@ export class FileNativePlayTimelineStore {
       worldId,
       generation,
       activeChainId: head?.chainId ?? null,
-      activeStatus: active?.state.status ?? null,
+      activeStatus:
+        activeFreshContextReason === playToolProtocolChanged &&
+        active?.state.status === "running"
+          ? "interrupted"
+          : (active?.state.status ?? null),
       ...(active === null ? {} : { activeParentHead: active.state.parentHead }),
       ...(activeModelProtocol == null ? {} : { activeModelProtocol }),
       ...(active?.state.retryUsesSavedConnection
@@ -1651,6 +1675,14 @@ export class FileNativePlayTimelineStore {
       stateValue.chainId !== chainId
     )
       throw new Error("Play context durable identity is inconsistent");
+    if (playToolProtocolIsIncompatible(indexValue)) {
+      // This is a read-only projection, not a migration or an old retry.
+      stateValue.freshContextReason = playToolProtocolChanged;
+      stateValue.canRetry = false;
+      stateValue.canContinuePartial = false;
+      stateValue.acceptablePartialEventId = null;
+      return { root, index: indexValue, state: stateValue };
+    }
     // Older releases disallowed retry after a player cancellation. The tail
     // cancellation and interrupted assistant prove this was a dispatch ending,
     // not a settlement failure. Validate the frozen request before exposing it.
@@ -1855,6 +1887,9 @@ export class FileNativePlayTimelineStore {
 function contextIndex(value: PersistedPlayCallChain): PersistedContextIndex {
   return {
     ...(value.importedFromArchive ? { importedFromArchive: true } : {}),
+    ...(value.playToolProtocolVersion === undefined
+      ? {}
+      : { playToolProtocolVersion: value.playToolProtocolVersion }),
     schemaVersion: 3,
     kind: "play_context_index",
     worldId: value.worldId,
@@ -1998,6 +2033,9 @@ function assertContextIndex(
     value.kind !== "play_context_index" ||
     (value.importedFromArchive !== undefined &&
       value.importedFromArchive !== true) ||
+    (value.playToolProtocolVersion !== undefined &&
+      (!Number.isSafeInteger(value.playToolProtocolVersion) ||
+        Number(value.playToolProtocolVersion) < 1)) ||
     typeof value.worldId !== "string" ||
     typeof value.chainId !== "string" ||
     (value.previousChainId !== null &&

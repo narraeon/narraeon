@@ -1017,6 +1017,7 @@ export type V1PlayTimelineItem =
       chainId: string;
       current: boolean;
       requiresFreshContext?: true;
+      freshContextReason?: FreshContextReason;
       event: V1PlayTimelineEventSummary;
     }
   | {
