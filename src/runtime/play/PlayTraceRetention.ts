@@ -245,18 +245,14 @@ function replayAuthorizationEvents(
   const completed = new Map(
     context.completedTools.map((tool) => [tool.key, tool]),
   );
-  const calls = new Map<string, unknown>();
   let assistant: Extract<V1PlayCallChainEvent, { kind: "assistant" }> | null =
     null;
   for (const event of events) {
     if (event.kind === "player" || event.kind === "assistant") {
-      calls.clear();
       assistant =
         event.kind === "assistant" && event.status === "completed"
           ? event
           : null;
-    } else if (event.kind === "tool_call" && !event.replayed) {
-      calls.set(event.callId, event.arguments);
     } else if (
       event.kind === "tool_result" &&
       event.ok &&
@@ -266,8 +262,7 @@ function replayAuthorizationEvents(
       const tool = completed.get(`${assistant.exchange}:${event.callId}`);
       if (!tool?.result.ok || tool.name !== (event.executedName ?? event.name))
         continue;
-      if (tool.name === "world_patch")
-        documents.replayPatch(tool.result, calls.get(event.callId));
+      if (tool.name === "world_patch") documents.replayPatch(tool.result);
       if (tool.name === "world_create" && assistant.committedHead !== undefined)
         documents.replayCreation(tool.result);
       if (tool.name === "context_read") {

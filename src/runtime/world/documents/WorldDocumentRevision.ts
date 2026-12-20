@@ -468,7 +468,14 @@ export class WorldDocumentRevision {
           touchedPath = target.working.file.path;
         } else if (command.kind === "patch") {
           if (
-            !hasOnlyKeys(command, ["kind", "document", "edits"]) ||
+            !hasOnlyKeys(command, [
+              "kind",
+              "document",
+              "edits",
+              "initializeMissingAppend",
+            ]) ||
+            (command.initializeMissingAppend !== undefined &&
+              command.initializeMissingAppend !== true) ||
             !Array.isArray(command.edits) ||
             command.edits.length < 1 ||
             command.edits.length > 32
@@ -522,22 +529,34 @@ export class WorldDocumentRevision {
             let settled: RevisionEditResult =
               target.entry.codec === "markdown"
                 ? applyMarkdownRevisionEdit(contents, metadata, edit)
-                : applyYamlRevisionEdit(contents, metadata, edit, resolveValue);
+                : applyYamlRevisionEdit(
+                    contents,
+                    metadata,
+                    edit,
+                    resolveValue,
+                    command.initializeMissingAppend === true,
+                  );
             if (settled.kind === "applied") {
               const problems = probe(settled.contents);
               if (problems.length > 0)
                 settled = { kind: "failed", diagnostic: problems[0]! };
             }
+            outcomes.push(
+              revisionEditOutcome(
+                commandIndex,
+                editIndex,
+                settled,
+                {
+                  logicalPath,
+                  documentId: target.entry.descriptor.documentId,
+                },
+                contents,
+              ),
+            );
             if (settled.kind === "applied") {
               contents = settled.contents;
               metadata = settled.metadata;
             }
-            outcomes.push(
-              revisionEditOutcome(commandIndex, editIndex, settled, {
-                logicalPath,
-                documentId: target.entry.descriptor.documentId,
-              }),
-            );
           }
           if (outcomes.some(({ status }) => status === "applied")) {
             target.working.file.contents = contents;
@@ -1140,6 +1159,7 @@ function revisionEditOutcome(
   editIndex: number,
   result: RevisionEditResult,
   document: { readonly logicalPath: string; readonly documentId: string },
+  precedingContents: string,
 ): WorldDocumentEditOutcome {
   return freeze(
     result.kind === "applied"
@@ -1147,6 +1167,9 @@ function revisionEditOutcome(
           commandIndex,
           editIndex,
           status: "applied" as const,
+          ...(result.contents === precedingContents
+            ? { unchanged: true as const }
+            : {}),
           ...(result.existingKeys ? { existingKeys: result.existingKeys } : {}),
         }
       : {
@@ -1178,6 +1201,7 @@ function applyYamlRevisionEdit(
   metadata: WorldDocumentMetadataInput,
   edit: unknown,
   resolveValue: WorldDocumentYamlValueResolver,
+  initializeMissingAppend: boolean,
 ): RevisionEditResult {
   if (!isRecord(edit) || typeof edit.op !== "string")
     return editFailed(
@@ -1303,14 +1327,37 @@ function applyYamlRevisionEdit(
     );
   if (edit.op === "append") {
     const sequence = document.getIn(locator, true);
-    if (!isSeq(sequence))
+    if (!isSeq(sequence)) {
+      const parent = document.getIn(locator.slice(0, -1), true);
+      const key = locator.at(-1);
+      if (
+        initializeMissingAppend &&
+        isMap(parent) &&
+        typeof key === "string" &&
+        !parent.has(key)
+      ) {
+        const value = resolveValue(edit.value, [...locator, 0]);
+        if ("diagnostics" in value) return editFailed(value.diagnostics[0]!);
+        const emptyFlowMap = findEmptyYamlFlowMap(document, locator);
+        parent.set(key, createYamlPatchNode(document, [value.value]));
+        if (emptyFlowMap !== undefined)
+          return {
+            kind: "applied",
+            contents: expandYamlFlowMap(contents, emptyFlowMap, parent),
+            metadata,
+          };
+        return serialized(metadata);
+      }
       return editFailed(
         diagnostic({
           code: "locator_invalid",
           locator: { yaml: locator },
-          message: "YAML append target must be a sequence",
+          message: initializeMissingAppend
+            ? "YAML append needs an existing sequence or a missing key in an existing map; it cannot replace null or other values"
+            : "YAML append target must be a sequence",
         }),
       );
+    }
     const value = resolveValue(edit.value, [...locator, sequence.items.length]);
     if ("diagnostics" in value) return editFailed(value.diagnostics[0]!);
     sequence.add(createYamlPatchNode(document, value.value));

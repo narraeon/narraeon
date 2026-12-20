@@ -428,19 +428,15 @@ describe.each(appLocales)("long-story ZIP and scene change (%s)", (locale) => {
       const place = zh ? "离开开场地点后" : "Away from the opening location";
       const edits = [
         {
-          op: "replace",
-          locator: {
-            yaml: [zh ? "背景" : "background", zh ? "地点" : "Place"],
-          },
+          op: "set",
+          path: [zh ? "背景" : "background", zh ? "地点" : "Place"],
           value: place,
         },
       ];
       if (story.sampleId === "treasure-island") {
         edits.push({
-          op: "replace",
-          locator: {
-            yaml: [zh ? "背景" : "background", zh ? "航程阶段" : "Voyage act"],
-          },
+          op: "set",
+          path: [zh ? "背景" : "background", zh ? "航程阶段" : "Voyage act"],
           value: zh ? "海上航行" : "Under way",
         });
       }
@@ -881,7 +877,7 @@ test("English background survives play, a later advancement, and a cold history 
   const advance = (id: string, value: typeof evening) =>
     toolResponse(id, "world_patch", {
       target: "@current-situation",
-      edits: [{ op: "replace", locator: { yaml: ["background"] }, value }],
+      edits: [{ op: "set", path: ["background"], value }],
     });
   const provider = vi
     .spyOn(globalThis, "fetch")

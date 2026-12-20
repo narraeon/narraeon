@@ -15,7 +15,7 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
       requests += 1;
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(
-        `data: ${JSON.stringify({ choices: [{ delta: requests === 1 ? { tool_calls: [{ index: 0, id: "update-field", type: "function", function: { name: "world_patch", arguments: JSON.stringify({ target: "@current-situation", edits: [{ op: "replace", locator: { yaml: ["Situation"] }, value: "Updated saved field 42" }] }) } }] } : { content: "Alex greets you." } }] })}\n\ndata: [DONE]\n\n`,
+        `data: ${JSON.stringify({ choices: [{ delta: requests === 1 ? { tool_calls: [{ index: 0, id: "update-field", type: "function", function: { name: "world_patch", arguments: JSON.stringify({ target: "@current-situation", edits: [{ op: "set", path: ["Situation"], value: "Updated saved field 42" }] }) } }] } : { content: "Alex greets you." } }] })}\n\ndata: [DONE]\n\n`,
       );
     });
   });

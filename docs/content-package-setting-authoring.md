@@ -265,7 +265,7 @@ $document:
 - 自然语言关系不必为了“结构化”强行升级成引用；
 - `$ref` 只指整份文档，不指 YAML 子路径或 Markdown 标题；
 - AI 和控制文件的局部选择用 `@ref` 加 locator；Runtime 不沿 `$ref` 自动展开；
-- frame／player-view 中持久化 locator 不使用列表下标，容易长期选择的条目改用 map key 或独立文档；一次 `setting_patch`／`world_patch` 的 locator 可以使用从 0 开始的数组下标精确修改或删除当前列表项。
+- frame／player-view 中持久化 locator 不使用列表下标，容易长期选择的条目改用 map key 或独立文档；一次 `setting_patch` 的 locator 或游玩 `world_patch` 的顶层 `path` 可以使用从 0 开始的数组下标精确修改或删除当前列表项。
 
 例如秦龙自己的关系可以这样写：
 

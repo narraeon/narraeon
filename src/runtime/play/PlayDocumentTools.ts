@@ -25,10 +25,13 @@ import { renderPlayerViewBindings } from "../world/PlayerViewBindings.ts";
 import {
   coerceToolArguments,
   renderCoercionNote,
-  type CoercedToolArguments,
 } from "../model/ToolArgumentCoercion.ts";
-import { parseArguments } from "../model/ProviderValues.ts";
 import { runtimeToolInputSchema } from "../prompt/FileNativeToolRegistry.ts";
+import {
+  explainPlayPatchExecutionFailure,
+  normalizePlayPatchEdits,
+  repairPlayPatchPaths,
+} from "./PlayWorldPatch.ts";
 
 import type { ModelHostToolCall } from "../model/ModelHost.ts";
 
@@ -258,25 +261,31 @@ export class FileNativePlayDocuments {
     if (shortRef !== undefined) this.replayRead(shortRef, null);
   }
 
-  replayPatch(result: PlayDocumentToolResult, args: unknown): void {
-    const recorded =
-      result.patchAuthorization ?? legacyPatchAuthorization(args);
+  replayPatch(result: PlayDocumentToolResult): void {
+    const recorded = result.patchAuthorization;
     if (
       recorded === undefined ||
       typeof recorded.shortRef !== "string" ||
       !Array.isArray(recorded.edits)
-    )
+    ) {
+      // V2 settlements record effects, not the model's proposed edits. If the
+      // record is missing, do not guess which earlier exact reads survived.
+      for (const [ref, scopes] of this.#reads.documents)
+        if (scopes !== null) this.#reads.documents.delete(ref);
       return;
+    }
     const scopes = this.#reads.documents.get(recorded.shortRef);
     if (scopes == null) return;
+    const effects = recorded.edits.map(patchScopeEdit);
+    if (effects.some((effect) => effect === null)) {
+      this.#reads.documents.delete(recorded.shortRef);
+      return;
+    }
     this.#reads.documents.set(
       recorded.shortRef,
       scopesAfterPatch(
         scopes,
-        recorded.edits.flatMap((edit) => {
-          const scopeEdit = patchScopeEdit(edit);
-          return scopeEdit === null ? [] : [scopeEdit];
-        }),
+        effects.filter((effect) => effect !== null),
       ),
     );
   }
@@ -289,7 +298,7 @@ export class FileNativePlayDocuments {
     const schema = runtimeToolInputSchema(call.name);
     if (schema === null) return this.#dispatch(call, history, options);
     const repaired = coerceToolArguments(schema, call.arguments);
-    if (call.name === "world_patch") repairWorldPatchLocators(repaired);
+    if (call.name === "world_patch") repairPlayPatchPaths(repaired);
     const result = this.#dispatch(
       { ...call, arguments: repaired.arguments },
       history,
@@ -465,7 +474,6 @@ type PlayCandidate = WorldStateRevision;
 type AuthorizedLocator = WorldDocumentLocator;
 interface PatchScopeEdit {
   op:
-    | "add"
     | "remove"
     | "remove_section"
     | "rename_section"
@@ -600,70 +608,6 @@ function documentDescriptorByRef(
   return result.kind === "read_document" && result.ok ? result.document : null;
 }
 
-function patchLocatorField(op: unknown): "yaml" | "markdown" | undefined {
-  switch (op) {
-    case "add":
-    case "replace":
-    case "append":
-    case "remove":
-      return "yaml";
-    case "add_section":
-    case "replace_section":
-    case "rename_section":
-    case "remove_section":
-      return "markdown";
-  }
-}
-
-/** The shallow schema pass has already handled the edits array and its items. */
-function repairWorldPatchLocators(repaired: CoercedToolArguments): void {
-  const args = repaired.arguments;
-  if (!record(args) || !Array.isArray(args.edits) || args.edits.length > 32)
-    return;
-  const edits: unknown[] = args.edits;
-  let next = edits;
-  for (const [index, edit] of edits.entries()) {
-    if (!record(edit)) continue;
-    const { op, locator: rawLocator } = edit;
-    const field = patchLocatorField(op);
-    if (field === undefined) continue;
-    const locator =
-      typeof rawLocator === "string" ? parseArguments(rawLocator) : rawLocator;
-    if (
-      !record(locator) ||
-      Object.keys(locator).length !== 1 ||
-      !Object.hasOwn(locator, field)
-    )
-      continue;
-    const rawPath = locator[field];
-    if (typeof rawLocator !== "string" && typeof rawPath !== "string") continue;
-    const path =
-      typeof rawPath === "string" ? parseArguments(rawPath) : rawPath;
-    const candidate = { [field]: path };
-    const valid =
-      field === "yaml"
-        ? validYamlLocator(candidate) &&
-          candidate.yaml[0] !== "$document" &&
-          (candidate.yaml.length > 0 || op === "add" || op === "replace")
-        : validMarkdownLocator(candidate, op === "add_section");
-    if (!valid) continue;
-    // JSON.parse keeps the last duplicate property, which could name a
-    // different write target. Check serialized locators before using them.
-    if (
-      typeof rawLocator === "string" &&
-      parseDocument(rawLocator, { schema: "json" }).errors.length > 0
-    )
-      continue;
-    if (next === edits) next = [...edits];
-    next[index] = { ...edit, locator: candidate };
-    const position = `edits[${index}].locator`;
-    if (typeof rawLocator === "string") repaired.coerced.push(position);
-    if (typeof rawPath === "string")
-      repaired.coerced.push(`${position}.${field}`);
-  }
-  if (next !== edits) repaired.arguments = { ...args, edits: next };
-}
-
 function applyPlayCandidatePatch(
   candidate: PlayCandidate,
   reads: WriteAuthorizations,
@@ -680,70 +624,129 @@ function applyPlayCandidatePatch(
     );
   if (
     !record(args) ||
+    !hasOnlyToolKeys(args, ["target", "edits"]) ||
     typeof args.target !== "string" ||
+    !args.target.startsWith("@") ||
+    args.target.length <= 1 ||
     !Array.isArray(args.edits) ||
     args.edits.length < 1 ||
     args.edits.length > 32
   )
     return toolFailure(
       locale === "zh-CN"
-        ? "world_patch 需要目标和 1 到 32 条编辑。"
-        : "world_patch requires a target and 1 to 32 edits.",
+        ? "world_patch 只接受 @短引用形式的 target 和 1 到 32 条 edits。"
+        : "world_patch requires only an @short-ref target and 1 to 32 edits.",
       "protocol",
       locale,
     );
-  const edits: unknown[] = args.edits;
-  const ref = args.target.replace(/^@/u, "");
+  const ref = args.target.slice(1);
   const target = documentDescriptorByRef(candidate.snapshot, ref);
   if (target === null) return missingWriteTarget(ref, locale);
+
+  // Reject malformed shapes before scope checks, and only consider the
+  // remaining typed edits for scope evolution and candidate execution.
+  const { accepted, rejected } = normalizePlayPatchEdits(
+    args.edits,
+    target.codec,
+    locale,
+  );
+  const zh = locale === "zh-CN";
+  const shapeNotes = formatEditNotes(rejected, locale);
+  const withShapeNotes = (message: string) =>
+    shapeNotes === "" ? message : `${message} ${shapeNotes}`;
+  if (accepted.length === 0)
+    return toolFailure(
+      withShapeNotes(
+        zh
+          ? "所有编辑的参数形态无效，零写入。请按示例修正。"
+          : "All edits have invalid argument shapes. Zero writes. Correct them using the examples.",
+      ),
+      "protocol",
+      locale,
+    );
+
+  try {
+    // Keep the whole-batch $ref shape invariant, even in a skipped item.
+    assertToolReferenceHandles(args.edits, locale);
+  } catch (error: unknown) {
+    if (error instanceof PlayDocumentToolFailure)
+      return toolFailure(
+        withShapeNotes(
+          `${error.message} ${zh ? "预检拒绝整批，零写入。" : "Preflight rejected the entire batch, zero writes."}`,
+        ),
+        error.failureKind,
+        locale,
+      );
+    throw error;
+  }
+  const edits = accepted.map(({ edit }) => edit);
   const authorization = reads.documents.get(ref);
   const denied = firstDeniedEdit(
     reads.snapshotId === candidate.snapshot.id ? authorization : undefined,
     edits,
   );
   if (denied !== -1 || authorization === undefined) {
-    const edit = edits[denied];
-    const locator = record(edit) ? edit.locator : undefined;
-    const valid =
-      validYamlLocator(locator) || validMarkdownLocator(locator, true);
-    const location = valid
+    const { edit, index } = accepted[denied]!;
+    const locator = "locator" in edit ? edit.locator : undefined;
+    const location = locator
       ? renderLocator(locator)
-      : record(edit) && edit.op === "set_metadata"
+      : edit.op === "set_metadata"
         ? "set_metadata"
         : "@" + ref;
-    const handle = valid
+    const handle = locator
       ? recoveryHandle(candidate.snapshot, ref, locator, edits.slice(0, denied))
       : "@" + ref;
     const call = "context_read(" + JSON.stringify({ ref: handle }) + ")";
     return toolFailure(
-      locale === "zh-CN"
-        ? `写入 @${ref} 超出了当前授权。第 ${denied + 1} 条编辑（${location}）缺少授权。预检拒绝整批，零写入。请先调用 ${call}，再重发整批。`
-        : `The edit exceeds the current write scope for @${ref}. Missing scope for edit #${denied + 1} (${location}). Preflight rejected the entire batch, zero writes. Call ${call} before writing it, then resend the batch.`,
+      withShapeNotes(
+        zh
+          ? `写入 @${ref} 超出了当前授权。第 ${index + 1} 条编辑（${location}）缺少授权。预检拒绝整批，零写入。请先调用 ${call}，再重发修正后的整批。`
+          : `The edit exceeds the current write scope for @${ref}. Missing scope for edit #${index + 1} (${location}). Preflight rejected the entire batch, zero writes. Call ${call} before writing it, then resend the corrected batch.`,
+      ),
       "protocol",
       locale,
     );
   }
   try {
-    assertToolReferenceHandles(edits, locale);
     const revised = candidate.snapshot.revise({
       commands: [
         {
           kind: "patch",
           document: { documentId: target.documentId },
-          edits: edits as readonly WorldDocumentRevisionEdit[],
+          edits,
+          initializeMissingAppend: true,
         },
       ],
     });
+    const allOutcomes = [
+      ...rejected,
+      ...revised.editOutcomes.map((outcome) => {
+        const { edit, index } = accepted[outcome.editIndex]!;
+        return {
+          ...outcome,
+          editIndex: index,
+          ...(outcome.status === "failed" && outcome.diagnostic !== undefined
+            ? {
+                diagnostic: explainPlayPatchExecutionFailure(
+                  edit,
+                  outcome.diagnostic,
+                  locale,
+                ),
+              }
+            : {}),
+        };
+      }),
+    ].sort((a, b) => a.editIndex - b.editIndex);
     if (!revised.ok && revised.editOutcomes.length > 0)
       throw new PlayDocumentToolFailure(
-        locale === "zh-CN"
-          ? `world_patch 对 @${ref} 的编辑均未生效。${formatEditNotes(revised.editOutcomes, locale)}`
-          : `world_patch applied none of its edits to @${ref}. ${formatEditNotes(revised.editOutcomes, locale)}`,
+        zh
+          ? `world_patch 对 @${ref} 的编辑均未生效。${formatEditNotes(allOutcomes, locale)}`
+          : `world_patch applied none of its edits to @${ref}. ${formatEditNotes(allOutcomes, locale)}`,
         "candidate",
       );
     if (!revised.ok || revised.snapshotStatus !== "usable")
       throw new PlayDocumentToolFailure(
-        writeRevisionFailure(revised.diagnostics, locale),
+        withShapeNotes(writeRevisionFailure(revised.diagnostics, locale)),
         "candidate",
       );
     const changed = revised.changes.length > 0;
@@ -751,13 +754,17 @@ function applyPlayCandidatePatch(
       throw new Error(
         "A world_patch revision must affect only its target document",
       );
-    const editDetails = formatToolEditDetails(revised.editOutcomes, locale);
+    const editDetails = formatToolEditDetails(allOutcomes, locale);
     const status = `@${target.shortRef} ${changed ? (locale === "zh-CN" ? "待写入" : "pending write") : writeReceiptStatus[locale].unchanged}`;
-    const scopeEdits = revised.editOutcomes.flatMap(({ editIndex, status }) => {
-      const edit =
-        status === "applied" ? patchScopeEdit(edits[editIndex]) : null;
-      return edit === null ? [] : [edit];
-    });
+    const scopeEdits = revised.editOutcomes.flatMap(
+      ({ editIndex, status, unchanged }) => {
+        const edit =
+          status === "applied" && !unchanged
+            ? patchScopeEdit(edits[editIndex])
+            : null;
+        return edit === null ? [] : [edit];
+      },
+    );
     const previousSnapshot = candidate.snapshot;
     acceptWorldStateRevision(candidate, revised);
     carryWriteAuthorizations(
@@ -801,7 +808,7 @@ function recoveryHandle(
   snapshot: WorldDocumentStore,
   shortRef: string,
   locator: AuthorizedLocator,
-  prior: unknown[],
+  prior: readonly WorldDocumentRevisionEdit[],
 ): string {
   const root = "@" + shortRef;
   const path = "yaml" in locator ? locator.yaml : locator.markdown;
@@ -822,7 +829,7 @@ function recoveryHandle(
       document: { shortRef },
       locator: prefix,
     });
-    if (selected.kind !== "select_node") continue;
+    if (selected.kind !== "select_node" || !selected.ok) continue;
     const parts = path.slice(0, n);
     if (
       parts.some(
@@ -845,15 +852,13 @@ function recoveryHandle(
 
 function firstDeniedEdit(
   authorization: AuthorizedLocator[] | null | undefined,
-  edits: unknown[],
+  edits: readonly WorldDocumentRevisionEdit[],
 ): number {
   if (authorization == null) return authorization === null ? -1 : 0;
   for (const [index, edit] of edits.entries()) {
-    if (!record(edit) || edit.op === "set_metadata") return index;
-    const { locator } = edit;
     if (
-      (!validYamlLocator(locator) && !validMarkdownLocator(locator, true)) ||
-      !authorization.some((allowed) => includesScope(allowed, locator))
+      !("locator" in edit) ||
+      !authorization.some((allowed) => includesScope(allowed, edit.locator))
     )
       return index;
     // A batch cannot spend the scope for a deleted item on its unread successor.
@@ -868,7 +873,6 @@ function patchScopeEdit(edit: unknown): PatchScopeEdit | null {
   if (!record(edit)) return null;
   const { op, locator } = edit;
   if (
-    op !== "add" &&
     op !== "remove" &&
     op !== "remove_section" &&
     op !== "rename_section" &&
@@ -912,30 +916,11 @@ function scopesAfterPatch(
       }
       if (!includesScope(locator, scope)) return true;
       return (
-        (op === "add" || op === "replace" || op === "replace_section") &&
+        (op === "replace" || op === "replace_section") &&
         includesScope(scope, locator)
       );
     }),
   );
-}
-
-function legacyPatchAuthorization(
-  args: unknown,
-): PlayDocumentToolResult["patchAuthorization"] {
-  if (!record(args) || typeof args.target !== "string") return undefined;
-  const schema = runtimeToolInputSchema("world_patch");
-  // Old receipts predate locator repair. Keep their original interpretation
-  // so an edit that used to fail cannot revoke a restored read scope.
-  const repaired =
-    schema === null ? args : coerceToolArguments(schema, args).arguments;
-  if (!record(repaired) || !Array.isArray(repaired.edits)) return undefined;
-  // Older settlements retain the requested edits. Where they did not record
-  // per-edit outcomes, revoke any scope that an accepted edit could invalidate.
-  const edits = repaired.edits.flatMap((edit) => {
-    const scopeEdit = patchScopeEdit(edit);
-    return scopeEdit === null ? [] : [scopeEdit];
-  });
-  return { shortRef: args.target.replace(/^@/u, ""), edits };
 }
 
 function valueFingerprint(value: WorldDocumentValue | undefined): string {

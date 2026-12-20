@@ -29,6 +29,9 @@ const toolNames = [
 
 interface Schema {
   description?: string;
+  const?: string;
+  enum?: string[];
+  required?: string[];
   properties?: Record<string, Schema>;
   items?: Schema;
   oneOf?: Schema[];
@@ -142,12 +145,42 @@ test.each(
     const sent = wireTools(fetch_.mock.calls[0]![1]!.body as string, provider);
     expect(sent).toEqual(bootstrap.toolUniverse);
     const patch = sent.find(({ name }) => name === "world_patch")!;
+    const zh = locale === "zh-CN";
+    // Assert the actual provider request offers one flat patch protocol.
+    expect(sent.filter(({ name }) => name === "world_patch")).toHaveLength(1);
+    const branches = patch.inputSchema.properties!.edits!.items!.oneOf!;
+    const ops = branches.flatMap(({ properties }) => {
+      const op = properties!.op!;
+      return op.const === undefined ? op.enum! : [op.const];
+    });
+    expect(ops).toEqual([
+      "set",
+      "append",
+      "remove",
+      "replace_section",
+      "add_section",
+      "rename_section",
+      "remove_section",
+      "set_metadata",
+      "replace_body",
+      "replace_preamble",
+    ]);
+    for (const branch of branches) {
+      expect(branch.properties?.locator).toBeUndefined();
+      if (branch.properties?.path !== undefined)
+        expect(branch.required).toContain("path");
+    }
+    expect(branches[0]?.description).toContain(
+      zh ? '"path":["地点"]' : '"path":["location"]',
+    );
+    expect(branches[3]?.description).toContain(
+      zh ? '"path":["人物关系","室友"]' : '"path":["Relationships","Roommate"]',
+    );
     const historySearch = sent.find(({ name }) => name === "history_search")!;
     const contextSearch = sent.find(({ name }) => name === "context_search")!;
     const read = sent.find(({ name }) => name === "context_read")!;
-    const zh = locale === "zh-CN";
     expect(patch.description).toContain(
-      zh ? "按顺序逐条独立结算" : "Runtime settles edits in order",
+      zh ? "合法项按顺序独立结算" : "Valid edits settle in order",
     );
     expect(historySearch.description).toContain(
       zh
@@ -188,9 +221,9 @@ test.each(
     const shapeHash = createHash("sha256")
       .update(JSON.stringify(shapes))
       .digest("hex");
-    // Actual wire schemas at 80821ca, with descriptions omitted at every depth.
+    // Actual v2 wire schemas, with descriptions omitted at every depth.
     expect(shapeHash).toBe(
-      "53a967a5f403c450e12726a1198bd3e22e3174f59004fb1cba0216fe80b43398",
+      "50e299f2f668bc685721a3fa472f18af0101e5422a96176b457244ab28bbbdc4",
     );
 
     const missing = tools.flatMap(({ name, inputSchema }) =>

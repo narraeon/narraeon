@@ -199,47 +199,33 @@ function createToolDefinitions(
   const historyRef =
     "Use an @history-message-* ref from injected history or a tool result.";
   const historyRefZh = "使用注入历史或工具回执提供的 @history-message-* 引用。";
-  const yamlLocator = describe(
-    object(
-      {
-        yaml: describe(
-          { type: "array", items: { type: ["string", "integer"] } },
-          "Exact path segments: string map keys or zero-based array indexes. An empty path addresses the whole body and is valid only for add or replace.",
-          "精确路径段由字符串映射键和从 0 开始的数组下标组成。空路径指向完整正文，仅可用于 add 或 replace。",
-        ),
-      },
-      ["yaml"],
-    ),
-    "Location in the YAML body, outside the $document header.",
-    "YAML 正文中的位置，不能指向 $document 技术头。",
+  const yamlPath = describe(
+    {
+      type: "array",
+      items: { anyOf: [{ type: "string" }, { type: "integer", minimum: 0 }] },
+    },
+    "Exact path of string map keys or zero-based array indexes, outside $document. For set, [] addresses the whole body.",
+    "由字符串映射键和从 0 开始的数组下标组成，不含 $document。set 的 [] 指向整个正文。",
   );
-  const markdownLocator = describe(
-    object(
-      {
-        markdown: describe(
-          { type: "array", items: { type: "string" }, minItems: 1 },
-          "Heading titles from the top-level section down to the target, excluding the document's # title and the heading markers.",
-          "从顶层节到目标节的标题文字，不含文档一级标题和标题的 # 标记。",
-        ),
-      },
-      ["markdown"],
-    ),
-    "Exact Markdown section to edit.",
-    "要编辑的 Markdown 节的精确位置。",
+  const yamlNonemptyPath = describe(
+    { ...yamlPath, minItems: 1 },
+    "Non-empty path of exact string map keys or zero-based array indexes, outside $document.",
+    "由字符串映射键和从 0 开始的数组下标组成的非空精确路径，不含 $document。",
   );
-  const markdownParentLocator = describe(
-    object(
-      {
-        markdown: describe(
-          { type: "array", items: { type: "string" } },
-          "Heading titles down to the parent, excluding the document's # title and heading markers. Use [] to add a top-level section at the end of the body.",
-          "从顶层节到父节的标题文字，不含文档一级标题和标题的 # 标记。用 [] 在正文末尾添加顶层节。",
-        ),
-      },
-      ["markdown"],
-    ),
-    "Exact Markdown parent under which to add the new section.",
-    "添加新节的精确 Markdown 父级。",
+  const markdownPath = describe(
+    { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
+    "Exact heading titles from the top-level section to the target, without the document's # title or heading markers.",
+    "从顶层节到目标节的精确标题文字，不含文档一级标题或标题标记。",
+  );
+  const markdownParentPath = describe(
+    { type: "array", items: { type: "string", minLength: 1 } },
+    "Exact heading titles down to the parent, without the document's # title or heading markers. [] adds a top-level section.",
+    "从顶层节到父节的精确标题文字，不含文档一级标题或标题标记。[] 用于添加顶层节。",
+  );
+  const yamlPatchValue = describe(
+    {},
+    'A YAML-compatible value. For a reference, use only {$ref:"@short-ref"} with a Runtime-returned handle; otherwise use plain text or world_create.',
+    'YAML 兼容值。引用文档时只用 {$ref:"@短引用"} 且句柄须来自 Runtime；否则用普通文字或先调用 world_create。',
   );
   const definitions: Record<
     RegisteredRuntimeToolName,
@@ -430,21 +416,37 @@ function createToolDefinitions(
                     object(
                       {
                         op: describe(
-                          { enum: ["add", "replace", "append"] },
-                          "add and replace both write to existing or missing targets, creating missing parent maps and appending at indexes at or past the end. append adds one item to an existing sequence.",
-                          "add 与 replace 都可写入已有或缺失的目标，自动创建缺失的父映射，下标达到或超过数组长度时追加。append 向既有序列末尾追加一项。",
+                          { const: "set" },
+                          "Write at the given path, replacing existing values or creating missing map keys and parent maps. An index at or past the end appends.",
+                          "写入 path，替换已有值或创建缺失键与父映射。下标达到或超过数组长度时追加。",
                         ),
-                        locator: yamlLocator,
+                        path: yamlPath,
                         value: describe(
-                          {},
-                          'YAML-compatible value, or a map without $document when replacing the whole body. For a document reference use only {$ref:"@short-ref"} with a Runtime-returned handle. Use plain text or world_create if no handle is available.',
-                          '要写入的 YAML 兼容值。写入完整正文时须为不含 $document 的映射。引用文档时只用 {$ref:"@短引用"}，句柄须来自 Runtime；没有句柄时用普通文字或先调用 world_create。',
+                          yamlPatchValue,
+                          'A YAML-compatible value. For path: [], provide a map without $document. For a reference, use only {$ref:"@short-ref"} with a Runtime-returned handle.',
+                          'YAML 兼容值。path: [] 时传不含 $document 的映射。引用文档时只用 {$ref:"@短引用"}，且句柄须来自 Runtime。',
                         ),
                       },
-                      ["op", "locator", "value"],
+                      ["op", "path", "value"],
                     ),
-                    "Write a YAML value at a precise location.",
-                    "在精确位置写入 YAML 值。",
+                    'Set one YAML value. Example: {"op":"set","path":["location"],"value":"Cafeteria"}.',
+                    '设置一个 YAML 值。例如：{"op":"set","path":["地点"],"value":"食堂"}。',
+                  ),
+                  describe(
+                    object(
+                      {
+                        op: describe(
+                          { const: "append" },
+                          "Append one item to an existing sequence, or initialize a missing key in an existing map with that one item. Explicit null and other non-sequences cannot be overwritten.",
+                          "向既有序列追加一项，或把已有映射的缺失键初始化为单元素序列。显式 null 和其他非序列值不可覆盖。",
+                        ),
+                        path: yamlNonemptyPath,
+                        value: yamlPatchValue,
+                      },
+                      ["op", "path", "value"],
+                    ),
+                    "Append one item to a YAML sequence.",
+                    "向 YAML 序列追加一项。",
                   ),
                   describe(
                     object(
@@ -454,9 +456,9 @@ function createToolDefinitions(
                           "Delete the addressed map key or array item. A missing target is reported as a no-op.",
                           "删除指定的映射键或数组元素。目标缺失时，回执会标为无操作。",
                         ),
-                        locator: yamlLocator,
+                        path: yamlNonemptyPath,
                       },
-                      ["op", "locator"],
+                      ["op", "path"],
                     ),
                     "Remove a YAML node.",
                     "删除一个 YAML 节点。",
@@ -469,17 +471,17 @@ function createToolDefinitions(
                           "Replace the named section, or add it under its existing parent if the section is absent.",
                           "替换指定节；若该节缺失，则在其已有父级下添加。",
                         ),
-                        locator: markdownLocator,
+                        path: markdownPath,
                         markdown: describe(
                           { type: "string" },
-                          "One complete section starting with the heading matching the locator's title and level. Include only content within that section.",
-                          "传一份完整的节，以和定位器同名同级的标题开头，正文只包含本节范围内的内容。",
+                          "One complete section starting with the heading matching the path's title and level. Include only content within that section.",
+                          "传一份完整的节，以和路径目标同名同级的标题开头，正文只包含本节范围内的内容。",
                         ),
                       },
-                      ["op", "locator", "markdown"],
+                      ["op", "path", "markdown"],
                     ),
-                    "Write a Markdown section by its own heading path.",
-                    "按节本身的标题路径写入 Markdown 节。",
+                    'Write a section using its heading path, e.g. {"op":"replace_section","path":["Relationships","Roommate"],"markdown":"### Roommate\\n\\nThey know each other."}.',
+                    '按节的标题路径写入，例如 {"op":"replace_section","path":["人物关系","室友"],"markdown":"### 室友\\n\\n两人已经熟悉。"}。',
                   ),
                   describe(
                     object(
@@ -489,14 +491,14 @@ function createToolDefinitions(
                           "Add one child section under the located parent.",
                           "在定位到的父级下添加一个子节。",
                         ),
-                        locator: markdownParentLocator,
+                        path: markdownParentPath,
                         markdown: describe(
                           { type: "string" },
                           "One complete section starting with a heading one level below its parent, such as ## Clues for a top-level section.",
                           "传一份完整的节，以比父级低一级的标题开头。顶层节可用 ## 线索 一类的标题。",
                         ),
                       },
-                      ["op", "locator", "markdown"],
+                      ["op", "path", "markdown"],
                     ),
                     "Add a Markdown section by its parent's heading path.",
                     "按父级的标题路径添加 Markdown 节。",
@@ -509,14 +511,14 @@ function createToolDefinitions(
                           "Rename an existing section, preserving its level and contents.",
                           "重命名已有节，保留标题级别和内容。",
                         ),
-                        locator: markdownLocator,
+                        path: markdownPath,
                         title: describe(
                           string,
                           "New heading text without its # markers.",
                           "新标题的文字，不含 # 标记。",
                         ),
                       },
-                      ["op", "locator", "title"],
+                      ["op", "path", "title"],
                     ),
                     "Change a Markdown section heading.",
                     "修改 Markdown 节标题。",
@@ -529,9 +531,9 @@ function createToolDefinitions(
                           "Delete the located heading and its whole section. A missing section is reported as a no-op.",
                           "删除指定标题和整节内容。该节缺失时，回执会标为无操作。",
                         ),
-                        locator: markdownLocator,
+                        path: markdownPath,
                       },
-                      ["op", "locator"],
+                      ["op", "path"],
                     ),
                     "Remove a Markdown section.",
                     "删除一个 Markdown 节。",
@@ -590,8 +592,8 @@ function createToolDefinitions(
                 ],
               },
             },
-            "Ordered array of 1 to 32 edits to the same document. Use the branch matching each op. Resend only failures listed in the receipt. The receipt omits the body, so read it with context_read only if a later decision needs exact content or metadata.",
-            "按顺序对同一文档执行的 1 至 32 条编辑，逐条使用与 op 对应的分支。仅补发回执列出的失败项。回执省略正文，后续判断需要精确正文或元数据时再调用 context_read。",
+            "Ordered array of 1 to 32 edits to the same document. Use the branch matching each op. After partial success, resend only the failed edits. The receipt omits the body, so read it with context_read only if a later decision needs exact content or metadata.",
+            "按顺序对同一文档执行的 1 至 32 条编辑，逐条使用与 op 对应的分支。部分成功后，仅补发回执列出的失败项。回执省略正文，后续判断需要精确正文或元数据时再调用 context_read。",
           ),
         },
         ["target", "edits"],
@@ -721,7 +723,7 @@ const toolDescriptions: Record<
     context_read:
       "Read the full content of a Runtime-returned @document or @node handle without truncation or pagination. Receipt headings, boundaries, scope and completion markers are not source text; YAML bodies omit $document and Markdown bodies start at the # heading. Never pass file paths, natural-language names, or invented world/... values.",
     world_patch:
-      "Apply a batch of edits to one authorized state document. Before the first edit, Runtime checks the target, edits array, write authorization for the whole batch, and the shape of every $ref object, rejecting the whole batch without writes if any check fails. After preflight, Runtime settles edits in order and resolves specific $ref targets per edit, so a failed edit is skipped while others can apply.",
+      "Apply a batch of edits to one authorized state document, skipping invalid edit shapes. Before writing, Runtime checks write scope and $ref object shape across the batch; a preflight rejection writes nothing. Valid edits settle in order, with specific $ref targets resolved per edit.",
     world_create:
       "Create a state document in a Runtime-known directory. Runtime assigns its identity.",
     world_retire:
@@ -747,7 +749,7 @@ const toolDescriptions: Record<
     context_read:
       "完整读取 Runtime 返回的 @文档或 @节点句柄，无截断无分页。回执中的读取标题、边界、范围与完成标记不是源文；YAML 正文不含 $document 头，Markdown 正文从 # 标题开始。勿传文件路径、自然语言名或编造的 world/...。",
     world_patch:
-      "批量编辑一份已获写入资格的状态文档。第一条编辑执行前，Runtime 校验目标、edits 数组、整批的写入资格和每个 $ref 对象的形态，任一预检不通过则整批拒绝、零写入。预检通过后按顺序逐条独立结算，在该条内解析具体 $ref 目标，失败项跳过，其余可照常生效。",
+      "批量编辑一份已获写入资格的状态文档，跳过形态错误项。写入前 Runtime 校验整批写入资格与 $ref 对象形态，预检不通过则整批零写入。合法项按顺序独立结算，具体 $ref 目标逐条解析。",
     world_create:
       "在 Runtime 已知的目录中新建状态文档。文档身份由 Runtime 分配。",
     world_retire: "退役或恢复已获写入资格的状态文档。普通编辑用 world_patch。",
