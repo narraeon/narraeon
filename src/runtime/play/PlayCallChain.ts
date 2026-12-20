@@ -54,6 +54,10 @@ import {
   resolveToolName,
 } from "../prompt/ToolNameAlias.ts";
 import { PlayCallChainError } from "./PlayCallChainError.ts";
+import {
+  latestCommittedPlayNarrativeId,
+  sealedPlayerRevisionRequiresChangedText,
+} from "./PlayPlayerRevisionAvailability.ts";
 import { PLAY_TOOL_PROTOCOL_VERSION } from "./PlayToolProtocol.ts";
 import {
   assertPlayToolProtocol,
@@ -1902,15 +1906,10 @@ export class PlayCallChain {
       protocolChanged &&
       input.continuation === "fresh_context" &&
       input.replacementText === selectedEvent.text &&
-      !sourceContext.events
-        .slice(eventIndex + 1)
-        .some(
-          (event) =>
-            event.kind === "assistant" &&
-            event.status === "completed" &&
-            event.responseKind === "narrative" &&
-            event.committedHead !== undefined,
-        )
+      sealedPlayerRevisionRequiresChangedText(
+        selectedEvent,
+        latestCommittedPlayNarrativeId(sourceContext.events),
+      )
     )
       throw playToolProtocolError(this.#compiler.locale);
 
@@ -4329,6 +4328,9 @@ function projectContext(
     context.playToolProtocolVersion,
   );
   const protocolChanged = freshContextReason === playToolProtocolChanged;
+  const latestNarrativeId = protocolChanged
+    ? latestCommittedPlayNarrativeId(context.events)
+    : null;
   const acceptablePartial =
     !freshContextReason && acceptablePlayPartial(context);
   const response = context.events.findLast(
@@ -4377,8 +4379,8 @@ function projectContext(
     events: context.events
       .filter((event) => !superseded.has(event.id))
       .slice(-projectedEventTail)
-      .map((event) =>
-        publicAttempt(
+      .map((event) => {
+        const projected = publicAttempt(
           projectActivityEvent(
             protocolChanged &&
               event.kind === "assistant" &&
@@ -4386,8 +4388,13 @@ function projectContext(
               ? { ...event, status: "interrupted" }
               : event,
           ),
-        ),
-      ),
+        );
+        return protocolChanged &&
+          projected.kind === "player" &&
+          sealedPlayerRevisionRequiresChangedText(projected, latestNarrativeId)
+          ? { ...projected, requireChangedPlayerText: true as const }
+          : projected;
+      }),
     changedDocuments: structuredClone(context.changedDocuments),
     lastFailure: context.lastFailure,
     ...(context.lastFailureKind === undefined

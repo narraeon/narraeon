@@ -7,6 +7,11 @@ import { validOptionalModelRetries } from "../../protocol/modelRetry.ts";
 import type { PlayRequestContext } from "../../protocol/playRequestContext.ts";
 import { playFreshContextReason } from "./PlayFailure.ts";
 import {
+  isCommittedPlayNarrative,
+  latestCommittedPlayNarrativeId,
+  sealedPlayerRevisionRequiresChangedText,
+} from "./PlayPlayerRevisionAvailability.ts";
+import {
   playToolProtocolChanged,
   playToolProtocolIsIncompatible,
   type PlayToolProtocolRecord,
@@ -198,6 +203,8 @@ interface PersistedContextState {
   canContinuePartial?: boolean;
   /** Null records a checked lack of prose. Absent in releases before local adoption. */
   acceptablePartialEventId?: number | null;
+  /** Absent in older records; null means this context has no committed narrative. */
+  latestCommittedNarrativeEventId?: number | null;
   freshContextReason?: FreshContextReason;
   schemaVersion: 3;
   chainId: string;
@@ -256,6 +263,10 @@ interface TimelineCursor {
 
 export class FileNativePlayTimelineStore {
   readonly #legacyAttemptProjection = new Map<string, Promise<Set<number>>>();
+  readonly #legacyNarrativeProjection = new Map<
+    string,
+    Promise<number | null>
+  >();
 
   readonly #worldsRoot: string;
 
@@ -530,6 +541,9 @@ export class FileNativePlayTimelineStore {
         ? null
         : (acceptablePlayPartial(value)?.id ?? null),
       eventCount: value.events.length,
+      latestCommittedNarrativeEventId: latestCommittedPlayNarrativeId(
+        value.events,
+      ),
       supersededEventIds: supersededPlayEvents(value.events),
       transcriptCount: value.transcript.length,
       completedToolCount: value.completedTools.length,
@@ -1159,6 +1173,47 @@ export class FileNativePlayTimelineStore {
     return pending;
   }
 
+  #latestCommittedNarrativeId(
+    root: string,
+    state: PersistedContextState,
+  ): Promise<number | null> {
+    if (state.latestCommittedNarrativeEventId !== undefined)
+      return Promise.resolve(state.latestCommittedNarrativeEventId);
+    const key = JSON.stringify([
+      root,
+      state.eventCount,
+      state.parentHead,
+      state.updatedAt,
+      state.continuationDigest,
+    ]);
+    const cached = this.#legacyNarrativeProjection.get(key);
+    if (cached !== undefined) return cached;
+    // A page can start in the middle of a sealed context. Find the latest
+    // narrative once per legacy snapshot rather than inferring from that page.
+    const find = async () => {
+      for (let last = state.eventCount; last > 0; last -= 16) {
+        const events = await Promise.all(
+          Array.from({ length: Math.min(16, last) }, (_, index) =>
+            readTimelineEventSummary(root, last - index),
+          ),
+        );
+        const narrative = events.find(isCommittedPlayNarrative);
+        if (narrative !== undefined) return narrative.id;
+      }
+      return null;
+    };
+    const pending = find().catch((error: unknown) => {
+      this.#legacyNarrativeProjection.delete(key);
+      throw error;
+    });
+    this.#legacyNarrativeProjection.set(key, pending);
+    while (this.#legacyNarrativeProjection.size > 16)
+      this.#legacyNarrativeProjection.delete(
+        this.#legacyNarrativeProjection.keys().next().value!,
+      );
+    return pending;
+  }
+
   async readPage(
     worldId: string,
     limit: number,
@@ -1207,16 +1262,10 @@ export class FileNativePlayTimelineStore {
           pointer = { ...pointer, eventId: pointer.eventId - 1 };
           continue;
         }
-        const summary = await readJson<unknown>(
-          join(
-            this.#contextRoot(worldId, pointer.chainId),
-            "summaries",
-            numbered(pointer.eventId),
-          ),
+        const summary = await readTimelineEventSummary(
+          context.root,
+          pointer.eventId,
         );
-        assertTimelineEventSummary(summary);
-        if (summary.id !== pointer.eventId)
-          throw new Error("Play timeline summary identity is inconsistent");
         const protocolChanged = playToolProtocolIsIncompatible(
           context.index.playToolProtocolVersion,
         );
@@ -1233,10 +1282,21 @@ export class FileNativePlayTimelineStore {
             : {}),
           event:
             protocolChanged &&
-            event.kind === "assistant" &&
-            event.status === "streaming"
-              ? { ...event, status: "interrupted" }
-              : event,
+            event.kind === "player" &&
+            event.committedHead !== undefined &&
+            sealedPlayerRevisionRequiresChangedText(
+              event,
+              await this.#latestCommittedNarrativeId(
+                context.root,
+                context.state,
+              ),
+            )
+              ? { ...event, requireChangedPlayerText: true }
+              : protocolChanged &&
+                  event.kind === "assistant" &&
+                  event.status === "streaming"
+                ? { ...event, status: "interrupted" }
+                : event,
         });
         pointer = { ...pointer, eventId: pointer.eventId - 1 };
         continue;
@@ -1944,6 +2004,19 @@ function contextBase(value: PersistedPlayCallChain): PersistedContextBase {
   };
 }
 
+async function readTimelineEventSummary(
+  root: string,
+  eventId: number,
+): Promise<V1PlayTimelineEventSummary> {
+  const event = await readJson<unknown>(
+    join(root, "summaries", numbered(eventId)),
+  );
+  assertTimelineEventSummary(event);
+  if (event.id !== eventId)
+    throw new Error("Play timeline summary identity is inconsistent");
+  return event;
+}
+
 function summarizeEvent(
   event: V1PlayCallChainEvent,
 ): V1PlayTimelineEventSummary {
@@ -2096,6 +2169,11 @@ function assertContextState(
       (!Number.isSafeInteger(value.acceptablePartialEventId) ||
         Number(value.acceptablePartialEventId) < 1 ||
         Number(value.acceptablePartialEventId) > Number(value.eventCount))) ||
+    (value.latestCommittedNarrativeEventId != null &&
+      (!Number.isSafeInteger(value.latestCommittedNarrativeEventId) ||
+        Number(value.latestCommittedNarrativeEventId) < 1 ||
+        Number(value.latestCommittedNarrativeEventId) >
+          Number(value.eventCount))) ||
     (value.supersededEventIds !== undefined &&
       (!Array.isArray(value.supersededEventIds) ||
         !value.supersededEventIds.every(

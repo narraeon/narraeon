@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { readFile, readdir, rm } from "node:fs/promises";
+import { readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 
+import type { V1PlayTimelinePage } from "../../src/protocol/v1.ts";
 import {
   ModelHostOutcomeUnknownError,
   ScriptedModelHost,
@@ -110,6 +111,16 @@ test.each([false, true])(
     expect(JSON.parse(indexBefore.toString())).toMatchObject({
       playToolProtocolVersion: 1,
     });
+    // Reproduce the older on-disk state projection without a latest-narrative marker.
+    const statePath = join(indexRoot, "state.json");
+    const legacyState = JSON.parse(await readFile(statePath, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    delete legacyState.latestCommittedNarrativeEventId;
+    const legacyStateText = JSON.stringify(legacyState);
+    await writeFile(statePath, legacyStateText);
+
     const requestDir = join(indexRoot, "requests");
     const [requestFile] = await readdir(requestDir);
     const before = await readFile(join(requestDir, requestFile!));
@@ -135,9 +146,40 @@ test.each([false, true])(
       expect.objectContaining({
         chainId: story.chainId,
         freshContextReason: "play_tool_protocol_changed",
-        event: recordedPlayer,
+        event: { ...recordedPlayer, requireChangedPlayerText: true },
       }),
     );
+    const earlier = story.events.find(
+      (event) => event.kind === "player" && event.committedHead !== undefined,
+    )!;
+    const projectedPlayers = async (
+      targetWorldId: string,
+    ): Promise<Map<number, boolean>> => {
+      const result = new Map<number, boolean>();
+      let cursor: string | null = null;
+      do {
+        const page: V1PlayTimelinePage =
+          await restarted.worlds.playTimeline.readPage(
+            targetWorldId,
+            1,
+            cursor ?? undefined,
+          );
+        for (const item of page.items)
+          if (item.kind === "event" && item.event.kind === "player")
+            result.set(
+              item.event.id,
+              item.event.requireChangedPlayerText === true,
+            );
+        cursor = page.nextCursor;
+      } while (cursor !== null);
+      return result;
+    };
+    const expectedPlayers = new Map([
+      [recordedPlayer.id, true],
+      [earlier.id, false],
+    ]);
+    expect(await projectedPlayers(worldId)).toEqual(expectedPlayers);
+    expect(await readFile(statePath, "utf8")).toBe(legacyStateText);
     expect(await restarted.worlds.archiveNeedsFreshContext(worldId)).toBe(
       false,
     );
@@ -188,21 +230,28 @@ test.each([false, true])(
         continuation: "continue_context",
       }),
     ).rejects.toMatchObject(blocked);
+    const originalRevision = {
+      worldId,
+      chainId: story.chainId,
+      eventId: recordedPlayer.id,
+      continuation: "fresh_context" as const,
+      freshContext: {
+        modelBinding: archiveModelBinding,
+        hostBinding: presetHostBinding(preset),
+        playPreset: preset,
+      },
+    };
     await expect(
-      restarted.chains.revisePlayer({
-        worldId,
-        operationId: "blocked-redo",
-        chainId: story.chainId,
-        eventId: recordedPlayer.id,
-        replacementExchangeId: "blocked-redo-exchange",
-        replacementText: playerText,
-        continuation: "fresh_context",
-        freshContext: {
-          modelBinding: archiveModelBinding,
-          hostBinding: presetHostBinding(preset),
-          playPreset: preset,
+      restarted.chains.reviseAndAppend(
+        {
+          ...originalRevision,
+          operationId: "blocked-redo",
+          replacementExchangeId: "blocked-redo-exchange",
+          replacementText: playerText,
         },
-      }),
+        host,
+        undefined,
+      ),
     ).rejects.toMatchObject(blocked);
     expect(host.requests).toHaveLength(0);
     expect(await restarted.worlds.recoverEndpoint(worldId)).toEqual(
@@ -210,6 +259,109 @@ test.each([false, true])(
     );
     expect(await readFile(join(indexRoot, "index.json"))).toEqual(indexBefore);
     expect(await readFile(join(requestDir, requestFile!))).toEqual(before);
+
+    const fork = await restarted.chains.deriveWorld({
+      operationId: "fork-incomplete",
+      sourceWorldId: worldId,
+      sourceHead: endpointBefore.head,
+      hostPresetId: preset.id,
+    });
+    const forkId = fork.world.worldId;
+    const forkStory = (await restarted.chains.inspectWorld(forkId))!;
+    expect(forkStory).toMatchObject({
+      status: "ready",
+      freshContextReason: "play_tool_protocol_changed",
+    });
+    expect(forkStory.events).toContainEqual({
+      ...recordedPlayer,
+      requireChangedPlayerText: true,
+    });
+    expect(await projectedPlayers(forkId)).toEqual(expectedPlayers);
+    const forkEndpointBefore = await restarted.worlds.recoverEndpoint(forkId);
+    expect(forkEndpointBefore.state).toEqual(endpointBefore.state);
+    const forkHost = new ScriptedModelHost({
+      binding: archiveModelBinding,
+      steps: [{ outcome: "response", text: "你留在原地，没有动用补给。" }],
+    });
+    const forkRevision = {
+      worldId: forkId,
+      chainId: forkStory.chainId,
+      eventId: recordedPlayer.id,
+      continuation: "fresh_context" as const,
+      freshContext: {
+        modelBinding: archiveModelBinding,
+        hostBinding: presetHostBinding(preset),
+        playPreset: preset,
+      },
+    };
+    await expect(
+      restarted.chains.reviseAndAppend(
+        {
+          ...forkRevision,
+          operationId: "fork-unchanged",
+          replacementExchangeId: "fork-unchanged-input",
+          replacementText: playerText,
+        },
+        forkHost,
+        undefined,
+      ),
+    ).rejects.toMatchObject(blocked);
+    expect(forkHost.requests).toHaveLength(0);
+    expect(await restarted.worlds.recoverEndpoint(forkId)).toEqual(
+      forkEndpointBefore,
+    );
+    const editedText = "我把补给留在包里。";
+    await expect(
+      restarted.chains.reviseAndAppend(
+        {
+          ...forkRevision,
+          operationId: "fork-edited",
+          replacementExchangeId: "fork-edited-input",
+          replacementText: editedText,
+        },
+        forkHost,
+        undefined,
+      ),
+    ).resolves.toMatchObject({
+      playCallChain: { status: "ready" },
+      sentAfterRevision: true,
+    });
+    expect(forkHost.requests).toHaveLength(1);
+    expect(
+      forkHost.requests[0]?.appended.map(({ kind }) => kind),
+    ).not.toContain("assistant");
+    expect(
+      (await restarted.worlds.recoverEndpoint(forkId)).history.map(
+        ({ exactText }) => exactText,
+      ),
+    ).toContain(editedText);
+    expect(await restarted.worlds.recoverEndpoint(worldId)).toEqual(
+      endpointBefore,
+    );
+
+    const earlyFork = await restarted.chains.deriveWorld({
+      operationId: "fork-earlier-revision",
+      sourceWorldId: worldId,
+      sourceHead: endpointBefore.head,
+      hostPresetId: preset.id,
+    });
+    const earlyForkId = earlyFork.world.worldId;
+    const earlyForkStory = (await restarted.chains.inspectWorld(earlyForkId))!;
+    if (earlier.kind !== "player") throw new Error("Missing earlier action");
+    await expect(
+      restarted.chains.revisePlayer({
+        ...forkRevision,
+        worldId: earlyForkId,
+        chainId: earlyForkStory.chainId,
+        operationId: "earlier-unchanged",
+        eventId: earlier.id,
+        replacementExchangeId: "earlier-unchanged-input",
+        replacementText: earlier.text,
+      }),
+    ).resolves.toMatchObject({ outcome: "revised" });
+    expect(await restarted.worlds.recoverEndpoint(worldId)).toEqual(
+      endpointBefore,
+    );
 
     const fresh = await restarted.chains.start({
       worldId,
@@ -247,6 +399,30 @@ test.each([false, true])(
       }),
     ).resolves.toMatchObject({ status: "ready" });
     expect(host.requests).toHaveLength(2);
+
+    const originalHost = new ScriptedModelHost({
+      binding: archiveModelBinding,
+      steps: [{ outcome: "response", text: "你退回了门边。" }],
+    });
+    await expect(
+      restarted.chains.reviseAndAppend(
+        {
+          ...originalRevision,
+          operationId: "original-edited",
+          replacementExchangeId: "original-edited-input",
+          replacementText: "我原路返回。",
+        },
+        originalHost,
+        undefined,
+      ),
+    ).resolves.toMatchObject({
+      playCallChain: { status: "ready" },
+      sentAfterRevision: true,
+    });
+    expect(originalHost.requests).toHaveLength(1);
+    expect(
+      originalHost.requests[0]?.appended.map(({ kind }) => kind),
+    ).not.toContain("assistant");
   },
 );
 

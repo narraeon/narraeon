@@ -4259,6 +4259,97 @@ describe("世界游玩页面", () => {
     },
   );
 
+  test.each(["ready", "interrupted"] as const)(
+    "uses the server revision flag for individual sealed messages (%s)",
+    async (status) => {
+      const earlierText = "已收到回复的行动";
+      const lateText = "没有回复的行动";
+      const chain: V1PlayCallChainView = {
+        ...playChainView("sealed", "earlier", earlierText),
+        status,
+        parentHead: "commit:4",
+        freshContextReason: "play_tool_protocol_changed",
+        requiresFreshContext: true,
+      };
+      chain.events.push({
+        id: 5,
+        kind: "player",
+        context: "append",
+        exchangeId: "late",
+        text: lateText,
+        requireChangedPlayerText: true,
+        committedHead: "commit:4",
+      });
+      const request = vi.fn((input: V1Request): Promise<unknown> => {
+        if (input.type === "world.read") {
+          const view = worldView(chain);
+          const page = legacyTimelinePage(view);
+          // The next committed narrative is not necessarily in a loaded page.
+          page.items = page.items.filter(
+            (item) => item.kind !== "event" || item.event.kind !== "assistant",
+          );
+          return Promise.resolve({ ...view, playTimeline: page });
+        }
+        if (input.type === "play.chain.revise-player")
+          return Promise.resolve({
+            outcome: "revised",
+            sentAfterRevision: true,
+            continuation: input.continuation,
+            playCallChain: playChainView(
+              "fresh",
+              input.replacementExchangeId,
+              input.replacementText,
+            ),
+          });
+        return Promise.resolve([]);
+      });
+      renderWorld({ request });
+      const openEdit = async (text: string) => {
+        const row = within((await screen.findByText(text)).closest("li")!);
+        fireEvent.click(row.getByRole("button", { name: "玩家消息操作" }));
+        fireEvent.click(screen.getByRole("button", { name: "修改" }));
+        return row;
+      };
+      const early = await openEdit(earlierText);
+      expect(
+        early.getByRole<HTMLButtonElement>("button", {
+          name: "保存修改并用新对话继续",
+        }).disabled,
+      ).toBe(false);
+      fireEvent.click(early.getByRole("button", { name: "取消" }));
+
+      const late = await openEdit(lateText);
+      const save = late.getByRole<HTMLButtonElement>("button", {
+        name: "保存修改并用新对话继续",
+      });
+      expect(save.disabled).toBe(true);
+      expect(
+        late.getByText(
+          "这条行动没有后续已提交的叙事。请修改行动，再用全新上下文继续。",
+        ),
+      ).toBeTruthy();
+      fireEvent.click(save);
+      expect(request).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "play.chain.revise-player" }),
+      );
+      fireEvent.change(late.getByLabelText("修改后的行动"), {
+        target: { value: "真正修改过的行动" },
+      });
+      expect(save.disabled).toBe(false);
+      fireEvent.click(save);
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "play.chain.revise-player",
+            eventId: 5,
+            continuation: "fresh_context",
+            replacementText: "真正修改过的行动",
+          }),
+        ),
+      );
+    },
+  );
+
   test("并发协议切换被 Runtime 拒绝时保留玩家输入和追加入口", async () => {
     const chain = {
       ...playChainView("existing", "first", "Begin."),

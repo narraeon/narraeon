@@ -426,6 +426,8 @@ const englishMessages: Record<string, string> = {
   "世界备份已导入，新世界已加入列表。":
     "World backup imported. The new world is now in your list.",
   "世界备份 ZIP 文件": "World backup ZIP file",
+  "这条行动没有后续已提交的叙事。请修改行动，再用全新上下文继续。":
+    "No committed narrative follows this action. Edit it before continuing in a fresh context.",
   "游玩工具已升级；修改后须开启全新上下文。":
     "The play tools have changed. Editing this message requires a fresh context.",
   "此上下文来自备份；修改后须以本机选择开启全新上下文。":

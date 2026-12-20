@@ -136,11 +136,6 @@ export function PlayTimeline({
                     toolProtocolChanged={
                       item.freshContextReason === "play_tool_protocol_changed"
                     }
-                    requireChangedText={
-                      hideRegeneration &&
-                      item.current &&
-                      item.freshContextReason === "play_tool_protocol_changed"
-                    }
                     restartDisabled={restartDisabled}
                     freshContextDisabled={freshContextDisabled}
                     showTechnicalInfo={showTechnicalInfo}
@@ -474,7 +469,6 @@ function TimelineEvent({
   event,
   requiresFreshContext = false,
   toolProtocolChanged = false,
-  requireChangedText = false,
   restartDisabled,
   freshContextDisabled,
   showTechnicalInfo,
@@ -490,7 +484,6 @@ function TimelineEvent({
   event: V1PlayTimelineEventSummary;
   requiresFreshContext?: boolean | undefined;
   toolProtocolChanged?: boolean;
-  requireChangedText?: boolean;
   failureRecovery?: PlayFailureRecovery | undefined;
   restartDisabled: boolean;
   freshContextDisabled: boolean;
@@ -608,6 +601,13 @@ function TimelineEvent({
                   )}
                 </p>
               ) : null}
+              {event.requireChangedPlayerText && (
+                <p>
+                  {uiText(
+                    "这条行动没有后续已提交的叙事。请修改行动，再用全新上下文继续。",
+                  )}
+                </p>
+              )}
               <details className="history-player-edit-options">
                 <summary>{uiText("修改后如何继续")}</summary>
                 <fieldset className="history-player-edit-continuation">
@@ -672,7 +672,8 @@ function TimelineEvent({
                   disabled={
                     restartDisabled ||
                     editedText.trim().length === 0 ||
-                    (requireChangedText && editedText === event.text) ||
+                    (event.requireChangedPlayerText === true &&
+                      editedText === event.text) ||
                     (freshContextDisabled &&
                       (requiresFreshContext ||
                         revisionContinuation === "fresh_context"))
