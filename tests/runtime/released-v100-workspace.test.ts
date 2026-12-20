@@ -10,7 +10,7 @@ import type {
   V1WorldRevisionView,
 } from "../../src/protocol/v1.ts";
 
-test("a workspace written by v1.0.0 reopens with its live conversations and play context", async () => {
+test("a workspace written by v1.0.0 reopens with live authoring, and starts fresh over its old play context", async () => {
   const fixture = JSON.parse(
     gunzipSync(
       await readFile(
@@ -114,11 +114,30 @@ test("a workspace written by v1.0.0 reopens with its live conversations and play
     expect(portablePreset.files.map((file) => file.path)).toContain(
       "orchestration.yaml",
     );
-    expect(
-      await send({
+    expect(await send({ type: "play.chain.inspect", worldId })).toMatchObject({
+      chainId: "release-turn",
+      requiresFreshContext: true,
+      freshContextReason: "play_tool_protocol_changed",
+    });
+    await expect(
+      send({
         type: "play.chain.append",
         worldId,
         chainId: "release-turn",
+        exchangeId: "second",
+        playerText: "Listen again.",
+      }),
+    ).rejects.toMatchObject({
+      details: {
+        recovery: "fresh_context",
+        reason: "play_tool_protocol_changed",
+      },
+    });
+    expect(
+      await send({
+        type: "play.chain.start",
+        worldId,
+        chainId: "release-turn-v2",
         exchangeId: "second",
         playerText: "Listen again.",
       }),
