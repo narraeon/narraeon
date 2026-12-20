@@ -78,6 +78,7 @@ if (groups[0][0].mode === "wire") {
       firstComplete: [count("firstComplete"), rows.length],
       failedEdits: [count("failedEdits"), count("editCount")],
       unclassifiedEdits: count("unclassifiedEdits"),
+      uncountableBatches: count("uncountableBatches"),
       recoveryOfAttempted: [
         attemptedRecovery.filter((r) => r.finalFacts).length,
         attemptedRecovery.length,

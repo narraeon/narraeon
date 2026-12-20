@@ -8,6 +8,9 @@ import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
 import { parse } from "yaml";
 import { V1Runtime } from "../../src/runtime/V1Runtime.ts";
+import { parseArguments } from "../../src/runtime/model/ProviderValues.ts";
+import { coerceToolArguments } from "../../src/runtime/model/ToolArgumentCoercion.ts";
+import { runtimeToolInputSchema } from "../../src/runtime/prompt/FileNativeToolRegistry.ts";
 import { FileNativeWorldStore } from "../../src/runtime/world/FileNativeWorldStore.ts";
 import { names, scenario } from "./scenarios.mjs";
 
@@ -26,7 +29,11 @@ const seed = mode === "seed";
 assert(["A", "B", "C"].includes(arm));
 assert(["wire", "scripted", "live", "seed"].includes(mode));
 assert(Number.isInteger(repeats) && repeats >= 1 && repeats <= 10);
-assert(kind === "all" || names.includes(kind));
+assert(
+  kind === "all" ||
+    names.includes(kind) ||
+    (mode === "scripted" && kind === "accounting"),
+);
 const v2 = arm === "C";
 const maxDispatches = 14;
 const maxOutputTokens = 2048;
@@ -64,6 +71,8 @@ const sha = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const emit = (value) => console.log(JSON.stringify({ arm, mode, ...value }));
 const syntheticUrl = "https://provider.invalid/v1";
+const patchInputSchema = runtimeToolInputSchema("world_patch");
+assert(patchInputSchema);
 
 function definition(body, provider) {
   const tools = body.tools.map((t) =>
@@ -146,6 +155,7 @@ function receiptMetrics(events, calls, receipts) {
     partialCalls: 0,
     unchangedCalls: 0,
     unclassifiedEdits: 0,
+    uncountableBatches: 0,
     repairedCalls: 0,
     repairedFields: 0,
     repairedTopLevelPaths: 0,
@@ -164,17 +174,23 @@ function receiptMetrics(events, calls, receipts) {
     )
       continue;
     seen.add(e.callId);
-    const args = calls.get(e.callId);
+    // Count the batch as Runtime decodes it; keep the original arguments
+    // separate and take repair paths only from the receipt actually sent.
+    const { arguments: args } = coerceToolArguments(
+      patchInputSchema,
+      calls.get(e.callId),
+    );
     const receipt = receipts.get(e.callId) ?? "";
-    const n = Array.isArray(args?.edits) ? args.edits.length : 0;
+    const n = Array.isArray(args?.edits) ? args.edits.length : null;
     const target = args?.target;
     if (/Fix the locator first|先修正定位器/u.test(receipt))
       result.locatorHints++;
-    if (/before writing it, then resend|再重发整批/u.test(receipt))
+    if (/before writing it, then resend|再重发(?:修正后的)?整批/u.test(receipt))
       result.scopeHints++;
     result.patchCalls++;
     if (failed.has(target)) result.modelRetryCandidates++;
-    result.editCount += n;
+    if (n === null) result.uncountableBatches++;
+    else result.editCount += n;
     const repairLine =
       receipt
         .split("\n")
@@ -208,21 +224,21 @@ function receiptMetrics(events, calls, receipts) {
       /(?:(\d+)\/(\d+) edits applied|已应用 (\d+)\/(\d+) 条编辑)/u.exec(
         receipt,
       );
-    if (totals && Number(totals[2] ?? totals[4]) === n) {
+    if (e.ok && totals && n !== null && Number(totals[2] ?? totals[4]) === n) {
       const applied = Number(totals[1] ?? totals[3]);
       if (applied > 0 && applied + noops < n) result.partialCalls++;
       if (applied + noops < n) failed.add(target);
       result.failedEdits += Math.max(0, n - applied - noops);
     } else if (
       !e.ok &&
-      /zero (?:writes|edits)|零写入|applied none of its edits|编辑均未生效|all edits (?:were )?invalid/u.test(
+      /zero (?:writes|edits)|零写入|applied none of its edits|编辑均未生效|all edits (?:were )?invalid/iu.test(
         receipt,
       )
     ) {
-      result.failedEdits += Math.max(0, n - noops);
+      result.failedEdits += Math.max(0, (n ?? 0) - noops);
       failed.add(target);
     } else if (!e.ok) {
-      result.unclassifiedEdits += n;
+      result.unclassifiedEdits += n ?? 0;
       failed.add(target);
     }
   }
@@ -317,14 +333,9 @@ async function trial(locale, name, provider, repeat) {
       const patches = body.input.filter(
         (item) => item.type === "function_call" && item.name === "world_patch",
       );
-      for (const item of patches) {
+      for (const item of patches)
         if (!patchArgs.has(item.call_id))
-          try {
-            patchArgs.set(item.call_id, JSON.parse(item.arguments));
-          } catch {
-            patchArgs.set(item.call_id, null);
-          }
-      }
+          patchArgs.set(item.call_id, parseArguments(item.arguments));
       for (const item of outputs)
         if (patchArgs.has(item.call_id) && typeof item.output === "string")
           patchReceipts.set(item.call_id, item.output);
@@ -479,6 +490,13 @@ async function trial(locale, name, provider, repeat) {
         ...task.syntheticExpected,
         unrelatedPreserved: true,
       });
+      if (name === "accounting")
+        assert.deepEqual(firstPatchCommitted, {
+          scene: task.scene,
+          cargo: task.cargo,
+          log: task.log,
+          unrelatedPreserved: true,
+        });
       if (name === "scope")
         assert.equal(
           firstPatchCommitted.cargo.stock,

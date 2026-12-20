@@ -128,6 +128,34 @@ export function scenario(name, locale, v2) {
   };
   const syntheticExpected = structuredClone(expected);
   switch (name) {
+    case "accounting":
+      // Offline regression only: keep the seven paired #543 cases unchanged.
+      player = choose(
+        "Record dawn and canteen in the current situation.",
+        "把情境里的背景和地点记为 dawn 和 canteen。",
+      );
+      steps = [
+        [
+          patch(
+            target,
+            { ...wrong, locator: { path: [keys.background] } },
+            wrong,
+          ),
+        ],
+        [{ name: "world_patch", arguments: { target, edits: "[" } }],
+        [{ name: "world_patch", arguments: { target, edits: '{"length":2}' } }],
+        [
+          {
+            name: "world_patch",
+            arguments: { target, edits: JSON.stringify(batch) },
+          },
+        ],
+      ];
+      for (const destination of [expected, syntheticExpected]) {
+        destination.scene[keys.background] = "dawn";
+        destination.scene[keys.place] = "canteen";
+      }
+      break;
     case "batch":
       player = choose(
         "Record background as dawn and location as canteen in the current situation together, then describe arriving.",
