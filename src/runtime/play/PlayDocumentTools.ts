@@ -20,7 +20,7 @@ import {
   parseStateDirectoryHandle,
 } from "../world/StateDirectoryHandles.ts";
 
-import { parseDocument, stringify } from "yaml";
+import { stringify } from "yaml";
 import { renderPlayerViewBindings } from "../world/PlayerViewBindings.ts";
 import {
   coerceToolArguments,
