@@ -105,10 +105,9 @@ const playToolProtocolFixture = vi.hoisted(() => ({
 vi.mock(
   "../../src/runtime/play/PlayToolProtocol.ts",
   async (importOriginal) => {
-    const original =
-      await importOriginal<
-        typeof import("../../src/runtime/play/PlayToolProtocol.ts")
-      >();
+    const original = await importOriginal<{
+      PLAY_TOOL_PROTOCOL_VERSION: number;
+    }>();
     return {
       get PLAY_TOOL_PROTOCOL_VERSION() {
         return (
