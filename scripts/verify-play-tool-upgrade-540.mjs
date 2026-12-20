@@ -38,9 +38,11 @@ const [{ archiveModelBinding, worldArchiveFixture }, { ScriptedModelHost }] =
     load("src/runtime/model/ModelHost.ts"),
   ]);
 const checkpointStory = "Checkpoint: the lantern is at the door.";
+const checkpointAction = "The lantern goes by the door.";
 const unfinishedAction = "Spend one brass token to enter.";
 const changedState = "Brass tokens remaining: two.";
 const freshAction = "I look for a seat without spending anything.";
+const replacementAction = "I wait at the door and keep my brass token.";
 const fetchSteps = [];
 const requests = [];
 
@@ -70,7 +72,7 @@ for (const effect of ["player-only", "committed-tool"]) {
       worldId,
       chainId: story.chainId,
       exchangeId: "release-checkpoint",
-      playerText: "The lantern goes by the door.",
+      playerText: checkpointAction,
       modelHost: scripted([
         {
           outcome: "response",
@@ -256,6 +258,85 @@ for (const effect of ["player-only", "committed-tool"]) {
         .freshContextReason,
       "play_tool_protocol_changed",
     );
+    // Ask with one item per page so an early message's qualifying narrative
+    // cannot be inferred by inspecting whichever messages happen to be loaded.
+    const revisionChoices = async (id) => {
+      let cursor;
+      let unfinished;
+      let earlier;
+      do {
+        const next = await command("play.timeline.page", {
+          worldId: id,
+          limit: 1,
+          ...(cursor ? { cursor } : {}),
+        });
+        for (const item of next.items) {
+          if (item.kind !== "event" || item.event.kind !== "player") continue;
+          if (item.event.text === unfinishedAction) unfinished = item;
+          if (item.event.text === checkpointAction) earlier = item;
+        }
+        cursor = next.nextCursor;
+      } while (cursor && (!unfinished || !earlier));
+      assert.ok(unfinished && earlier, "both saved player actions are visible");
+      assert.equal(unfinished.freshContextReason, "play_tool_protocol_changed");
+      assert.equal(unfinished.event.requireChangedPlayerText, true);
+      assert.equal(Boolean(earlier.event.requireChangedPlayerText), false);
+      return { unfinished, earlier };
+    };
+    const revise = (id, item, text, name, sendAfterRevision = true) =>
+      command("play.chain.revise-player", {
+        worldId: id,
+        chainId: item.chainId,
+        eventId: item.event.id,
+        operationId: `review-${name}`,
+        replacementExchangeId: `review-${name}-player`,
+        replacementText: text,
+        continuation: "fresh_context",
+        sendAfterRevision,
+      });
+    const sourceChoices = await revisionChoices(worldId);
+    const forkChoices = await revisionChoices(fork.worldId);
+    const currentState = async (id) =>
+      new FileNativeWorldStore(root).recoverEndpoint(id);
+    for (const [id, item, name] of [
+      [worldId, sourceChoices.unfinished, "source-no-op"],
+      [fork.worldId, forkChoices.unfinished, "fork-no-op"],
+    ]) {
+      const before = await currentState(id);
+      await assert.rejects(revise(id, item, unfinishedAction, name), {
+        details: {
+          recovery: "fresh_context",
+          reason: "play_tool_protocol_changed",
+        },
+      });
+      assert.equal(requests.length, countBefore);
+      assert.deepEqual(await currentState(id), before);
+      assert.equal(
+        (await command("play.chain.inspect", { worldId: id })).chainId,
+        item.chainId,
+      );
+    }
+    const { world: earlierFork } = await command("world.derive", {
+      operationId: "fixture-earlier-fork",
+      sourceWorldId: worldId,
+      sourceHead: original.endpoint,
+    });
+    const { earlier } = await revisionChoices(earlierFork.worldId);
+    const earlySaved = await revise(
+      earlierFork.worldId,
+      earlier,
+      checkpointAction,
+      "completed-no-op",
+      false,
+    );
+    assert.equal(earlySaved.outcome, "revised");
+    assert.equal(earlySaved.continuation, "fresh_context");
+    assert.equal(requests.length, countBefore);
+    assert.equal(
+      (await currentState(earlierFork.worldId)).history.at(-1).exactText,
+      checkpointAction,
+    );
+
     const { archiveId } = await get("world.archive.export", {
       operationId: "fixture-export",
     });
@@ -339,8 +420,37 @@ for (const effect of ["player-only", "committed-tool"]) {
     });
     assert.equal(continued.status, "ready");
     assert.equal(requests.length, countBefore + 2);
+    // A later v2 narration must not complete an abandoned turn in a different chain.
+    await revisionChoices(worldId);
+    for (const [id, item, name] of [
+      [worldId, sourceChoices.unfinished, "source-replacement"],
+      [fork.worldId, forkChoices.unfinished, "fork-replacement"],
+    ]) {
+      const beforeDispatches = requests.length;
+      fetchSteps.push("The token stays in your hand.");
+      const revised = await revise(id, item, replacementAction, name);
+      assert.equal(revised.outcome, "revised");
+      assert.equal(revised.continuation, "fresh_context");
+      assert.equal(revised.sentAfterRevision, true);
+      assert.equal(revised.playCallChain.status, "ready");
+      assert.equal(requests.length, beforeDispatches + 1);
+      assert.doesNotMatch(JSON.stringify(requests.at(-1)), /v1-token-spend/);
+      const current = await currentState(id);
+      const inputs = current.history
+        .filter(({ role }) => role === "player")
+        .map(({ exactText }) => exactText.trim());
+      assert.equal(
+        inputs.filter((text) => text === replacementAction).length,
+        1,
+      );
+      assert.ok(inputs.includes(checkpointAction));
+      assert.ok(!inputs.includes(unfinishedAction));
+      // Explicitly editing a committed player message restores its parent
+      // endpoint. Our fixture emits no new action tool: the old spend is not replayed.
+      assert.ok(!JSON.stringify(current.state).includes(changedState));
+    }
     console.log(
-      `v1.2.0 ${effect}: inspected, forked, archived/imported, blocked v1 work and continued v2 after restart`,
+      `v1.2.0 ${effect}: old state and migration verified; source/forks agree on per-message revision eligibility across pages`,
     );
   } finally {
     await rm(root, { recursive: true, force: true });
