@@ -331,6 +331,66 @@ function patchQin(
   );
 }
 
+test.each([
+  ["single code point", "钥", true],
+  ["interior whitespace", "New title", true],
+  ["literal #", "New # Title", true],
+  ["Unicode separator other than CR/LF", "New\u2028Title", true],
+  ["120 astral code points", "🗝".repeat(120), true],
+  ["121 astral code points", "🗝".repeat(121), false],
+  ["121 ASCII code points", "x".repeat(121), false],
+  ["empty", "", false],
+  ["non-string", 12, false],
+  ["leading whitespace", " New", false],
+  ["trailing Unicode whitespace", "New\u3000", false],
+  ["CR within title", "New\rTitle", false],
+  ["LF within title", "New\nTitle", false],
+])(
+  "world_patch rename checks title and still requires write scope (%s)",
+  (_case, title, valid) => {
+    const path = "state/rules/lore.md";
+    const documents = new FileNativePlayDocuments({
+      ...playFiles(),
+      [path]: loreMarkdown,
+    });
+    documents.bindBootstrap(compileBootstrap(documents));
+    const rename = {
+      name: "world_patch",
+      arguments: {
+        target: "@lore",
+        edits: [{ op: "rename_section", path: ["魔法"], title }],
+      },
+      id: "rename-magic",
+    };
+    const unauthorized = documents.execute(rename, []);
+    expect(unauthorized.ok).toBe(false);
+    expect(documents.stateChanges()).toEqual([]);
+    if (!valid) {
+      expect(unauthorized.markdown).toContain("1–120 Unicode code points");
+      expect(unauthorized.markdown).not.toContain("context_read(");
+      expect(
+        documents.snapshot.files.find((file) => file.path === path)?.contents,
+      ).toBe(loreMarkdown);
+      return;
+    }
+    expect(unauthorized.markdown).toContain("context_read(");
+    expect(
+      documents.execute(
+        {
+          id: "read-magic",
+          name: "context_read",
+          arguments: { ref: "@lore#/魔法" },
+        },
+        [],
+      ).ok,
+    ).toBe(true);
+    expect(documents.execute(rename, []).ok).toBe(true);
+    expect(
+      documents.snapshot.files.find((file) => file.path === path)?.contents,
+    ).toBe(loreMarkdown.replace("## 魔法", `## ${title}`));
+  },
+);
+
 describe("world_patch YAML style", () => {
   test("filling the first child of an empty flow map expands only that map", () => {
     const files = playFiles();

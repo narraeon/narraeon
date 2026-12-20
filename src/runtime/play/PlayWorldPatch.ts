@@ -1,4 +1,8 @@
 import type { AppLocale } from "../../protocol/appPreferences.ts";
+import {
+  markdownHeadingTitleMaxCodePoints,
+  validMarkdownHeadingTitle,
+} from "../../shared/world-documents/WorldDocumentSource.ts";
 import { type CoercedToolArguments } from "../model/ToolArgumentCoercion.ts";
 import { parseArguments } from "../model/ProviderValues.ts";
 import {
@@ -325,16 +329,10 @@ function normalizePlayPatchEdit(
     );
   if (op === "remove_section") return { op, locator };
   if (op === "rename_section") {
-    if (
-      typeof edit.title !== "string" ||
-      edit.title.length === 0 ||
-      edit.title.trim() !== edit.title ||
-      /[\r\n]/u.test(edit.title) ||
-      [...edit.title].length > 120
-    )
+    if (!validMarkdownHeadingTitle(edit.title))
       return fail(
-        "title must be a non-empty single heading title without surrounding whitespace (max 120 characters).",
-        "title 须为非空的单行标题文字，不带前后空白（最多 120 字符）。",
+        `title must be a single-line heading with no CR/LF or leading/trailing whitespace (1–${markdownHeadingTitleMaxCodePoints} Unicode code points).`,
+        `title 须为单行标题文字，不含 CR/LF 或前后空白（长度 1–${markdownHeadingTitleMaxCodePoints} 个 Unicode 码点）。`,
         op,
       );
     return { op, locator, title: edit.title };

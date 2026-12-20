@@ -4,6 +4,7 @@ import {
   type AppLocale,
 } from "../../protocol/appPreferences.ts";
 import type { Gameplay } from "../../protocol/gameplay.ts";
+import { markdownHeadingTitleMaxCodePoints } from "../../shared/world-documents/WorldDocumentSource.ts";
 import {
   resolutionCheckToolForScheme,
   resolutionToolDefinition,
@@ -514,8 +515,8 @@ function createToolDefinitions(
                         path: markdownPath,
                         title: describe(
                           string,
-                          "New heading text without its # markers.",
-                          "新标题的文字，不含 # 标记。",
+                          `New single-line heading text without its # markers, CR/LF, or leading/trailing whitespace (1–${markdownHeadingTitleMaxCodePoints} Unicode code points).`,
+                          `新标题须为单行文字，不含标题 # 标记、CR/LF 或前后空白（长度 1–${markdownHeadingTitleMaxCodePoints} 个 Unicode 码点）。`,
                         ),
                       },
                       ["op", "path", "title"],

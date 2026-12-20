@@ -30,6 +30,7 @@ import {
   isRecord,
   shortRefPattern,
   trimTrailingWhitespaceOffset,
+  validMarkdownHeadingTitle,
   validMarkdownLocator,
   validRelativePath,
   validYamlLocator,
@@ -2114,15 +2115,5 @@ function validRevisionLogicalPath(
     logicalPath.startsWith(prefix) &&
     validRelativePath(logicalPath.slice(prefix.length)) &&
     documentCodec(logicalPath) === codec
-  );
-}
-
-function validMarkdownHeadingTitle(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.trim() === value &&
-    !/[\r\n]/u.test(value) &&
-    [...value].length >= 1 &&
-    [...value].length <= 120
   );
 }

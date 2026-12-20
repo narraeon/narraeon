@@ -182,6 +182,67 @@ test("an ambiguous Markdown path requires a complete read before its diagnostic 
   );
 });
 
+test.each([
+  ["maximum astral length", "🗝".repeat(120), true],
+  ["over maximum astral length", "🗝".repeat(121), false],
+  ["surrounding whitespace", " Harbor", false],
+  ["multiple lines", "Harbor\r\nWatch", false],
+])(
+  "setting_patch retains its rename_section title checks (%s)",
+  (_case, title, valid) => {
+    const path = "world/rules/harbor.md";
+    const contents = [
+      "---",
+      "$document:",
+      "  id: rules.harbor",
+      "  ref: harbor",
+      "  title: Rules",
+      "  summary: Harbor rules.",
+      "  aliases: []",
+      "---",
+      "# Rules",
+      "",
+      "## Watch",
+      "",
+      "First report.",
+      "",
+    ].join("\n");
+    const transaction = new SettingAuthoringTransaction({
+      baseFiles: [
+        ...minimalFileNativeContentScaffold("en"),
+        { path, contents },
+      ],
+      locale: "en",
+      preview: () => preview,
+    });
+    const rename = {
+      id: "rename-watch",
+      name: "setting_patch",
+      arguments: {
+        document: path,
+        op: "rename_section",
+        locator: ["Watch"],
+        title,
+      },
+    };
+    const [denied, read, result] = transaction.execute([
+      rename,
+      { id: "read", name: "setting_read", arguments: { path } },
+      { ...rename, id: "rename-after-read" },
+    ]);
+    expect(denied?.markdown).toContain("Read @harbor completely");
+    expect(read).toMatchObject({ isError: false });
+    expect(result).toMatchObject({ isError: !valid });
+    if (!valid)
+      expect(result?.markdown).toContain(
+        "rename_section requires a valid new heading",
+      );
+    expect(
+      transaction.files().find((file) => file.path === path)?.contents,
+    ).toBe(valid ? contents.replace("## Watch", `## ${title}`) : contents);
+  },
+);
+
 test("自动检查把改动文档在真实游玩提示中的覆盖方式返回给模型", () => {
   const baseFiles = minimalFileNativeContentScaffold("en");
   const transaction = new SettingAuthoringTransaction({

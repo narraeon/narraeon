@@ -176,6 +176,16 @@ test.each(
     expect(branches[3]?.description).toContain(
       zh ? '"path":["人物关系","室友"]' : '"path":["Relationships","Roommate"]',
     );
+    const renameTitle = branches.find(
+      ({ properties }) => properties?.op?.const === "rename_section",
+    )?.properties?.title?.description;
+    expect(renameTitle).toContain("CR/LF");
+    expect(renameTitle).toContain(
+      zh ? "前后空白" : "leading/trailing whitespace",
+    );
+    expect(renameTitle).toContain(
+      zh ? "1–120 个 Unicode 码点" : "1–120 Unicode code points",
+    );
     const historySearch = sent.find(({ name }) => name === "history_search")!;
     const contextSearch = sent.find(({ name }) => name === "context_search")!;
     const read = sent.find(({ name }) => name === "context_read")!;
