@@ -100,7 +100,7 @@
     "remark-breaks": "^4.0.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.66.0",
-    "vite": "^8.2.1",
+    "vite": "^8.3.7",
     "vitest": "^4.1.10"
   }
 }
