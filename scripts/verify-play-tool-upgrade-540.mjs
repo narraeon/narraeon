@@ -40,6 +40,7 @@ const [{ archiveModelBinding, worldArchiveFixture }, { ScriptedModelHost }] =
 const checkpointStory = "Checkpoint: the lantern is at the door.";
 const checkpointAction = "The lantern goes by the door.";
 const unfinishedAction = "Spend one brass token to enter.";
+const initialState = "Brass tokens remaining: three.";
 const changedState = "Brass tokens remaining: two.";
 const freshAction = "I look for a seat without spending anything.";
 const replacementAction = "I wait at the door and keep my brass token.";
@@ -77,6 +78,20 @@ for (const effect of ["player-only", "committed-tool"]) {
         {
           outcome: "response",
           toolCalls: [
+            {
+              id: "v1-token-balance",
+              name: "world_patch",
+              arguments: {
+                target: "@current-situation",
+                edits: [
+                  {
+                    op: "replace",
+                    locator: { yaml: ["情况"] },
+                    value: initialState,
+                  },
+                ],
+              },
+            },
             {
               id: "release-checkpoint-call",
               name: "world_checkpoint",
@@ -151,9 +166,11 @@ for (const effect of ["player-only", "committed-tool"]) {
         modelFetch: async (_url, init) => {
           requests.push(JSON.parse(init.body));
           assert.ok(fetchSteps.length > 0, "unexpected Provider dispatch");
-          const text = fetchSteps.shift();
+          const step = fetchSteps.shift();
           const packet = JSON.stringify({
-            choices: [{ delta: { content: text } }],
+            choices: [
+              { delta: typeof step === "string" ? { content: step } : step },
+            ],
           });
           return new Response(`data: ${packet}\n\ndata: [DONE]\n\n`, {
             headers: { "content-type": "text/event-stream" },
@@ -258,8 +275,7 @@ for (const effect of ["player-only", "committed-tool"]) {
         .freshContextReason,
       "play_tool_protocol_changed",
     );
-    // Ask with one item per page so an early message's qualifying narrative
-    // cannot be inferred by inspecting whichever messages happen to be loaded.
+    // Locate both saved messages across page boundaries.
     const revisionChoices = async (id) => {
       let cursor;
       let unfinished;
@@ -279,8 +295,7 @@ for (const effect of ["player-only", "committed-tool"]) {
       } while (cursor && (!unfinished || !earlier));
       assert.ok(unfinished && earlier, "both saved player actions are visible");
       assert.equal(unfinished.freshContextReason, "play_tool_protocol_changed");
-      assert.equal(unfinished.event.requireChangedPlayerText, true);
-      assert.equal(Boolean(earlier.event.requireChangedPlayerText), false);
+      assert.equal(earlier.freshContextReason, "play_tool_protocol_changed");
       return { unfinished, earlier };
     };
     const revise = (id, item, text, name, sendAfterRevision = true) =>
@@ -298,24 +313,12 @@ for (const effect of ["player-only", "committed-tool"]) {
     const forkChoices = await revisionChoices(fork.worldId);
     const currentState = async (id) =>
       new FileNativeWorldStore(root).recoverEndpoint(id);
-    for (const [id, item, name] of [
-      [worldId, sourceChoices.unfinished, "source-no-op"],
-      [fork.worldId, forkChoices.unfinished, "fork-no-op"],
-    ]) {
-      const before = await currentState(id);
-      await assert.rejects(revise(id, item, unfinishedAction, name), {
-        details: {
-          recovery: "fresh_context",
-          reason: "play_tool_protocol_changed",
-        },
-      });
-      assert.equal(requests.length, countBefore);
-      assert.deepEqual(await currentState(id), before);
-      assert.equal(
-        (await command("play.chain.inspect", { worldId: id })).chainId,
-        item.chainId,
-      );
-    }
+    const { world: editFork } = await command("world.derive", {
+      operationId: "fixture-edit-fork",
+      sourceWorldId: worldId,
+      sourceHead: original.endpoint,
+    });
+    const editChoices = await revisionChoices(editFork.worldId);
     const { world: earlierFork } = await command("world.derive", {
       operationId: "fixture-earlier-fork",
       sourceWorldId: worldId,
@@ -420,37 +423,66 @@ for (const effect of ["player-only", "committed-tool"]) {
     });
     assert.equal(continued.status, "ready");
     assert.equal(requests.length, countBefore + 2);
-    // A later v2 narration must not complete an abandoned turn in a different chain.
-    await revisionChoices(worldId);
-    for (const [id, item, name] of [
-      [worldId, sourceChoices.unfinished, "source-replacement"],
-      [fork.worldId, forkChoices.unfinished, "fork-replacement"],
+    // Revise the same old action both after further play and at the fork tip.
+    for (const [id, item, name, text] of [
+      [worldId, sourceChoices.unfinished, "source-verbatim", unfinishedAction],
+      [fork.worldId, forkChoices.unfinished, "fork-verbatim", unfinishedAction],
+      [
+        editFork.worldId,
+        editChoices.unfinished,
+        "fork-replacement",
+        replacementAction,
+      ],
     ]) {
       const beforeDispatches = requests.length;
-      fetchSteps.push("The token stays in your hand.");
-      const revised = await revise(id, item, replacementAction, name);
+      const spend = text === unfinishedAction;
+      if (spend) {
+        fetchSteps.push({
+          tool_calls: [
+            {
+              index: 0,
+              id: "v2-token-spend",
+              type: "function",
+              function: {
+                name: "world_patch",
+                arguments: JSON.stringify({
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: ["情况"], value: changedState }],
+                }),
+              },
+            },
+          ],
+        });
+      }
+      fetchSteps.push(spend ? "You enter." : "The token stays in your hand.");
+      const revised = await revise(id, item, text, name);
       assert.equal(revised.outcome, "revised");
       assert.equal(revised.continuation, "fresh_context");
       assert.equal(revised.sentAfterRevision, true);
       assert.equal(revised.playCallChain.status, "ready");
-      assert.equal(requests.length, beforeDispatches + 1);
-      assert.doesNotMatch(JSON.stringify(requests.at(-1)), /v1-token-spend/);
+      assert.equal(requests.length, beforeDispatches + (spend ? 2 : 1));
+      const first = JSON.stringify(requests[beforeDispatches].messages);
+      assert.ok(
+        first.includes(initialState),
+        "rewind must restore three tokens before dispatch",
+      );
+      assert.ok(!first.includes(changedState));
+      assert.doesNotMatch(first, /v1-token-spend/);
+      assert.equal(first.split(text).length - 1, 1);
       const current = await currentState(id);
       const inputs = current.history
         .filter(({ role }) => role === "player")
         .map(({ exactText }) => exactText.trim());
-      assert.equal(
-        inputs.filter((text) => text === replacementAction).length,
-        1,
-      );
+      assert.equal(inputs.filter((input) => input === text).length, 1);
       assert.ok(inputs.includes(checkpointAction));
-      assert.ok(!inputs.includes(unfinishedAction));
-      // Explicitly editing a committed player message restores its parent
-      // endpoint. Our fixture emits no new action tool: the old spend is not replayed.
-      assert.ok(!JSON.stringify(current.state).includes(changedState));
+      assert.ok(!inputs.includes(freshAction));
+      assert.equal(inputs.includes(unfinishedAction), spend);
+      const state = JSON.stringify(current.state);
+      assert.equal(state.includes(changedState), spend);
+      assert.equal(state.includes(initialState), !spend);
     }
     console.log(
-      `v1.2.0 ${effect}: old state and migration verified; source/forks agree on per-message revision eligibility across pages`,
+      `v1.2.0 ${effect}: old state and migration verified; fresh revisions verified on source and forks, including one new spend after rewind`,
     );
   } finally {
     await rm(root, { recursive: true, force: true });
