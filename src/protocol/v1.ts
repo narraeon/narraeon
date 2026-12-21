@@ -970,16 +970,8 @@ export type V1PlayCallChainEvent =
       message: string;
     };
 
-type V1PlayPlayerEventProjection = Extract<
-  V1PlayCallChainEvent,
-  { kind: "player" }
-> & {
-  /** A sealed action with no later committed narrative cannot be saved verbatim. */
-  requireChangedPlayerText?: true;
-};
-
 export type V1PlayTimelineEventSummary =
-  | V1PlayPlayerEventProjection
+  | Extract<V1PlayCallChainEvent, { kind: "player" }>
   | (Omit<
       Extract<V1PlayCallChainEvent, { kind: "assistant" }>,
       "reasoning" | "toolFragment"
@@ -1077,10 +1069,7 @@ export interface V1PlayCallChainContextView {
   canRetry: boolean;
   canContinuePartial?: boolean;
   acceptablePartialEventId?: number;
-  events: (
-    | V1PlayPlayerEventProjection
-    | Exclude<V1PlayCallChainEvent, { kind: "player" }>
-  )[];
+  events: V1PlayCallChainEvent[];
   changedDocuments: {
     kind: "create" | "replace";
     ref: string;

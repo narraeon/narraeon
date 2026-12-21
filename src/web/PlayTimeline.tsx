@@ -596,18 +596,11 @@ function TimelineEvent({
                     freshContextDisabled
                       ? "这次修改需要开启新对话。请先配置模型，再保存修改。"
                       : toolProtocolChanged
-                        ? "游玩工具已升级；修改后须开启全新上下文。"
+                        ? "游玩工具已升级。可以保留原文或改写，保存后将用全新上下文继续。"
                         : "此上下文来自备份；修改后须以本机选择开启全新上下文。",
                   )}
                 </p>
               ) : null}
-              {event.requireChangedPlayerText && (
-                <p>
-                  {uiText(
-                    "这条行动没有后续已提交的叙事。请修改行动，再用全新上下文继续。",
-                  )}
-                </p>
-              )}
               <details className="history-player-edit-options">
                 <summary>{uiText("修改后如何继续")}</summary>
                 <fieldset className="history-player-edit-continuation">
@@ -672,8 +665,6 @@ function TimelineEvent({
                   disabled={
                     restartDisabled ||
                     editedText.trim().length === 0 ||
-                    (event.requireChangedPlayerText === true &&
-                      editedText === event.text) ||
                     (freshContextDisabled &&
                       (requiresFreshContext ||
                         revisionContinuation === "fresh_context"))
