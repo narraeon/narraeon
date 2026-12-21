@@ -4260,7 +4260,7 @@ describe("世界游玩页面", () => {
   );
 
   test.each(["ready", "interrupted"] as const)(
-    "uses the server revision flag for individual sealed messages (%s)",
+    "allows verbatim fresh revisions of completed and unfinished sealed actions (%s)",
     async (status) => {
       const earlierText = "已收到回复的行动";
       const lateText = "没有回复的行动";
@@ -4277,7 +4277,6 @@ describe("世界游玩页面", () => {
         context: "append",
         exchangeId: "late",
         text: lateText,
-        requireChangedPlayerText: true,
         committedHead: "commit:4",
       });
       const request = vi.fn((input: V1Request): Promise<unknown> => {
@@ -4322,19 +4321,6 @@ describe("世界游玩页面", () => {
       const save = late.getByRole<HTMLButtonElement>("button", {
         name: "保存修改并用新对话继续",
       });
-      expect(save.disabled).toBe(true);
-      expect(
-        late.getByText(
-          "这条行动没有后续已提交的叙事。请修改行动，再用全新上下文继续。",
-        ),
-      ).toBeTruthy();
-      fireEvent.click(save);
-      expect(request).not.toHaveBeenCalledWith(
-        expect.objectContaining({ type: "play.chain.revise-player" }),
-      );
-      fireEvent.change(late.getByLabelText("修改后的行动"), {
-        target: { value: "真正修改过的行动" },
-      });
       expect(save.disabled).toBe(false);
       fireEvent.click(save);
       await waitFor(() =>
@@ -4343,7 +4329,7 @@ describe("世界游玩页面", () => {
             type: "play.chain.revise-player",
             eventId: 5,
             continuation: "fresh_context",
-            replacementText: "真正修改过的行动",
+            replacementText: lateText,
           }),
         ),
       );
