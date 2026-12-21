@@ -98,6 +98,26 @@ import {
   googleTools,
 } from "./support/google-authoring.ts";
 
+const playToolProtocolFixture = vi.hoisted(() => ({
+  version: undefined as number | undefined,
+}));
+
+vi.mock(
+  "../../src/runtime/play/PlayToolProtocol.ts",
+  async (importOriginal) => {
+    const original = await importOriginal<{
+      PLAY_TOOL_PROTOCOL_VERSION: number;
+    }>();
+    return {
+      get PLAY_TOOL_PROTOCOL_VERSION() {
+        return (
+          playToolProtocolFixture.version ?? original.PLAY_TOOL_PROTOCOL_VERSION
+        );
+      },
+    };
+  },
+);
+
 const roots: string[] = [];
 
 test.each(["frozen", "legacy"] as const)(
@@ -1047,9 +1067,7 @@ test("Google 多跳签名和工具在完整响应后结算并可冷读逐跳证�
         name: "world_patch",
         arguments: {
           target: "@current-situation",
-          edits: [
-            { op: "replace", locator: { yaml: ["情况"] }, value: "续接后结算" },
-          ],
+          edits: [{ op: "set", path: ["情况"], value: "续接后结算" }],
         },
       },
     ]),
@@ -2705,8 +2723,8 @@ test.each([
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "不得提交",
                 },
               ],
@@ -3000,7 +3018,7 @@ test.each(["en", "zh-CN"] as const)(
                       edits: [
                         {
                           op: "append",
-                          locator: { yaml: ["markers"] },
+                          path: ["markers"],
                           value: "only-once",
                         },
                       ],
@@ -3119,9 +3137,7 @@ test("Google 工具顺序结算后遇到未完成续接不重放或提交半响�
       name: "world_patch",
       arguments: {
         target: "@current-situation",
-        edits: [
-          { op: "replace", locator: { yaml: ["情况"] }, value: "已提交的变化" },
-        ],
+        edits: [{ op: "set", path: ["情况"], value: "已提交的变化" }],
       },
     },
     {
@@ -4135,8 +4151,8 @@ async function createTraceRetentionFixture() {
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "Alex打开了门。",
                 },
               ],
@@ -4166,8 +4182,8 @@ async function createTraceRetentionFixture() {
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "Alex守在宿舍门边。",
                 },
               ],
@@ -4523,8 +4539,8 @@ test("追加上下文冻结初始材料并保留写入授权，历史分叉恢�
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "NEW MATERIAL VALUE",
                 },
               ],
@@ -4543,8 +4559,8 @@ test("追加上下文冻结初始材料并保留写入授权，历史分叉恢�
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "LATEST MATERIAL VALUE",
                 },
               ],
@@ -4775,7 +4791,7 @@ test("精读授权在同一进程的发送间保留；重启后从保留的对�
     name: "world_patch",
     arguments: {
       target: "@qin",
-      edits: [{ op: "replace", locator: { yaml: [key] }, value }],
+      edits: [{ op: "set", path: [key], value }],
     },
   });
   const host = new ScriptedModelHost({
@@ -4812,7 +4828,7 @@ test("精读授权在同一进程的发送间保留；重启后从保留的对�
             name: "world_patch",
             arguments: {
               target: "@qin",
-              edits: [{ op: "remove", locator: { yaml: ["pending"] } }],
+              edits: [{ op: "remove", path: ["pending"] }],
             },
           },
         ],
@@ -4927,26 +4943,24 @@ test.each(["live", "restart", "revision"] as const)(
     });
     const edit = (
       id: string,
-      op: "remove" | "replace",
+      op: "remove" | "set",
       yaml: (string | number)[],
     ) => ({
       id,
       name: "world_patch",
       arguments: {
         target: "@qin",
-        edits: [
-          { op, locator: { yaml }, ...(op === "replace" ? { value: id } : {}) },
-        ],
+        edits: [{ op, path: yaml, ...(op === "set" ? { value: id } : {}) }],
       },
     });
     const model = (
       steps: ConstructorParameters<typeof ScriptedModelHost>[0]["steps"],
     ) => new ScriptedModelHost({ binding: modelBinding(), steps });
     const probes = [
-      edit("kept", "replace", ["relationship"]),
-      edit("shifted-read", "replace", ["tasks", 0]),
-      edit("shifted-unread", "replace", ["tasks", 1]),
-      edit("removed", "replace", ["pending"]),
+      edit("kept", "set", ["relationship"]),
+      edit("shifted-read", "set", ["tasks", 0]),
+      edit("shifted-unread", "set", ["tasks", 1]),
+      edit("removed", "set", ["pending"]),
     ];
     const expected = [true, false, false, false];
     const live = new PlayCallChain(worlds);
@@ -4976,18 +4990,18 @@ test.each(["live", "restart", "revision"] as const)(
       ]),
     });
     const cold = new PlayCallChain(new FileNativeWorldStore(root));
-    let legacy: ReturnType<typeof restorePlayDocuments> | undefined;
+    let withoutEffects: ReturnType<typeof restorePlayDocuments> | undefined;
     if (mode === "restart") {
       const binding = await worlds.bindPlayCallChain(worldId);
       const { value } = (await worlds.playTimeline.readCurrent(worldId))!;
       for (const { result } of value.completedTools)
         delete result.patchAuthorization;
-      legacy = restorePlayDocuments(binding.files, value, value.events);
+      withoutEffects = restorePlayDocuments(binding.files, value, value.events);
     }
-    const warmUp = edit("partial", "replace", ["relationship"]);
+    const warmUp = edit("partial", "set", ["relationship"]);
     warmUp.arguments.edits.unshift({
       op: "remove",
-      locator: { yaml: ["notes", 0] },
+      path: ["notes", 0],
       value: "Remove rejects this extra argument",
     });
     await live.append({
@@ -5042,10 +5056,7 @@ test.each(["live", "restart", "revision"] as const)(
       modelHost: model([
         {
           outcome: "response",
-          toolCalls: [
-            ...probes,
-            edit("failed-removal", "replace", ["notes", 0]),
-          ],
+          toolCalls: [...probes, edit("failed-removal", "set", ["notes", 0])],
         },
         { outcome: "response", text: "Qin replies." },
       ]),
@@ -5058,11 +5069,14 @@ test.each(["live", "restart", "revision"] as const)(
       expected.map((ok) => ({ ok })),
     );
     expect(outcome("failed-removal")).toMatchObject({ ok: true });
-    if (legacy !== undefined) {
-      const restored = legacy;
-      expect(probes.map((call) => restored.execute(call, []).ok)).toEqual(
-        expected,
-      );
+    if (withoutEffects !== undefined) {
+      const restored = withoutEffects;
+      expect(probes.map((call) => restored.execute(call, []).ok)).toEqual([
+        false,
+        false,
+        false,
+        false,
+      ]);
     }
   },
 );
@@ -5177,7 +5191,7 @@ test.each([
       name: "world_patch",
       arguments: {
         target: `@${target}`,
-        edits: [{ op: "replace", locator: { yaml: ["owner"] }, value: "Alex" }],
+        edits: [{ op: "set", path: ["owner"], value: "Alex" }],
       },
     });
     const editHost = model([edit("lantern-2"), edit("lantern")]);
@@ -5272,9 +5286,7 @@ test.each([
             id: "legacy-edit",
             arguments: {
               target: "@lantern-2",
-              edits: [
-                { op: "replace", locator: { yaml: ["owner"] }, value: "Qin" },
-              ],
+              edits: [{ op: "set", path: ["owner"], value: "Qin" }],
             },
           },
         ]),
@@ -5304,7 +5316,7 @@ test("重新生成或修改消息后，保留前缀中的精读授权被回放�
     name: "world_patch",
     arguments: {
       target: "@qin",
-      edits: [{ op: "replace", locator: { yaml: [key] }, value }],
+      edits: [{ op: "set", path: [key], value }],
     },
   });
   const host = new ScriptedModelHost({
@@ -5881,8 +5893,8 @@ test("游玩主链在 64 次请求后暂停，重启、继续和取消均保留�
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "门已经打开。",
                 },
               ],
@@ -7141,8 +7153,8 @@ Original 档案正文。
       edits: Record<string, unknown>[],
     ) => ({ id, name: "world_patch", arguments: { target, edits } });
     const set = (yaml: string[], value: string) => ({
-      op: "replace",
-      locator: { yaml },
+      op: "set",
+      path: yaml,
       value,
     });
     const read = (id: string, ref: string) => ({
@@ -7587,8 +7599,8 @@ test("工具中间步文本不进入叙事，状态与终态叙事分别推进�
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "Alex已经把宿舍门打开。",
                 },
               ],
@@ -7843,8 +7855,8 @@ test.each(["en", "zh-CN"] as const)(
                 target: "@current-situation",
                 edits: [
                   {
-                    op: "replace",
-                    locator: { yaml: ["情况"] },
+                    op: "set",
+                    path: ["情况"],
                     value: "阿芸扶起门闩，尚未封门。",
                   },
                 ],
@@ -8308,8 +8320,8 @@ test.each(
                 target: "@current-situation",
                 edits: [
                   {
-                    op: "add",
-                    locator: { yaml: ["lesson"] },
+                    op: "set",
+                    path: ["lesson"],
                     value: {
                       status: "ongoing",
                       progress:
@@ -8452,9 +8464,7 @@ test("登记后补齐收尾承诺，再过一轮切换上下文时仍从状态�
             name: "world_patch",
             arguments: {
               target: "@current-situation",
-              edits: [
-                { op: "add", locator: { yaml: ["promise"] }, value: promise },
-              ],
+              edits: [{ op: "set", path: ["promise"], value: promise }],
             },
           },
         ],
@@ -8548,7 +8558,7 @@ test("已提交写入回执报告下次真实目录覆盖并回显更新后的�
             arguments: {
               target: "@ledger",
               edits: [
-                { op: "replace", locator: { yaml: ["金币"] }, value: 8 },
+                { op: "set", path: ["金币"], value: 8 },
                 { op: "set_metadata", summary: "当前金币与未结清借款" },
               ],
             },
@@ -8609,9 +8619,9 @@ test("部分成功的批量 patch 在下一次请求中保留失败原因、纠�
             arguments: {
               target: "@current-situation",
               edits: JSON.stringify([
-                { op: "replace", locator: { yaml: ["时间"] }, value: "午夜" },
-                { op: "append", locator: { yaml: ["时间"] }, value: "黎明" },
-                { op: "remove", locator: { yaml: ["已缺失"] } },
+                { op: "set", path: ["时间"], value: "午夜" },
+                { op: "append", path: ["时间"], value: "黎明" },
+                { op: "remove", path: ["已缺失"] },
               ]),
             },
           },
@@ -8637,7 +8647,7 @@ test("部分成功的批量 patch 在下一次请求中保留失败原因、纠�
   expect(receipt.markdown).toContain("@current-situation write succeeded");
   expect(receipt.markdown).toContain("1/3 edits applied");
   expect(receipt.markdown).toContain(
-    "edit #2 (时间): YAML append target must be a sequence",
+    "edit #2 (时间): YAML append needs an existing sequence",
   );
   expect(receipt.markdown).toContain("edit #3 no-op: target absent");
   expect(receipt.markdown).toContain(
@@ -8669,7 +8679,7 @@ test("部分成功的批量 patch 在下一次请求中保留失败原因、纠�
 });
 
 test.each(["en", "zh-CN"] as const)(
-  "world_patch repairs Markdown locators and preserves the %s note in the committed receipt",
+  "world_patch repairs Markdown paths and preserves the %s note in the committed receipt",
   async (locale) => {
     const chainId = `repair-markdown-locator-${locale}`;
     const { worlds, worldId, root } = await createWorld(chainId, [
@@ -8697,12 +8707,12 @@ An old clue.
       edits: [
         {
           op: "replace_section",
-          locator: '{"markdown":["Clues"]}',
+          path: '["Clues"]',
           markdown: '## Clues\n\n{"hint":"new"}',
         },
         {
           op: "add_section",
-          locator: { markdown: "[]" },
+          path: "[]",
           markdown: "## History\n\nA new entry.",
         },
       ],
@@ -8742,7 +8752,7 @@ An old clue.
     const localizedNote =
       locale === "zh-CN" ? "本次已解析后执行：" : "parsed for this call: ";
     expect(receipt.markdown).toContain(
-      `${localizedNote}"edits[0].locator", "edits[1].locator.markdown"`,
+      `${localizedNote}"edits[0].path", "edits[1].path"`,
     );
     const call = view.events.find(
       (item) => item.kind === "tool_call" && item.callId === "patch",
@@ -8788,8 +8798,8 @@ test("维护诊断失败不阻断已提交写入、终态叙事或冷恢复", as
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "Alex 已打开门。",
                 },
               ],
@@ -8857,9 +8867,7 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
             name: "world_patch",
             arguments: {
               target: "@current-situation",
-              edits: [
-                { op: "replace", locator: { yaml: ["时间"] }, value: "午夜" },
-              ],
+              edits: [{ op: "set", path: ["时间"], value: "午夜" }],
             },
           },
         ],
@@ -8962,9 +8970,7 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
             name: "world_patch",
             arguments: {
               target: "@current-situation",
-              edits: [
-                { op: "replace", locator: { yaml: ["时间"] }, value: "凌晨" },
-              ],
+              edits: [{ op: "set", path: ["时间"], value: "凌晨" }],
             },
           },
         ],
@@ -9011,9 +9017,7 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
             name: "world_patch",
             arguments: {
               target: "@current-situation",
-              edits: [
-                { op: "replace", locator: { yaml: ["时间"] }, value: "清晨" },
-              ],
+              edits: [{ op: "set", path: ["时间"], value: "清晨" }],
             },
           },
         ],
@@ -9055,9 +9059,7 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
             name: "world_patch",
             arguments: {
               target: "@current-situation",
-              edits: [
-                { op: "replace", locator: { yaml: ["时间"] }, value: "日出" },
-              ],
+              edits: [{ op: "set", path: ["时间"], value: "日出" }],
             },
           },
         ],
@@ -9092,9 +9094,7 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
             name: "world_patch",
             arguments: {
               target: "@current-situation",
-              edits: [
-                { op: "replace", locator: { yaml: ["时间"] }, value: "午夜" },
-              ],
+              edits: [{ op: "set", path: ["时间"], value: "午夜" }],
             },
           },
         ],
@@ -9339,8 +9339,8 @@ test.each(["en", "zh-CN"] as const)(
                 target: "@current-situation",
                 edits: [
                   {
-                    op: "replace",
-                    locator: { yaml: ["情况"] },
+                    op: "set",
+                    path: ["情况"],
                     value: "Alex守在宿舍门边。",
                   },
                 ],
@@ -10011,8 +10011,8 @@ test("从调用链节点派生会保留截至该节点的调用轨迹，并可�
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "Alex已经把宿舍门打开。",
                 },
               ],
@@ -10926,6 +10926,10 @@ test("Provider 结果未知时沿原请求显式重试", async () => {
 test.each(["en", "zh-CN"] as const)(
   "v1.0.0 已升级的旧冻结请求重发保留回合提示与工具定义，新发送不增加提示：%s",
   async (locale) => {
+    playToolProtocolFixture.version = 1;
+    onTestFinished(() => {
+      playToolProtocolFixture.version = undefined;
+    });
     const fixture = JSON.parse(
       gunzipSync(
         await readFile(
@@ -13096,8 +13100,8 @@ test("历史查询沿真实时间线修订与分叉恢复位置，状态修正�
           target: "@current-situation",
           edits: [
             {
-              op: "replace",
-              locator: { yaml: ["情况"] },
+              op: "set",
+              path: ["情况"],
               value: "Alex在桌边。",
             },
           ],
@@ -13276,8 +13280,8 @@ function backgroundPatch(
         target: "@current-situation",
         edits: [
           {
-            op: "replace",
-            locator: { yaml: ["背景"] },
+            op: "set",
+            path: ["背景"],
             value: { 时间: day, 地点: "山门" },
           },
         ],
@@ -13442,9 +13446,7 @@ test("历史背景投影丢失时从 Authority 修复，不用修订后的当前
       name: "world_patch",
       arguments: {
         target: "@current-situation",
-        edits: [
-          { op: "replace", locator: { yaml: ["背景"] }, value: "十年后" },
-        ],
+        edits: [{ op: "set", path: ["背景"], value: "十年后" }],
       },
     },
     [],
@@ -14517,8 +14519,8 @@ test("文档授权只在内存中：重启后回放对话记录里的精读，�
       target,
       edits: [
         {
-          op: "replace",
-          locator: { yaml: ["relationship"] },
+          op: "set",
+          path: ["relationship"],
           value: "Trusted",
         },
       ],
@@ -14951,8 +14953,8 @@ views:
                 target: "@current-situation",
                 edits: [
                   {
-                    op: "replace",
-                    locator: { yaml: ["情况"] },
+                    op: "set",
+                    path: ["情况"],
                     value: "Alex打开了门。",
                   },
                 ],
@@ -15915,8 +15917,8 @@ test("a replayed alias call is identified by its executed name, not the model's 
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "门已打开。",
                 },
               ],
@@ -16153,8 +16155,8 @@ test("empty response after a settled tool step retries only its frozen continuat
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "变化已保存",
                 },
               ],
@@ -16473,8 +16475,8 @@ test.each([false, true])(
                 target: "@current-situation",
                 edits: [
                   {
-                    op: "replace",
-                    locator: { yaml: ["情况"] },
+                    op: "set",
+                    path: ["情况"],
                     value: "门已经打开。",
                   },
                 ],
@@ -16757,8 +16759,8 @@ test("只重新生成叙事时拒绝工具调用并能在重启后重试", async
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "不应执行。",
                 },
               ],
@@ -16811,9 +16813,7 @@ test("151 play cold resumes after settled Google tools", async () => {
       name: "world_patch",
       arguments: {
         target: "@current-situation",
-        edits: [
-          { op: "replace", locator: { yaml: ["情况"] }, value: "已提交的变化" },
-        ],
+        edits: [{ op: "set", path: ["情况"], value: "已提交的变化" }],
       },
     },
     {
@@ -17279,8 +17279,8 @@ test("automatic backoff keeps player, tool settlement and narrative unique acros
               target: "@current-situation",
               edits: [
                 {
-                  op: "replace",
-                  locator: { yaml: ["情况"] },
+                  op: "set",
+                  path: ["情况"],
                   value: "已安全结算",
                 },
               ],

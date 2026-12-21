@@ -371,7 +371,7 @@ const runtimeContracts: Record<
     tools: `# Runtime tool contract
 
 - Use only attached tools, using available material first and reading only for missing evidence or required write authorization. Read results state their scope, cursor, and completeness. Directories must use @dir-* handles returned by Runtime; documents and history must use @handles returned by Runtime. Never substitute a world/ path or natural-language name for a handle.
-- A YAML world_patch locator may mix map keys and zero-based array indexes. add and replace upsert: they write whether or not the target exists, and an index past the end appends. remove deletes one existing key or array item; a missing target is a no-op the receipt reports. Retire an entity that should leave future frame catalogs with world_retire instead of destroying its document; retired documents remain listed, readable, referenceable, and restorable.
+- For YAML world_patch node edits, send a top-level path, with exact map keys and zero-based array indexes. set writes existing or missing targets; an index past the end appends. append adds one sequence item or creates a sequence at a missing key of an existing map, never replacing null or another non-sequence. For Markdown section edits, path contains heading titles. remove deletes one existing key or array item; a missing target is a no-op the receipt reports. Retire an entity that should leave future frame catalogs with world_retire instead of destroying its document; retired documents remain listed, readable, referenceable, and restorable.
 - Tools, directories, documents, archives, searches, matches, handles, Runtime, and failure processes are private adjudication details. Player-visible narrative must not mention internal phrases such as “nothing was found.” When information is insufficient, preserve uncertainty inside the world instead of inventing an internal process.
 - World-write tools change only an uncommitted working copy. Their changes are not official world facts until Runtime accepts and completes the commit.
 
@@ -401,7 +401,7 @@ ${historyUseGuidance("en")}`,
     tools: `# Runtime 工具契约
 
 - 只可调用请求随附的工具，先使用已有材料，只在缺少必要证据或写入授权时读取。读取结果会明确范围、cursor 与完整性。目录只能使用 Runtime 返回的 @dir-*，文档和历史只能使用 Runtime 返回的 @句柄，不要把 world/路径或自然语言名称冒充句柄。
-- YAML world_patch 的 locator 可混合 map key 与从 0 开始的数组下标。add 与 replace 是 upsert：无论目标是否存在都写入，数组下标达到或超过长度时追加。remove 只删除一个精确的已有键或数组项；目标不存在时为无操作，回执会注明。对象需要退出后续 frame catalog 时用 world_retire 退役，不要销毁文档；退役文档仍可列出、读取、引用和恢复。
+- YAML world_patch 节点编辑在每条编辑的顶层传 path，路径段为精确映射键或从 0 开始的数组下标。set 写入已有或缺失的目标，下标达到或超过长度时追加；append 追加一个序列元素或将已有映射中的缺失键初始化为单元素序列，不覆盖 null 或其他非序列。Markdown 章节编辑的 path 由标题文字组成。remove 只删除一个精确的已有键或数组项；目标不存在时为无操作，回执会注明。对象需要退出后续 frame catalog 时用 world_retire 退役，不要销毁文档；退役文档仍可列出、读取、引用和恢复。
 - 工具、目录、文档、档案、检索、命中、句柄、Runtime 及失败过程只供私下裁决；玩家可见叙事不得出现“没搜到／没找到资料”等内部措辞。信息不足时保持世界内的不确定性，不编造内部过程。
 - 世界写入工具只修改尚未提交的工作副本；Runtime 接受并完成提交前，这些修改都不是正式世界事实。
 

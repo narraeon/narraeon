@@ -98,6 +98,8 @@ export interface WorldDocumentPatchRevisionCommand {
   readonly kind: "patch";
   readonly document: WorldDocumentRevisionTarget;
   readonly edits: readonly WorldDocumentRevisionEdit[];
+  /** Play world_patch may initialize a missing mapping key on append. */
+  readonly initializeMissingAppend?: true;
 }
 
 export interface WorldDocumentMoveRevisionCommand {
@@ -181,6 +183,8 @@ export interface WorldDocumentEditOutcome {
   readonly commandIndex: number;
   readonly editIndex: number;
   readonly status: "applied" | "no_op" | "failed";
+  /** The edit resolved, but did not change the document bytes. */
+  readonly unchanged?: true;
   /** Existing sibling keys when replace inserted a mapping entry. */
   readonly existingKeys?: readonly string[];
   /** Present for no_op (the target was absent) and failed edits. */

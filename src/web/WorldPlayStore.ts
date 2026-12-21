@@ -710,6 +710,9 @@ export function applyPlayTimelineFrame(
           current: true,
           event: summary,
           ...(chain.requiresFreshContext ? { requiresFreshContext: true } : {}),
+          ...(chain.requiresFreshContext && chain.freshContextReason
+            ? { freshContextReason: chain.freshContextReason }
+            : {}),
         };
         if (index < 0) items.push(next);
         else {
@@ -908,6 +911,9 @@ export function legacyTimelinePage(world: WorldReadView): V1PlayTimelinePage {
           event: summarizeTimelineEvent(event),
           ...(context.requiresFreshContext
             ? { requiresFreshContext: true }
+            : {}),
+          ...(context.requiresFreshContext && context.freshContextReason
+            ? { freshContextReason: context.freshContextReason }
             : {}),
         })),
       ]),

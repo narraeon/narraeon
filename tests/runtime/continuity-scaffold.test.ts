@@ -190,8 +190,8 @@ for (const locale of ["en", "zh-CN"] as const) {
             target: "@" + ref,
             edits: [
               {
-                op: "replace",
-                locator: { yaml: [key, entry] },
+                op: "set",
+                path: [key, entry],
                 value: { reason: "Updated" },
               },
             ],
@@ -208,8 +208,8 @@ for (const locale of ["en", "zh-CN"] as const) {
             target: `@${ref}`,
             edits: [
               {
-                op: "add",
-                locator: { yaml: [key, name] },
+                op: "set",
+                path: [key, name],
                 value: { reason: "New established result" },
               },
             ],
@@ -224,9 +224,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         expect(
           execute("world_patch", {
             target: "@pending-matters",
-            edits: [
-              { op: "remove", locator: { yaml: [pending, "return-key"] } },
-            ],
+            edits: [{ op: "remove", path: [pending, "return-key"] }],
           }).ok,
         ).toBe(true);
       },

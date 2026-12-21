@@ -1,12 +1,18 @@
+import type { FreshContextReason } from "../../protocol/playFailure.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
+interface FreshContextRecovery {
+  recovery: "fresh_context";
+  reason?: FreshContextReason;
+}
+
 export class PlayCallChainError extends RuntimeDomainError {
   readonly code:
     "invalid_request" | "model_protocol_mismatch" | "operation_conflict";
-  readonly details: { recovery: "fresh_context" } | undefined;
+  readonly details: FreshContextRecovery | undefined;
   constructor(
     message: string,
     code: PlayCallChainError["code"] = "invalid_request",
-    details?: { recovery: "fresh_context" },
+    details?: FreshContextRecovery,
   ) {
     super(message, {
       receipt: {
@@ -20,7 +26,7 @@ export class PlayCallChainError extends RuntimeDomainError {
           "play.chain.cancel",
           "play.chain.accept-partial",
         ],
-        ...(details === undefined ? {} : { details }),
+        ...(details === undefined ? {} : { details: { ...details } }),
       },
     });
     this.name = "PlayCallChainError";
@@ -28,9 +34,13 @@ export class PlayCallChainError extends RuntimeDomainError {
     this.details = details;
   }
 
-  static requiresFreshContext(message: string): PlayCallChainError {
+  static requiresFreshContext(
+    message: string,
+    reason?: FreshContextReason,
+  ): PlayCallChainError {
     return new PlayCallChainError(message, "invalid_request", {
       recovery: "fresh_context",
+      ...(reason === undefined ? {} : { reason }),
     });
   }
 }

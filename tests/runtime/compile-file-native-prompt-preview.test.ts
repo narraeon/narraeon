@@ -1927,10 +1927,10 @@ ${"original material\n".repeat(1_000)}${originalTail}
           arguments: {
             target: "@veteran",
             edits: [
-              { op: "remove", locator: { yaml: ["临时标记"] } },
+              { op: "remove", path: ["临时标记"] },
               {
-                op: "replace",
-                locator: { yaml: ["经历", 0] },
+                op: "set",
+                path: ["经历", 0],
                 value: "曾守卫北门",
               },
             ],
@@ -2869,11 +2869,11 @@ describe("Batch 2B mechanics, history and shared tool description contracts (#24
         .map(({ markdown }) => markdown)
         .join("\n");
       expect(patch?.inputSchema).toHaveProperty(
-        "properties.edits.items.oneOf.3.properties.locator.properties.markdown.description",
+        "properties.edits.items.oneOf.4.properties.path.description",
         expect.stringContaining(
           locale === "zh-CN"
-            ? "用 [] 在正文末尾"
-            : "Use [] to add a top-level section",
+            ? "[] 用于添加顶层节"
+            : "[] adds a top-level section",
         ),
       );
       expect(patch?.inputSchema).toHaveProperty(
@@ -2901,15 +2901,15 @@ describe("Batch 2B mechanics, history and shared tool description contracts (#24
         expect.stringContaining(
           locale === "zh-CN"
             ? "仅补发回执列出的失败项"
-            : "Resend only failures listed in the receipt",
+            : "After partial success, resend only the failed edits",
         ),
       );
       if (locale === "zh-CN") {
         expect(patch?.description).toContain(
-          "校验目标、edits 数组、整批的写入资格和每个 $ref 对象的形态",
+          "校验整批写入资格与 $ref 对象形态",
         );
         expect(patch?.description).toContain("零写入");
-        expect(patch?.description).toContain("失败项跳过，其余可照常生效");
+        expect(patch?.description).toContain("合法项按顺序独立结算");
         expect(create?.inputSchema).toHaveProperty(
           "properties.refHint.description",
           expect.stringMatching(/建议短引用.*ASCII.*回执中的 @短引用/u),
@@ -2921,14 +2921,12 @@ describe("Batch 2B mechanics, history and shared tool description contracts (#24
         expect(runtimeText).toContain("以真实回执的结算状态为准");
       } else {
         expect(patch?.description).toContain(
-          "Before the first edit, Runtime checks the target, edits array, write authorization for the whole batch, and the shape of every $ref object",
+          "Runtime checks write scope and $ref object shape across the batch",
         );
         expect(patch?.description).toContain(
-          "rejecting the whole batch without writes",
+          "a preflight rejection writes nothing",
         );
-        expect(patch?.description).toContain(
-          "a failed edit is skipped while others can apply",
-        );
+        expect(patch?.description).toContain("Valid edits settle in order");
         expect(create?.inputSchema).toHaveProperty(
           "properties.refHint.description",
           expect.stringMatching(

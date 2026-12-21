@@ -24,6 +24,7 @@ export async function readPlayTimeline(
   if (
     activeInvocationExchangeId === null &&
     page.activeStatus === "interrupted" &&
+    page.activeFreshContextReason !== "play_tool_protocol_changed" &&
     page.activeChainId !== null
   ) {
     const marker = await worlds.playAdvances.readCurrent(

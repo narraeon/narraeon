@@ -331,6 +331,66 @@ function patchQin(
   );
 }
 
+test.each([
+  ["single code point", "钥", true],
+  ["interior whitespace", "New title", true],
+  ["literal #", "New # Title", true],
+  ["Unicode separator other than CR/LF", "New\u2028Title", true],
+  ["120 astral code points", "🗝".repeat(120), true],
+  ["121 astral code points", "🗝".repeat(121), false],
+  ["121 ASCII code points", "x".repeat(121), false],
+  ["empty", "", false],
+  ["non-string", 12, false],
+  ["leading whitespace", " New", false],
+  ["trailing Unicode whitespace", "New\u3000", false],
+  ["CR within title", "New\rTitle", false],
+  ["LF within title", "New\nTitle", false],
+])(
+  "world_patch rename checks title and still requires write scope (%s)",
+  (_case, title, valid) => {
+    const path = "state/rules/lore.md";
+    const documents = new FileNativePlayDocuments({
+      ...playFiles(),
+      [path]: loreMarkdown,
+    });
+    documents.bindBootstrap(compileBootstrap(documents));
+    const rename = {
+      name: "world_patch",
+      arguments: {
+        target: "@lore",
+        edits: [{ op: "rename_section", path: ["魔法"], title }],
+      },
+      id: "rename-magic",
+    };
+    const unauthorized = documents.execute(rename, []);
+    expect(unauthorized.ok).toBe(false);
+    expect(documents.stateChanges()).toEqual([]);
+    if (!valid) {
+      expect(unauthorized.markdown).toContain("1–120 Unicode code points");
+      expect(unauthorized.markdown).not.toContain("context_read(");
+      expect(
+        documents.snapshot.files.find((file) => file.path === path)?.contents,
+      ).toBe(loreMarkdown);
+      return;
+    }
+    expect(unauthorized.markdown).toContain("context_read(");
+    expect(
+      documents.execute(
+        {
+          id: "read-magic",
+          name: "context_read",
+          arguments: { ref: "@lore#/魔法" },
+        },
+        [],
+      ).ok,
+    ).toBe(true);
+    expect(documents.execute(rename, []).ok).toBe(true);
+    expect(
+      documents.snapshot.files.find((file) => file.path === path)?.contents,
+    ).toBe(loreMarkdown.replace("## 魔法", `## ${title}`));
+  },
+);
+
 describe("world_patch YAML style", () => {
   test("filling the first child of an empty flow map expands only that map", () => {
     const files = playFiles();
@@ -351,8 +411,8 @@ describe("world_patch YAML style", () => {
 
     const result = patchQin(documents, [
       {
-        op: "add",
-        locator: { yaml: ["未了事项", "找回遗迹的灯"] },
+        op: "set",
+        path: ["未了事项", "找回遗迹的灯"],
         value: { 描述: details, 信使: { $ref: "@qin" } },
       },
     ]);
@@ -390,8 +450,8 @@ describe("world_patch YAML style", () => {
     expect(
       patchQin(documents, [
         {
-          op: "replace",
-          locator: { yaml: ["行程", 0] },
+          op: "set",
+          path: ["行程", 0],
           value: { 描述: details },
         },
       ]).ok,
@@ -419,8 +479,8 @@ describe("world_patch YAML style", () => {
     expect(
       patchQin(documents, [
         {
-          op: "replace",
-          locator: { yaml: ["线索", "待补", "地点"] },
+          op: "set",
+          path: ["线索", "待补", "地点"],
           value: "遗迹",
         },
       ]).ok,
@@ -440,8 +500,8 @@ describe("world_patch YAML style", () => {
     expect(
       patchQin(documents, [
         {
-          op: "replace",
-          locator: { yaml: ["线索", "现有", "方向"] },
+          op: "set",
+          path: ["线索", "现有", "方向"],
           value: "南",
         },
       ]).ok,
@@ -464,10 +524,10 @@ describe("world_patch YAML style", () => {
 
     expect(
       patchQin(documents, [
-        { op: "add", locator: { yaml: ["潜在引用"] }, value: { $ref: "@qin" } },
+        { op: "set", path: ["潜在引用"], value: { $ref: "@qin" } },
         {
-          op: "add",
-          locator: { yaml: ["已有映射", "待补", "描述"] },
+          op: "set",
+          path: ["已有映射", "待补", "描述"],
           value: "线索",
         },
       ]).ok,
@@ -498,7 +558,7 @@ describe("world_patch YAML style", () => {
     );
     expect(
       patchQin(documents, [
-        { op: "add", locator: { yaml: ["未了事项", "灯"] }, value: "遗迹" },
+        { op: "set", path: ["未了事项", "灯"], value: "遗迹" },
       ]).ok,
     ).toBe(false);
     expect(
@@ -511,7 +571,7 @@ describe("world_patch receipt", () => {
   test("a full success keeps the one-line receipt", () => {
     const documents = readyDocuments();
     const result = patchQin(documents, [
-      { op: "replace", locator: { yaml: ["relationship"] }, value: "Friends" },
+      { op: "set", path: ["relationship"], value: "Friends" },
     ]);
 
     expect(result).toMatchObject({ ok: true, markdown: "@qin pending write" });
@@ -520,18 +580,18 @@ describe("world_patch receipt", () => {
   test("a partial batch lists only the failed and no-op edits and says not to resend the rest", () => {
     const documents = readyDocuments();
     const result = patchQin(documents, [
-      { op: "replace", locator: { yaml: ["relationship"] }, value: "Friends" },
-      { op: "append", locator: { yaml: ["relationship"] }, value: "x" },
-      { op: "remove", locator: { yaml: ["nope"] } },
-      { op: "add", locator: { yaml: ["trust"] }, value: 2 },
-      { op: "replace", locator: { yaml: ["stats", "hp"] }, value: 3 },
+      { op: "set", path: ["relationship"], value: "Friends" },
+      { op: "append", path: ["relationship"], value: "x" },
+      { op: "remove", path: ["nope"] },
+      { op: "set", path: ["trust"], value: 2 },
+      { op: "set", path: ["stats", "hp"], value: 3 },
     ]);
 
     expect(result.ok).toBe(true);
     expect(result.markdown).toContain("@qin pending write");
     expect(result.markdown).toContain("3/5 edits applied");
     expect(result.markdown).toContain(
-      "edit #2 (relationship): YAML append target must be a sequence",
+      "edit #2 (relationship): YAML append needs an existing sequence",
     );
     expect(result.markdown).toContain("edit #3 no-op: target absent");
     expect(result.markdown).toContain("Resend only rejected edits");
@@ -547,7 +607,7 @@ describe("world_patch receipt", () => {
   test("a batch where no edit applies is a tool failure that names each edit", () => {
     const documents = readyDocuments();
     const result = patchQin(documents, [
-      { op: "append", locator: { yaml: ["relationship"] }, value: "x" },
+      { op: "append", path: ["relationship"], value: "x" },
     ]);
 
     expect(result.ok).toBe(false);

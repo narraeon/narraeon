@@ -859,8 +859,8 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     target: "@current-situation",
     edits: [
       {
-        op: "replace",
-        locator: { yaml: ["situation"] },
+        op: "set",
+        path: ["situation"],
         value:
           "Alex has put away the jersey and is waiting for you to confirm the training plan.",
       },

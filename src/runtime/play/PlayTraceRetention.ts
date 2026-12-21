@@ -18,6 +18,10 @@ import {
 } from "./PlayPromptRun.ts";
 import { isPlayerRoundMarker, playerInputAppend } from "./PlayContinuity.ts";
 import { PlayCallChainError } from "./PlayCallChainError.ts";
+import {
+  playToolProtocolIsIncompatible,
+  type PlayToolProtocolRecord,
+} from "./PlayToolProtocolCompatibility.ts";
 
 interface TraceEndpoint {
   baseline: FileNativeRecoveredEndpoint;
@@ -153,6 +157,9 @@ function assembleRetainedTrace(
   const lastEvent = selection.events.at(-1);
   return {
     ...(source.importedFromArchive ? { importedFromArchive: true } : {}),
+    ...(source.playToolProtocolVersion === undefined
+      ? {}
+      : { playToolProtocolVersion: source.playToolProtocolVersion }),
     continuityContextId: source.continuityContextId ?? source.chainId,
     baselineHead: source.baselineHead,
     baselineHistoryLength:
@@ -204,10 +211,14 @@ function assembleRetainedTrace(
 
 export function restorePlayDocuments(
   files: Readonly<Record<string, string>>,
-  context: Pick<PersistedPlayCallChainContext, "bootstrap" | "completedTools">,
+  context: Pick<PersistedPlayCallChainContext, "bootstrap" | "completedTools"> &
+    PlayToolProtocolRecord,
   events: readonly V1PlayCallChainEvent[],
 ): FileNativePlayDocuments {
   const documents = new FileNativePlayDocuments(files);
+  // A sealed context is still inspectable, but its old calls are not reinterpreted.
+  if (playToolProtocolIsIncompatible(context.playToolProtocolVersion))
+    return documents;
   try {
     // Initial coverage and exact reads grant scopes. Later settled edits can
     // invalidate those scopes even when the same address still resolves.
@@ -235,18 +246,14 @@ function replayAuthorizationEvents(
   const completed = new Map(
     context.completedTools.map((tool) => [tool.key, tool]),
   );
-  const calls = new Map<string, unknown>();
   let assistant: Extract<V1PlayCallChainEvent, { kind: "assistant" }> | null =
     null;
   for (const event of events) {
     if (event.kind === "player" || event.kind === "assistant") {
-      calls.clear();
       assistant =
         event.kind === "assistant" && event.status === "completed"
           ? event
           : null;
-    } else if (event.kind === "tool_call" && !event.replayed) {
-      calls.set(event.callId, event.arguments);
     } else if (
       event.kind === "tool_result" &&
       event.ok &&
@@ -256,8 +263,7 @@ function replayAuthorizationEvents(
       const tool = completed.get(`${assistant.exchange}:${event.callId}`);
       if (!tool?.result.ok || tool.name !== (event.executedName ?? event.name))
         continue;
-      if (tool.name === "world_patch")
-        documents.replayPatch(tool.result, calls.get(event.callId));
+      if (tool.name === "world_patch") documents.replayPatch(tool.result);
       if (tool.name === "world_create" && assistant.committedHead !== undefined)
         documents.replayCreation(tool.result);
       if (tool.name === "context_read") {

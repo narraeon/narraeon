@@ -1061,7 +1061,7 @@ export class FileNativeWorldStore {
       (await readOptionalJson(
         join(this.#worldsRoot, worldId, "runtime", "archive-import.json"),
       )) !== null ||
-      (await this.playTimeline.currentContextRequiresFreshContext(worldId))
+      (await this.playTimeline.currentContextImportedFromArchive(worldId))
     );
   }
 

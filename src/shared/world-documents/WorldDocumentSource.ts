@@ -202,6 +202,19 @@ export function validYamlLocator(
   );
 }
 
+export const markdownHeadingTitleMaxCodePoints = 120;
+
+/** Validate replacement heading text, not the path of an existing heading. */
+export function validMarkdownHeadingTitle(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.trim() === value &&
+    !/[\r\n]/u.test(value) &&
+    [...value].length >= 1 &&
+    [...value].length <= markdownHeadingTitleMaxCodePoints
+  );
+}
+
 export function validMarkdownLocator(
   value: unknown,
   allowBodyRoot = false,

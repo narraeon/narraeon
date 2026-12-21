@@ -7,6 +7,16 @@ import { validOptionalModelRetries } from "../../protocol/modelRetry.ts";
 import type { PlayRequestContext } from "../../protocol/playRequestContext.ts";
 import { playFreshContextReason } from "./PlayFailure.ts";
 import {
+  isCommittedPlayNarrative,
+  latestCommittedPlayNarrativeId,
+  sealedPlayerRevisionRequiresChangedText,
+} from "./PlayPlayerRevisionAvailability.ts";
+import {
+  playToolProtocolChanged,
+  playToolProtocolIsIncompatible,
+  type PlayToolProtocolRecord,
+} from "./PlayToolProtocolCompatibility.ts";
+import {
   acceptablePlayPartial,
   canAcceptPlayEnding,
   matchesInterruptedPlayProse,
@@ -103,7 +113,7 @@ export interface PersistedCompletedToolCall {
   result: PlayDocumentToolResult;
 }
 
-export interface PersistedPlayCallChainContext {
+export interface PersistedPlayCallChainContext extends PlayToolProtocolRecord {
   /** Source-machine contexts stay readable but can never resume Provider state. */
   importedFromArchive?: true;
   narrativeOrigin?: NarrativeOrigin;
@@ -156,7 +166,7 @@ export interface PersistedPlayCallChain extends PersistedPlayCallChainContext {
   timelineGeneration: string;
 }
 
-interface PersistedContextIndex {
+interface PersistedContextIndex extends PlayToolProtocolRecord {
   importedFromArchive?: true;
   schemaVersion: 3;
   kind: "play_context_index";
@@ -193,6 +203,8 @@ interface PersistedContextState {
   canContinuePartial?: boolean;
   /** Null records a checked lack of prose. Absent in releases before local adoption. */
   acceptablePartialEventId?: number | null;
+  /** Absent in older records; null means this context has no committed narrative. */
+  latestCommittedNarrativeEventId?: number | null;
   freshContextReason?: FreshContextReason;
   schemaVersion: 3;
   chainId: string;
@@ -251,6 +263,10 @@ interface TimelineCursor {
 
 export class FileNativePlayTimelineStore {
   readonly #legacyAttemptProjection = new Map<string, Promise<Set<number>>>();
+  readonly #legacyNarrativeProjection = new Map<
+    string,
+    Promise<number | null>
+  >();
 
   readonly #worldsRoot: string;
 
@@ -503,7 +519,10 @@ export class FileNativePlayTimelineStore {
       );
     }
 
-    const freshContextReason = playFreshContextReason(value);
+    const freshContextReason = playFreshContextReason(
+      value,
+      value.playToolProtocolVersion,
+    );
     const state: PersistedContextState = {
       schemaVersion: 3,
       chainId: value.chainId,
@@ -522,6 +541,9 @@ export class FileNativePlayTimelineStore {
         ? null
         : (acceptablePlayPartial(value)?.id ?? null),
       eventCount: value.events.length,
+      latestCommittedNarrativeEventId: latestCommittedPlayNarrativeId(
+        value.events,
+      ),
       supersededEventIds: supersededPlayEvents(value.events),
       transcriptCount: value.transcript.length,
       completedToolCount: value.completedTools.length,
@@ -580,7 +602,7 @@ export class FileNativePlayTimelineStore {
   }
 
   /** Read only the small active context index, never its transcript or bootstrap. */
-  async currentContextRequiresFreshContext(worldId: string): Promise<boolean> {
+  async currentContextImportedFromArchive(worldId: string): Promise<boolean> {
     assertIdentity(worldId, "World ID");
     const head = await this.#readTimelineHead(worldId);
     if (head === null) return false;
@@ -669,7 +691,8 @@ export class FileNativePlayTimelineStore {
         lastRequest = await readJson<ModelHostExchange>(requestPath);
       } catch (error: unknown) {
         if (
-          stateValue.status !== "interrupted" ||
+          (stateValue.status !== "interrupted" &&
+            stateValue.freshContextReason !== playToolProtocolChanged) ||
           !isNodeError(error) ||
           error.code !== "ENOENT"
         )
@@ -699,6 +722,9 @@ export class FileNativePlayTimelineStore {
       previousChainId: indexValue.previousChainId,
       timelineGeneration: indexValue.timelineGeneration,
       ...(indexValue.importedFromArchive ? { importedFromArchive: true } : {}),
+      ...(indexValue.playToolProtocolVersion === undefined
+        ? {}
+        : { playToolProtocolVersion: indexValue.playToolProtocolVersion }),
       ...(baseValue.continuityContextId === undefined
         ? {}
         : { continuityContextId: baseValue.continuityContextId }),
@@ -1147,6 +1173,47 @@ export class FileNativePlayTimelineStore {
     return pending;
   }
 
+  #latestCommittedNarrativeId(
+    root: string,
+    state: PersistedContextState,
+  ): Promise<number | null> {
+    if (state.latestCommittedNarrativeEventId !== undefined)
+      return Promise.resolve(state.latestCommittedNarrativeEventId);
+    const key = JSON.stringify([
+      root,
+      state.eventCount,
+      state.parentHead,
+      state.updatedAt,
+      state.continuationDigest,
+    ]);
+    const cached = this.#legacyNarrativeProjection.get(key);
+    if (cached !== undefined) return cached;
+    // A page can start in the middle of a sealed context. Find the latest
+    // narrative once per legacy snapshot rather than inferring from that page.
+    const find = async () => {
+      for (let last = state.eventCount; last > 0; last -= 16) {
+        const events = await Promise.all(
+          Array.from({ length: Math.min(16, last) }, (_, index) =>
+            readTimelineEventSummary(root, last - index),
+          ),
+        );
+        const narrative = events.find(isCommittedPlayNarrative);
+        if (narrative !== undefined) return narrative.id;
+      }
+      return null;
+    };
+    const pending = find().catch((error: unknown) => {
+      this.#legacyNarrativeProjection.delete(key);
+      throw error;
+    });
+    this.#legacyNarrativeProjection.set(key, pending);
+    while (this.#legacyNarrativeProjection.size > 16)
+      this.#legacyNarrativeProjection.delete(
+        this.#legacyNarrativeProjection.keys().next().value!,
+      );
+    return pending;
+  }
+
   async readPage(
     worldId: string,
     limit: number,
@@ -1195,24 +1262,41 @@ export class FileNativePlayTimelineStore {
           pointer = { ...pointer, eventId: pointer.eventId - 1 };
           continue;
         }
-        const summary = await readJson<unknown>(
-          join(
-            this.#contextRoot(worldId, pointer.chainId),
-            "summaries",
-            numbered(pointer.eventId),
-          ),
+        const summary = await readTimelineEventSummary(
+          context.root,
+          pointer.eventId,
         );
-        assertTimelineEventSummary(summary);
-        if (summary.id !== pointer.eventId)
-          throw new Error("Play timeline summary identity is inconsistent");
+        const protocolChanged = playToolProtocolIsIncompatible(
+          context.index.playToolProtocolVersion,
+        );
+        const event = publicAttempt(projectLegacyModelBindingFailure(summary));
         reverse.push({
           kind: "event",
           chainId: pointer.chainId,
           current: pointer.chainId === head?.chainId,
-          ...(context.index.importedFromArchive
+          ...(context.index.importedFromArchive || protocolChanged
             ? { requiresFreshContext: true }
             : {}),
-          event: publicAttempt(projectLegacyModelBindingFailure(summary)),
+          ...(protocolChanged
+            ? { freshContextReason: playToolProtocolChanged }
+            : {}),
+          event:
+            protocolChanged &&
+            event.kind === "player" &&
+            event.committedHead !== undefined &&
+            sealedPlayerRevisionRequiresChangedText(
+              event,
+              await this.#latestCommittedNarrativeId(
+                context.root,
+                context.state,
+              ),
+            )
+              ? { ...event, requireChangedPlayerText: true }
+              : protocolChanged &&
+                  event.kind === "assistant" &&
+                  event.status === "streaming"
+                ? { ...event, status: "interrupted" }
+                : event,
         });
         pointer = { ...pointer, eventId: pointer.eventId - 1 };
         continue;
@@ -1272,6 +1356,7 @@ export class FileNativePlayTimelineStore {
     }
     let activeFreshContextReason = active?.state.freshContextReason;
     if (
+      activeFreshContextReason !== playToolProtocolChanged &&
       active?.state.status === "interrupted" &&
       this.#currentHead &&
       active.state.parentHead !== (await this.#currentHead(worldId))
@@ -1281,7 +1366,11 @@ export class FileNativePlayTimelineStore {
       worldId,
       generation,
       activeChainId: head?.chainId ?? null,
-      activeStatus: active?.state.status ?? null,
+      activeStatus:
+        activeFreshContextReason === playToolProtocolChanged &&
+        active?.state.status === "running"
+          ? "interrupted"
+          : (active?.state.status ?? null),
       ...(active === null ? {} : { activeParentHead: active.state.parentHead }),
       ...(activeModelProtocol == null ? {} : { activeModelProtocol }),
       ...(active?.state.retryUsesSavedConnection
@@ -1651,6 +1740,14 @@ export class FileNativePlayTimelineStore {
       stateValue.chainId !== chainId
     )
       throw new Error("Play context durable identity is inconsistent");
+    if (playToolProtocolIsIncompatible(indexValue.playToolProtocolVersion)) {
+      // This is a read-only projection, not a migration or an old retry.
+      stateValue.freshContextReason = playToolProtocolChanged;
+      stateValue.canRetry = false;
+      stateValue.canContinuePartial = false;
+      stateValue.acceptablePartialEventId = null;
+      return { root, index: indexValue, state: stateValue };
+    }
     // Older releases disallowed retry after a player cancellation. The tail
     // cancellation and interrupted assistant prove this was a dispatch ending,
     // not a settlement failure. Validate the frozen request before exposing it.
@@ -1811,13 +1908,16 @@ export class FileNativePlayTimelineStore {
         }
         const reason =
           stateValue.freshContextReason ??
-          playFreshContextReason({
-            ...stateValue,
-            ...(indexValue.importedFromArchive
-              ? { importedFromArchive: true }
-              : {}),
-            lastRequest: hasRequest ? true : null,
-          });
+          playFreshContextReason(
+            {
+              ...stateValue,
+              ...(indexValue.importedFromArchive
+                ? { importedFromArchive: true }
+                : {}),
+              lastRequest: hasRequest ? true : null,
+            },
+            indexValue.playToolProtocolVersion,
+          );
         if (reason) {
           stateValue.freshContextReason = reason;
           stateValue.canRetry = false;
@@ -1855,6 +1955,9 @@ export class FileNativePlayTimelineStore {
 function contextIndex(value: PersistedPlayCallChain): PersistedContextIndex {
   return {
     ...(value.importedFromArchive ? { importedFromArchive: true } : {}),
+    ...(value.playToolProtocolVersion === undefined
+      ? {}
+      : { playToolProtocolVersion: value.playToolProtocolVersion }),
     schemaVersion: 3,
     kind: "play_context_index",
     worldId: value.worldId,
@@ -1899,6 +2002,19 @@ function contextBase(value: PersistedPlayCallChain): PersistedContextBase {
     bootstrap: structuredClone(value.bootstrap),
     tools: structuredClone(value.tools),
   };
+}
+
+async function readTimelineEventSummary(
+  root: string,
+  eventId: number,
+): Promise<V1PlayTimelineEventSummary> {
+  const event = await readJson<unknown>(
+    join(root, "summaries", numbered(eventId)),
+  );
+  assertTimelineEventSummary(event);
+  if (event.id !== eventId)
+    throw new Error("Play timeline summary identity is inconsistent");
+  return event;
 }
 
 function summarizeEvent(
@@ -1998,6 +2114,9 @@ function assertContextIndex(
     value.kind !== "play_context_index" ||
     (value.importedFromArchive !== undefined &&
       value.importedFromArchive !== true) ||
+    (value.playToolProtocolVersion !== undefined &&
+      (!Number.isSafeInteger(value.playToolProtocolVersion) ||
+        Number(value.playToolProtocolVersion) < 1)) ||
     typeof value.worldId !== "string" ||
     typeof value.chainId !== "string" ||
     (value.previousChainId !== null &&
@@ -2050,6 +2169,11 @@ function assertContextState(
       (!Number.isSafeInteger(value.acceptablePartialEventId) ||
         Number(value.acceptablePartialEventId) < 1 ||
         Number(value.acceptablePartialEventId) > Number(value.eventCount))) ||
+    (value.latestCommittedNarrativeEventId != null &&
+      (!Number.isSafeInteger(value.latestCommittedNarrativeEventId) ||
+        Number(value.latestCommittedNarrativeEventId) < 1 ||
+        Number(value.latestCommittedNarrativeEventId) >
+          Number(value.eventCount))) ||
     (value.supersededEventIds !== undefined &&
       (!Array.isArray(value.supersededEventIds) ||
         !value.supersededEventIds.every(

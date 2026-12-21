@@ -1,4 +1,5 @@
 const freshContextReasons = [
+  "play_tool_protocol_changed",
   "snapshot_missing",
   "continuation_unavailable",
   "files_changed",

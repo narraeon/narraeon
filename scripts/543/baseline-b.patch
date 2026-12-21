@@ -1,0 +1,59 @@
+diff --git a/src/runtime/play/PlayDocumentTools.ts b/src/runtime/play/PlayDocumentTools.ts
+index 5c8fab77..87a3fd06 100644
+--- a/src/runtime/play/PlayDocumentTools.ts
++++ b/src/runtime/play/PlayDocumentTools.ts
+@@ -734,11 +734,27 @@ function applyPlayCandidatePatch(
+         },
+       ],
+     });
++    const malformedLocator = revised.editOutcomes.some(
++      ({ editIndex, status }) => {
++        const edit = edits[editIndex];
++        if (status !== "failed" || !record(edit)) return false;
++        const field = patchLocatorField(edit.op);
++        return field === "yaml"
++          ? !validYamlLocator(edit.locator)
++          : field === "markdown" &&
++              !validMarkdownLocator(edit.locator, edit.op === "add_section");
++      },
++    );
++    const locatorExample = !malformedLocator
++      ? ""
++      : locale === "zh-CN"
++        ? ' 先修正定位器：YAML 使用 "locator":{"yaml":["地点"]}；Markdown 使用 "locator":{"markdown":["线索"]}。单纯的形态错误不需要补读。'
++        : ' Fix the locator first: use "locator":{"yaml":["location"]} for YAML or "locator":{"markdown":["Clues"]} for Markdown. A format error alone does not require another read.';
+     if (!revised.ok && revised.editOutcomes.length > 0)
+       throw new PlayDocumentToolFailure(
+         locale === "zh-CN"
+-          ? `world_patch 对 @${ref} 的编辑均未生效。${formatEditNotes(revised.editOutcomes, locale)}`
+-          : `world_patch applied none of its edits to @${ref}. ${formatEditNotes(revised.editOutcomes, locale)}`,
++          ? `world_patch 对 @${ref} 的编辑均未生效。${formatEditNotes(revised.editOutcomes, locale)}${locatorExample}`
++          : `world_patch applied none of its edits to @${ref}. ${formatEditNotes(revised.editOutcomes, locale)}${locatorExample}`,
+         "candidate",
+       );
+     if (!revised.ok || revised.snapshotStatus !== "usable")
+@@ -751,7 +767,8 @@ function applyPlayCandidatePatch(
+       throw new Error(
+         "A world_patch revision must affect only its target document",
+       );
+-    const editDetails = formatToolEditDetails(revised.editOutcomes, locale);
++    const editDetails =
++      formatToolEditDetails(revised.editOutcomes, locale) + locatorExample;
+     const status = `@${target.shortRef} ${changed ? (locale === "zh-CN" ? "待写入" : "pending write") : writeReceiptStatus[locale].unchanged}`;
+     const scopeEdits = revised.editOutcomes.flatMap(({ editIndex, status }) => {
+       const edit =
+diff --git a/src/runtime/prompt/FileNativeToolRegistry.ts b/src/runtime/prompt/FileNativeToolRegistry.ts
+index 5143d419..818f855b 100644
+--- a/src/runtime/prompt/FileNativeToolRegistry.ts
++++ b/src/runtime/prompt/FileNativeToolRegistry.ts
+@@ -590,8 +590,8 @@ function createToolDefinitions(
+                 ],
+               },
+             },
+-            "Ordered array of 1 to 32 edits to the same document. Use the branch matching each op. Resend only failures listed in the receipt. The receipt omits the body, so read it with context_read only if a later decision needs exact content or metadata.",
+-            "按顺序对同一文档执行的 1 至 32 条编辑，逐条使用与 op 对应的分支。仅补发回执列出的失败项。回执省略正文，后续判断需要精确正文或元数据时再调用 context_read。",
++            'Ordered array of 1 to 32 edits to the same document. Use the branch matching each op. Resend only failures listed in the receipt. The receipt omits the body, so read it with context_read only if a later decision needs exact content or metadata. Example: {"target":"@current-situation","edits":[{"op":"replace","locator":{"yaml":["location"]},"value":"Canteen"}]}.',
++            '按顺序对同一文档执行的 1 至 32 条编辑，逐条使用与 op 对应的分支。仅补发回执列出的失败项。回执省略正文，后续判断需要精确正文或元数据时再调用 context_read。例如：{"target":"@current-situation","edits":[{"op":"replace","locator":{"yaml":["地点"]},"value":"食堂"}]}。',
+           ),
+         },
+         ["target", "edits"],

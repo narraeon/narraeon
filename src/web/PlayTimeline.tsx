@@ -38,6 +38,7 @@ export function PlayTimeline({
   items,
   restartDisabled,
   freshContextDisabled,
+  hideRegeneration = false,
   showTechnicalInfo,
   regenerationTriggerRef,
   onRestartFrom,
@@ -53,6 +54,7 @@ export function PlayTimeline({
   failureRecovery?: (PlayFailureRecovery & { chainId: string }) | undefined;
   restartDisabled: boolean;
   freshContextDisabled: boolean;
+  hideRegeneration?: boolean;
   showTechnicalInfo: boolean;
   regenerationTriggerRef?: RefObject<HTMLButtonElement | null> | undefined;
   onRestartFrom: (head: string) => void;
@@ -131,6 +133,9 @@ export function PlayTimeline({
                     chainId={item.chainId}
                     event={item.event}
                     requiresFreshContext={item.requiresFreshContext}
+                    toolProtocolChanged={
+                      item.freshContextReason === "play_tool_protocol_changed"
+                    }
                     restartDisabled={restartDisabled}
                     freshContextDisabled={freshContextDisabled}
                     showTechnicalInfo={showTechnicalInfo}
@@ -142,13 +147,17 @@ export function PlayTimeline({
                     onRestartFrom={onRestartFrom}
                     onEditPlayer={onEditPlayer}
                     onRegenerateNarrative={
-                      item === latestNarrative
+                      !hideRegeneration &&
+                      item === latestNarrative &&
+                      item.freshContextReason !== "play_tool_protocol_changed"
                         ? () =>
                             onRegenerateNarrative(item.chainId, item.event.id)
                         : undefined
                     }
                     onRegenerate={
-                      item === latestNarrative && regeneratePlayer !== undefined
+                      !hideRegeneration &&
+                      item === latestNarrative &&
+                      regeneratePlayer !== undefined
                         ? () =>
                             onRegeneratePlayer(
                               regeneratePlayer.chainId,
@@ -459,6 +468,7 @@ function TimelineEvent({
   chainId,
   event,
   requiresFreshContext = false,
+  toolProtocolChanged = false,
   restartDisabled,
   freshContextDisabled,
   showTechnicalInfo,
@@ -473,6 +483,7 @@ function TimelineEvent({
   chainId: string;
   event: V1PlayTimelineEventSummary;
   requiresFreshContext?: boolean | undefined;
+  toolProtocolChanged?: boolean;
   failureRecovery?: PlayFailureRecovery | undefined;
   restartDisabled: boolean;
   freshContextDisabled: boolean;
@@ -541,7 +552,9 @@ function TimelineEvent({
                     data-close-message-menu
                     onClick={() => {
                       setEditedText(event.text);
-                      setRevisionContinuation("auto");
+                      setRevisionContinuation(
+                        toolProtocolChanged ? "fresh_context" : "auto",
+                      );
                     }}
                   >
                     {uiText("修改")}
@@ -582,10 +595,19 @@ function TimelineEvent({
                   {uiText(
                     freshContextDisabled
                       ? "这次修改需要开启新对话。请先配置模型，再保存修改。"
-                      : "此上下文来自备份；修改后须以本机选择开启全新上下文。",
+                      : toolProtocolChanged
+                        ? "游玩工具已升级；修改后须开启全新上下文。"
+                        : "此上下文来自备份；修改后须以本机选择开启全新上下文。",
                   )}
                 </p>
               ) : null}
+              {event.requireChangedPlayerText && (
+                <p>
+                  {uiText(
+                    "这条行动没有后续已提交的叙事。请修改行动，再用全新上下文继续。",
+                  )}
+                </p>
+              )}
               <details className="history-player-edit-options">
                 <summary>{uiText("修改后如何继续")}</summary>
                 <fieldset className="history-player-edit-continuation">
@@ -650,6 +672,8 @@ function TimelineEvent({
                   disabled={
                     restartDisabled ||
                     editedText.trim().length === 0 ||
+                    (event.requireChangedPlayerText === true &&
+                      editedText === event.text) ||
                     (freshContextDisabled &&
                       (requiresFreshContext ||
                         revisionContinuation === "fresh_context"))
