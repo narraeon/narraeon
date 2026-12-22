@@ -380,16 +380,34 @@ export function transcriptThroughEvents(
             candidate.kind === "assistant" ||
             candidate.kind === "tool_call",
         );
+      // An empty Provider response without a settled step is normally only
+      // a diagnostic event. Google Interactions is the exception: its native
+      // empty response may carry opaque steps that were actually persisted.
+      // Do not consume the later successful assistant when an empty attempt
+      // was followed by a retry (even if the next response is a tool step).
+      const emptyAttempt =
+        event.responseKind === "empty" &&
+        event.committedHead === undefined &&
+        hasToolCall?.kind !== "tool_call";
+      const recordedGoogleEmpty =
+        emptyAttempt &&
+        item?.kind === "assistant" &&
+        item.text.trim().length === 0 &&
+        item.toolCalls.length === 0 &&
+        item.providerState?.protocol === "google_interactions";
+      if (emptyAttempt && !recordedGoogleEmpty) continue;
       const recorded =
         event.text.trim().length > 0 ||
         hasToolCall?.kind === "tool_call" ||
         item?.kind === "assistant";
       if (!recorded) continue;
-      const matches = event.acceptedPartial
-        ? item?.kind === "runtime_notice" &&
-          item.notice === "accepted_partial" &&
-          item.text.slice(item.text.indexOf("\n\n") + 2) === event.text
-        : item?.kind === "assistant" && item.text === event.text;
+      const matches =
+        recordedGoogleEmpty ||
+        (event.acceptedPartial
+          ? item?.kind === "runtime_notice" &&
+            item.notice === "accepted_partial" &&
+            item.text.slice(item.text.indexOf("\n\n") + 2) === event.text
+          : item?.kind === "assistant" && item.text === event.text);
       if (item === undefined || !matches)
         throw new PlayCallChainError(
           "Source call-chain responses do not match the model transcript, so a fork cannot be created safely.",

@@ -64,6 +64,7 @@ import {
   preparePlayerRevisionTrace,
   prepareForkTrace,
   restorePlayDocuments,
+  transcriptThroughEvents,
 } from "../../src/runtime/play/PlayTraceRetention.ts";
 import { FileNativeArtifactStore } from "../../src/runtime/artifact/FileNativeArtifactStore.ts";
 import {
@@ -18736,3 +18737,228 @@ test.each(["player", "tool"] as const)(
     ]);
   },
 );
+
+test.each(["continue", "continue-after-tool", "player"] as const)(
+  "history revision ignores an unrecorded empty response before a successful retry (%s)",
+  async (variant) => {
+    const { worlds, worldId, root } = await createWorld(
+      "replay-empty-" + variant,
+    );
+    const binding = modelBinding();
+    const preset = playPreset();
+    const original = new ScriptedModelHost({
+      binding,
+      steps: [
+        { outcome: "response", reasoningContent: "Unsettled attempt" },
+        ...(variant === "continue-after-tool"
+          ? [
+              {
+                outcome: "response" as const,
+                toolCalls: [
+                  {
+                    id: "retained-write",
+                    name: "world_patch",
+                    arguments: {
+                      target: "@current-situation",
+                      edits: [{ op: "set", path: ["retained"], value: true }],
+                    },
+                  },
+                ],
+              },
+            ]
+          : []),
+        { outcome: "response", text: "Story A" },
+        { outcome: "response", text: "Story B" },
+      ],
+    });
+    const chains = new PlayCallChain(worlds);
+    const failed = await chains.start({
+      worldId,
+      chainId: "source",
+      exchangeId: "A",
+      playerText: "Action A",
+      modelHost: original,
+      modelBinding: binding,
+      hostBinding: hostBinding(),
+      playPreset: preset,
+    });
+    expect(failed).toMatchObject({ status: "interrupted", canRetry: true });
+    const cold = new PlayCallChain(new FileNativeWorldStore(root));
+    const a = await cold.append({
+      worldId,
+      chainId: "source",
+      exchangeId: "retry-A",
+      playerText: "",
+      modelHost: original,
+    });
+    expect(a.status).toBe("ready");
+    const b = await cold.append({
+      worldId,
+      chainId: "source",
+      exchangeId: "B",
+      playerText: variant === "player" ? "Action B" : "",
+      modelHost: original,
+    });
+    expect(b.status).toBe("ready");
+    const stored = (await worlds.playTimeline.readCurrent(worldId))!.value;
+    expect(
+      stored.events.find(
+        (event) => event.kind === "assistant" && event.responseKind === "empty",
+      ),
+    ).toMatchObject({ status: "completed" });
+    expect(
+      stored.transcript.filter(
+        (item) => item.kind === "assistant" && item.text === "",
+      ),
+    ).toHaveLength(variant === "continue-after-tool" ? 1 : 0);
+    const expectedState = (await worlds.recoverEndpoint(worldId, a.parentHead))
+      .state;
+    const replacement = new ScriptedModelHost({
+      binding,
+      steps: [{ outcome: "response", text: "New story B" }],
+    });
+    const resumed = new PlayCallChain(new FileNativeWorldStore(root));
+    let revised: { playCallChain: V1PlayCallChainView };
+    if (variant === "player") {
+      const target = stored.events.find(
+        (event) => event.kind === "player" && event.text === "Action B",
+      )!;
+      revised = await resumed.reviseAndAppend(
+        {
+          operationId: "revise-B",
+          worldId,
+          chainId: b.chainId,
+          eventId: target.id,
+          continuation: "continue_context",
+          replacementExchangeId: "new-B",
+          replacementText: "New action B",
+          modelHost: replacement,
+        },
+        replacement,
+        () =>
+          Promise.resolve({ hostBinding: hostBinding(), playPreset: preset }),
+      );
+    } else {
+      const target = stored.events.find(
+        (event) => event.kind === "assistant" && event.text === "Story B",
+      )!;
+      revised = await resumed.replayGeneration({
+        operationId: "replay-B",
+        worldId,
+        chainId: b.chainId,
+        eventId: target.id,
+        expectedHead: b.parentHead,
+        modelHost: replacement,
+        freshContext: {
+          hostBinding: hostBinding(),
+          playPreset: preset,
+          modelBinding: binding,
+        },
+      });
+    }
+    expect(revised.playCallChain.status).toBe("ready");
+    expect(replacement.requests).toHaveLength(1);
+    expect(JSON.stringify(replacement.requests[0]!.appended)).toContain(
+      "Story A",
+    );
+    expect(JSON.stringify(replacement.requests[0]!.appended)).not.toContain(
+      "Unsettled attempt",
+    );
+    expect(JSON.stringify(replacement.requests[0]!.appended)).not.toContain(
+      '"text":"Story B"',
+    );
+    expect((await worlds.recoverEndpoint(worldId)).state).toEqual(
+      expectedState,
+    );
+    expect(
+      (await worlds.recoverEndpoint(worldId)).history.map((m) => m.exactText),
+    ).toEqual([
+      "门外传来三声短促的铃响。\n",
+      "Action A",
+      "Story A",
+      ...(variant === "player" ? ["New action B"] : []),
+      "New story B",
+    ]);
+  },
+);
+
+test("a recorded Google empty response retains its opaque continuation in the native prefix", async () => {
+  const binding: ModelHostBinding = {
+    ...modelBinding(),
+    provider: "google_interactions",
+  };
+  const { worlds, worldId } = await createWorld(
+    "replay-recorded-google-empty",
+    undefined,
+    binding,
+  );
+  const host = new ScriptedModelHost({
+    binding,
+    steps: [
+      {
+        outcome: "response",
+        text: "Story A",
+        providerState: {
+          protocol: "google_interactions",
+          steps: [
+            {
+              type: "model_output",
+              content: [{ type: "text", text: "Story A" }],
+            },
+          ],
+        },
+      },
+      {
+        outcome: "response",
+        reasoningContent: "Native reasoning",
+        providerState: {
+          protocol: "google_interactions",
+          steps: [{ type: "thought", signature: "opaque-test-signature" }],
+        },
+      },
+    ],
+  });
+  const chains = new PlayCallChain(worlds);
+  const a = await chains.start({
+    worldId,
+    chainId: "google-source",
+    exchangeId: "A",
+    playerText: "Action A",
+    modelHost: host,
+    modelBinding: binding,
+    hostBinding: hostBinding(),
+    playPreset: playPreset(),
+  });
+  expect(a.status).toBe("ready");
+  const b = await chains.append({
+    worldId,
+    chainId: a.chainId,
+    exchangeId: "B",
+    playerText: "",
+    modelHost: host,
+  });
+  expect(b.status).toBe("interrupted");
+  const stored = (await worlds.playTimeline.readCurrent(worldId))!.value;
+  const empty = stored.events.find(
+    (event) => event.kind === "assistant" && event.responseKind === "empty",
+  );
+  expect(empty).toBeDefined();
+  expect(stored.transcript.at(-1)).toMatchObject({
+    kind: "assistant",
+    text: "",
+    toolCalls: [],
+    providerState: { protocol: "google_interactions" },
+  });
+  expect(transcriptThroughEvents(stored.transcript, stored.events)).toEqual(
+    stored.transcript,
+  );
+  const aIndex = stored.events.findIndex(
+    (event) => event.kind === "assistant" && event.text === "Story A",
+  );
+  expect(
+    transcriptThroughEvents(
+      stored.transcript,
+      stored.events.slice(0, aIndex + 1),
+    ),
+  ).toEqual(stored.transcript.slice(0, -2));
+});
