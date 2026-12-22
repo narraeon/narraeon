@@ -1,3 +1,4 @@
+import { isPlayGenerationStart } from "./PlayGenerationStart.ts";
 import type { FrozenConnectionRoute } from "../model/ModelHost.ts";
 import type { GenerationActivity } from "../GenerationActivity.ts";
 import {
@@ -101,6 +102,7 @@ import type {
   V1PlayCallChainContextView,
   V1PlayCallChainEvent,
   V1PlayCallChainView,
+  V1PlayGenerationStart,
   V1PlayContextReadingView,
   V1PlayRunProgress,
 } from "../../protocol/v1.ts";
@@ -300,6 +302,9 @@ interface PlayerRevisionIntent {
   /** Contexts from the edited one onward; a rewind discards them from disk. */
   discardChainIds: string[];
   freshContext?: PlayerRevisionFreshContext;
+  /** New generation rewind shares the same durable local revision transaction. */
+  generationStart?: V1PlayGenerationStart;
+  replacementTrigger?: "player" | "continue";
 }
 
 interface NarrativeRevisionIntent {
@@ -343,6 +348,12 @@ function isPlayerRevisionIntent(value: unknown): value is PlayerRevisionIntent {
     (record.continuation === "continue_context" ||
       record.continuation === "fresh_context") &&
     typeof record.restoresHead === "string" &&
+    (record.generationStart === undefined ||
+      (isPlayGenerationStart(record.generationStart) &&
+        typeof record.freshContext === "object" &&
+        record.freshContext !== null &&
+        (record.replacementTrigger === "player" ||
+          record.replacementTrigger === "continue"))) &&
     (record.continuation === "continue_context" ||
       typeof record.freshContext === "object")
   );
@@ -560,6 +571,7 @@ export class PlayCallChain {
       modelBinding: ModelHostBinding;
       modelPrompt?: FileNativePromptInput["modelPrompt"];
       playerText: string;
+      historical?: true;
     },
   ): Promise<FreshContextCompilation> {
     const documents = new FileNativePlayDocuments(binding.files);
@@ -569,11 +581,18 @@ export class PlayCallChain {
     );
     const compilation = this.#compiler.compilePlayCallChain(
       {
-        extensionControls: await this.#worlds.extensionControls(
-          worldId,
-          input.playPreset,
-          this.#compiler.locale,
-        ),
+        extensionControls: input.historical
+          ? await this.#worlds.previewExtensionControlsAt(
+              worldId,
+              binding.parentHead,
+              input.playPreset,
+              this.#compiler.locale,
+            )
+          : await this.#worlds.extensionControls(
+              worldId,
+              input.playPreset,
+              this.#compiler.locale,
+            ),
         endpoint: {
           id: `${worldId}:${binding.parentHead}`,
           commit: binding.parentHead,
@@ -690,12 +709,26 @@ export class PlayCallChain {
       session.exchange += 1;
       const last = session.transcript.at(-1);
       if (
+        last?.kind === "player" &&
+        session.generationStart?.trigger === "player"
+      ) {
+        delete session.generationStart.turnNote;
+        Object.assign(session.generationStart, turnNoteField(session.turnNote));
+      }
+      if (
+        last === undefined ||
+        session.pendingReplay === "abandoned" ||
         (last?.kind === "assistant" &&
           last.toolCalls.length === 0 &&
           last.text.trim().length > 0) ||
         (last?.kind === "runtime_notice" && last.notice === "accepted_partial")
       ) {
         session.narrativeOrigin = await this.#captureOrigin(session);
+        session.generationStart = generationStart(
+          session,
+          input.exchangeId,
+          "continue",
+        );
         session.transcript.push(continuationNotice(this.#compiler.locale));
       }
       return this.#dispatch(
@@ -834,6 +867,9 @@ export class PlayCallChain {
       status: "completed",
       responseKind: "narrative",
       acceptedPartial: true,
+      ...(session.generationStart === undefined
+        ? {}
+        : { generationStart: structuredClone(session.generationStart) }),
     } as const;
     session.parentHead = await this.#commitNarrative(
       session,
@@ -1654,6 +1690,9 @@ export class PlayCallChain {
         selected,
         binding,
       });
+      const target = source.events[index];
+      if (target?.kind === "assistant" && target.generationStart !== undefined)
+        trace.generationStart = structuredClone(target.generationStart);
       if (source.narrativeOrigin === undefined) delete trace.narrativeOrigin;
       else trace.narrativeOrigin = structuredClone(source.narrativeOrigin);
       const request = structuredClone(source.lastRequest);
@@ -1700,6 +1739,330 @@ export class PlayCallChain {
     if (activeId !== undefined) this.#active.delete(activeId);
     this.#worldChains.delete(intent.worldId);
     await this.#worlds.clearPlayerRevisionIntent(intent.worldId);
+  }
+
+  /** Rewind a recorded generation unit, independently of player messages. */
+  async replayGeneration(input: {
+    operationId: string;
+    worldId: string;
+    chainId: string;
+    eventId: number;
+    expectedHead: string;
+    replacementText?: string;
+    turnNote?: string;
+    modelHost: ModelHost;
+    freshContext: PlayerRevisionFreshContext;
+  }): Promise<{
+    outcome: "revised";
+    worldId: string;
+    playCallChain: V1PlayCallChainView;
+    sentAfterRevision: true;
+    continuation: "continue_context" | "fresh_context";
+  }> {
+    validateIdentity(input.operationId, "timeline-revision operation ID");
+    validateIdentity(input.chainId, "call-chain ID");
+    validateIdentity(input.worldId, "world ID");
+    validTurnNote(input.turnNote);
+    if (input.replacementText !== undefined)
+      validatePlayerText(input.replacementText);
+    assertModelHostBinding(input.freshContext.modelBinding, input.modelHost);
+    await this.#worlds.ensureCurrentStorage(input.worldId);
+    await this.#recoverPlayerRevision(input.worldId);
+    const outline = await this.#worlds.playTimeline.readTimelineOutline(
+      input.worldId,
+    );
+    // A repeated delivery while this revised context is still current is a
+    // harmless read. Once the original target is discarded it is stale.
+    for (const continuation of ["continue_context", "fresh_context"] as const) {
+      if (
+        outline?.chainIds.at(-1) ===
+        revisionChainId(
+          input.chainId,
+          input.operationId,
+          input.worldId,
+          continuation,
+        )
+      ) {
+        const current = await this.#readPersisted(input.worldId);
+        if (current !== null)
+          return {
+            outcome: "revised",
+            worldId: input.worldId,
+            playCallChain: projectView(current),
+            sentAfterRevision: true,
+            continuation,
+          };
+      }
+    }
+    if (
+      outline === null ||
+      !outline.chainIds.includes(input.chainId) ||
+      (await this.#worlds.currentHead(input.worldId)) !== input.expectedHead
+    )
+      throw new PlayCallChainError(
+        "The generation target is stale.",
+        "operation_conflict",
+      );
+    const source = (
+      await this.#worlds.playTimeline.readContext(input.worldId, input.chainId)
+    )?.value;
+    const target = source?.events.find((event) => event.id === input.eventId);
+    if (
+      source === undefined ||
+      target?.kind !== "assistant" ||
+      target.status !== "completed" ||
+      target.responseKind !== "narrative" ||
+      target.committedHead === undefined ||
+      !isPlayGenerationStart(target.generationStart)
+    )
+      throw new PlayCallChainError(
+        "The selected narrative has no recorded generation start.",
+      );
+    const start = target.generationStart;
+    const eventIndex = source.events.findIndex(
+      ({ id }) => id === start.eventId,
+    );
+    const prefix = source.events.slice(0, eventIndex);
+    const firstEvent = source.events[eventIndex];
+    if (
+      eventIndex < 0 ||
+      start.eventId > target.id ||
+      !Number.isSafeInteger(start.transcriptLength) ||
+      start.transcriptLength < 0 ||
+      start.transcriptLength > source.transcript.length ||
+      !isDeepStrictEqual(
+        transcriptThroughEvents(source.transcript, prefix),
+        source.transcript.slice(0, start.transcriptLength),
+      ) ||
+      (start.trigger === "player" &&
+        (firstEvent?.kind !== "player" ||
+          firstEvent.exchangeId !== start.exchangeId ||
+          firstEvent.committedHead === undefined))
+    )
+      throw new PlayCallChainError(
+        "The recorded generation start is inconsistent.",
+      );
+    const trigger =
+      input.replacementText !== undefined ? "player" : start.trigger;
+    const text =
+      input.replacementText ??
+      (start.trigger === "player" && firstEvent?.kind === "player"
+        ? firstEvent.text
+        : "");
+    if (trigger === "player") validatePlayerText(text);
+    const note = validTurnNote(
+      input.replacementText === undefined ? start.turnNote : input.turnNote,
+    );
+    const continuation =
+      playerRevisionCompatibility(source, eventIndex, input.modelHost) === null
+        ? ("continue_context" as const)
+        : ("fresh_context" as const);
+    const chainId = revisionChainId(
+      input.chainId,
+      input.operationId,
+      input.worldId,
+      continuation,
+    );
+
+    return this.#runInvocation(
+      { worldId: input.worldId, chainId, exchangeId: input.operationId },
+      async (signal) => {
+        const intent: PlayerRevisionIntent = {
+          schemaVersion: 1,
+          kind: "player_revision_intent",
+          operationId: input.operationId,
+          worldId: input.worldId,
+          chainId: input.chainId,
+          eventId: input.eventId,
+          replacementExchangeId: input.operationId,
+          replacementText: text,
+          ...turnNoteField(note),
+          continuation,
+          restoresHead: start.parentHead,
+          discardChainIds: outline.chainIds.slice(
+            outline.chainIds.indexOf(input.chainId),
+          ),
+          freshContext: structuredClone(input.freshContext),
+          generationStart: structuredClone(start),
+          replacementTrigger: trigger,
+        };
+        const revised =
+          await this.#worlds.operations.withExclusiveWorldStateMutation(
+            input.worldId,
+            async () => {
+              if (
+                (await this.#worlds.currentHead(input.worldId)) !==
+                input.expectedHead
+              )
+                throw new PlayCallChainError(
+                  "The generation target is stale.",
+                  "operation_conflict",
+                );
+              // Check the cut, current model and prompt compilation before making
+              // the durable local edit. In particular a bad configuration never
+              // leaves a destructive intent behind.
+              const binding = await this.#worlds.bindPlayCallChainAt(
+                input.worldId,
+                start.parentHead,
+              );
+              await this.#worlds.recoverEndpoint(
+                input.worldId,
+                source.baselineHead,
+              );
+              restorePlayDocuments(binding.files, source, prefix);
+              if (continuation === "fresh_context")
+                await this.#prepareFreshPlayerRevision(
+                  input.worldId,
+                  input.freshContext,
+                  start.parentHead,
+                  text,
+                );
+              else
+                await this.#compileReplayPrompt(
+                  input.worldId,
+                  binding,
+                  {
+                    ...source,
+                    events: prefix,
+                    promptRuns: playPromptRunsThroughEvents(source, prefix),
+                    nextEventId: start.eventId,
+                    exchange: Math.max(
+                      0,
+                      ...prefix.flatMap((event) =>
+                        event.kind === "assistant" ? [event.exchange] : [],
+                      ),
+                    ),
+                  },
+                  input.freshContext,
+                  text,
+                );
+              await this.#worlds.writePlayerRevisionIntent(
+                input.worldId,
+                intent,
+              );
+              return this.#completePlayerRevision(intent);
+            },
+          );
+        const session = await this.#requireChain(
+          input.worldId,
+          revised.chainId,
+        );
+        const request = retargetRequestForRetry(
+          session.lastRequest!,
+          input.modelHost,
+        );
+        const view = await this.#dispatch(
+          session,
+          input.modelHost,
+          request,
+          1,
+          signal,
+        );
+        return {
+          outcome: "revised",
+          worldId: input.worldId,
+          playCallChain: view,
+          sentAfterRevision: true,
+          continuation,
+        };
+      },
+    );
+  }
+
+  /** Discard only the pre-dispatch pending replay, not any committed world facts. */
+  async abandonReplay(input: {
+    worldId: string;
+    chainId: string;
+    expectedHead: string;
+  }): Promise<V1PlayCallChainView> {
+    return this.#worlds.operations.withExclusiveWorldStateMutation(
+      input.worldId,
+      async () => {
+        const session = await this.#requireChain(input.worldId, input.chainId);
+        if (
+          session.parentHead !== input.expectedHead ||
+          session.pendingReplay !== true ||
+          session.generationStart === undefined
+        )
+          throw new PlayCallChainError(
+            "The pending replay is stale.",
+            "operation_conflict",
+          );
+        // The pending continuation notice exists only in the frozen request;
+        // nothing needs truncating from the immutable native transcript.
+        session.pendingReplay = "abandoned";
+        delete session.generationStart;
+        delete session.narrativeOrigin;
+        setTurnNote(session, undefined);
+        session.lastRequest = null;
+        session.lastRequestAttempt = 0;
+        session.lastFailure = null;
+        delete session.lastFailureKind;
+        session.status = "ready";
+        session.canRetry = false;
+        await this.#persist(session);
+        return projectView(session);
+      },
+    );
+  }
+
+  /** Recompile current orchestration over the retained native world prefix. */
+  async #compileReplayPrompt(
+    worldId: string,
+    binding: FileNativePlayBinding,
+    context: PersistedPlayCallChainContext,
+    fresh: PlayerRevisionFreshContext,
+    playerText: string,
+  ) {
+    const documents = new FileNativePlayDocuments(binding.files);
+    const compilation = this.#compiler.compilePlayCallChain(
+      {
+        frozenWorldContext: currentPlayPrompt(context).bootstrap,
+        extensionControls: await this.#worlds.previewExtensionControlsAt(
+          worldId,
+          binding.parentHead,
+          fresh.playPreset,
+          this.#compiler.locale,
+        ),
+        endpoint: {
+          id: `${worldId}:${binding.parentHead}`,
+          commit: binding.parentHead,
+        },
+        hostBinding: structuredClone(fresh.hostBinding),
+        world: {
+          controlFingerprint: fingerprintControl(binding.files),
+          documentSnapshot: documents.snapshot,
+          additionalMaterials: structuredClone(binding.additionalMaterials),
+          history: structuredClone(binding.history),
+          historyBackgrounds: structuredClone(binding.historyBackgrounds ?? {}),
+          narrativeCheckpoint: binding.narrativeCheckpoint,
+        },
+        playerInputPlacement: "append",
+        playerInput: playerText,
+        modelBinding: structuredClone(fresh.modelBinding),
+        modelPrompt: fresh.modelPrompt,
+      },
+      fresh.playPreset,
+    );
+    return sharePromptRun(
+      {
+        schemaVersion: 1,
+        firstEventId: context.generationStart?.eventId ?? context.nextEventId,
+        head: binding.parentHead,
+        exchange: context.exchange + 1,
+        playPreset: {
+          id: fresh.playPreset.id,
+          name: fresh.playPreset.name,
+          revision: fresh.playPreset.revision,
+        },
+        bootstrap: structuredClone(compilation.bootstrap),
+        tools: structuredClone(compilation.bootstrap.tools),
+        followups: structuredClone(compilation.followups ?? []),
+        playPresetScriptsEnabled: fresh.playPreset.scriptsEnabled,
+        presetFiles: structuredClone(fresh.playPreset.files),
+      },
+      promptRunStrings(context.promptRuns?.at(-1)),
+    );
   }
 
   async automaticPlayerRevisionMode(
@@ -2035,6 +2398,11 @@ export class PlayCallChain {
         throw new PlayCallChainError(
           "The revised model context could not be read.",
         );
+      // Publishing the replacement context and clearing imported-world
+      // continuation restrictions are separate local writes. Complete both
+      // on restart before allowing the pending first request to retry.
+      if (intent.continuation === "fresh_context")
+        await this.#worlds.completeArchiveFreshContext(worldId);
       await this.#discardRevisedContexts(intent, resultChainId);
       await this.#worlds.clearPlayerRevisionIntent(worldId);
       return current;
@@ -2053,7 +2421,7 @@ export class PlayCallChain {
         "The model context to revise does not exist.",
       );
     const eventIndex = sourceContext.events.findIndex(
-      ({ id }) => id === intent.eventId,
+      ({ id }) => id === (intent.generationStart?.eventId ?? intent.eventId),
     );
     if (eventIndex < 0)
       throw new PlayCallChainError(
@@ -2092,6 +2460,7 @@ export class PlayCallChain {
     const traceRetention = preparePlayerRevisionTrace(
       sourceContext,
       eventIndex,
+      intent.generationStart,
     );
 
     let revised: PersistedPlayCallChain;
@@ -2122,6 +2491,9 @@ export class PlayCallChain {
             exchangeId: intent.replacementExchangeId,
             text: intent.replacementText,
             locale: this.#compiler.locale,
+            ...(intent.replacementTrigger === undefined
+              ? {}
+              : { trigger: intent.replacementTrigger }),
           })
           .atEndpoint({ baseline, selected, binding }),
         schemaVersion: 3,
@@ -2135,6 +2507,74 @@ export class PlayCallChain {
         parentHead: head,
         updatedAt: Date.now(),
       };
+    }
+
+    const newTrigger = intent.replacementTrigger ?? "player";
+    const prefixLength =
+      intent.continuation === "fresh_context"
+        ? 0
+        : (intent.generationStart?.transcriptLength ??
+          transcriptThroughEvents(
+            sourceContext.transcript,
+            sourceContext.events.slice(0, eventIndex),
+          ).length);
+    revised.generationStart = {
+      parentHead: intent.restoresHead,
+      eventId:
+        intent.continuation === "fresh_context"
+          ? 1
+          : sourceContext.events[eventIndex]!.id,
+      transcriptLength: prefixLength,
+      exchangeId: intent.replacementExchangeId,
+      trigger: newTrigger,
+      ...turnNoteField(intent.turnNote),
+    };
+    if (intent.freshContext !== undefined)
+      await this.#worlds.extensionControls(
+        worldId,
+        intent.freshContext.playPreset,
+        this.#compiler.locale,
+      );
+    if (intent.generationStart !== undefined) {
+      // The completed local transaction publishes an ordinary resumable first
+      // request. No Provider call or old response replay is part of recovery.
+      revised.narrativeOrigin = captureNarrativeOrigin(
+        WorldDocumentStore.open({
+          layout: "world_state",
+          files: Object.entries(binding.files).map(([path, contents]) => ({
+            path,
+            contents,
+          })),
+        }),
+        revised.generationStart.eventId,
+      );
+      if (
+        intent.continuation === "continue_context" &&
+        intent.freshContext !== undefined
+      ) {
+        const refreshed = await this.#compileReplayPrompt(
+          worldId,
+          binding,
+          revised,
+          intent.freshContext,
+          intent.replacementText,
+        );
+        (revised.promptRuns ??= []).push(refreshed);
+      }
+      revised.pendingReplay = true;
+      revised.status = "interrupted";
+      revised.canRetry = true;
+      revised.lastFailure = "The revised generation is ready to start.";
+      revised.lastRequest = createRequestWithMaxOutputTokens(
+        revised,
+        intent.freshContext!.modelBinding.maxOutputTokens,
+        revised.exchange + 1,
+        this.#compiler.locale,
+        newTrigger === "continue"
+          ? [...revised.transcript, continuationNotice(this.#compiler.locale)]
+          : revised.transcript,
+      );
+      revised.exchange += 1;
     }
 
     if (intent.continuation === "continue_context")
@@ -2188,6 +2628,8 @@ export class PlayCallChain {
       intent.worldId,
       intent.restoresHead,
     );
+    if (intent.replacementTrigger === "continue")
+      return await this.#worlds.currentHead(intent.worldId);
     const binding = await this.#worlds.bindPlayCallChainAt(
       intent.worldId,
       intent.restoresHead,
@@ -2237,6 +2679,7 @@ export class PlayCallChain {
       modelBinding: freshContext.modelBinding,
       modelPrompt: freshContext.modelPrompt,
       playerText: replacementText,
+      historical: true,
     });
     return {
       binding,
@@ -2326,24 +2769,27 @@ export class PlayCallChain {
         }),
         1,
       ),
-      transcript: playerInputAppend(
-        intent.replacementText,
-        this.#compiler.locale,
-      ),
-      events: [
-        {
-          id: 1,
-          kind: "player",
-          exchangeId: intent.replacementExchangeId,
-          text: intent.replacementText,
-          context: "fresh",
-          committedHead: input.head,
-        },
-      ],
+      transcript:
+        intent.replacementTrigger === "continue"
+          ? []
+          : playerInputAppend(intent.replacementText, this.#compiler.locale),
+      events:
+        intent.replacementTrigger === "continue"
+          ? []
+          : [
+              {
+                id: 1,
+                kind: "player",
+                exchangeId: intent.replacementExchangeId,
+                text: intent.replacementText,
+                context: "fresh",
+                committedHead: input.head,
+              },
+            ],
       completedTools: [],
       changedDocuments: [],
       nextMaterials: structuredClone(input.binding.additionalMaterials),
-      nextEventId: 2,
+      nextEventId: intent.replacementTrigger === "continue" ? 1 : 2,
       exchange: 0,
       lastRequest: null,
       lastRequestAttempt: 0,
@@ -2551,6 +2997,8 @@ export class PlayCallChain {
       );
 
     session.narrativeOrigin = await this.#captureOrigin(session);
+    delete session.pendingReplay;
+    session.generationStart = generationStart(session, exchangeId, "player");
     const exchange = session.exchange + 1;
     const nextRequest = createRequest(
       session,
@@ -2784,6 +3232,9 @@ export class PlayCallChain {
         text: responseKind === "empty" ? existing.text : text,
         status: "completed",
         responseKind,
+        ...(narrative && session.generationStart !== undefined
+          ? { generationStart: structuredClone(session.generationStart) }
+          : {}),
         exchange: advance.exchange,
         attempt: advance.attempt,
         ...(existing.retryOf === undefined
@@ -3089,6 +3540,18 @@ export class PlayCallChain {
           observer,
         );
       this.#observeInvocation(session.chainId, "waiting");
+      // A replay's first continuation notice is part of the frozen request,
+      // not the durable transcript, while the player can still abandon it.
+      if (
+        session.pendingReplay === true &&
+        session.generationStart?.trigger === "continue"
+      )
+        session.transcript.push(
+          ...structuredClone(
+            transcriptAppendOf(request).slice(session.transcript.length),
+          ),
+        );
+      delete session.pendingReplay;
       this.#advances.beginDispatch(session, request, attempt);
       const responseExchange = request.exchange ?? session.exchange;
       const previousAttempt = session.events.findLast(
@@ -3395,7 +3858,14 @@ export class PlayCallChain {
         const failedEvent = session.events.find(
           (entry) => entry.id === event.id,
         );
-        if (failedEvent?.kind === "assistant")
+        if (
+          failedEvent?.kind === "assistant" &&
+          !(
+            failedEvent.status === "completed" &&
+            failedEvent.responseKind === "narrative" &&
+            failedEvent.committedHead !== undefined
+          )
+        )
           failedEvent.responseKind = "empty";
         if (response.diagnostics !== undefined)
           await this.#failureLog?.recordFailure({
@@ -3724,6 +4194,7 @@ export class PlayCallChain {
     );
     return {
       ...cloneSharingPromptRuns(persisted),
+      ...turnNoteField(persisted.generationStart?.turnNote),
       nextMaterials: structuredClone(binding.additionalMaterials),
       documents,
       history: historyEntries(binding.history, binding.historyBackgrounds),
@@ -4417,6 +4888,10 @@ function projectView(session: PersistedPlayCallChain): V1PlayCallChainView {
   return {
     ...projectContext(session),
     worldId: session.worldId,
+    ...(session.pendingReplay === true &&
+    !playFreshContextReason(session, session.playToolProtocolVersion)
+      ? { pendingReplay: true as const }
+      : {}),
     ...(session.lastRequest?.modelConfig?.route === undefined
       ? {}
       : { retryUsesSavedConnection: true as const }),
@@ -4647,6 +5122,24 @@ function playerRevisionCompatibility(
     : PlayCallChainError.requiresFreshContext(
         "The saved native continuation is incompatible; switch back or start a fresh context.",
       );
+}
+
+function generationStart(
+  session: Pick<
+    PlayCallChainSession,
+    "parentHead" | "nextEventId" | "transcript" | "turnNote"
+  >,
+  exchangeId: string,
+  trigger: V1PlayGenerationStart["trigger"],
+): V1PlayGenerationStart {
+  return {
+    parentHead: session.parentHead,
+    eventId: session.nextEventId,
+    transcriptLength: session.transcript.length,
+    exchangeId,
+    trigger,
+    ...turnNoteField(session.turnNote),
+  };
 }
 
 function validateIdentity(value: string, label: string): void {

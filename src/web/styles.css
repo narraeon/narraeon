@@ -8785,6 +8785,7 @@ dialog.world-dialog-scrim::backdrop {
 
 /* Creation dialog: the mode is always chosen; the scheme appears only for tabletop. */
 .create-package-dialog,
+.replay-generation-dialog,
 .sample-story-dialog,
 .confirmation-dialog {
   width: min(34rem, calc(100% - 2rem));
@@ -8794,6 +8795,7 @@ dialog.world-dialog-scrim::backdrop {
 }
 
 .create-package-dialog,
+.replay-generation-dialog,
 .sample-story-dialog,
 .confirmation-dialog,
 .protagonist-template-manager,
@@ -8807,6 +8809,7 @@ dialog.world-dialog-scrim::backdrop {
 }
 
 .create-package-dialog::backdrop,
+.replay-generation-dialog::backdrop,
 .sample-story-dialog::backdrop,
 .confirmation-dialog::backdrop,
 .protagonist-template-manager::backdrop,
@@ -8833,19 +8836,22 @@ dialog.world-dialog-scrim::backdrop {
   outline-offset: 2px;
 }
 
-.create-package-form {
+.create-package-form,
+.replay-generation-form {
   display: grid;
   gap: 1rem;
   padding: 1.25rem 1.4rem;
 }
 
-.create-package-form header h2 {
+.create-package-form header h2,
+.replay-generation-form header h2 {
   margin: 0;
   font-family: Georgia, "Noto Serif SC", serif;
   font-size: 1.35rem;
 }
 
 .create-package-form header p,
+.replay-generation-form header p,
 .create-package-choices legend {
   margin: 0.3rem 0 0;
   color: var(--muted);
@@ -8891,10 +8897,19 @@ dialog.world-dialog-scrim::backdrop {
   color: var(--danger);
 }
 
-.create-package-form footer {
+.create-package-form footer,
+.replay-generation-form footer {
   display: flex;
   justify-content: flex-end;
   gap: 0.6rem;
+}
+
+.replay-generation-form header p {
+  overflow-wrap: anywhere;
+}
+
+.replay-generation-form > .field-note {
+  margin: 0;
 }
 
 .sample-story-dialog {

@@ -420,6 +420,22 @@ export type V1Request =
       sendAfterRevision?: boolean;
     }
   | {
+      type: "play.chain.replay-generation";
+      operationId: string;
+      worldId: string;
+      chainId: string;
+      eventId: number;
+      expectedHead: string;
+      replacementText?: string;
+      turnNote?: string;
+    }
+  | {
+      type: "play.chain.abandon-replay";
+      worldId: string;
+      chainId: string;
+      expectedHead: string;
+    }
+  | {
       type: "play.chain.regenerate-narrative";
       operationId: string;
       worldId: string;
@@ -855,6 +871,16 @@ export interface V1PlayRunProgress {
 export type V1AssistantResponseKind =
   "pending" | "narrative" | "tool_step" | "empty";
 
+/** A genuine generation boundary recorded before the first dispatch. */
+export interface V1PlayGenerationStart {
+  parentHead: string;
+  eventId: number;
+  transcriptLength: number;
+  exchangeId: string;
+  trigger: "player" | "continue";
+  turnNote?: string;
+}
+
 export type V1PlayCallChainEvent =
   | {
       id: number;
@@ -874,6 +900,7 @@ export type V1PlayCallChainEvent =
        * only for timelines written before this classification was persisted.
        */
       responseKind?: V1AssistantResponseKind;
+      generationStart?: V1PlayGenerationStart;
       /** The player committed these received words locally after the stream ended. */
       acceptedPartial?: true;
       /** Activity projections omit tool arguments, including an empty tool-start delta. */
@@ -1040,6 +1067,7 @@ export interface V1PlayTimelinePage {
   /** Live invocation identity; null when this Runtime owns none. Absent in legacy views. */
   activeInvocationExchangeId?: string | null;
   activeCanRetry: boolean;
+  activePendingReplay?: true;
   activeCanContinuePartial?: boolean;
   activeAcceptablePartialEventId?: number | undefined;
   activeFreshContextReason?: FreshContextReason | undefined;
@@ -1090,6 +1118,7 @@ export interface V1PlayCallChainView extends V1PlayCallChainContextView {
   /** Provider protocol from this context's persisted model binding. */
   modelProtocol?: ModelProviderKind;
   retryUsesSavedConnection?: true;
+  pendingReplay?: true;
   previousContexts: V1PlayCallChainContextView[];
   /**
    * Present when the chain's last ending was the player's cancellation

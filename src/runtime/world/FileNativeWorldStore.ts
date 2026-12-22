@@ -694,6 +694,33 @@ export class FileNativeWorldStore {
       ),
     );
   }
+  /** Read effective extension choices at a historical cut without creating or
+   * revoking controls before the player has committed the rewind. */
+  async previewExtensionControlsAt(
+    worldId: string,
+    head: string,
+    binding: PlayPresetBinding,
+    locale: AppLocale,
+  ) {
+    const [control, playerViews] = await Promise.all([
+      this.readSurface(worldId, "control", head),
+      this.renderPlayerViewsAtHead(worldId, head),
+    ]);
+    const definitions = extensionDefinitions(
+      binding,
+      control.map((file) => ({ ...file, path: `control/${file.path}` })),
+      playerViews.views,
+      locale,
+    );
+    return WorldExtensionControls.resolve(
+      join(this.#worldsRoot, worldId),
+      definitions,
+      binding.id,
+      undefined,
+      true,
+    );
+  }
+
   async extensionControlsRevision(worldId: string): Promise<number> {
     assertIdentity(worldId, "World ID");
     return (await WorldExtensionControls.read(join(this.#worldsRoot, worldId)))

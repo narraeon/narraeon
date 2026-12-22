@@ -1,3 +1,4 @@
+import { isPlayGenerationStart } from "./PlayGenerationStart.ts";
 import { playTimelineLayoutFile } from "../world/WorldStorageFormat.ts";
 import {
   supersededPlayEvents,
@@ -80,6 +81,7 @@ import type {
   V1PlayCallChainEvent,
   V1PlayCallChainStatus,
   V1PlayCallChainView,
+  V1PlayGenerationStart,
   V1PlayTimelineEventSummary,
   V1PlayTimelineItem,
   V1PlayTimelinePage,
@@ -112,6 +114,8 @@ export interface PersistedPlayCallChainContext extends PlayToolProtocolRecord {
   /** Source-machine contexts stay readable but can never resume Provider state. */
   importedFromArchive?: true;
   narrativeOrigin?: NarrativeOrigin;
+  generationStart?: V1PlayGenerationStart;
+  pendingReplay?: true | "abandoned";
   promptRuns?: PlayPromptRun[];
   /** Narrative context identity survives transport chain renaming on forks. */
   continuityContextId?: string;
@@ -191,6 +195,7 @@ interface PersistedContextBase {
 }
 
 interface PersistedContextState {
+  pendingReplay?: true | "abandoned";
   /** Absent in old state records. Null when the frozen base has no binding. */
   modelProtocol?: ModelProviderKind | null;
   retryUsesSavedConnection?: true;
@@ -220,6 +225,7 @@ interface PersistedContextState {
 
 interface PersistedContextContinuation {
   narrativeOrigin?: NarrativeOrigin;
+  generationStart?: V1PlayGenerationStart;
   schemaVersion: 3;
   kind: "play_context_continuation";
   chainId: string;
@@ -451,6 +457,9 @@ export class FileNativePlayTimelineStore {
       chainId: value.chainId,
       nextMaterials: structuredClone(value.nextMaterials),
       lastRequestDigest,
+      ...(value.generationStart === undefined
+        ? {}
+        : { generationStart: structuredClone(value.generationStart) }),
       ...(value.narrativeOrigin === undefined
         ? {}
         : { narrativeOrigin: structuredClone(value.narrativeOrigin) }),
@@ -521,6 +530,9 @@ export class FileNativePlayTimelineStore {
       ...(value.lastRequest?.modelConfig?.route === undefined
         ? {}
         : { retryUsesSavedConnection: true as const }),
+      ...(value.pendingReplay === undefined
+        ? {}
+        : { pendingReplay: value.pendingReplay }),
       canRetry: value.canRetry && !freshContextReason,
       canContinuePartial:
         freshContextReason === undefined &&
@@ -755,6 +767,14 @@ export class FileNativePlayTimelineStore {
       promptRuns,
       changedDocuments: structuredClone(stateValue.changedDocuments),
       nextMaterials: structuredClone(continuationValue.nextMaterials),
+      ...(continuationValue.generationStart === undefined
+        ? {}
+        : {
+            generationStart: structuredClone(continuationValue.generationStart),
+          }),
+      ...(stateValue.pendingReplay === undefined
+        ? {}
+        : { pendingReplay: stateValue.pendingReplay }),
       ...(continuationValue.narrativeOrigin === undefined
         ? {}
         : {
@@ -1315,6 +1335,9 @@ export class FileNativePlayTimelineStore {
       ...(activeModelProtocol == null ? {} : { activeModelProtocol }),
       ...(active?.state.retryUsesSavedConnection
         ? { activeRetryUsesSavedConnection: true as const }
+        : {}),
+      ...(active?.state.pendingReplay === true && !activeFreshContextReason
+        ? { activePendingReplay: true as const }
         : {}),
       activeCanRetry:
         !activeFreshContextReason && (active?.state.canRetry ?? false),
@@ -2087,6 +2110,9 @@ function assertContextState(
       value.status !== "running" &&
       value.status !== "interrupted") ||
     typeof value.canRetry !== "boolean" ||
+    (value.pendingReplay !== undefined &&
+      value.pendingReplay !== true &&
+      value.pendingReplay !== "abandoned") ||
     (value.modelProtocol != null && !validProviderKind(value.modelProtocol)) ||
     (value.retryUsesSavedConnection !== undefined &&
       value.retryUsesSavedConnection !== true) ||
@@ -2133,6 +2159,8 @@ function assertContextContinuation(
     value.kind !== "play_context_continuation" ||
     (value.narrativeOrigin !== undefined &&
       !isNarrativeOrigin(value.narrativeOrigin)) ||
+    (value.generationStart !== undefined &&
+      !isPlayGenerationStart(value.generationStart)) ||
     typeof value.chainId !== "string" ||
     !Array.isArray(value.nextMaterials) ||
     (value.lastRequestDigest !== null &&
@@ -2375,6 +2403,12 @@ function validOptionalFollowupIdentity(
 function validAssistantEventCore(value: Record<string, unknown>): boolean {
   return (
     validOptionalModelRetries(value.retries) &&
+    (value.generationStart === undefined ||
+      (isPlayGenerationStart(value.generationStart) &&
+        value.generationStart.eventId <= Number(value.id) &&
+        value.status === "completed" &&
+        value.responseKind === "narrative" &&
+        typeof value.committedHead === "string")) &&
     (value.retryOf === undefined ||
       (Number.isSafeInteger(value.retryOf) &&
         Number(value.retryOf) >= 1 &&

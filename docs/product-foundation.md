@@ -14,6 +14,7 @@ Narraeon 是一个本地优先的开放式角色扮演工作区，核心定位�
 4. **状态与叙事互补**：会约束后续选择的持续结果写入当前文档；没有结构化但已经发生的细节由已提交叙事精确保留并按需追溯。
 5. **提示词是产品表面**：编排方案中的游玩／作者提示、世界提示框架、材料位置、role、Provider 参数和真实 request 必须可以查看和编辑，不能藏在临时 DTO 拼装中。
 6. **Runtime 不伪装成语义 AI**：它不判断谁有敌意、什么最重要、哪段历史相关、好感度是否越界或叙事是否泄露悬念。
+7. **单人游玩由玩家决定故事走向**：不追求竞技公平性，不限制玩家主动回退并重新判定。保留暗骰的未知性与普通重试不重复结算的正确性，但不增加反作弊机制。
 
 ---
 
@@ -87,7 +88,7 @@ content-package 的本地标题 -> 新世界的初始本地名称
 
 - **块类型与选项组互斥**：支持必选块、互斥**选项组**（启用一项自动关闭同组其余项，允许全停用）、独立政策块、可叠加文风块与用户块；分类只影响编辑器，编译严格按列表顺序输出。
 - **动态占位**：支持「完整世界提示占位」与连接级「模型提示词占位」（游玩／作者独立，空正文不发消息）。
-- **本轮提示（`turn_guide`）**：游玩主链每次派发按序拼装启用条目的尾部行（内置默认／覆盖、用户块、独立尾部条目、世界 `instructions[].turnGuide`）并末尾接玩家单行「本轮临时要求」（`player:turn`），带固定 Runtime 抬头发送；仅属本次派发与冻结请求，不入 transcript、Authority 或历史。
+- **本轮提示（`turn_guide`）**：游玩主链每次派发按序拼装启用条目的尾部行（内置默认／覆盖、用户块、独立尾部条目、世界 `instructions[].turnGuide`）并末尾接玩家单行「本轮临时要求」（`player:turn`），带固定 Runtime 抬头发送；仅属本次派发与冻结请求，不入 transcript、Authority 或叙事历史。用于原样重推的玩家临时要求随推演起点另存。
 - **逻辑 Role 与 Prompt Preview**：编译产出稳定逻辑 role（`runtime_system`、`author_instruction`、`world_context`、`player_input`、`assistant`、`tool`），正文用 Markdown，条目可自选 `System`／`User`／`Assistant` 发送角色与相邻合并开关。Prompt Preview 必须复用真实编译器与协议编码器，展示脱敏真实请求与 DTO 泄漏扫描，不调模型、不改世界。
 
 本地库 `file-native-orchestrations.json`、便携导出 `.orchestration.json`、v1.0.0 升级切点、旧四块退役映射与维护 schema 见 [`docs/specs/prompt-orchestration-and-presets.md`](specs/prompt-orchestration-and-presets.md)。
@@ -112,7 +113,7 @@ content-package 的本地标题 -> 新世界的初始本地名称
 
 ### 5.3 跑团判定、玩家视图与玩法扩展
 
-- **跑团机械判定**（[ADR-0043](adr/0043-tabletop-gameplay-is-world-identity-and-runtime-derives-resolution.md)）：`control/gameplay.json` 固定玩法模式与判定方案（`d20`/`d100`/`bag`），Runtime 派生判定工具与只读规则块；随机种子仅单次结算内存现生、不持久化（未结算遇崩溃重试重掷，已结算保留；[ADR-0044](adr/0044-runtime-is-single-process-and-recovers-by-retry.md)）；结构化判定回执随 `tool_result` 保存。
+- **跑团机械判定**（[ADR-0043](adr/0043-tabletop-gameplay-is-world-identity-and-runtime-derives-resolution.md)）：`control/gameplay.json` 固定玩法模式与判定方案（`d20`/`d100`/`bag`），Runtime 派生判定工具与只读规则块；随机种子仅单次结算内存现生、不持久化（未结算遇崩溃重试重掷，已结算保留；[ADR-0044](adr/0044-runtime-is-single-process-and-recovers-by-retry.md)）；结构化判定回执随 `tool_result` 保存；普通重试和只重写正文保留已结算回执，主动重推可撤回旧结果并重新判定，暗骰可见性不变。
 - **玩家视图与玩法扩展**（[ADR-0028](adr/0028-artifacts-project-through-a-trusted-frontend-host.md)、[ADR-0046](adr/0046-artifacts-live-in-the-world-directory-as-stateful-records.md)）：`control/player-views.yaml` 用精确选择器只读展示原值，不展开 `$ref`、非权限系统。主叙事后串行派发后置请求（互不可见、不推进 Authority）；产物作为带状态记录存于世界目录 `artifacts/`（无事件日志），分叉经 `forkArtifactClosure` 随目录发布；`extension-controls.json` 管世界级开关与代际失效；来源脚本授权按内容指纹本地绑定、默认关闭、互不传染、撤权即生效。
 
 游玩细则见 [`docs/specs/play-history-and-world-lifecycle.md`](specs/play-history-and-world-lifecycle.md)；扩展与产物见 [`docs/specs/extensions-and-player-views.md`](specs/extensions-and-player-views.md)。
@@ -129,7 +130,7 @@ Runtime 是唯一提交者（[ADR-0001](adr/0001-runtime-is-the-sole-committer.m
 
 | 机制 | 官方定位 | 核心语义与并发边界 |
 | --- | --- | --- |
-| **时间线修订（修改消息）** | 核心历史操作（[ADR-0032](adr/0032-player-edits-append-current-world-timeline-revisions.md)） | 当前世界追加 `rewind` 轮回到父端点、删后续轨迹与产物，以修改稿提交（续原或新开上下文）；不保留被替换分支 |
+| **时间线修订（从这里重推／修改玩家消息）** | 核心历史操作（[ADR-0044](adr/0044-runtime-is-single-process-and-recovers-by-retry.md)） | 当前世界追加 `rewind` 轮回到推演起点或玩家消息前，删目标及后续变化、轨迹与产物，执行一次原样重推或替代行动（续原或新开上下文）；不保留被替换分支 |
 | **创建分叉** | 唯一新建独立世界的历史操作 | 复制目标端点所需文件至 staging、用前像恢复所选轮、裁剪产物并重分配身份后原子 `rename` 发布；与来源完全独立 |
 | **世界修订（`world.revision.*`）** | **世界外修改主路径与演进目标**（[ADR-0038](adr/0038-world-revision-uses-one-locked-worktree.md)） | 首次编辑／发消息建跨重启持久独占 epoch，手动+AI 共享 `state/*`+`control/*` 工作树，支持单文件回滚与只读历史导航；`apply` 以同一轮 `revision_apply` 提交，`discard` 不改世界 |
 | **控制编辑（`world.control-draft.*`）** | **保留的高级人工修改入口**（「世界控制 · 高级编辑」） | 手动整批编辑并预览 `control/*` 后应用为 `control_apply` 轮（不可改 `gameplay.json`）；仅单次调用串行，草稿留盘但无跨重启互斥锁 |

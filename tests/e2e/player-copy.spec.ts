@@ -535,8 +535,8 @@ for (const locale of ["zh-CN", "en"] as const) {
           previousReply: "Fixture new-chat reply",
           nextReply: "Fixture regenerated reply",
           message: t(
-            "原回复已从当前故事移除。",
-            "The original reply was removed from the current story.",
+            "已重推；原剧情及后续进展已离开当前时间线。",
+            "Replayed; the original story and later progress are no longer on the current timeline.",
           ),
         },
         {
@@ -574,21 +574,23 @@ for (const locale of ["zh-CN", "en"] as const) {
             ),
           );
           const redo = options.getByRole("button", {
-            name: t("整轮重来", "Redo the turn"),
+            name: t("从这里重推", "Replay from here"),
           });
           await expect(redo).toHaveAccessibleDescription(
             t(
-              "撤回本轮进展，从你的行动重新推演。",
-              "Undo this turn’s progress and play it again from your action.",
+              "撤回这次推演及之后的剧情和世界变化。",
+              "Undo this generation and all later story and world changes.",
             ),
           );
-          await redo.click({ trial: true });
+          await expect(redo).toBeDisabled();
           await page.keyboard.press("Escape");
           const desktop = page.viewportSize()!;
           await page.setViewportSize({ width: 375, height: 760 });
           await menuButton.click();
-          await redo.click();
+          await expect(redo).toBeDisabled();
+          await page.keyboard.press("Escape");
           await page.setViewportSize(desktop);
+          await expect(story.getByText(recovery.previousReply)).toBeVisible();
         } else {
           const player = story.locator(".call-chain-player").filter({
             hasText: "Fixture new-chat action",
@@ -613,14 +615,16 @@ for (const locale of ["zh-CN", "en"] as const) {
             .click();
         }
         const notice = page.locator(".world-feedback");
-        await expect(notice).toContainText(recovery.message);
-        await expect(notice).toContainText(
-          t("将输入框留空", "leave the input empty"),
-        );
-        await expect(notice).toContainText(
-          t(`「${menu}」中选择「${append}」`, `“${append}” under “${menu}”`),
-        );
-        await expect(story.getByText(recovery.previousReply)).toHaveCount(0);
+        if (index !== 0) {
+          await expect(notice).toContainText(recovery.message);
+          await expect(notice).toContainText(
+            t("将输入框留空", "leave the input empty"),
+          );
+          await expect(notice).toContainText(
+            t(`「${menu}」中选择「${append}」`, `“${append}” under “${menu}”`),
+          );
+          await expect(story.getByText(recovery.previousReply)).toHaveCount(0);
+        }
         const playCalls = calls;
         await page
           .getByRole("button", {
@@ -632,9 +636,28 @@ for (const locale of ["zh-CN", "en"] as const) {
         connectionId = await saveModel();
         await page.goto(worldUrl);
         await expect(action).toHaveValue("");
-        await mode.click();
-        await expect(resume.getByText(append, { exact: true })).toBeVisible();
-        await resume.click();
+        if (index === 0) {
+          await story
+            .locator(".call-chain-assistant.is-completed")
+            .last()
+            .getByRole("button", {
+              name: t("主持消息操作", "Narrator message actions"),
+              exact: true,
+            })
+            .click();
+          await story
+            .getByRole("button", { name: t("从这里重推", "Replay from here") })
+            .click();
+          await page
+            .getByRole("button", { name: t("确认重推", "Confirm replay") })
+            .click();
+          await expect(notice).toContainText(recovery.message);
+          await expect(story.getByText(recovery.previousReply)).toHaveCount(0);
+        } else {
+          await mode.click();
+          await expect(resume.getByText(append, { exact: true })).toBeVisible();
+          await resume.click();
+        }
         await expectReply(story.getByText(recovery.nextReply)).toBeVisible();
         await expectReply(action).toBeEnabled();
         expect(calls).toBe(playCalls + 1);

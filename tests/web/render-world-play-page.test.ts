@@ -3888,7 +3888,7 @@ describe("世界游玩页面", () => {
       within(timeline).getByRole("button", { name: "只重写这段正文" }),
     ).toBeTruthy();
     expect(
-      within(timeline).queryByRole("button", { name: "整轮重来" }),
+      within(timeline).queryByRole("button", { name: "从这里重推" }),
     ).toBeNull();
 
     const trace = timeline.querySelector(".model-call-list");
@@ -4883,22 +4883,30 @@ describe("世界游玩页面", () => {
     });
   });
 
-  test("只在最新已提交正文旁显示重新生成，工具轨迹不阻断玩家锚点", async () => {
-    const chain = playChainView("latest-chain", "first-send", "第一次行动");
-    const player = chain.events[0]!;
+  test("已记录起点的历史正文自身提供重推入口；只重写仍针对最新正文", async () => {
+    const chain = replayableChain("latest-chain", "first-send", "第一次行动");
     const assistant = chain.events[3]!;
-    if (player.kind !== "player" || assistant.kind !== "assistant")
-      throw new Error("Invalid play fixture");
-    chain.events.push(
-      { ...player, id: 5, text: "第二次行动", committedHead: "commit:4" },
-      { ...assistant, id: 6, text: "新的工具步骤", responseKind: "tool_step" },
-      { ...assistant, id: 7, text: "最新正文", committedHead: "commit:5" },
-    );
+    if (assistant.kind !== "assistant") throw new Error("Invalid fixture");
+    chain.events.push({
+      ...assistant,
+      id: 7,
+      text: "空输入最新正文",
+      committedHead: "commit:5",
+      generationStart: {
+        parentHead: "commit:3",
+        eventId: 5,
+        transcriptLength: 5,
+        exchangeId: "continue-2",
+        trigger: "continue",
+      },
+    });
     const client = {
       request: vi.fn(() => Promise.resolve(worldView(chain))),
     };
     renderWorld(client);
-    const latest = (await screen.findByText("最新正文")).closest("article")!;
+    const latest = (await screen.findByText("空输入最新正文")).closest(
+      "article",
+    )!;
     const trigger = within(latest).getByRole("button", {
       name: "主持消息操作",
     });
@@ -4910,7 +4918,7 @@ describe("世界游玩页面", () => {
       within(latest).getByRole("button", { name: "只重写这段正文" }),
     ).toBeTruthy();
     expect(
-      within(latest).getByRole("button", { name: "整轮重来" }),
+      within(latest).getByRole("button", { name: "从这里重推" }),
     ).toBeTruthy();
     fireEvent.click(trigger);
     const older = within(
@@ -4919,13 +4927,14 @@ describe("世界游玩页面", () => {
         .closest("article")!,
     );
     fireEvent.click(older.getByRole("button", { name: "主持消息操作" }));
-    expect(older.queryByRole("group", { name: "重新生成" })).toBeNull();
+    expect(older.queryByRole("button", { name: "只重写这段正文" })).toBeNull();
+    expect(older.getByRole("button", { name: "从这里重推" })).toBeTruthy();
   });
 
-  test("已展开的重新生成菜单会随忙碌状态禁用，仍可关闭并返回原焦点", () => {
-    const chain = playChainView("latest-chain", "first-send", "推开石门");
+  test("已展开的重新生成菜单会随忙碌或缺少模型状态禁用，仍可关闭并返回原焦点", () => {
+    const chain = replayableChain("latest-chain", "first-send", "推开石门");
     const onRegenerateNarrative = vi.fn();
-    const onRegeneratePlayer = vi.fn();
+    const onReplayGeneration = vi.fn();
     const timeline = (
       restartDisabled: boolean,
       freshContextDisabled: boolean,
@@ -4943,7 +4952,7 @@ describe("世界游玩页面", () => {
         onRestartFrom: vi.fn(),
         onEditPlayer: vi.fn(),
         onRegenerateNarrative,
-        onRegeneratePlayer,
+        onReplayGeneration,
       });
     const { rerender } = render(timeline(false, false), {
       wrapper: ({ children }) =>
@@ -4962,161 +4971,332 @@ describe("世界游玩页面", () => {
     const trigger = latestNarratorActions(screen.getByLabelText("模型调用链"))!;
     fireEvent.click(trigger);
     const rewrite = screen.getByRole("button", { name: "只重写这段正文" });
-    const redo = screen.getByRole("button", { name: "整轮重来" });
+    const replay = screen.getByRole("button", { name: "从这里重推" });
     expect(rewrite.getAttribute("aria-disabled")).toBe("false");
-    expect(redo.getAttribute("aria-disabled")).toBe("false");
+    expect(replay.getAttribute("aria-disabled")).toBe("false");
     rewrite.focus();
     rerender(timeline(true, false));
     expect(rewrite.getAttribute("aria-disabled")).toBe("true");
-    expect(redo.getAttribute("aria-disabled")).toBe("true");
+    expect(replay.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(rewrite);
-    fireEvent.click(redo);
+    fireEvent.click(replay);
     fireEvent.keyDown(rewrite, { key: "Escape" });
     expect(document.activeElement).toBe(trigger);
     expect(screen.queryByRole("group", { name: "重新生成" })).toBeNull();
     expect(onRegenerateNarrative).not.toHaveBeenCalled();
-    expect(onRegeneratePlayer).not.toHaveBeenCalled();
+    expect(onReplayGeneration).not.toHaveBeenCalled();
 
     rerender(timeline(false, true));
     fireEvent.click(trigger);
-    const noModelRewrite = screen.getByRole("button", {
-      name: "只重写这段正文",
-    });
-    expect(noModelRewrite.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(noModelRewrite);
-    fireEvent.click(screen.getByRole("button", { name: "整轮重来" }));
+    for (const name of ["只重写这段正文", "从这里重推"]) {
+      const option = screen.getByRole("button", { name });
+      expect(option.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(option);
+    }
     expect(onRegenerateNarrative).not.toHaveBeenCalled();
-    expect(onRegeneratePlayer).toHaveBeenCalledExactlyOnceWith(
-      chain.chainId,
-      1,
-      "推开石门",
-      false,
-    );
+    expect(onReplayGeneration).not.toHaveBeenCalled();
+    fireEvent.keyDown(trigger, { key: "Escape" });
     expect(document.activeElement).toBe(trigger);
-    expect(screen.queryByRole("group", { name: "重新生成" })).toBeNull();
 
     rerender(timeline(false, false));
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "从这里重推" }));
+    expect(onReplayGeneration).toHaveBeenCalledExactlyOnceWith(
+      chain.chainId,
+      expect.objectContaining({ id: 4, kind: "assistant" }),
+      trigger,
+    );
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("button", { name: "只重写这段正文" }));
     expect(onRegenerateNarrative).toHaveBeenCalledExactlyOnceWith(
       chain.chainId,
       4,
     );
-    expect(onRegeneratePlayer).toHaveBeenCalledTimes(1);
   });
 
   test.each([
-    "空输入续写",
-    "未提交玩家消息",
-    "genesis 玩家消息",
-    "未提交主持正文",
-    "工具步骤",
-    "其他调用链的玩家消息",
-    "玩家锚点尚未加载",
-    "生成进行中",
-    "世界修订锁定",
-  ])("重新生成保护边界：%s", async (scenario) => {
-    const chain = playChainView("guarded-chain", "send", "原玩家输入");
-    const player = chain.events[0]!;
+    "legacy",
+    "pagination",
+    "partial",
+    "running",
+    "revision",
+    "uncommitted",
+    "tool-step",
+  ] as const)("重推资格依据正文投影：%s", async (scenario) => {
+    const chain = replayableChain("guarded-chain", "send", "原玩家输入");
     const assistant = chain.events[3]!;
-    if (player.kind !== "player" || assistant.kind !== "assistant")
-      throw new Error("Invalid play fixture");
-    let disabled = false;
-    switch (scenario) {
-      case "空输入续写":
-        chain.events.push({ ...assistant, id: 5, text: "续写正文" });
-        break;
-      case "未提交玩家消息":
-        delete player.committedHead;
-        break;
-      case "genesis 玩家消息":
-        player.committedHead = "genesis";
-        break;
-      case "未提交主持正文":
-        delete assistant.committedHead;
-        break;
-      case "工具步骤":
-        assistant.responseKind = "tool_step";
-        break;
-      case "玩家锚点尚未加载":
-        chain.events.shift();
-        break;
-      case "生成进行中":
-        chain.status = "running";
-        disabled = true;
-        break;
-      case "世界修订锁定":
-        disabled = true;
-        break;
-    }
-    const timeline: V1PlayTimelinePage = {
-      worldId: "world-one",
-      generation: "guards",
-      activeChainId: chain.chainId,
-      activeStatus: chain.status,
-      activeCanRetry: false,
-      activeLastFailure: null,
-      nextCursor: null,
-      items: chain.events
-        .filter(
-          (event) => event.kind === "player" || event.kind === "assistant",
-        )
-        .map((event) => ({
-          kind: "event",
-          chainId:
-            scenario === "其他调用链的玩家消息" && event.kind === "player"
-              ? "other-chain"
-              : chain.chainId,
-          current: true,
-          event: {
-            ...event,
-            detailsAvailable: false,
-            hasReasoning: false,
-            hasToolFragment: false,
-            hasUsage: false,
-          },
-        })),
-    };
+    if (assistant.kind !== "assistant") throw new Error("Invalid fixture");
+    if (scenario === "legacy") delete assistant.generationStart;
+    if (scenario === "pagination") chain.events.shift();
+    if (scenario === "partial") assistant.acceptedPartial = true;
+    if (scenario === "running") chain.status = "running";
+    if (scenario === "uncommitted") delete assistant.committedHead;
+    if (scenario === "tool-step") assistant.responseKind = "tool_step";
+    const timeline = lightweightPlayTimeline(chain);
     const client = {
       request: vi.fn(() =>
         Promise.resolve({
           ...worldView(null),
           playTimeline: timeline,
           worldRevision:
-            scenario === "世界修订锁定" ? worldRevisionEpoch([]) : null,
+            scenario === "revision" ? worldRevisionEpoch([]) : null,
         }),
       ),
     };
     renderWorld(client);
     await screen.findByRole("heading", { name: "宿舍世界" });
     const trigger = latestNarratorActions(screen.getByLabelText("模型调用链"));
-    if (scenario === "未提交主持正文" || scenario === "工具步骤") {
+    if (scenario === "uncommitted" || scenario === "tool-step") {
       expect(trigger).toBeUndefined();
-    } else {
-      fireEvent.click(trigger!);
-      const rewrite = screen.getByRole("button", { name: "只重写这段正文" });
-      expect(rewrite.getAttribute("aria-disabled")).toBe(String(disabled));
-      const redo = screen.queryByRole("button", { name: "整轮重来" });
-      if (disabled) expect(redo?.getAttribute("aria-disabled")).toBe("true");
-      else expect(redo).toBeNull();
+      return;
+    }
+    fireEvent.click(trigger!);
+    const replay = screen.queryByRole("button", { name: "从这里重推" });
+    if (scenario === "legacy") expect(replay).toBeNull();
+    else {
+      expect(replay).not.toBeNull();
+      expect(replay?.getAttribute("aria-disabled")).toBe(
+        String(scenario === "running" || scenario === "revision"),
+      );
     }
   });
 
-  test.each(["refresh", "rejected", "partial"] as const)(
-    "regeneration offers only available recovery after %s",
+  test.each([
+    "replay-player",
+    "edit-player",
+    "replay-continue",
+    "insert-player",
+  ] as const)("重推确认与独立草稿：%s", async (scenario) => {
+    const originalText = "  原始行动\n";
+    let chain = replayableChain("original", "first", originalText);
+    const assistant = chain.events[3]!;
+    if (
+      assistant.kind !== "assistant" ||
+      assistant.generationStart === undefined
+    )
+      throw new Error("Invalid fixture");
+    if (scenario === "replay-continue" || scenario === "insert-player") {
+      assistant.generationStart = {
+        parentHead: "commit:2",
+        eventId: 2,
+        transcriptLength: 1,
+        exchangeId: "continue",
+        trigger: "continue",
+        turnNote: "原要求",
+      };
+    } else assistant.generationStart.turnNote = "原要求";
+    const client = {
+      request: vi.fn((request: V1Request): Promise<unknown> => {
+        if (request.type === "world.read")
+          return Promise.resolve(
+            scenario === "edit-player" && chain.chainId === "original"
+              ? {
+                  ...worldView(null),
+                  head: chain.parentHead,
+                  playTimeline: {
+                    ...lightweightPlayTimeline(chain),
+                    items: lightweightPlayTimeline(chain).items.filter(
+                      (item) =>
+                        item.kind === "event" &&
+                        item.event.kind === "assistant",
+                    ),
+                  },
+                }
+              : worldView(chain),
+          );
+        if (request.type === "world.play-decorations.read")
+          return Promise.resolve(
+            playDecorations(null, "world-one", chain.parentHead),
+          );
+        if (request.type === "play.timeline.detail") {
+          expect(request.eventId).toBe(1);
+          expect(request.chainId).toBe("original");
+          return Promise.resolve({ id: 1, kind: "player", text: originalText });
+        }
+        if (request.type === "play.chain.replay-generation") {
+          chain = replayableChain(
+            "replayed",
+            "replacement",
+            request.replacementText ?? originalText,
+          );
+          chain.parentHead = "commit:9";
+          const newNarrative = chain.events[3]!;
+          if (newNarrative.kind === "assistant")
+            newNarrative.text = "重推后的回复";
+          return Promise.resolve({
+            outcome: "revised",
+            worldId: "world-one",
+            playCallChain: chain,
+            sentAfterRevision: true,
+            continuation:
+              scenario === "insert-player"
+                ? "fresh_context"
+                : "continue_context",
+          });
+        }
+        return Promise.reject(new Error(`Unexpected request: ${request.type}`));
+      }),
+    };
+    renderWorld(client);
+    fireEvent.change(await screen.findByLabelText("你的行动"), {
+      target: { value: "普通输入区草稿" },
+    });
+    fireEvent.click(screen.getByLabelText("更多"));
+    fireEvent.click(screen.getByRole("button", { name: "本轮临时要求" }));
+    fireEvent.change(screen.getByLabelText("本轮临时要求内容"), {
+      target: { value: "普通输入区临时要求" },
+    });
+    await openReplayDialog();
+    const dialog = screen.getByRole("dialog", { name: "从这里重推" });
+    expect(dialog.textContent).toContain("结果可能不同");
+    expect(
+      within(dialog).getByText("沿用原来的本轮临时要求：原要求"),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(
+      client.request.mock.calls.filter(
+        ([r]) => r.type === "play.chain.replay-generation",
+      ),
+    ).toHaveLength(0);
+    await openReplayDialog();
+    const reopened = screen.getByRole("dialog", { name: "从这里重推" });
+    if (scenario === "insert-player" || scenario === "edit-player") {
+      fireEvent.click(
+        within(reopened).getByRole("radio", {
+          name:
+            scenario === "insert-player" ? "插入玩家行动" : "修改原玩家行动",
+        }),
+      );
+      if (scenario === "edit-player") {
+        const original =
+          await within(reopened).findByLabelText<HTMLTextAreaElement>(
+            "玩家行动",
+          );
+        expect(original.value).toBe(originalText);
+      }
+      expect(
+        within(reopened).getByLabelText<HTMLInputElement>("本轮临时要求").value,
+      ).toBe("");
+      fireEvent.change(within(reopened).getByLabelText("玩家行动"), {
+        target: { value: "" },
+      });
+      expect(
+        within(reopened).getByRole<HTMLButtonElement>("button", {
+          name: "确认重推",
+        }).disabled,
+      ).toBe(true);
+      fireEvent.change(within(reopened).getByLabelText("玩家行动"), {
+        target: { value: "新行动" },
+      });
+      if (scenario === "insert-player")
+        fireEvent.change(within(reopened).getByLabelText("本轮临时要求"), {
+          target: { value: " 新要求 " },
+        });
+    }
+    fireEvent.click(within(reopened).getByRole("button", { name: "确认重推" }));
+    await screen.findByText("重推后的回复");
+    const requests = client.request.mock.calls
+      .map(([r]) => r)
+      .filter((r) => r.type === "play.chain.replay-generation");
+    expect(requests).toHaveLength(1);
+    expect(
+      client.request.mock.calls.filter(
+        ([r]) => r.type === "play.timeline.detail",
+      ),
+    ).toHaveLength(scenario === "edit-player" ? 1 : 0);
+    expect(requests[0]!.operationId).toMatch(/^replay-generation/u);
+    expect(requests[0]).toEqual({
+      type: "play.chain.replay-generation",
+      operationId: requests[0]!.operationId,
+      worldId: "world-one",
+      chainId: "original",
+      eventId: 4,
+      expectedHead: "commit:3",
+      ...(scenario === "insert-player"
+        ? { replacementText: "新行动", turnNote: "新要求" }
+        : scenario === "edit-player"
+          ? { replacementText: "新行动" }
+          : {}),
+    });
+    expect(screen.getByLabelText<HTMLTextAreaElement>("你的行动").value).toBe(
+      "普通输入区草稿",
+    );
+    expect(
+      screen.queryByText("Alex opens the door and lets you go first."),
+    ).toBeNull();
+    expect(
+      screen.getByLabelText<HTMLInputElement>("本轮临时要求内容").value,
+    ).toBe("普通输入区临时要求");
+    if (scenario === "insert-player")
+      await screen.findByText(/原对话无法继续，已开启新对话/u);
+  });
+
+  test("读取原玩家行动失败仅重试读取，不会开始修订", async () => {
+    const chain = replayableChain("original", "first", "Begin.");
+    let detailReads = 0;
+    const client = {
+      request: vi.fn((request: V1Request): Promise<unknown> => {
+        if (request.type === "world.read")
+          return Promise.resolve(worldView(chain));
+        if (request.type === "world.play-decorations.read")
+          return Promise.resolve(
+            playDecorations(null, "world-one", chain.parentHead),
+          );
+        if (request.type === "play.timeline.detail") {
+          if (++detailReads === 1)
+            return Promise.reject(new Error("Read failed"));
+          return Promise.resolve(chain.events[0]);
+        }
+        return Promise.reject(new Error(`Unexpected request: ${request.type}`));
+      }),
+    };
+    renderWorld(client);
+    await openReplayDialog();
+    const dialog = screen.getByRole("dialog", { name: "从这里重推" });
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "修改原玩家行动" }),
+    );
+    await within(dialog).findByText("无法读取原玩家行动。");
+    expect(
+      within(dialog).getByRole<HTMLButtonElement>("button", {
+        name: "确认重推",
+      }).disabled,
+    ).toBe(true);
+    fireEvent.click(within(dialog).getByRole("button", { name: "重试读取" }));
+    expect(
+      (await within(dialog).findByLabelText<HTMLTextAreaElement>("玩家行动"))
+        .value,
+    ).toBe("Begin.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog", { name: "从这里重推" })).toBeNull();
+    expect(
+      screen.getByText("Alex opens the door and lets you go first."),
+    ).toBeTruthy();
+    expect(
+      client.request.mock.calls.filter(
+        ([r]) => r.type === "play.chain.replay-generation",
+      ),
+    ).toHaveLength(0);
+    expect(detailReads).toBe(2);
+  });
+
+  test.each(["refresh", "rejected", "partial", "retryable"] as const)(
+    "重推后的读回或失败：%s",
     async (scenario) => {
-      const original = playChainView("original", "first", "Begin.");
+      let chain = replayableChain("original", "first", "Begin.");
       let submitted = false;
       const client = {
         request: vi.fn((request: V1Request): Promise<unknown> => {
           if (request.type === "world.read") {
             if (submitted && scenario === "refresh")
               return Promise.reject(new Error("World read unavailable"));
-            return Promise.resolve(worldView(original));
+            return Promise.resolve(worldView(chain));
           }
           if (request.type === "world.play-decorations.read")
-            return Promise.resolve({ artifacts: [], debug: [] });
-          if (request.type === "play.chain.revise-player") {
+            return Promise.resolve(
+              playDecorations(null, "world-one", chain.parentHead),
+            );
+          if (request.type === "play.chain.replay-generation") {
             submitted = true;
             if (scenario === "rejected")
               return Promise.reject(
@@ -5124,23 +5304,17 @@ describe("世界游玩页面", () => {
                   protocolCode: "invalid_request",
                 }),
               );
-            const chain = playChainView(
-              "rewritten",
-              request.replacementExchangeId,
-              request.replacementText,
-            );
-            if (scenario === "refresh") {
-              const narrative = chain.events.find(
-                (event) => event.kind === "assistant",
-              );
-              if (narrative?.kind === "assistant")
-                narrative.text = "Revised once.";
-            } else {
-              chain.canContinuePartial = true;
-              chain.canRetry = false;
+            chain = replayableChain("rewritten", "replacement", "Begin.");
+            chain.parentHead = "commit:8";
+            const narrative = chain.events[3]!;
+            if (narrative.kind === "assistant")
+              narrative.text = "Revised once.";
+            if (scenario === "partial" || scenario === "retryable") {
               chain.status = "interrupted";
-              chain.lastFailureKind = "output_limit";
-              Object.assign(original, chain);
+              chain.canContinuePartial = scenario === "partial";
+              chain.canRetry = scenario === "retryable";
+              chain.lastFailureKind =
+                scenario === "partial" ? "output_limit" : "retryable";
             }
             return Promise.resolve({
               outcome: "revised",
@@ -5149,7 +5323,6 @@ describe("世界游玩页面", () => {
               playCallChain: chain,
             });
           }
-          if (request.type === "artifacts.debug") return Promise.resolve([]);
           return Promise.reject(new Error("Read unavailable"));
         }),
       };
@@ -5161,22 +5334,31 @@ describe("世界游玩页面", () => {
         expect(
           screen.queryByText("Alex opens the door and lets you go first."),
         ).toBeNull();
-      } else if (scenario === "rejected")
+      } else if (scenario === "rejected") {
         await screen.findByText("This event is stale.");
-      else await screen.findByText("修改已保存，可以续写中断的回复。");
+        expect(
+          screen.getByText("Alex opens the door and lets you go first."),
+        ).toBeTruthy();
+      } else {
+        await screen.findAllByText(
+          scenario === "partial"
+            ? "可以从已保存的部分回复接着生成。"
+            : "可以使用当前选中的兼容连接，从本地最后已结算的步骤重新发送，不会重复提交玩家原文。",
+        );
+      }
+      expect(
+        client.request.mock.calls.filter(
+          ([r]) => r.type === "play.chain.replay-generation",
+        ),
+      ).toHaveLength(1);
       expect(
         screen.queryByRole("button", { name: "用全新上下文重新生成" }),
       ).toBeNull();
-      expect(
-        client.request.mock.calls.filter(
-          ([r]) => r.type === "play.chain.revise-player",
-        ),
-      ).toHaveLength(1);
     },
   );
 
   test("重新生成确认后忽略命令前在途的世界读取，并只补一次最新端点读取", async () => {
-    const original = playChainView("original", "first", "Begin.");
+    const original = replayableChain("original", "first", "Begin.");
     let current = original;
     let reads = 0;
     let onConnection: Parameters<ObserveConversation>[2] | undefined;
@@ -5196,12 +5378,8 @@ describe("世界游玩页面", () => {
           return Promise.resolve(
             playDecorations(null, "world-one", current.parentHead),
           );
-        if (input.type === "play.chain.revise-player") {
-          current = playChainView(
-            "rewritten",
-            input.replacementExchangeId,
-            input.replacementText,
-          );
+        if (input.type === "play.chain.replay-generation") {
+          current = replayableChain("rewritten", "replacement", "Begin.");
           current.parentHead = "commit:9";
           const narrative = current.events.find(
             (event) => event.kind === "assistant",
@@ -5211,6 +5389,8 @@ describe("世界游玩页面", () => {
           return Promise.resolve({
             outcome: "revised",
             playCallChain: current,
+            continuation: "continue_context",
+            sentAfterRevision: true,
           });
         }
         return Promise.reject(new Error(`Unexpected ${input.type}`));
@@ -5233,335 +5413,54 @@ describe("世界游玩页面", () => {
     ).toBeNull();
     expect(
       client.request.mock.calls.filter(
-        ([input]) => input.type === "play.chain.revise-player",
+        ([input]) => input.type === "play.chain.replay-generation",
       ),
     ).toHaveLength(1);
   });
 
-  test("世界在故事外前进后重新生成仍沿原上下文直接提交", async () => {
-    const originalText = "  原始玩家输入\n";
-    let chain = playChainView("original", "first", originalText);
-    let worldHead = "commit:9";
+  test("重启后可放弃待生成，再继续故事", async () => {
+    let chain = replayableChain("rewound", "first", "Begin.");
+    chain.status = "interrupted";
+    chain.canRetry = true;
+    chain.pendingReplay = true;
     const client = {
       request: vi.fn((request: V1Request): Promise<unknown> => {
         if (request.type === "world.read")
-          return Promise.resolve({ ...worldView(chain), head: worldHead });
-        if (request.type === "artifacts.debug") return Promise.resolve([]);
-        if (request.type === "play.chain.revise-player") {
-          worldHead = "commit:10";
-          chain = {
-            ...chain,
-            chainId: "continued-regeneration",
-            parentHead: worldHead,
-            events: [
-              {
-                id: 1,
-                kind: "player",
-                exchangeId: request.replacementExchangeId,
-                text: request.replacementText,
-                context: "fresh",
-                committedHead: worldHead,
-              },
-            ],
-          };
-          return Promise.resolve({ outcome: "revised", playCallChain: chain });
-        }
-        if (request.type === "play.chain.append") {
-          worldHead = "commit:11";
-          chain = {
-            ...chain,
-            parentHead: worldHead,
-            events: [
-              ...chain.events,
-              {
-                id: 2,
-                kind: "assistant",
-                text: "沿原上下文重新生成的回复",
-                status: "completed",
-                responseKind: "narrative",
-                committedHead: worldHead,
-                exchange: 1,
-                attempt: 1,
-              },
-            ],
-          };
+          return Promise.resolve({
+            ...worldView(null),
+            head: chain.parentHead,
+            playTimeline: {
+              ...lightweightPlayTimeline(chain),
+              ...(chain.pendingReplay ? { activePendingReplay: true } : {}),
+            },
+          });
+        if (request.type === "world.play-decorations.read")
+          return Promise.resolve(
+            playDecorations(null, "world-one", chain.parentHead),
+          );
+        if (request.type === "play.chain.abandon-replay") {
+          chain = { ...chain, status: "ready", canRetry: false };
+          delete chain.pendingReplay;
           return Promise.resolve(chain);
         }
-        return Promise.reject(new Error(`Unexpected request: ${request.type}`));
+        return Promise.reject(new Error("Unexpected request"));
       }),
     };
-    renderWorld(client, undefined, { simulateCombinedRevision: true });
-    await screen.findByText("Alex opens the door and lets you go first.");
+    renderWorld(client);
+    fireEvent.click(await screen.findByRole("button", { name: "放弃待生成" }));
+    await screen.findByText("已放弃待生成，可开始新的推演。");
+    expect(screen.queryByRole("button", { name: "放弃待生成" })).toBeNull();
+    expect(client.request).toHaveBeenCalledWith({
+      type: "play.chain.abandon-replay",
+      worldId: "world-one",
+      chainId: "rewound",
+      expectedHead: "commit:3",
+    });
     expect(
-      screen.getByText(
-        "世界已在当前上下文之外更新；下一次行动会从新上下文开始。",
-      ),
-    ).toBeTruthy();
-    await redoLatestTurn();
-    await screen.findByText("沿原上下文重新生成的回复");
-    expect(client.request).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "play.chain.revise-player",
-        continuation: "continue_context",
-        chainId: "original",
-        replacementText: originalText,
-      }),
-    );
-    expect(
-      screen.queryByRole("button", { name: "用全新上下文重新生成" }),
-    ).toBeNull();
-    expect(
-      screen.queryByText(
-        "世界已在当前上下文之外更新；下一次行动会从新上下文开始。",
-      ),
-    ).toBeNull();
+      screen.getByRole<HTMLButtonElement>("button", { name: "继续故事" })
+        .disabled,
+    ).toBe(false);
   });
-
-  test.each(["imported", "unavailable", "append-protocol-mismatch"] as const)(
-    "原上下文不可用时提供全新上下文重新生成：%s",
-    async (scenario) => {
-      const originalText = "  原始玩家输入\n";
-      let chain = playChainView("original", "first", originalText);
-      if (scenario === "imported") chain.requiresFreshContext = true;
-      let fresh = false;
-      const client = {
-        request: vi.fn((request: V1Request): Promise<unknown> => {
-          if (request.type === "world.read")
-            return Promise.resolve(worldView(chain));
-          if (request.type === "artifacts.debug") return Promise.resolve([]);
-          if (request.type === "play.chain.revise-player") {
-            if (
-              request.continuation === "continue_context" &&
-              scenario === "unavailable"
-            )
-              return Promise.reject(
-                new RuntimeRequestError("Missing provider continuation", {
-                  protocolCode: "invalid_request",
-                  details: { recovery: "fresh_context" },
-                }),
-              );
-            fresh = request.continuation === "fresh_context";
-            chain = {
-              ...chain,
-              chainId: fresh ? "fresh-regeneration" : "continued-regeneration",
-              events: [
-                {
-                  id: 1,
-                  kind: "player",
-                  exchangeId: request.replacementExchangeId,
-                  text: request.replacementText,
-                  context: "fresh",
-                  committedHead: "commit:4",
-                },
-              ],
-            };
-            delete chain.requiresFreshContext;
-            return Promise.resolve({
-              outcome: "revised",
-              playCallChain: chain,
-            });
-          }
-          if (request.type === "play.chain.append") {
-            if (!fresh)
-              return Promise.reject(
-                new RuntimeRequestError("Protocol mismatch", {
-                  protocolCode: "model_protocol_mismatch",
-                }),
-              );
-            chain = {
-              ...chain,
-              events: [
-                ...chain.events,
-                {
-                  id: 2,
-                  kind: "assistant",
-                  text: "新上下文重新生成的回复",
-                  status: "completed",
-                  responseKind: "narrative",
-                  committedHead: "commit:5",
-                  exchange: 1,
-                  attempt: 1,
-                },
-              ],
-            };
-            return Promise.resolve(chain);
-          }
-          return Promise.reject(
-            new Error(`Unexpected request: ${request.type}`),
-          );
-        }),
-      };
-      renderWorld(client, undefined, { simulateCombinedRevision: true });
-      await screen.findByText("Alex opens the door and lets you go first.");
-      await redoLatestTurn();
-      const fallback = await screen.findByRole("button", {
-        name: "用全新上下文重新生成",
-      });
-      expect(
-        screen.getByText(
-          "原上下文无法用于这次重新生成。可使用当前模型和编排方案，从同一条玩家输入开启全新上下文。",
-        ),
-      ).toBeTruthy();
-      expect(
-        client.request.mock.calls.some(
-          ([request]) =>
-            request.type === "play.chain.revise-player" &&
-            request.continuation === "fresh_context",
-        ),
-      ).toBe(false);
-      fireEvent.click(fallback);
-      await screen.findByText("新上下文重新生成的回复");
-      expect(client.request).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "play.chain.revise-player",
-          continuation: "fresh_context",
-          replacementText: originalText,
-          chainId: "original",
-          eventId: 1,
-        }),
-      );
-      expect(client.request).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "play.chain.revise-player",
-          sendAfterRevision: true,
-        }),
-      );
-    },
-  );
-
-  test.each([
-    {
-      status: "ready" as const,
-      canRetry: false,
-      feedback: "已重新生成；原回复已离开当前时间线",
-    },
-    {
-      status: "interrupted" as const,
-      canRetry: true,
-      feedback: "修改已保存；模型请求中断，可以重新发送已保存的请求。",
-    },
-    {
-      status: "interrupted" as const,
-      canRetry: false,
-      feedback: "修改已保存，但模型请求失败。",
-    },
-  ])(
-    "重新生成沿原上下文使用玩家原文并保留恢复反馈：$status/$canRetry",
-    async ({ status, canRetry, feedback }) => {
-      const originalText = "  I signal Alex to open the door.\n";
-      let chain = playChainView("original-chain", "first-send", originalText);
-      const confirm = vi.fn(() => true);
-      vi.stubGlobal("confirm", confirm);
-      const client = {
-        request: vi.fn((request: V1Request): Promise<unknown> => {
-          if (request.type === "world.read")
-            return Promise.resolve(worldView(chain));
-          if (request.type === "artifacts.debug") return Promise.resolve([]);
-          if (request.type === "play.chain.revise-player") {
-            chain = {
-              ...chain,
-              chainId: "regenerated-chain",
-              parentHead: "commit:4",
-              changedDocuments: [],
-              events: [
-                {
-                  id: 1,
-                  kind: "player",
-                  exchangeId: request.replacementExchangeId,
-                  text: request.replacementText,
-                  context: "fresh",
-                  committedHead: "commit:4",
-                },
-              ],
-            };
-            return Promise.resolve({
-              outcome: "revised",
-              playCallChain: chain,
-            });
-          }
-          if (request.type === "play.chain.append") {
-            chain = { ...chain, status, canRetry, parentHead: "commit:5" };
-            if (status === "interrupted") {
-              chain.lastFailureKind = "outcome_unknown";
-              chain.events.push({
-                id: chain.events.length + 1,
-                kind: "failure",
-                failureKind: "outcome_unknown",
-                message: "stream interrupted",
-              });
-            }
-            if (status === "ready")
-              chain.events.push({
-                id: 2,
-                kind: "assistant",
-                text: "重新生成的正文",
-                responseKind: "narrative",
-                status: "completed",
-                exchange: 1,
-                attempt: 1,
-                committedHead: "commit:5",
-              });
-            return Promise.resolve(chain);
-          }
-          return Promise.reject(
-            new Error(`Unexpected request: ${request.type}`),
-          );
-        }),
-      };
-      const onOpenWorld = vi.fn(() => Promise.resolve());
-      renderWorld(client, onOpenWorld, { simulateCombinedRevision: true });
-      fireEvent.change(await screen.findByLabelText("你的行动"), {
-        target: { value: "尚未发送的草稿" },
-      });
-      await redoLatestTurn();
-      const feedbackNode = await screen.findByText(feedback);
-      if (status === "interrupted" && canRetry)
-        expect(feedbackNode.closest('[role="status"]')).not.toBeNull();
-      expect(confirm).not.toHaveBeenCalled();
-      expect(onOpenWorld).not.toHaveBeenCalled();
-      expect(
-        screen.queryByText("Alex opens the door and lets you go first."),
-      ).toBeNull();
-      expect(screen.getByLabelText<HTMLTextAreaElement>("你的行动").value).toBe(
-        "尚未发送的草稿",
-      );
-      const writes = client.request.mock.calls
-        .map(([request]) => request)
-        .filter((request) => request.type.startsWith("play.chain."));
-      expect(writes).toEqual([
-        expect.objectContaining({
-          type: "play.chain.revise-player",
-          worldId: "world-one",
-          chainId: "original-chain",
-          eventId: 1,
-          replacementText: originalText,
-          continuation: "continue_context",
-        }),
-      ]);
-      if (status === "ready")
-        expect(screen.getByText("重新生成的正文")).toBeTruthy();
-      if (status === "interrupted" && canRetry) {
-        fireEvent.click(screen.getByRole("button", { name: "重新发送" }));
-        await waitFor(() =>
-          expect(
-            client.request.mock.calls.filter(
-              ([request]) => request.type === "play.chain.append",
-            ),
-          ).toHaveLength(1),
-        );
-        expect(
-          client.request.mock.calls
-            .map(([request]) => request)
-            .filter((request) => request.type === "play.chain.append")
-            .at(-1),
-        ).toMatchObject({
-          type: "play.chain.append",
-          chainId: "regenerated-chain",
-          playerText: "",
-        });
-      }
-    },
-  );
 
   test("修改历史玩家提交会留在当前世界，并从修改稿自动继续", async () => {
     let chain = playChainView(
@@ -5802,10 +5701,15 @@ function latestNarratorActions(timeline: HTMLElement): HTMLElement | undefined {
         undefined);
 }
 
-async function redoLatestTurn(): Promise<void> {
+async function openReplayDialog(): Promise<void> {
   const timeline = await screen.findByLabelText("模型调用链");
   fireEvent.click(latestNarratorActions(timeline)!);
-  fireEvent.click(screen.getByRole("button", { name: "整轮重来" }));
+  fireEvent.click(screen.getByRole("button", { name: "从这里重推" }));
+}
+
+async function redoLatestTurn(): Promise<void> {
+  await openReplayDialog();
+  fireEvent.click(screen.getByRole("button", { name: "确认重推" }));
 }
 
 function renderWorld(
@@ -6264,6 +6168,23 @@ function playChainView(
   };
 }
 
+function replayableChain(
+  chainId: string,
+  exchangeId: string,
+  playerText: string,
+): V1PlayCallChainView {
+  const chain = playChainView(chainId, exchangeId, playerText);
+  const narrative = chain.events[3]!;
+  if (narrative.kind !== "assistant") throw new Error("Invalid fixture");
+  narrative.generationStart = {
+    parentHead: chain.baselineHead,
+    eventId: 1,
+    transcriptLength: 0,
+    exchangeId,
+    trigger: "player",
+  };
+  return chain;
+}
 function interruptedChainView(): V1PlayCallChainView {
   return {
     chainId: "play-chain-interrupted",

@@ -1,5 +1,8 @@
 import { ChatGptUsageLink } from "./ChatGptConnectionFields.tsx";
-import { ConfirmationDialog } from "./ConfirmationDialog.tsx";
+import {
+  ReplayGenerationDialog,
+  type GenerationReplacement,
+} from "./ReplayGenerationDialog.tsx";
 import { DismissibleNotice } from "./DismissibleNotice.tsx";
 import styles from "./PlayTimeline.module.css";
 import {
@@ -16,7 +19,11 @@ import {
   type WorldPageClient,
   type WorldReadView,
 } from "./WorldPlayStore.ts";
-import { PlayTimeline, Transcript } from "./PlayTimeline.tsx";
+import {
+  PlayTimeline,
+  Transcript,
+  type ReplayableNarrative,
+} from "./PlayTimeline.tsx";
 import { PlayComposer } from "./PlayComposer.tsx";
 import { WorldPlaySurface } from "./WorldStoryBackground.tsx";
 import { useWorldBackgrounds } from "./useWorldBackgrounds.ts";
@@ -84,6 +91,7 @@ import { flushSync } from "react-dom";
 import type {
   ContentTreeFile,
   V1PlayCallChainView,
+  V1PlayCallChainEvent,
   V1PlayContextReadingView,
   V1PlayTimelinePage,
   V1Request,
@@ -350,13 +358,12 @@ export function WorldPage({
   const [retryRejection, setRetryRejection] = useState<string | null>(null);
   const regenerationTriggerRef = useRef<HTMLButtonElement>(null);
   const restoreRegenerationFocus = useRef(false);
-  const [regenerationFallback, setRegenerationFallback] = useState<{
+  const [generationReplay, setGenerationReplay] = useState<{
     worldId: string;
     chainId: string;
-    eventId: number;
-    originalText: string;
+    event: ReplayableNarrative;
+    expectedHead: string;
     opener: HTMLButtonElement | null;
-    fallback: HTMLTextAreaElement | null;
   } | null>(null);
   const cancelledExchangeRef = useRef<string | null>(null);
   const playSubmissionInFlight = useRef(false);
@@ -957,6 +964,10 @@ export function WorldPage({
         hasInterruptedStoryText(item.event),
     );
   const activeCanRetry = freshContextReason === undefined && reportedCanRetry;
+  const pendingReplay =
+    playCallChain === null
+      ? playTimeline?.activePendingReplay === true
+      : playCallChain.pendingReplay === true;
   const contextModelProtocol =
     playCallChain === null
       ? playTimeline?.activeModelProtocol
@@ -1063,7 +1074,7 @@ export function WorldPage({
                 : activeCanRetry)))
     )
       return;
-    setRegenerationFallback(null);
+    setGenerationReplay(null);
     setPlayRequestRecovery(null);
     playSubmissionInFlight.current = true;
     consumeCheckpointPreference();
@@ -1739,12 +1750,102 @@ export function WorldPage({
     }
   }
 
+  async function abandonPendingReplay(): Promise<void> {
+    if (world === null || activeChainId === null || !playIdle || !pendingReplay)
+      return;
+    setPending("revise");
+    try {
+      const chain = await worldTarget.command(() =>
+        requestRuntime<V1PlayCallChainView>(client, {
+          type: "play.chain.abandon-replay",
+          worldId,
+          chainId: activeChainId,
+          expectedHead: world.head,
+        }),
+      );
+      await refreshRevisedTimeline(chain, world);
+      setFeedback({
+        kind: "status",
+        text: uiText("已放弃待生成，可开始新的推演。"),
+      });
+    } catch (reason: unknown) {
+      setFeedback({ kind: "error", text: errorMessage(reason) });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function replayGeneration(
+    target: NonNullable<typeof generationReplay>,
+    replacement: GenerationReplacement,
+  ): Promise<void> {
+    if (
+      world === null ||
+      target.worldId !== worldId ||
+      target.expectedHead !== world.head ||
+      !playIdle ||
+      !modelConfigured
+    )
+      return;
+    setGenerationReplay(null);
+    setPlayRequestRecovery(null);
+    restoreRegenerationFocus.current = true;
+    setPending("revise");
+    setFeedback({ kind: "status", text: uiText("正在重推…") });
+    try {
+      const revised = await worldTarget.command(() =>
+        requestRuntime<{
+          outcome: "revised";
+          worldId: string;
+          playCallChain: V1PlayCallChainView;
+          sentAfterRevision: true;
+          continuation: Exclude<PlayerRevisionContinuation, "auto">;
+        }>(client, {
+          type: "play.chain.replay-generation",
+          operationId: createClientId("replay-generation"),
+          worldId,
+          chainId: target.chainId,
+          eventId: target.event.id,
+          expectedHead: target.expectedHead,
+          ...replacement,
+        }),
+      );
+      setForceFreshContext(false);
+      consumeCheckpointPreference();
+      const continued = revised.playCallChain;
+      await refreshRevisedTimeline(continued, world);
+      const message =
+        continued.status === "interrupted"
+          ? playFailureDescription(
+              continued.lastFailureKind,
+              continued.canRetry,
+              continued.canContinuePartial,
+            )
+          : uiText("已重推；原剧情及后续进展已离开当前时间线。");
+      setFeedback({
+        kind:
+          continued.status === "interrupted" &&
+          !continued.canRetry &&
+          !continued.canContinuePartial
+            ? "error"
+            : "status",
+        text:
+          revised.continuation === "fresh_context"
+            ? uiText("原对话无法继续，已开启新对话。{message}", { message })
+            : message,
+      });
+    } catch (reason: unknown) {
+      setFeedback({ kind: "error", text: errorMessage(reason) });
+    } finally {
+      setPending(null);
+    }
+  }
+
   async function reviseEditedPlayer(
     chainId: string,
     eventId: number,
     editedText: string,
     continuation: PlayerRevisionContinuation,
-    regenerate = false,
   ): Promise<void> {
     if (
       world === null ||
@@ -1760,22 +1861,11 @@ export function WorldPage({
       });
       return;
     }
-    setRegenerationFallback(null);
-    let regenerationTarget = {
-      worldId,
-      chainId,
-      eventId,
-      originalText: editedText,
-      opener: regenerationTriggerRef.current,
-      fallback: composerTextareaRef.current,
-    };
     const replacementExchangeId = createClientId("play-exchange");
     setPending("revise");
     setFeedback({
       kind: "status",
-      text: regenerate
-        ? uiText("正在重新生成…")
-        : uiText("正在当前世界中保存修改，并舍弃这条消息之后的当前时间线…"),
+      text: uiText("正在当前世界中保存修改，并舍弃这条消息之后的当前时间线…"),
     });
     try {
       const revised = await worldTarget.command(() =>
@@ -1804,24 +1894,12 @@ export function WorldPage({
       setForceFreshContext(false);
       if (revised.continuation === "fresh_context")
         consumeCheckpointPreference();
-      const revisedPlayer = revised.playCallChain.events.find(
-        (event) =>
-          event.kind === "player" && event.exchangeId === replacementExchangeId,
-      );
-      if (revisedPlayer !== undefined)
-        regenerationTarget = {
-          ...regenerationTarget,
-          chainId: revised.playCallChain.chainId,
-          eventId: revisedPlayer.id,
-        };
       if (revised.sentAfterRevision !== true) {
         await refreshRevisedTimeline(revised.playCallChain, world);
         setFeedback({
           kind: "status",
           text: uiText(
-            regenerate
-              ? "原回复已从当前故事移除。配置模型后，将输入框留空，在「{menu}」中选择「{action}」即可重新生成。"
-              : "修改已保存。配置模型后，将输入框留空，在「{menu}」中选择「{action}」即可继续生成。",
+            "修改已保存。配置模型后，将输入框留空，在「{menu}」中选择「{action}」即可继续生成。",
             {
               menu: uiText("更多"),
               action: uiText("接着当前对话继续"),
@@ -1836,14 +1914,6 @@ export function WorldPage({
         setTurnNote("");
         setTurnNoteOpen(false);
       }
-      if (
-        regenerate &&
-        continuation === "continue_context" &&
-        continued.status === "interrupted" &&
-        !continued.canRetry &&
-        !continued.canContinuePartial
-      )
-        setRegenerationFallback(regenerationTarget);
       await refreshRevisedTimeline(continued, world);
       const openedNewConversation =
         continuation === "auto" && revised.continuation === "fresh_context";
@@ -1854,11 +1924,9 @@ export function WorldPage({
             : continued.canContinuePartial
               ? uiText("修改已保存，可以续写中断的回复。")
               : uiText("修改已保存，但模型请求失败。")
-          : regenerate
-            ? uiText("已重新生成；原回复已离开当前时间线")
-            : revised.continuation === "fresh_context"
-              ? uiText("修改已保存在当前世界，并已用新对话继续。")
-              : uiText("修改已保存在当前世界，并已从修改稿继续。");
+          : revised.continuation === "fresh_context"
+            ? uiText("修改已保存在当前世界，并已用新对话继续。")
+            : uiText("修改已保存在当前世界，并已从修改稿继续。");
       setFeedback({
         kind:
           continued.status === "interrupted" &&
@@ -1873,16 +1941,6 @@ export function WorldPage({
           : message,
       });
     } catch (reason: unknown) {
-      // A refresh error or generic rejection cannot establish a context incompatibility.
-      if (
-        regenerate &&
-        continuation === "continue_context" &&
-        reason instanceof RuntimeRequestError &&
-        (reason.protocolCode === "model_protocol_mismatch" ||
-          (isResponseRecord(reason.details) &&
-            reason.details.recovery === "fresh_context"))
-      )
-        setRegenerationFallback(regenerationTarget);
       setFeedback({ kind: "error", text: errorMessage(reason) });
     } finally {
       setPending(null);
@@ -2336,36 +2394,15 @@ export function WorldPage({
                   onRegenerateNarrative={(chainId, eventId) =>
                     void regenerateNarrative(chainId, eventId)
                   }
-                  onRegeneratePlayer={(
-                    chainId,
-                    eventId,
-                    originalText,
-                    requiresFreshContext,
-                  ) => {
-                    // A world that only moved ahead of the chain is restored
-                    // to this message's parent by the revision itself.
-                    if (
-                      requiresFreshContext ||
-                      world?.archiveNeedsFreshContext === true ||
-                      (activeStatus === "interrupted" && !activeCanRetry)
-                    ) {
-                      setRegenerationFallback({
-                        worldId,
-                        chainId,
-                        eventId,
-                        originalText,
-                        opener: regenerationTriggerRef.current,
-                        fallback: composerTextareaRef.current,
-                      });
-                      return;
-                    }
-                    void reviseEditedPlayer(
+                  onReplayGeneration={(chainId, event, opener) => {
+                    if (world === null || !playIdle || !modelConfigured) return;
+                    setGenerationReplay({
+                      worldId,
                       chainId,
-                      eventId,
-                      originalText,
-                      "continue_context",
-                      true,
-                    );
+                      event,
+                      expectedHead: world.head,
+                      opener,
+                    });
                   }}
                 />
               ) : committedMessages.length === 0 ? (
@@ -2555,6 +2592,22 @@ export function WorldPage({
               }
               onRead={recoverPlay}
             />
+            {pendingReplay ? (
+              <div className="play-retry-note" role="status">
+                <p>
+                  {uiText(
+                    "时间线已回退，新的推演尚未开始。可以重试，或放弃待生成后提交新行动或继续故事。",
+                  )}
+                </p>
+                <button
+                  type="button"
+                  disabled={!playIdle}
+                  onClick={() => void abandonPendingReplay()}
+                >
+                  {uiText("放弃待生成")}
+                </button>
+              </div>
+            ) : null}
             {visiblePlayFailure === null || activeFailureVisible ? null : (
               <div
                 className={
@@ -2681,30 +2734,36 @@ export function WorldPage({
             ) : null}
           </PlayComposer>
 
-          {regenerationFallback?.worldId === worldId ? (
-            <ConfirmationDialog
-              request={{
-                action: regenerationFallback,
-                message: uiText(
-                  "原上下文无法用于这次重新生成。可使用当前模型和编排方案，从同一条玩家输入开启全新上下文。",
-                ),
-                confirmLabel: uiText("用全新上下文重新生成"),
-                opener: regenerationFallback.opener,
-                fallback: regenerationFallback.fallback,
-              }}
-              confirmDisabled={!playIdle || !modelConfigured}
-              onDecision={(confirmed) => {
-                setRegenerationFallback(null);
-                if (!confirmed) return;
-                restoreRegenerationFocus.current = true;
-                void reviseEditedPlayer(
-                  regenerationFallback.chainId,
-                  regenerationFallback.eventId,
-                  regenerationFallback.originalText,
-                  "fresh_context",
-                  true,
+          {generationReplay?.worldId === worldId ? (
+            <ReplayGenerationDialog
+              event={generationReplay.event}
+              opener={generationReplay.opener}
+              disabled={
+                !playIdle ||
+                !modelConfigured ||
+                generationReplay.expectedHead !== world?.head
+              }
+              readOriginalPlayerText={async () => {
+                const original = await requestRuntime<V1PlayCallChainEvent>(
+                  client,
+                  {
+                    type: "play.timeline.detail",
+                    worldId,
+                    chainId: generationReplay.chainId,
+                    eventId: generationReplay.event.generationStart.eventId,
+                  },
                 );
+                if (
+                  original.kind !== "player" ||
+                  original.id !== generationReplay.event.generationStart.eventId
+                )
+                  throw new Error("Missing original player event");
+                return original.text;
               }}
+              onDismiss={() => setGenerationReplay(null)}
+              onConfirm={(replacement) =>
+                void replayGeneration(generationReplay, replacement)
+              }
             />
           ) : null}
 

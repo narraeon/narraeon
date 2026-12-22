@@ -3,6 +3,7 @@ import { captureNarrativeOrigin } from "../history/HistoryBackground.ts";
 import type {
   V1PlayCallChainEvent,
   V1PlayCallChainView,
+  V1PlayGenerationStart,
 } from "../../protocol/v1.ts";
 import type { ModelHostAppendItem } from "../model/ModelHost.ts";
 import type {
@@ -46,34 +47,49 @@ type RetainedPlayTrace = Omit<
 export function preparePlayerRevisionTrace(
   source: PersistedPlayCallChainContext,
   eventIndex: number,
+  generationStart?: V1PlayGenerationStart,
 ) {
   const prefix = structuredClone(source.events.slice(0, eventIndex));
-  const transcript = transcriptThroughEvents(source.transcript, prefix);
-  const player = source.events[eventIndex] as Extract<
-    V1PlayCallChainEvent,
-    { kind: "player" }
-  >;
+  const transcript =
+    generationStart === undefined
+      ? transcriptThroughEvents(source.transcript, prefix)
+      : structuredClone(
+          source.transcript.slice(0, generationStart.transcriptLength),
+        );
+  const firstEvent = source.events[eventIndex];
+  if (firstEvent === undefined)
+    throw new PlayCallChainError("Revision start is missing from its context.");
   return {
     withReplacement(replacement: {
       head: string;
       exchangeId: string;
       text: string;
       locale: AppLocale;
+      trigger?: "player" | "continue";
     }) {
       const events: V1PlayCallChainEvent[] = [
         ...prefix,
-        {
-          id: player.id,
-          kind: "player",
-          exchangeId: replacement.exchangeId,
-          text: replacement.text,
-          context: player.context,
-          committedHead: replacement.head,
-        },
+        ...(replacement.trigger === "continue"
+          ? []
+          : [
+              {
+                id: firstEvent.id,
+                kind: "player" as const,
+                exchangeId: replacement.exchangeId,
+                text: replacement.text,
+                context:
+                  firstEvent.kind === "player"
+                    ? firstEvent.context
+                    : ("append" as const),
+                committedHead: replacement.head,
+              },
+            ]),
       ];
       const continuedTranscript = [
         ...transcript,
-        ...playerInputAppend(replacement.text, replacement.locale),
+        ...(replacement.trigger === "continue"
+          ? []
+          : playerInputAppend(replacement.text, replacement.locale)),
       ];
       return {
         atEndpoint(endpoint: TraceEndpoint): RetainedPlayTrace {
@@ -92,10 +108,7 @@ export function preparePlayerRevisionTrace(
     pagePrefixAtEndpoint(endpoint: TraceEndpoint): RetainedPlayTrace | null {
       if (prefix.length === 0) return null;
       // A fresh context keeps the page before the edit as a detached prefix.
-      const prefixTranscript = transcriptThroughEvents(
-        source.transcript,
-        prefix,
-      );
+      const prefixTranscript = transcript;
       return assembleRetainedTrace(source, endpoint, {
         events: prefix,
         transcript: prefixTranscript,
@@ -120,7 +133,7 @@ export function prepareForkTrace(
     : transcriptThroughEvents(source.transcript, events);
   return {
     atEndpoint(endpoint: TraceEndpoint): RetainedPlayTrace {
-      return assembleRetainedTrace(source, endpoint, {
+      const retained = assembleRetainedTrace(source, endpoint, {
         events,
         transcript,
         toolEvents: events,
@@ -129,6 +142,32 @@ export function prepareForkTrace(
         complete,
         materials: endpoint.binding.additionalMaterials,
       });
+      // A fork may stop at a player or a settled tool inside a recorded
+      // generation. Resume that genuine start, rather than inventing a new
+      // boundary once the fork eventually commits its narration.
+      const lastId = events.at(-1)?.id ?? 0;
+      const nextNarrative = source.events.find(
+        (event) =>
+          event.id > lastId &&
+          event.kind === "assistant" &&
+          event.status === "completed" &&
+          event.responseKind === "narrative",
+      );
+      const start =
+        nextNarrative?.kind === "assistant"
+          ? nextNarrative.generationStart
+          : source.generationStart;
+      if (
+        start !== undefined &&
+        start.eventId <= lastId &&
+        !events.some(
+          (event) =>
+            event.kind === "assistant" &&
+            event.generationStart?.eventId === start.eventId,
+        )
+      )
+        retained.generationStart = structuredClone(start);
+      return retained;
     },
   };
 }

@@ -34,6 +34,8 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
     "重新生成的第二段回复",
     "空输入续写回复",
     "只重写后的续写正文",
+    "续写之后的剧情",
+    "插入玩家行动后的剧情",
   ];
   let finishRegeneration: (() => void) | undefined;
   const provider = createServer((request, response) => {
@@ -186,7 +188,10 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
       .getByRole("button", { name: "主持消息操作", exact: true })
       .click();
     await expect(
-      firstReply.getByRole("group", { name: "重新生成", exact: true }),
+      firstReply.getByRole("button", { name: "从这里重推", exact: true }),
+    ).toBeVisible();
+    await expect(
+      firstReply.getByRole("button", { name: "只重写这段正文", exact: true }),
     ).toHaveCount(0);
     await expect(
       firstReply.getByRole("button", { name: "创建分叉", exact: true }),
@@ -210,12 +215,12 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
     await actions.press("Enter");
     const menu = page.getByRole("group", { name: "重新生成", exact: true });
     const rewrite = menu.getByRole("button", { name: "只重写这段正文" });
-    const redo = menu.getByRole("button", { name: "整轮重来" });
+    const redo = menu.getByRole("button", { name: "从这里重推" });
     await expect(rewrite).toHaveAccessibleDescription(
       "保留本轮已生效的结果和状态变化。",
     );
     await expect(redo).toHaveAccessibleDescription(
-      "撤回本轮进展，从你的行动重新推演。",
+      "撤回这次推演及之后的剧情和世界变化。",
     );
     const popup = latestReply.getByRole("group", {
       name: "主持消息操作",
@@ -284,7 +289,7 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
         exact: true,
       });
       await expect(
-        mobilePopup.getByRole("button", { name: "整轮重来" }),
+        mobilePopup.getByRole("button", { name: "从这里重推" }),
       ).toBeVisible();
       await expectPopupInsideViewport(mobilePopup, mobile);
       expect(await mobileProse.boundingBox()).toEqual(mobileBefore);
@@ -303,18 +308,18 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
     await page.getByLabel("你的行动").fill("仍未发送的行动草稿");
     await actions.click();
     await redo.click();
-    await expect(
-      page.getByText("正在重新生成…", { exact: true }),
-    ).toBeVisible();
+    const replayDialog = page.getByRole("dialog", { name: "从这里重推" });
+    await expect(replayDialog.getByText(/结果可能不同/u)).toBeVisible();
+    await replayDialog.getByRole("button", { name: "确认重推" }).click();
+    await expect(page.getByText("正在重推…", { exact: true })).toBeVisible();
     await expect.poll(() => finishRegeneration !== undefined).toBe(true);
-    await actions.click();
-    await expect(rewrite).toBeDisabled();
-    await expect(redo).toBeDisabled();
-    await page.keyboard.press("Escape");
+    await expect(page.locator(".world-composer-send")).toBeDisabled();
     finishRegeneration!();
     finishRegeneration = undefined;
     await expect(
-      page.getByText("已重新生成；原回复已离开当前时间线", { exact: true }),
+      page.getByText("已重推；原剧情及后续进展已离开当前时间线。", {
+        exact: true,
+      }),
     ).toBeVisible();
     const timeline = page.getByLabel("故事时间线");
     await expect(timeline).toContainText("第一段回复");
@@ -385,12 +390,37 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
       })
       .click();
     await expect(rewrite).toBeVisible();
-    await expect(redo).toHaveCount(0);
+    await expect(redo).toBeVisible();
     await rewrite.click();
     await expect(timeline).toContainText("只重写后的续写正文");
     await expect(timeline).not.toContainText("空输入续写回复");
     await expect(page.locator(".call-chain-player")).toHaveCount(2);
     expect(providerRequests).toHaveLength(5);
+    await page.getByRole("button", { name: "继续故事", exact: true }).click();
+    await expect(timeline).toContainText("续写之后的剧情");
+    const historical = page
+      .locator(".call-chain-assistant.is-completed")
+      .filter({
+        hasText: "只重写后的续写正文",
+      });
+    await historical.getByRole("button", { name: "主持消息操作" }).click();
+    await historical.getByRole("button", { name: "从这里重推" }).click();
+    await replayDialog.getByRole("radio", { name: "插入玩家行动" }).check();
+    await replayDialog
+      .getByLabel("玩家行动", { exact: true })
+      .fill("我停下来问路。");
+    await replayDialog.getByLabel("本轮临时要求").fill("只回答路况");
+    await replayDialog.getByRole("button", { name: "确认重推" }).click();
+    await expect(timeline).toContainText("插入玩家行动后的剧情");
+    await expect(timeline).toContainText("重新生成的第二段回复");
+    await expect(timeline).not.toContainText("只重写后的续写正文");
+    await expect(timeline).not.toContainText("续写之后的剧情");
+    await expect(page.locator(".call-chain-player")).toHaveCount(3);
+    expect(providerRequests).toHaveLength(7);
+    expect(providerRequests[6]).toContain("我停下来问路。");
+    expect(providerRequests[6]).toContain("只回答路况");
+    expect(providerRequests[6]).not.toContain("只重写后的续写正文");
+    expect(providerRequests[6]).not.toContain("续写之后的剧情");
   } finally {
     finishRegeneration?.();
     await servers.stopAll();
@@ -399,7 +429,7 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
   }
 });
 
-test("#449 导入后的整轮重来可在 512px 两侧取消或确认，并显示小于百分之一占用", async ({
+test("#547 导入后的重推可在 512px 两侧取消或确认，并显示小于百分之一占用", async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -469,16 +499,16 @@ test("#449 导入后的整轮重来可在 512px 两侧取消或确认，并显�
       });
     await expect(actions).toBeEnabled();
     const redo = page.getByRole("button", {
-      name: /^(整轮重来|Redo the turn)$/u,
+      name: /^(从这里重推|Replay from here)$/u,
     });
     const fallback = page.getByRole("button", {
-      name: /^(用全新上下文重新生成|Regenerate with a fresh context)$/u,
+      name: /^(确认重推|Confirm replay)$/u,
     });
     const cancel = page.getByRole("button", {
       name: /^(取消|Cancel)$/u,
     });
     const explanation = page.getByText(
-      /^(原上下文无法用于这次重新生成。|The original context cannot be used for this regeneration\.)/u,
+      /^(保留这次推演开始前的故事和世界状态。|Keep the story and world state from before this generation\.)/u,
     );
     const playStatus = page.getByRole("button", {
       name: /^(游玩状态|Play status)/u,
@@ -541,7 +571,7 @@ test("#449 导入后的整轮重来可在 512px 两侧取消或确认，并显�
     await expect(fallback).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(
-      page.getByText("已重新生成；原回复已离开当前时间线", { exact: true }),
+      page.getByText(/原对话无法继续，已开启新对话。.*已重推/u),
     ).toBeVisible();
     await expect(
       page.getByText("导入世界重新生成的回复", { exact: true }),

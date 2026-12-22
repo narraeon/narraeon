@@ -4,7 +4,7 @@ status: accepted
 
 # 世界历史是当前文件加一份按轮记录的前像账本
 
-[ADR-0033](0033-long-timelines-use-immutable-facts-and-rebuildable-projections.md) 与 [ADR-0036](0036-authority-facts-are-world-neutral-and-forks-retain-physical-closures.md) 把世界历史存成内容寻址、双父关系、带物化检查点的不可变事实链，服务于精确恢复任意旧端点、完整审计和崩溃后幂等续作。按 [ADR-0044](0044-runtime-is-single-process-and-recovers-by-retry.md) 确认的前提，审计不需要，崩溃靠重试，被替换的历史不保留；旧端点恢复只剩两个调用方：修改玩家消息时回退，和从故事事件创建分叉。两者都只需要"回到第 N 轮结束时的状态"。#77 的评估结论是替换，本 ADR 记录新模型。
+[ADR-0033](0033-long-timelines-use-immutable-facts-and-rebuildable-projections.md) 与 [ADR-0036](0036-authority-facts-are-world-neutral-and-forks-retain-physical-closures.md) 把世界历史存成内容寻址、双父关系、带物化检查点的不可变事实链，服务于精确恢复任意旧端点、完整审计和崩溃后幂等续作。按 [ADR-0044](0044-runtime-is-single-process-and-recovers-by-retry.md) 确认的前提，审计不需要，崩溃靠重试，被替换的历史不保留；旧端点恢复只剩两类调用方：当前世界的时间线修订（修改玩家消息、从这里重推），和从故事事件创建分叉。两者都只需要"回到第 N 轮结束时的状态"。#77 的评估结论是替换，本 ADR 记录新模型。
 
 **当前文件是权威。** 世界目录里的 `state/`、`control/`、`history/` 就是当前端点的内容，模型与编辑器直接读写，不再有另一份内容寻址的副本，也没有需要重建的物化检查点。
 

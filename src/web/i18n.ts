@@ -354,9 +354,6 @@ const englishMessages: Record<string, string> = {
     "Wait for or cancel the running AI reply before changing this revision.",
   "下一次发送将开启全新上下文，尚无实报占用。":
     "The next message starts a fresh context; no usage has been reported yet.",
-  "原上下文无法用于这次重新生成。可使用当前模型和编排方案，从同一条玩家输入开启全新上下文。":
-    "The original context cannot be used for this regeneration. Use the current model and orchestration to regenerate from the same player input in a fresh context.",
-  用全新上下文重新生成: "Regenerate with a fresh context",
   旧模型配置曾阻止发送: "Previous model settings blocked sending",
   "旧版本因模型配置变化阻止了这次发送。切回原协议后，可按上下文当前状态继续。":
     "An older version blocked this send after the model settings changed. Switch back to the original protocol and continue according to the context's current status.",
@@ -2489,9 +2486,36 @@ const worldPageEnglishMessages: Record<string, string> = {
   只重写这段正文: "Rewrite just this reply",
   "保留本轮已生效的结果和状态变化。":
     "Keep the results and world changes already made this turn.",
-  整轮重来: "Redo the turn",
-  "撤回本轮进展，从你的行动重新推演。":
-    "Undo this turn’s progress and play it again from your action.",
+  从这里重推: "Replay from here",
+  "撤回这次推演及之后的剧情和世界变化。":
+    "Undo this generation and all later story and world changes.",
+  "保留这次推演开始前的故事和世界状态。撤回这次推演及之后的剧情与世界变化，重新推演一次；结果可能不同，之后的剧情不会自动重演。":
+    "Keep the story and world state from before this generation. Undo this generation and all later story and world changes, then generate once. Results may differ; later story will not be replayed automatically.",
+  "目标正文：{excerpt}": "Target reply: {excerpt}",
+  选择如何重推: "Choose how to replay",
+  原样重推玩家行动: "Replay the original player action",
+  原样重推续写: "Replay the original continuation",
+  "沿用原来的本轮临时要求：{note}":
+    "Keep the original one-turn request: {note}",
+  修改原玩家行动: "Edit the original player action",
+  "正在读取原玩家行动…": "Reading the original player action…",
+  "无法读取原玩家行动。": "Could not read the original player action.",
+  重试读取: "Retry reading",
+  插入玩家行动: "Insert a player action",
+  玩家行动: "Player action",
+  "仅使用此次明确填写的临时要求，留空则不附加。":
+    "Only use the one-turn request entered here. Leave blank to omit it.",
+  "当前无法重推，请确认世界空闲并已配置模型。":
+    "Replay is unavailable. Make sure the world is idle and a model is configured.",
+  确认重推: "Confirm replay",
+  "正在重推…": "Replaying…",
+  "已重推；原剧情及后续进展已离开当前时间线。":
+    "Replayed; the original story and later progress are no longer on the current timeline.",
+  "时间线已回退，新的推演尚未开始。可以重试，或放弃待生成后提交新行动或继续故事。":
+    "The timeline has been rewound, but the new generation has not started. Retry, or abandon it and submit a new action or continue the story.",
+  放弃待生成: "Abandon pending generation",
+  "已放弃待生成，可开始新的推演。":
+    "Pending generation abandoned. You can start a new generation.",
   "正在重新生成叙事…": "Regenerating narrative…",
   "已重新生成叙事。": "Narrative regenerated.",
   "叙事生成中断；可以重新发送已保存的请求。":
@@ -2502,11 +2526,6 @@ const worldPageEnglishMessages: Record<string, string> = {
     "The model request was sent, but its outcome is unknown. View the technical details.",
   "模型回复达到输出上限，尚未完成。可以在模型配置中调高最大输出 Token。推理也可能占用输出额度。":
     "The response reached its output limit before completion. You can increase the maximum output tokens in model settings. Reasoning may also use output tokens.",
-  "正在重新生成…": "Regenerating…",
-  "已重新生成；原回复已离开当前时间线":
-    "Regenerated; the original reply is no longer on the current timeline",
-  "原回复已从当前故事移除。配置模型后，将输入框留空，在「{menu}」中选择「{action}」即可重新生成。":
-    "The original reply was removed from the current story. After configuring a model, leave the input empty and choose “{action}” under “{menu}” to regenerate.",
   世界控制: "World control",
   "编辑主持框架和玩家视图。草稿必须先通过真实提示词预览，再整批应用。":
     "Edit the host frame and player views. The draft must pass a real Prompt Preview before it can be applied as a whole.",
