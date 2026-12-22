@@ -104,6 +104,7 @@ export class ModelConnectionUnavailableError extends RuntimeDomainError {
             "play.chain.append",
             "orchestration.message",
             "play.chain.revise-player",
+            "play.chain.replay-generation",
             "play.chain.regenerate-narrative",
             "prompt.preview",
             "setting-improvement.message",

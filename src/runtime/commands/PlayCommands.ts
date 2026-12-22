@@ -401,6 +401,28 @@ export class PlayCommands {
         await this.#services.reconcileArtifacts(request.worldId);
         return { ...revised, continuation: revision.continuation };
       }
+      case "play.chain.replay-generation": {
+        await this.#services.worlds.assertWorldRevisionUnlocked(
+          request.worldId,
+        );
+        const binding = await this.#continuousBinding(
+          await this.#worldPreferences(request.worldId),
+        );
+        const result = await this.#services.playCallChains.replayGeneration({
+          ...request,
+          modelHost: binding.modelHost,
+          freshContext: {
+            hostBinding: binding.hostBinding,
+            playPreset: binding.playPreset,
+            modelBinding: binding.modelBinding,
+            modelPrompt: binding.modelHost.modelPrompt(),
+          },
+        });
+        await this.#services.reconcileArtifacts(request.worldId);
+        return result;
+      }
+      case "play.chain.abandon-replay":
+        return this.#services.playCallChains.abandonReplay(request);
       case "play.chain.regenerate-narrative": {
         await this.#services.worlds.assertWorldRevisionUnlocked(
           request.worldId,

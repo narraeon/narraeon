@@ -730,8 +730,10 @@ export function applyPlayTimelineFrame(
           items[index] = next;
         }
       }
+      const { activePendingReplay: _priorReplay, ...rest } = current;
+      void _priorReplay;
       return {
-        ...current,
+        ...rest,
         activeChainId: chain.chainId,
         activeStatus: chain.status,
         activeParentHead: chain.parentHead,
@@ -739,6 +741,7 @@ export function applyPlayTimelineFrame(
         activeRetryUsesSavedConnection: chain.retryUsesSavedConnection,
         activeInvocationExchangeId: chain.activeInvocation?.exchangeId ?? null,
         activeCanRetry: chain.canRetry,
+        ...(chain.pendingReplay ? { activePendingReplay: true as const } : {}),
         activeCanContinuePartial: chain.canContinuePartial ?? false,
         activeAcceptablePartialEventId: chain.acceptablePartialEventId,
         activeFreshContextReason: chain.freshContextReason,
@@ -889,6 +892,7 @@ export function legacyTimelinePage(world: WorldReadView): V1PlayTimelinePage {
     activeModelProtocol: chain.modelProtocol,
     activeRetryUsesSavedConnection: chain.retryUsesSavedConnection,
     activeCanRetry: chain.canRetry,
+    ...(chain.pendingReplay ? { activePendingReplay: true as const } : {}),
     activeCanContinuePartial: chain.canContinuePartial ?? false,
     activeAcceptablePartialEventId: chain.acceptablePartialEventId,
     activeFreshContextReason: chain.freshContextReason,

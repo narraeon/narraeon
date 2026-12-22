@@ -1,5 +1,12 @@
 import styles from "./PlayTimeline.module.css";
-import { Fragment, useCallback, useId, useState, type RefObject } from "react";
+import {
+  Fragment,
+  useCallback,
+  useId,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import type {
   V1PlayCallChainEvent,
   V1PlayCallChainView,
@@ -29,6 +36,30 @@ import {
   type WorldMessage,
 } from "./WorldPlayStore.ts";
 
+export type ReplayableNarrative = Extract<
+  V1PlayTimelineEventSummary,
+  { kind: "assistant" }
+> & {
+  generationStart: NonNullable<
+    Extract<
+      V1PlayTimelineEventSummary,
+      { kind: "assistant" }
+    >["generationStart"]
+  >;
+};
+
+function isReplayableNarrative(
+  event: V1PlayTimelineEventSummary,
+): event is ReplayableNarrative {
+  return (
+    event.kind === "assistant" &&
+    event.status === "completed" &&
+    assistantResponseKind(event) === "narrative" &&
+    event.committedHead !== undefined &&
+    event.generationStart !== undefined
+  );
+}
+
 export function PlayTimeline({
   activeFailure,
   liveChain,
@@ -43,7 +74,7 @@ export function PlayTimeline({
   regenerationTriggerRef,
   onRestartFrom,
   onEditPlayer,
-  onRegeneratePlayer,
+  onReplayGeneration,
   onRegenerateNarrative,
 }: {
   client: WorldPageClient;
@@ -65,11 +96,10 @@ export function PlayTimeline({
     continuation: PlayerRevisionContinuation,
   ) => void;
   onRegenerateNarrative: (chainId: string, eventId: number) => void;
-  onRegeneratePlayer: (
+  onReplayGeneration: (
     chainId: string,
-    eventId: number,
-    originalText: string,
-    requiresFreshContext: boolean,
+    event: ReplayableNarrative,
+    opener: HTMLButtonElement | null,
   ) => void;
 }): React.JSX.Element {
   const groups = groupPlayTimelineItems(items);
@@ -82,31 +112,6 @@ export function PlayTimeline({
       item.event.committedHead !== undefined,
   );
   const latestNarrative = items[latestNarrativeIndex];
-  const previousStory =
-    latestNarrative?.kind === "event"
-      ? items
-          .slice(0, latestNarrativeIndex)
-          .findLast(
-            (item) =>
-              item.kind === "event" &&
-              item.chainId === latestNarrative.chainId &&
-              (timelineEventBelongsInStory(item.event) ||
-                (item.event.kind === "tool_result" &&
-                  (item.event.hiddenResolution === true ||
-                    item.event.resolution !== undefined))),
-          )
-      : undefined;
-  const regeneratePlayer =
-    previousStory?.kind === "event" &&
-    previousStory.event.kind === "player" &&
-    previousStory.event.committedHead !== undefined &&
-    previousStory.event.committedHead !== "genesis"
-      ? {
-          chainId: previousStory.chainId,
-          event: previousStory.event,
-          requiresFreshContext: previousStory.requiresFreshContext,
-        }
-      : undefined;
   const lastActiveItem = items.findLast(
     (item) =>
       item.kind === "event" && item.chainId === failureRecovery?.chainId,
@@ -154,21 +159,10 @@ export function PlayTimeline({
                             onRegenerateNarrative(item.chainId, item.event.id)
                         : undefined
                     }
-                    onRegenerate={
-                      !hideRegeneration &&
-                      item === latestNarrative &&
-                      regeneratePlayer !== undefined
-                        ? () =>
-                            onRegeneratePlayer(
-                              regeneratePlayer.chainId,
-                              regeneratePlayer.event.id,
-                              regeneratePlayer.event.text,
-                              item.requiresFreshContext === true ||
-                                regeneratePlayer.requiresFreshContext ===
-                                  true ||
-                                (item.event.kind === "assistant" &&
-                                  item.event.continuation === "unavailable"),
-                            )
+                    onReplay={
+                      isReplayableNarrative(item.event)
+                        ? (event, opener) =>
+                            onReplayGeneration(item.chainId, event, opener)
                         : undefined
                     }
                     failureRecovery={
@@ -401,12 +395,12 @@ function timelineEventBelongsInStory(
 function RegenerationActions({
   restartDisabled,
   freshContextDisabled,
-  onRegenerate,
+  onReplay,
   onRegenerateNarrative,
 }: {
   restartDisabled: boolean;
   freshContextDisabled: boolean;
-  onRegenerate: (() => void) | undefined;
+  onReplay: (() => void) | undefined;
   onRegenerateNarrative: (() => void) | undefined;
 }): React.JSX.Element {
   const optionsId = useId();
@@ -420,10 +414,10 @@ function RegenerationActions({
     },
     {
       key: "redo",
-      label: uiText("整轮重来"),
-      description: uiText("撤回本轮进展，从你的行动重新推演。"),
-      disabled: restartDisabled,
-      run: onRegenerate,
+      label: uiText("从这里重推"),
+      description: uiText("撤回这次推演及之后的剧情和世界变化。"),
+      disabled: restartDisabled || freshContextDisabled,
+      run: onReplay,
     },
   ];
 
@@ -475,7 +469,7 @@ function TimelineEvent({
   actionsTriggerRef,
   onRestartFrom,
   onEditPlayer,
-  onRegenerate,
+  onReplay,
   onRegenerateNarrative,
 }: {
   client: WorldPageClient;
@@ -496,9 +490,14 @@ function TimelineEvent({
     editedText: string,
     continuation: PlayerRevisionContinuation,
   ) => void;
-  onRegenerate?: (() => void) | undefined;
+  onReplay?:
+    | ((event: ReplayableNarrative, opener: HTMLButtonElement | null) => void)
+    | undefined;
   onRegenerateNarrative?: (() => void) | undefined;
 }): React.JSX.Element | null {
+  const localActionsTriggerRef = useRef<HTMLButtonElement>(null);
+  const availableActionsTriggerRef =
+    actionsTriggerRef ?? localActionsTriggerRef;
   const [detail, setDetail] = useState<V1PlayCallChainEvent | null>(null);
   const [detailPending, setDetailPending] = useState(false);
   const [editedText, setEditedText] = useState<string | null>(null);
@@ -711,7 +710,7 @@ function TimelineEvent({
         <TimelineMessageMenu
           label={uiText("主持消息操作")}
           className={marginActions ? styles.narratorMarginActions : undefined}
-          triggerRef={actionsTriggerRef}
+          triggerRef={availableActionsTriggerRef}
         >
           {responseKind === "narrative" && event.text.length > 0 ? (
             <StorySourceCopy text={event.text} />
@@ -724,11 +723,15 @@ function TimelineEvent({
           >
             {uiText("创建分叉")}
           </button>
-          {onRegenerateNarrative !== undefined || onRegenerate !== undefined ? (
+          {onRegenerateNarrative !== undefined || onReplay !== undefined ? (
             <RegenerationActions
               restartDisabled={restartDisabled}
               freshContextDisabled={freshContextDisabled}
-              onRegenerate={onRegenerate}
+              onReplay={
+                onReplay !== undefined && isReplayableNarrative(event)
+                  ? () => onReplay(event, availableActionsTriggerRef.current)
+                  : undefined
+              }
               onRegenerateNarrative={onRegenerateNarrative}
             />
           ) : null}

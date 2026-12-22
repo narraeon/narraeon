@@ -20,6 +20,7 @@ export class PlayCallChainError extends RuntimeDomainError {
         commands: [
           "world.delete",
           "play.chain.revise-player",
+          "play.chain.replay-generation",
           "play.chain.regenerate-narrative",
           "play.chain.start",
           "play.chain.append",

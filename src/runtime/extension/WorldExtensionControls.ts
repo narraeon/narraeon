@@ -77,6 +77,7 @@ export class WorldExtensionControls {
     definitions: Definition[],
     _presetId: string,
     change?: { key: string; value: WorldExtensionChoice },
+    preview = false,
   ): Promise<WorldExtensionsView> {
     const state = await this.read(root);
     const before = JSON.stringify(state.entries);
@@ -149,7 +150,7 @@ export class WorldExtensionControls {
         }
     if (before !== JSON.stringify(state.entries)) {
       state.revision++;
-      await this.write(root, state);
+      if (!preview) await this.write(root, state);
     }
     return { revision: state.revision, items };
   }

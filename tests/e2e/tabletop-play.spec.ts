@@ -343,7 +343,16 @@ test("暗骰实时与历史均只在调用详情可查，重写正文保留原�
     await regenerate.focus();
     await regenerate.press("Enter");
     const menu = story.getByRole("group", { name: "重新生成", exact: true });
-    await expect(menu.getByRole("button", { name: "整轮重来" })).toHaveCount(0);
+    await expect(
+      menu.getByRole("button", { name: "从这里重推" }),
+    ).toBeVisible();
+    await menu.getByRole("button", { name: "从这里重推" }).click();
+    const replay = page.getByRole("dialog", { name: "从这里重推" });
+    await expect(replay).not.toContainText(hiddenGoal);
+    await expect(replay).toContainText("结果可能不同");
+    await replay.getByRole("button", { name: "取消" }).click();
+    expect(providerRequests).toHaveLength(2);
+    await regenerate.click();
     turns.push({ text: rewritten });
     await menu.getByRole("button", { name: "只重写这段正文" }).click();
     await expect(story.getByText(rewritten, { exact: true })).toBeVisible();

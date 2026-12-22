@@ -549,6 +549,7 @@ export class FileNativePlayPresetError extends RuntimeDomainError {
                 "play.chain.start",
                 "play.chain.append",
                 "play.chain.revise-player",
+                "play.chain.replay-generation",
                 "world.play-context.read",
                 "setting-improvement.message",
                 "setting-improvement.message.edit",

@@ -357,6 +357,18 @@ const requiredFields = {
     replacementText: text,
     continuation: text,
   },
+  "play.chain.replay-generation": {
+    operationId: text,
+    worldId: text,
+    chainId: text,
+    eventId: number,
+    expectedHead: text,
+  },
+  "play.chain.abandon-replay": {
+    worldId: text,
+    chainId: text,
+    expectedHead: text,
+  },
   "play.chain.regenerate-narrative": {
     operationId: text,
     worldId: text,
@@ -798,6 +810,7 @@ const playChecks: Partial<Record<Command, readonly Check[]>> = {
     ),
   ],
   "play.chain.revise-player": [safeEventId],
+  "play.chain.replay-generation": [safeEventId],
   "play.chain.regenerate-narrative": [safeEventId],
   "play.chain.accept-partial": [safeEventId],
   "play.timeline.detail": [safeEventId],
@@ -871,6 +884,7 @@ const turnNote = field("turnNote", string, "turnNote is invalid");
 
 // The shared turnNote check came after basic fields and before these refinements.
 const afterTurnNote: Partial<Record<Command, readonly Check[]>> = {
+  "play.chain.replay-generation": [field("replacementText", text)],
   "play.chain.revise-player": [
     field("sendAfterRevision", boolean),
     field("requireCompatible", boolean),
