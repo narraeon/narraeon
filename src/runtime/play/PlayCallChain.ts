@@ -1827,6 +1827,7 @@ export class PlayCallChain {
     if (
       eventIndex < 0 ||
       start.eventId > target.id ||
+      start.parentHead !== playerRevisionRestoresHead(source, eventIndex) ||
       !Number.isSafeInteger(start.transcriptLength) ||
       start.transcriptLength < 0 ||
       start.transcriptLength > source.transcript.length ||
@@ -3540,18 +3541,6 @@ export class PlayCallChain {
           observer,
         );
       this.#observeInvocation(session.chainId, "waiting");
-      // A replay's first continuation notice is part of the frozen request,
-      // not the durable transcript, while the player can still abandon it.
-      if (
-        session.pendingReplay === true &&
-        session.generationStart?.trigger === "continue"
-      )
-        session.transcript.push(
-          ...structuredClone(
-            transcriptAppendOf(request).slice(session.transcript.length),
-          ),
-        );
-      delete session.pendingReplay;
       this.#advances.beginDispatch(session, request, attempt);
       const responseExchange = request.exchange ?? session.exchange;
       const previousAttempt = session.events.findLast(
@@ -3606,6 +3595,20 @@ export class PlayCallChain {
           advance,
         );
 
+      // The streaming event and local advance are prepared before Provider
+      // dispatch. Keep the replay abandonable on disk until the call actually
+      // starts; its first continuation notice exists only in the frozen
+      // request during preparation.
+      const dispatchTranscript =
+        session.pendingReplay === true &&
+        session.generationStart?.trigger === "continue"
+          ? [
+              ...session.transcript,
+              ...structuredClone(
+                transcriptAppendOf(request).slice(session.transcript.length),
+              ),
+            ]
+          : session.transcript;
       const chatgptPlan =
         modelHost.binding().chatgptPlanAccountFingerprint !== undefined;
       let response: Awaited<ReturnType<ModelHost["exchange"]>>;
@@ -3633,12 +3636,25 @@ export class PlayCallChain {
             session.chainId,
             event.id,
             request,
-            session.transcript,
+            dispatchTranscript,
             attempt,
           );
         } catch {
           // Optional historical diagnostics cannot change model dispatch.
         }
+        if (session.pendingReplay === true && signal.aborted)
+          return this.#cancelBeforeProviderDispatch(
+            session,
+            request,
+            attempt,
+            observer,
+            advance,
+          );
+        // Publish this change with the existing response/ending persistence,
+        // not a separate pre-network write. A crash before any locally
+        // settled step may still leave the player a pending replay to abandon.
+        session.transcript = dispatchTranscript;
+        delete session.pendingReplay;
         response = await modelHost.exchange(request, {
           signal,
           diagnosticAttempt: attempt,
@@ -4280,6 +4296,10 @@ export class PlayCallChain {
     // be replayed onto that head, so the recovery requires a fresh context.
     const headMoved =
       (await this.#worlds.currentHead(session.worldId)) !== session.parentHead;
+    // If the first response already changed Authority but its final context
+    // save was interrupted, it is no longer an abandonable pending request.
+    if (headMoved && session.pendingReplay === true)
+      delete session.pendingReplay;
     await this.#advances.recoverAbandoned(session, advance, headMoved);
   }
 

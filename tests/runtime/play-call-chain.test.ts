@@ -17867,6 +17867,20 @@ test.each(["continue", "insert", "fresh"] as const)(
         expect(JSON.stringify(request.appended)).toContain(
           variant === "insert" ? "note insertion" : "note C",
         );
+        const streaming = (await worlds.playTimeline.readCurrent(worldId))!
+          .value;
+        const event = streaming.events.findLast(
+          (e) => e.kind === "assistant" && e.status === "streaming",
+        )!;
+        const details = await worlds.playTimeline.readRequestContext(
+          worldId,
+          streaming.chainId,
+          event.id,
+        );
+        expect(details.status).toBe("available");
+        expect(JSON.stringify(details.messages)).toContain(
+          variant === "insert" ? "note insertion" : "note C",
+        );
         return replay.exchange(request, options);
       },
     };
@@ -17916,9 +17930,15 @@ test.each(["continue", "insert", "fresh"] as const)(
   },
 );
 
-test.each(["retry", "abandon-continue", "abandon-action"] as const)(
-  "local replay intent recovers before first dispatch; subsequent choice %s never resumes old operation",
-  async (choice) => {
+test.each(
+  (["retry", "abandon-continue", "abandon-action"] as const).flatMap((choice) =>
+    (["before-publication", "after-streaming", "after-advance"] as const).map(
+      (stage) => ({ choice, stage }),
+    ),
+  ),
+)(
+  "local replay intent recovers at $stage before first dispatch; subsequent choice $choice never resumes old operation",
+  async ({ choice, stage }) => {
     const { worlds, worldId, root } = await createWorld(
       "replay-recover-" + choice,
     );
@@ -17994,14 +18014,34 @@ test.each(["retry", "abandon-continue", "abandon-action"] as const)(
     const crash = vi
       .spyOn(worlds.playTimeline, "persist")
       .mockImplementation(async (value, cursor) => {
-        if (value.chainId !== source.chainId)
+        if (stage === "before-publication" && value.chainId !== source.chainId)
           throw new Error("simulated process stopped before publication");
-        return persisted(value, cursor);
+        const result = await persisted(value, cursor);
+        if (
+          stage === "after-streaming" &&
+          value.chainId !== source.chainId &&
+          value.status === "running"
+        )
+          throw new Error("simulated process stopped after streaming save");
+        return result;
+      });
+    const begin = worlds.playAdvances.begin.bind(worlds.playAdvances);
+    const advanceCrash = vi
+      .spyOn(worlds.playAdvances, "begin")
+      .mockImplementation(async (advance) => {
+        await begin(advance);
+        if (
+          stage === "after-advance" &&
+          advance.chainId !== source.chainId &&
+          advance.advanceKind === "response"
+        )
+          throw new Error("simulated process stopped after advance save");
       });
     await expect(chains.replayGeneration(request)).rejects.toThrow(
       "simulated process",
     );
     crash.mockRestore();
+    advanceCrash.mockRestore();
     expect(host.requests).toHaveLength(0);
     expect(
       (await worlds.recoverEndpoint(worldId)).history.map((m) => m.exactText),
@@ -18019,6 +18059,17 @@ test.each(["retry", "abandon-continue", "abandon-action"] as const)(
         .activePendingReplay,
     ).toBe(true);
     expect(await recoveredWorlds.readPlayerRevisionIntent(worldId)).toBeNull();
+    const pending = (await recoveredWorlds.playTimeline.readCurrent(worldId))!
+      .value;
+    expect(
+      pending.transcript.filter(
+        (item) =>
+          item.kind === "runtime_notice" && item.notice === "continuation",
+      ),
+    ).toHaveLength(1);
+    expect(
+      await recoveredWorlds.playAdvances.readCurrent(worldId, view.chainId),
+    ).toBeNull();
     if (choice !== "retry") {
       await recoveredChains.abandonReplay({
         worldId,
@@ -18961,4 +19012,301 @@ test("a recorded Google empty response retains its opaque continuation in the na
       stored.events.slice(0, aIndex + 1),
     ),
   ).toEqual(stored.transcript.slice(0, -2));
+});
+
+test("a generation world cut must match its retained event prefix before any revision write", async () => {
+  const { worlds, worldId } = await createWorld("inconsistent-generation-cut");
+  const binding = modelBinding();
+  const preset = playPreset();
+  const chains = new PlayCallChain(worlds);
+  const host = new ScriptedModelHost({
+    binding,
+    steps: [
+      { outcome: "response", text: "Story A" },
+      {
+        outcome: "response",
+        toolCalls: [
+          {
+            id: "write-B",
+            name: "world_patch",
+            arguments: {
+              target: "@current-situation",
+              edits: [{ op: "set", path: ["valueB"], value: "B" }],
+            },
+          },
+        ],
+      },
+      { outcome: "response", text: "Story B" },
+      { outcome: "response", text: "Story C" },
+      { outcome: "response", text: "Story D" },
+    ],
+  });
+  const a = await chains.start({
+    worldId,
+    chainId: "original",
+    exchangeId: "A",
+    playerText: "Action",
+    modelHost: host,
+    modelBinding: binding,
+    hostBinding: hostBinding(),
+    playPreset: preset,
+  });
+  for (const letter of ["B", "C", "D"])
+    await chains.append({
+      worldId,
+      chainId: "original",
+      exchangeId: letter,
+      playerText: "",
+      modelHost: host,
+    });
+  const source = (await worlds.playTimeline.readCurrent(worldId))!.value;
+  const c = source.events.find(
+    (event) => event.kind === "assistant" && event.text === "Story C",
+  );
+  if (c?.kind !== "assistant" || c.generationStart === undefined)
+    throw new Error("missing recorded C");
+  const endpointBefore = await worlds.recoverEndpoint(worldId);
+  const originalAnchor = structuredClone(c.generationStart);
+  c.generationStart.parentHead = a.parentHead;
+  await worlds.playTimeline.persist(source);
+  const revisedHost = new ScriptedModelHost({
+    binding,
+    steps: [{ outcome: "response", text: "New Story C" }],
+  });
+  const request = {
+    worldId,
+    chainId: source.chainId,
+    eventId: c.id,
+    expectedHead: source.parentHead,
+    operationId: "replay-C",
+    modelHost: revisedHost,
+    freshContext: {
+      hostBinding: hostBinding(),
+      playPreset: preset,
+      modelBinding: binding,
+    },
+  };
+  const writes = vi.spyOn(worlds, "writePlayerRevisionIntent");
+  await expect(
+    new PlayCallChain(worlds).replayGeneration(request),
+  ).rejects.toThrow(/generation start is inconsistent/u);
+  expect(writes).not.toHaveBeenCalled();
+  expect(await worlds.recoverEndpoint(worldId)).toEqual(endpointBefore);
+  expect(revisedHost.requests).toHaveLength(0);
+  c.generationStart = originalAnchor;
+  await worlds.playTimeline.persist(source);
+  const result = await new PlayCallChain(worlds).replayGeneration(request);
+  expect(result.playCallChain.status).toBe("ready");
+  expect(
+    (await worlds.bindPlayCallChain(worldId)).files[
+      "state/current-situation.yaml"
+    ],
+  ).toContain("valueB: B");
+  expect(
+    (await worlds.recoverEndpoint(worldId)).history.map(
+      (message) => message.exactText,
+    ),
+  ).toEqual([
+    "门外传来三声短促的铃响。\n",
+    "Action",
+    "Story A",
+    "Story B",
+    "New Story C",
+  ]);
+});
+
+test("abandoning an inserted replay after its first advance was prepared preserves the committed player action", async () => {
+  const { worlds, worldId, root } = await createWorld(
+    "abandon-committed-replacement",
+  );
+  const binding = modelBinding();
+  const preset = playPreset();
+  const chains = new PlayCallChain(worlds);
+  const host = new ScriptedModelHost({
+    binding,
+    steps: [
+      { outcome: "response", text: "Story A" },
+      { outcome: "response", text: "Story B" },
+    ],
+  });
+  await chains.start({
+    worldId,
+    chainId: "source",
+    exchangeId: "first",
+    playerText: "Action A",
+    modelHost: host,
+    modelBinding: binding,
+    hostBinding: hostBinding(),
+    playPreset: preset,
+  });
+  const b = await chains.append({
+    worldId,
+    chainId: "source",
+    exchangeId: "B",
+    playerText: "",
+    modelHost: host,
+  });
+  const target = b.events.find(
+    (e) => e.kind === "assistant" && e.text === "Story B",
+  )!;
+  const next = new ScriptedModelHost({
+    binding,
+    steps: [{ outcome: "response", text: "New story" }],
+  });
+  const begin = worlds.playAdvances.begin.bind(worlds.playAdvances);
+  const crash = vi
+    .spyOn(worlds.playAdvances, "begin")
+    .mockImplementation(async (advance) => {
+      await begin(advance);
+      if (advance.advanceKind === "response")
+        throw new Error("stop before provider");
+    });
+  await expect(
+    chains.replayGeneration({
+      worldId,
+      chainId: b.chainId,
+      eventId: target.id,
+      expectedHead: b.parentHead,
+      operationId: "replacement",
+      replacementText: "Inserted action",
+      turnNote: "abandoned note",
+      modelHost: next,
+      freshContext: {
+        hostBinding: hostBinding(),
+        playPreset: preset,
+        modelBinding: binding,
+      },
+    }),
+  ).rejects.toThrow("stop before provider");
+  crash.mockRestore();
+  expect(next.requests).toHaveLength(0);
+  const reopened = new FileNativeWorldStore(root);
+  const recovering = new PlayCallChain(reopened);
+  const pending = (await recovering.inspectWorld(worldId))!;
+  expect(pending).toMatchObject({ pendingReplay: true, canRetry: true });
+  await recovering.abandonReplay({
+    worldId,
+    chainId: pending.chainId,
+    expectedHead: pending.parentHead,
+  });
+  const final = await recovering.append({
+    worldId,
+    chainId: pending.chainId,
+    exchangeId: "new-action",
+    playerText: "Another action",
+    modelHost: next,
+  });
+  expect(final.status).toBe("ready");
+  expect(next.requests).toHaveLength(1);
+  expect(JSON.stringify(next.requests[0]!.appended)).not.toContain(
+    "abandoned note",
+  );
+  expect(
+    (await reopened.recoverEndpoint(worldId)).history.map((m) => m.exactText),
+  ).toEqual([
+    "门外传来三声短促的铃响。\n",
+    "Action A",
+    "Story A",
+    "Inserted action",
+    "Another action",
+    "New story",
+  ]);
+});
+
+test("a replay whose first tool settlement already moved Authority is not a pending replay after restart", async () => {
+  const { worlds, worldId, root } = await createWorld(
+    "settled-before-pending-save",
+  );
+  const binding = modelBinding();
+  const preset = playPreset();
+  const chains = new PlayCallChain(worlds);
+  const host = new ScriptedModelHost({
+    binding,
+    steps: [
+      { outcome: "response", text: "Story A" },
+      { outcome: "response", text: "Story B" },
+    ],
+  });
+  const a = await chains.start({
+    worldId,
+    chainId: "source",
+    exchangeId: "first",
+    playerText: "Action A",
+    modelHost: host,
+    modelBinding: binding,
+    hostBinding: hostBinding(),
+    playPreset: preset,
+  });
+  const b = await chains.append({
+    worldId,
+    chainId: "source",
+    exchangeId: "B",
+    playerText: "",
+    modelHost: host,
+  });
+  const target = b.events.find(
+    (e) => e.kind === "assistant" && e.text === "Story B",
+  )!;
+  const next = new ScriptedModelHost({
+    binding,
+    steps: [
+      {
+        outcome: "response",
+        toolCalls: [
+          {
+            id: "settled",
+            name: "world_patch",
+            arguments: {
+              target: "@current-situation",
+              edits: [{ op: "set", path: ["already"], value: "settled" }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const persist = worlds.playTimeline.persist.bind(worlds.playTimeline);
+  const crash = vi
+    .spyOn(worlds.playTimeline, "persist")
+    .mockImplementation(async (value, cursor) => {
+      if (value.chainId !== b.chainId && value.parentHead !== a.parentHead)
+        throw new Error("stop after tool authority commit");
+      return persist(value, cursor);
+    });
+  await expect(
+    chains.replayGeneration({
+      worldId,
+      chainId: b.chainId,
+      eventId: target.id,
+      expectedHead: b.parentHead,
+      operationId: "replay-tool",
+      modelHost: next,
+      freshContext: {
+        hostBinding: hostBinding(),
+        playPreset: preset,
+        modelBinding: binding,
+      },
+    }),
+  ).rejects.toThrow("stop after tool authority commit");
+  crash.mockRestore();
+  expect(next.requests).toHaveLength(1);
+  const reopenedWorlds = new FileNativeWorldStore(root);
+  const reopened = new PlayCallChain(reopenedWorlds);
+  const recovered = (await reopened.inspectWorld(worldId))!;
+  expect(recovered).toMatchObject({
+    status: "interrupted",
+    canRetry: false,
+    freshContextReason: "world_changed",
+  });
+  expect(recovered.pendingReplay).toBeUndefined();
+  expect(
+    (await reopenedWorlds.playTimeline.readCurrent(worldId))!.value
+      .pendingReplay,
+  ).toBeUndefined();
+  expect(
+    (await reopenedWorlds.bindPlayCallChain(worldId)).files[
+      "state/current-situation.yaml"
+    ],
+  ).toContain("already: settled");
+  expect(next.requests).toHaveLength(1);
 });

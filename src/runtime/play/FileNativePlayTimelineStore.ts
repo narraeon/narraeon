@@ -1456,7 +1456,14 @@ export class FileNativePlayTimelineStore {
         numbered(eventId),
       ),
     ).catch(() => null);
-    if (!validRequestContextEvidence(evidence)) {
+    if (
+      !validRequestContextEvidence(evidence) ||
+      // The first pending replay's continuation notice is frozen with the
+      // request but not yet in the durable transcript. Use the existing
+      // current-request projection until the response is locally settled.
+      (context.pendingReplay === true &&
+        evidence.transcriptCount > context.transcript.length)
+    ) {
       const request = context.lastRequest;
       if (
         event.kind === "assistant" &&
