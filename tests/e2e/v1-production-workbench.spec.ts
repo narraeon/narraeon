@@ -349,6 +349,11 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   await expect(
     page.getByRole("complementary", { name: "内容包文件", exact: true }),
   ).toBeVisible();
+  // The file drawer can open before the scaffold's files arrive. Wait for
+  // its required opening document before deciding which paths need creation.
+  await expect(
+    page.getByRole("button", { name: "打开 opening.md", exact: true }),
+  ).toBeVisible();
   for (const file of [
     ...files(),
     { path: damagedPath, contents: "not: [valid\n" },
