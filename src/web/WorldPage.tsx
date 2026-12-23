@@ -6,11 +6,8 @@ import {
 import { DismissibleNotice } from "./DismissibleNotice.tsx";
 import styles from "./PlayTimeline.module.css";
 import {
-  applyPlayTimelineFrame,
   assistantResponseKind,
   hasInterruptedStoryText,
-  legacyTimelinePage,
-  projectPlayContextUsage,
   requestRuntime,
   useWorldPlayStore,
   useWorldSurfaceRead,
@@ -197,12 +194,11 @@ export function WorldPage({
   client,
   worldId,
   worldTitle,
-  modelConfigured,
-  activeModelProtocol,
+  modelConfigured: parentModelConfigured,
   objectSettings,
   objectConfigurationIssue,
   configurationKey,
-  usingChatGptPlan = false,
+  configurationPending = false,
   onBack,
   showWorkspaceBack = true,
   onConfigureModel,
@@ -380,17 +376,10 @@ export function WorldPage({
       current === lastWorldTitle ? worldTitle : current,
     );
   }
-  const [forceFreshContext, setForceFreshContext] = useState(false);
-  const [checkpointPreference, setCheckpointPreference] = useState<{
-    worldId: string;
-    head: string;
-    fresh: boolean;
-  } | null>(null);
   const [manualFreshContext, setManualFreshContext] = useState(false);
-  const preferFreshContext =
-    manualFreshContext ||
-    (checkpointPreference?.worldId === worldId && checkpointPreference.fresh);
-  const [observedCheckpoints, setObservedCheckpoints] = useState<string[]>([]);
+  const [handledCheckpoint, setHandledCheckpoint] = useState<string | null>(
+    null,
+  );
   const [selectedDocument, setSelectedDocument] = useState("");
   const [controlEditorOpen, setControlEditorOpen] = useState(false);
   const [controlRead, setControlRead] = useState<
@@ -531,12 +520,13 @@ export function WorldPage({
     worldTarget,
     syncFailed,
     worldSyncError,
-    worldProjectionVersion,
     observationStopped,
     observationError,
     refreshWorld,
     recoverPlay,
-    confirmedObservedChain,
+    confirmedObservation,
+    synchronizing,
+    workspace,
     stateHead,
     setStateHead,
     runtimeHead,
@@ -548,12 +538,9 @@ export function WorldPage({
     decorationFailed,
     decorationError,
     playCallChain,
-    setPlayCallChain,
     playContextUsage,
-    setPlayContextUsage,
     playTimeline,
     setPlayTimeline,
-    applyPlayCallChain,
     playProgress,
     setPlayProgress,
     playProgressNow,
@@ -564,6 +551,36 @@ export function WorldPage({
     onWorldRead,
     onCancellationObserved,
   });
+
+  const modelConfigured =
+    workspace?.core.model.configured ?? parentModelConfigured;
+  const usingChatGptPlan = workspace?.core.model.usingChatGptPlan ?? false;
+  const [confirmedConfigurationKey, setConfirmedConfigurationKey] =
+    useState(configurationKey);
+  useEffect(() => {
+    if (configurationPending || configurationKey === confirmedConfigurationKey)
+      return;
+    let current = true;
+    void worldTarget.recover().then(async (next) => {
+      if (!current) return;
+      // A fresh stream core can retire the in-flight recovery. A second
+      // read is still read-only and checks the post-save configuration.
+      const snapshot =
+        next?.workspace ?? (await worldTarget.recover())?.workspace;
+      if (current && snapshot != null)
+        setConfirmedConfigurationKey(configurationKey);
+    });
+    return () => {
+      current = false;
+    };
+  }, [
+    configurationKey,
+    configurationPending,
+    confirmedConfigurationKey,
+    worldTarget,
+  ]);
+  const awaitingConfiguration =
+    configurationPending || configurationKey !== confirmedConfigurationKey;
 
   const readingChange = useRef(onReadingPreferencesChange);
   useEffect(() => {
@@ -723,25 +740,12 @@ export function WorldPage({
       setAiReadingLoading(false);
     });
     return () => window.clearTimeout(timer);
-  }, [aiReadingTarget, aiReadingVisible, worldHead, playCallChain?.updatedAt]);
-
-  useEffect(() => {
-    let previous = revisionWorkspace.getSnapshot().target?.revision;
-    return revisionWorkspace.subscribe(() => {
-      const overview = revisionWorkspace.getSnapshot().target?.revision;
-      if (overview === undefined || overview === previous) return;
-      previous = overview;
-      setWorld((current) =>
-        current === null
-          ? null
-          : {
-              ...current,
-              worldRevision:
-                overview.epoch?.locked === true ? overview.epoch : null,
-            },
-      );
-    });
-  }, [revisionWorkspace, setWorld]);
+  }, [
+    aiReadingTarget,
+    aiReadingVisible,
+    worldHead,
+    workspace?.stamp.coreRevision,
+  ]);
 
   useLayoutEffect(() => {
     const composer = composerRef.current;
@@ -815,9 +819,8 @@ export function WorldPage({
     (world?.committedMessages.length ?? 0) > 0
       ? world!.committedMessages
       : timelineCommittedMessages;
-  const activeStatus = playCallChain?.status ?? playTimeline?.activeStatus;
-  const activeChainId =
-    playCallChain?.chainId ?? playTimeline?.activeChainId ?? null;
+  const activeStatus = playTimeline?.activeStatus;
+  const activeChainId = playTimeline?.activeChainId ?? null;
   const latestNarrative = playTimeline?.items.findLast(
     (item) =>
       item.kind === "event" &&
@@ -826,35 +829,22 @@ export function WorldPage({
       item.event.committedHead !== undefined &&
       assistantResponseKind(item.event) === "narrative",
   );
-  if (
-    world?.worldId === worldId &&
+  const checkpointHead =
     latestNarrative?.kind === "event" &&
     latestNarrative.event.kind === "assistant" &&
-    latestNarrative.event.checkpoint === true &&
-    latestNarrative.event.committedHead !== undefined
-  ) {
-    const checkpointKey = `${worldId}:${latestNarrative.event.committedHead}`;
-    if (!observedCheckpoints.includes(checkpointKey)) {
-      // Remember the identity, rather than the tail page, so paging, mode
-      // changes and cancellation cannot reselect an already handled checkpoint.
-      setObservedCheckpoints([...observedCheckpoints, checkpointKey]);
-      setCheckpointPreference({
-        worldId,
-        head: latestNarrative.event.committedHead,
-        fresh: !hasHandledCheckpoint(
-          worldId,
-          latestNarrative.event.committedHead,
-        ),
-      });
-    }
-  }
-  const reportedCanRetry =
-    playCallChain?.canRetry ?? playTimeline?.activeCanRetry ?? false;
+    latestNarrative.event.checkpoint === true
+      ? latestNarrative.event.committedHead
+      : undefined;
+  const preferFreshContext =
+    manualFreshContext ||
+    (checkpointHead !== undefined &&
+      checkpointHead !== handledCheckpoint &&
+      !hasHandledCheckpoint(worldId, checkpointHead));
+  const reportedCanRetry = playTimeline?.activeCanRetry ?? false;
   const lastActiveEvent = playTimeline?.items.findLast(
     (item) => item.kind === "event" && item.chainId === activeChainId,
   );
   const activeFailureKind =
-    playCallChain?.lastFailureKind ??
     playTimeline?.activeLastFailureKind ??
     (lastActiveEvent?.kind === "event" &&
     lastActiveEvent.event.kind === "failure"
@@ -867,12 +857,11 @@ export function WorldPage({
     lastActiveEvent.event.id <= supersededFailure.eventId;
   const currentPlayFailure =
     activeStatus === "interrupted" &&
-    !playCallChain?.lastCancelled &&
     !(
       lastActiveEvent?.kind === "event" &&
       lastActiveEvent.event.kind === "cancellation"
     )
-      ? (playCallChain?.lastFailure ?? playTimeline?.activeLastFailure ?? null)
+      ? (playTimeline?.activeLastFailure ?? null)
       : null;
   const visiblePlayFailure =
     activeStatus === "interrupted" && failureWasSuperseded
@@ -908,40 +897,20 @@ export function WorldPage({
   const activeRevisionEpoch =
     reportedRevisionEpoch?.locked === true ? reportedRevisionEpoch : null;
   const worldRevisionLocked = activeRevisionEpoch !== null;
-  const reportedFreshContextReason =
-    playCallChain !== null
-      ? playCallChain.freshContextReason
-      : playTimeline?.activeFreshContextReason;
-  const activeParentHead =
-    playCallChain?.parentHead ?? playTimeline?.activeParentHead;
+  const reportedFreshContextReason = workspace?.core.freshContextReason;
   const toolProtocolChanged =
-    reportedFreshContextReason === "play_tool_protocol_changed" ||
-    (playRequestRecovery?.kind === "tool_protocol_changed" &&
-      playRequestRecovery.chainId === activeChainId);
+    reportedFreshContextReason === "play_tool_protocol_changed";
   const activeChainStale =
-    toolProtocolChanged ||
-    reportedFreshContextReason === "world_changed" ||
-    forceFreshContext ||
-    world?.archiveNeedsFreshContext === true ||
-    (world !== null &&
-      activeParentHead !== undefined &&
-      activeParentHead !== world.head);
-  const freshContextReason = toolProtocolChanged
-    ? "play_tool_protocol_changed"
-    : activeChainStale
-      ? world?.archiveNeedsFreshContext
-        ? "imported_world"
-        : "world_changed"
+    reportedFreshContextReason !== undefined ||
+    world?.archiveNeedsFreshContext === true;
+  const freshContextReason =
+    world?.archiveNeedsFreshContext === true
+      ? "imported_world"
       : reportedFreshContextReason;
   const activeCanContinuePartial =
     freshContextReason === undefined &&
-    (playCallChain?.canContinuePartial ??
-      playTimeline?.activeCanContinuePartial ??
-      false);
-  const acceptablePartialEventId =
-    playCallChain === null
-      ? playTimeline?.activeAcceptablePartialEventId
-      : playCallChain.acceptablePartialEventId;
+    (playTimeline?.activeCanContinuePartial ?? false);
+  const acceptablePartialEventId = playTimeline?.activeAcceptablePartialEventId;
   const canAcceptPartial =
     activeStatus === "interrupted" &&
     freshContextReason === undefined &&
@@ -955,26 +924,15 @@ export function WorldPage({
         hasInterruptedStoryText(item.event),
     );
   const activeCanRetry = freshContextReason === undefined && reportedCanRetry;
-  const pendingReplay =
-    playCallChain === null
-      ? playTimeline?.activePendingReplay === true
-      : playCallChain.pendingReplay === true;
-  const contextModelProtocol =
-    playCallChain === null
-      ? playTimeline?.activeModelProtocol
-      : playCallChain.modelProtocol;
+  const pendingReplay = playTimeline?.activePendingReplay === true;
   const savedRecoveryConnection =
-    playCallChain?.retryUsesSavedConnection ??
-    playTimeline?.activeRetryUsesSavedConnection ??
-    false;
+    playTimeline?.activeRetryUsesSavedConnection ?? false;
   const retryUsesSavedConnection =
     activeFailureKind === "dispatch_budget" && savedRecoveryConnection;
   const modelProtocolMismatch =
     modelConfigured &&
     freshContextReason === undefined &&
-    activeModelProtocol !== undefined &&
-    contextModelProtocol !== undefined &&
-    activeModelProtocol !== contextModelProtocol &&
+    workspace?.core.model.protocolMismatch === true &&
     (activeStatus === "ready" || activeCanRetry || activeCanContinuePartial);
   const previousConfiguration = useRef(configurationKey);
   const refreshConfiguration = useEffectEvent(() => {
@@ -989,7 +947,11 @@ export function WorldPage({
   const playProgressActive = playProgress !== null;
   const hasPlayerText = playerText.trim().length > 0;
   const playIdle =
-    pending === null && activeStatus !== "running" && !worldRevisionLocked;
+    pending === null &&
+    activeStatus !== "running" &&
+    !worldRevisionLocked &&
+    !synchronizing &&
+    !awaitingConfiguration;
   useLayoutEffect(() => {
     if (!playIdle || !restoreRegenerationFocus.current) return;
     restoreRegenerationFocus.current = false;
@@ -1029,9 +991,9 @@ export function WorldPage({
 
   function consumeCheckpointPreference(): void {
     setManualFreshContext(false);
-    if (checkpointPreference?.worldId !== worldId) return;
-    rememberHandledCheckpoint(worldId, checkpointPreference.head);
-    setCheckpointPreference({ ...checkpointPreference, fresh: false });
+    if (checkpointHead === undefined) return;
+    rememberHandledCheckpoint(worldId, checkpointHead);
+    setHandledCheckpoint(checkpointHead);
   }
 
   async function submitPlayChain(
@@ -1117,53 +1079,12 @@ export function WorldPage({
             ...turnNoteField(turnNote),
           } satisfies Extract<V1Request, { type: "play.chain.append" }>);
       unconfirmedSubmission.current = request;
-      let submissionVersion = worldProjectionVersion.current;
-      const {
-        world: projection,
-        chain,
-        timeline,
-        outcome,
-        playerAccepted,
-      } = await submitPlay(
+      const { chain, outcome, playerAccepted } = await submitPlay(
         client,
         request,
-        (recover) => (recover ? worldTarget.recover() : worldTarget.read()),
-        (receipt) => {
-          worldTarget.accept({ complete: false });
-          applyPlayCallChain(receipt);
-          submissionVersion = worldProjectionVersion.current;
-          applyPlayTimelineFrame(
-            {
-              kind: "snapshot",
-              value: receipt,
-              final: receipt.status !== "running",
-            },
-            setPlayTimeline,
-          );
-        },
-        confirmedObservedChain,
+        (recover) => (recover ? worldTarget.recover() : worldTarget.refresh()),
+        confirmedObservation,
       );
-      // The read target already applied valid projections. Fallback evidence must
-      // not overwrite a newer observation that arrived while reconciling.
-      if (
-        projection === null &&
-        worldProjectionVersion.current === submissionVersion
-      ) {
-        if (timeline !== undefined) {
-          setPlayTimeline(timeline);
-          setPlayCallChain(null);
-        } else if (chain !== null) {
-          applyPlayCallChain(chain);
-          applyPlayTimelineFrame(
-            {
-              kind: "snapshot",
-              value: chain,
-              final: chain.status !== "running",
-            },
-            setPlayTimeline,
-          );
-        }
-      }
       if (outcome.kind === "cancelled") {
         setFeedback({ kind: "status", text: uiText("模型生成已取消。") });
       } else if (outcome.kind === "unconfirmed") {
@@ -1215,7 +1136,6 @@ export function WorldPage({
               : uiText("调用链已返回；模型完成的叙事和世界变化已经分别提交。"),
         });
       }
-      if (outcome.kind !== "unconfirmed" && fresh) setForceFreshContext(false);
       if (hasSubmittedText && playerAccepted) {
         unconfirmedSubmission.current = null;
         setPlayerText((current) => (current === submittedText ? "" : current));
@@ -1255,12 +1175,11 @@ export function WorldPage({
       !canAcceptPartial
     )
       return;
-    const version = worldProjectionVersion.current;
     playSubmissionInFlight.current = true;
     setPending("accept-partial");
     setFeedback(null);
     try {
-      const chain = await worldTarget.command(() =>
+      await worldTarget.command(() =>
         requestRuntime<V1PlayCallChainView>(client, {
           type: "play.chain.accept-partial",
           worldId,
@@ -1270,13 +1189,6 @@ export function WorldPage({
         }),
       );
       acceptWorldChange();
-      if (worldProjectionVersion.current === version) {
-        applyPlayCallChain(chain);
-        applyPlayTimelineFrame(
-          { kind: "snapshot", value: chain, final: true },
-          setPlayTimeline,
-        );
-      }
       setPlayRequestRecovery(null);
       setRetryRejection(null);
       await readAfterCommit(() => refreshWorld());
@@ -1336,6 +1248,9 @@ export function WorldPage({
   }
 
   const timelineCursor = playTimeline?.nextCursor ?? null;
+  const timelineSupersession = JSON.stringify(
+    playTimeline?.supersededEvents ?? [],
+  );
   const displayedTimeline = useRef(playTimeline);
   useLayoutEffect(() => {
     displayedTimeline.current = playTimeline;
@@ -1370,7 +1285,9 @@ export function WorldPage({
         ): current is V1PlayTimelinePage =>
           current?.worldId === worldId &&
           current.generation === earlier.generation &&
-          current.nextCursor === timelineCursor;
+          current.nextCursor === timelineCursor &&
+          JSON.stringify(current.supersededEvents ?? []) ===
+            timelineSupersession;
         if (!canPrepend(displayedTimeline.current)) return;
 
         // Capture just before inserting the page so scrolling while it loads
@@ -1406,7 +1323,7 @@ export function WorldPage({
         if (Math.abs(drift) >= 0.5)
           reader.scrollBy({ top: drift, behavior: "instant" });
       },
-      [setPlayTimeline, timelineCursor, worldId],
+      [setPlayTimeline, timelineCursor, timelineSupersession, worldId],
     ),
   );
   async function loadEarlierTimeline(recover = false): Promise<void> {
@@ -1669,7 +1586,6 @@ export function WorldPage({
     revisionWorkspace.close();
     if (protagonistCustomization !== null) changeProtagonistCustomization(null);
     setDialog(null);
-    if (result.changed) setForceFreshContext(true);
     try {
       await refreshWorld(false);
       setFeedback({
@@ -1744,15 +1660,8 @@ export function WorldPage({
     }
   }
 
-  async function refreshRevisedTimeline(
-    chain: V1PlayCallChainView,
-    previous: WorldReadView,
-  ): Promise<void> {
+  async function refreshRevisedTimeline(): Promise<void> {
     acceptWorldChange();
-    // Regeneration replaces history. Reusing the old tail as an append would keep removed replies.
-    setPlayContextUsage(projectPlayContextUsage(chain));
-    setPlayCallChain(null);
-    setPlayTimeline(legacyTimelinePage({ ...previous, playCallChain: chain }));
     await readAfterCommit(() => refreshWorld());
   }
 
@@ -1780,7 +1689,7 @@ export function WorldPage({
           eventId,
         }),
       );
-      await refreshRevisedTimeline(result, world);
+      await refreshRevisedTimeline();
       setFeedback({
         kind: result.status === "interrupted" ? "error" : "status",
         text:
@@ -1804,7 +1713,7 @@ export function WorldPage({
       return;
     setPending("revise");
     try {
-      const chain = await worldTarget.command(() =>
+      await worldTarget.command(() =>
         requestRuntime<V1PlayCallChainView>(client, {
           type: "play.chain.abandon-replay",
           worldId,
@@ -1812,7 +1721,7 @@ export function WorldPage({
           expectedHead: world.head,
         }),
       );
-      await refreshRevisedTimeline(chain, world);
+      await refreshRevisedTimeline();
       setFeedback({
         kind: "status",
         text: uiText("已放弃待生成，可开始新的推演。"),
@@ -1859,10 +1768,9 @@ export function WorldPage({
           ...replacement,
         }),
       );
-      setForceFreshContext(false);
       consumeCheckpointPreference();
       const continued = revised.playCallChain;
-      await refreshRevisedTimeline(continued, world);
+      await refreshRevisedTimeline();
       const message =
         continued.status === "interrupted"
           ? playFailureDescription(
@@ -1940,11 +1848,10 @@ export function WorldPage({
         }),
       );
       // The revised chain is bound to the revision's own head.
-      setForceFreshContext(false);
       if (revised.continuation === "fresh_context")
         consumeCheckpointPreference();
       if (revised.sentAfterRevision !== true) {
-        await refreshRevisedTimeline(revised.playCallChain, world);
+        await refreshRevisedTimeline();
         setFeedback({
           kind: "status",
           text: uiText(
@@ -1963,7 +1870,7 @@ export function WorldPage({
         setTurnNote("");
         setTurnNoteOpen(false);
       }
-      await refreshRevisedTimeline(continued, world);
+      await refreshRevisedTimeline();
       const openedNewConversation =
         continuation === "auto" && revised.continuation === "fresh_context";
       const message =
@@ -2577,11 +2484,6 @@ export function WorldPage({
                         ? { ...current, extensionControls: receipt }
                         : current,
                     );
-                    setWorld((current) =>
-                      current === null
-                        ? null
-                        : { ...current, extensionControls: receipt },
-                    );
                     await decorationTarget.read();
                   }}
                 />
@@ -2610,7 +2512,7 @@ export function WorldPage({
                 </button>
               </div>
             ) : null}
-            {!modelConfigured ? (
+            {!modelConfigured && !synchronizing && !awaitingConfiguration ? (
               <div className="model-required-callout">
                 <p>
                   {objectConfigurationIssue ??
@@ -2632,13 +2534,12 @@ export function WorldPage({
                 )}
               </div>
             ) : null}
+            {synchronizing || awaitingConfiguration ? (
+              <p role="status">{uiText("正在同步世界…")}</p>
+            ) : null}
             <SyncNotice
               reason={worldSyncError ?? observationError}
-              failed={
-                dialog === null &&
-                (syncFailed ||
-                  (observationStopped && activeStatus === "running"))
-              }
+              failed={dialog === null && (syncFailed || observationStopped)}
               onRead={recoverPlay}
             />
             {pendingReplay ? (
@@ -2748,9 +2649,7 @@ export function WorldPage({
                 )}
               </div>
             ) : null}
-            {(modelProtocolMismatch ||
-              playRequestRecovery?.kind === "protocol_mismatch") &&
-            playIdle ? (
+            {modelProtocolMismatch && playIdle ? (
               <div className="play-retry-note" role="status">
                 <p>
                   {uiText(

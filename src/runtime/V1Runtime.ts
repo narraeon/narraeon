@@ -1,3 +1,4 @@
+import { PlayWorkspaceProjection } from "./play/PlayWorkspaceProjection.ts";
 import type { BackgroundRequest } from "../protocol/backgrounds.ts";
 import type { FrozenConnectionRoute } from "./model/ModelHost.ts";
 import type { ObjectTarget } from "../protocol/objectPreferences.ts";
@@ -99,6 +100,7 @@ export class V1Runtime {
   readonly #authoringCommands: AuthoringCommands;
   readonly #worldCommands: WorldCommands;
   readonly #playCommands: PlayCommands;
+  readonly #playWorkspace: PlayWorkspaceProjection;
   readonly #compiler = new FileNativePromptCompiler();
   #locale: AppLocale = defaultAppLocale;
 
@@ -142,7 +144,7 @@ export class V1Runtime {
       this.#compiler,
       this.#artifacts,
       this.#failureLog,
-      (id) => this.#conversationChanges.publish(`play:${id}`),
+      (id, durable) => this.#conversationChanges.publish(`play:${id}`, durable),
       input.generationActivity,
     );
     this.worldArchives = new WorldArchives({
@@ -307,6 +309,14 @@ export class V1Runtime {
       artifacts: this.#artifacts,
       locale: () => this.#locale,
     });
+    this.#playWorkspace = new PlayWorkspaceProjection({
+      changes: this.#conversationChanges,
+      worlds: this.#worlds,
+      worldCommands: this.#worldCommands,
+      objectConfiguration: this.#objectConfiguration,
+      models: this.#models,
+      chains: this.#playCallChains,
+    });
     this.#playCommands = new PlayCommands({
       objectConfiguration: this.#objectConfiguration,
       orchestrationSessions: this.#orchestration,
@@ -353,8 +363,29 @@ export class V1Runtime {
     playCallChainObserver?: PlayCallChainObserver,
   ): Promise<V1Response> {
     assertV1RequestType(request.type);
+    const observedCommand =
+      request.type === "play.chain.start" ||
+      request.type === "play.chain.append"
+        ? { worldId: request.worldId, id: request.exchangeId }
+        : request.type === "play.chain.replay-generation"
+          ? { worldId: request.worldId, id: request.operationId }
+          : undefined;
+    if (observedCommand !== undefined)
+      this.#playWorkspace.commandStarted(observedCommand.worldId);
     try {
       const result = await this.#dispatch(request, playCallChainObserver);
+      if (observedCommand !== undefined) {
+        const chain = (
+          request.type === "play.chain.replay-generation"
+            ? (result as { playCallChain: V1PlayCallChainView }).playCallChain
+            : result
+        ) as V1PlayCallChainView;
+        this.#playWorkspace.commandCompleted(
+          observedCommand.worldId,
+          observedCommand.id,
+          chain,
+        );
+      }
       await this.#recordPlayInterruption(request, result);
       return { protocol: v1Protocol, result };
     } catch (error) {
@@ -373,6 +404,23 @@ export class V1Runtime {
     } finally {
       // Explicit commands may partially settle before failing. Readers recover
       // through the same Runtime projection, never infer success from this signal.
+      if (
+        request.type === "model.chatgpt.sign-in-status" ||
+        (mayChangeUserState(request.type) &&
+          (request.type.startsWith("model.") ||
+            request.type === "preferences.save" ||
+            ("presetId" in request &&
+              (request.type.startsWith("play.") ||
+                request.type.startsWith("orchestration.")))))
+      )
+        this.#conversationChanges.publishKnown();
+      if (request.type === "object-preferences.set") {
+        const { kind, id } = request.target;
+        if (kind === "world") {
+          this.#conversationChanges.publish(`play:${id}`);
+          this.#conversationChanges.publish(`revision:${id}`);
+        } else this.#conversationChanges.publish(`setting:${id}`);
+      }
       if (mayChangeUserState(request.type)) {
         if ("packageId" in request)
           this.#conversationChanges.publish(`setting:${request.packageId}`);
@@ -470,14 +518,26 @@ export class V1Runtime {
     previous?: ConversationState,
   ): Promise<ConversationState> {
     switch (target.kind) {
-      case "play":
+      case "play": {
+        const workspace = await this.#playWorkspace.read(
+          target.id,
+          this.#chatGptAccess.getStore() === true,
+        );
+        const value = await this.#playCallChains.observeWorld(target.id);
+        const current =
+          workspace !== null &&
+          this.#conversationChanges.stamp(`play:${target.id}`).coreRevision ===
+            workspace.stamp.coreRevision;
         return {
           kind: "play",
-          value: await this.#playCallChains.observeWorld(target.id),
-          extensionsRevision: await this.#worlds.extensionControlsRevision(
-            target.id,
-          ),
+          value,
+          workspace: current ? workspace : null,
+          ...(!current ? { synchronizing: true as const } : {}),
+          extensionsRevision:
+            workspace?.core.extensionControls.revision ??
+            (await this.#worlds.extensionControlsRevision(target.id)),
         };
+      }
       case "setting":
       case "orchestration":
       case "revision":

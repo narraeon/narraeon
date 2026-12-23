@@ -54,6 +54,61 @@ export class WorldCommands {
     this.#services = services;
   }
 
+  readWorld(worldId: string) {
+    return readingCurrentEndpoint(async () => {
+      const head = await this.#services.worlds.currentHead(worldId);
+      const playerViews = await this.#services.worlds.renderPlayerViewsAtHead(
+        worldId,
+        head,
+      );
+      const extensionControls = await this.#currentExtensionControls(worldId);
+      const [playerViewPanels, playTimeline, revisionEpoch] = await Promise.all(
+        [
+          this.#frontendPlayerViewPanels(
+            worldId,
+            head,
+            playerViews,
+            extensionControls,
+          ),
+          readPlayTimeline(
+            this.#services.worlds,
+            this.#services.playCallChains,
+            worldId,
+            40,
+            undefined,
+            head,
+          ),
+          this.#services.worldRevisions.activeEpoch(worldId),
+        ],
+      );
+      return {
+        worldId: worldId,
+        head,
+        state: [],
+        control: [],
+        history: [],
+        runtime: { head, surfaces: "lazy" },
+        playerViews,
+        committedMessages: [],
+        artifacts: [],
+        extensions: [],
+        playerViewPanels,
+        extensionControls,
+        suppressedPlayerViewIds: await this.#suppressedPlayerViewIds(
+          worldId,
+          extensionControls,
+          playerViewPanels,
+        ),
+        artifactDebug: [],
+        playCallChain: null,
+        playTimeline,
+        worldRevision: revisionEpoch,
+        archiveNeedsFreshContext:
+          await this.#services.worlds.archiveNeedsFreshContext(worldId),
+      };
+    });
+  }
+
   async handle(
     request: Exclude<
       CommandFor<"world" | "artifacts">,
@@ -134,62 +189,7 @@ export class WorldCommands {
       case "world.archive.import":
         return this.#services.worldArchives.importWorld(request);
       case "world.read":
-        return readingCurrentEndpoint(async () => {
-          const head = await this.#services.worlds.currentHead(request.worldId);
-          const playerViews =
-            await this.#services.worlds.renderPlayerViewsAtHead(
-              request.worldId,
-              head,
-            );
-          const extensionControls = await this.#currentExtensionControls(
-            request.worldId,
-          );
-          const [playerViewPanels, playTimeline, revisionEpoch] =
-            await Promise.all([
-              this.#frontendPlayerViewPanels(
-                request.worldId,
-                head,
-                playerViews,
-                extensionControls,
-              ),
-              readPlayTimeline(
-                this.#services.worlds,
-                this.#services.playCallChains,
-                request.worldId,
-                40,
-                undefined,
-                head,
-              ),
-              this.#services.worldRevisions.activeEpoch(request.worldId),
-            ]);
-          return {
-            worldId: request.worldId,
-            head,
-            state: [],
-            control: [],
-            history: [],
-            runtime: { head, surfaces: "lazy" },
-            playerViews,
-            committedMessages: [],
-            artifacts: [],
-            extensions: [],
-            playerViewPanels,
-            extensionControls,
-            suppressedPlayerViewIds: await this.#suppressedPlayerViewIds(
-              request.worldId,
-              extensionControls,
-              playerViewPanels,
-            ),
-            artifactDebug: [],
-            playCallChain: null,
-            playTimeline,
-            worldRevision: revisionEpoch,
-            archiveNeedsFreshContext:
-              await this.#services.worlds.archiveNeedsFreshContext(
-                request.worldId,
-              ),
-          };
-        });
+        return this.readWorld(request.worldId);
       case "world.surface.read":
         if (request.surface === "control" && request.controlDraft === true)
           return this.#services.worlds.readControlEditor(

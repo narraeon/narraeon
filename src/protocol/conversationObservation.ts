@@ -1,3 +1,5 @@
+import type { PlayWorkspaceSnapshot } from "./playWorkspace.ts";
+
 import type { V1OrchestrationStatus } from "./orchestrationSession.ts";
 import type {
   V1PlayCallChainView,
@@ -19,6 +21,8 @@ export type ConversationState =
       kind: "play";
       value: V1PlayCallChainView | null;
       extensionsRevision?: number;
+      workspace?: PlayWorkspaceSnapshot | null;
+      synchronizing?: true;
     }
   | { kind: "setting"; value: V1SettingImprovementStatus }
   | { kind: "revision"; value: V1WorldRevisionStatus }
@@ -48,6 +52,10 @@ export function conversationUpdate(
     previous?.kind === "play" &&
     next.kind === "play" &&
     previous.extensionsRevision === next.extensionsRevision &&
+    previous.workspace?.stamp.instance === next.workspace?.stamp.instance &&
+    previous.workspace?.stamp.coreRevision ===
+      next.workspace?.stamp.coreRevision &&
+    previous.synchronizing === next.synchronizing &&
     previous.value !== null &&
     next.value !== null &&
     previous.value.chainId === next.value.chainId
