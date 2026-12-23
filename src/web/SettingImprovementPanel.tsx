@@ -1572,7 +1572,7 @@ export function SettingImprovementPanel({
               id="setting-conversation-input"
               rows={2}
               value={message}
-              disabled={disabled}
+              disabled={interactionLocked}
               aria-describedby={
                 titleDirty ? "setting-composer-title-note" : undefined
               }
