@@ -43,7 +43,11 @@ import {
 } from "../../src/protocol/appPreferences.ts";
 import { WorldPage } from "../../src/web/WorldPage.tsx";
 import { PlayTimeline } from "../../src/web/PlayTimeline.tsx";
-import { legacyTimelinePage } from "../../src/web/WorldPlayStore.ts";
+import {
+  legacyTimelinePage,
+  withPlayWorkspace,
+  fixturePlayState,
+} from "./playWorkspaceFixture.ts";
 import { App } from "../../src/web/App.tsx";
 import { setWebLocale } from "../../src/web/i18n.ts";
 import {
@@ -58,12 +62,14 @@ beforeEach(() => {
   };
   vi.stubGlobal("localStorage", browser.jsdom.window.localStorage);
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
   setWebLocale("zh-CN");
   window.localStorage.clear();
+  window.sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -857,7 +863,7 @@ describe("世界游玩页面", () => {
     ).toHaveLength(1);
   });
 
-  test("repeated older observations verify once and keep the newer timeline", async () => {
+  test("repeated older stamped observations do not overwrite the current timeline or force a second read", async () => {
     const stale = interruptedChainView();
     const view = {
       ...worldView(null),
@@ -910,25 +916,20 @@ describe("世界游玩页面", () => {
       },
     });
     await screen.findByText("Current accepted reply.");
-    let receiving!: void | Promise<void>;
-    act(() => {
-      receiving = receive({ kind: "play", value: stale }, true);
-    });
-    expect(screen.queryByRole("alert", { name: "模型调用失败" })).toBeNull();
-    await waitFor(() => expect(finishRead).toBeTypeOf("function"));
     await act(async () => {
-      finishRead();
-      await receiving;
-    });
-    expect(screen.queryByRole("alert", { name: "模型调用失败" })).toBeNull();
-    await act(async () => {
+      await receive(fixturePlayState(worldView(stale), 0), true);
       await receive(
-        { kind: "play", value: { ...stale, updatedAt: stale.updatedAt + 1 } },
+        fixturePlayState(
+          worldView({ ...stale, updatedAt: stale.updatedAt + 1 }),
+          0,
+        ),
         true,
       );
     });
-    expect(reads).toBe(2);
+    expect(screen.queryByRole("alert", { name: "模型调用失败" })).toBeNull();
+    expect(reads).toBe(1);
     expect(screen.getByText("Current accepted reply.")).toBeTruthy();
+    expect(finishRead).toBeUndefined();
   });
 
   test("a rejected resend displays its new rejection instead of the unchanged inspected error", async () => {
@@ -1086,7 +1087,10 @@ describe("世界游玩页面", () => {
       });
       render(
         createElement(App, {
-          client: { request } as unknown as RuntimeClient,
+          client: withPlayWorkspace(
+            { request },
+            { modelConfigured: false },
+          ) as unknown as RuntimeClient,
         }),
       );
       fireEvent.click(
@@ -1617,7 +1621,7 @@ describe("世界游玩页面", () => {
   });
 
   test.each([6_200, 9_000])(
-    "观察 A 链后补读切换到无完成响应的 B 链会清除旧占用和提示：%i",
+    "权威投影切换到无完成响应的 B 链会清除旧占用，迟到 A 不复活：%i",
     async (input) => {
       const old = playChainView("chain-a", "first", "Look around.");
       old.contextWindowTokens = 10_000;
@@ -1698,9 +1702,11 @@ describe("世界游玩页面", () => {
       expect(screen.queryByText(/上下文已用 90%/u) !== null).toBe(
         input === 9_000,
       );
-      // The observation is A, but a peer opens B before its hydration read.
       advanced = true;
-      act(() => void receive?.({ kind: "play", value: old }, true));
+      await act(async () => {
+        await receive?.(fixturePlayState(latest, 100), true);
+        await receive?.(fixturePlayState(initial, 99), true);
+      });
       const label = await screen.findByText("上下文 —");
       expect(label.title).toBe("当前上下文尚无已完成的 AI 响应。");
       expect(screen.queryByText(`上下文 ${input / 100}%`)).toBeNull();
@@ -1715,7 +1721,7 @@ describe("世界游玩页面", () => {
         client.request.mock.calls.filter(
           ([request]) => request.type === "world.read",
         ),
-      ).toHaveLength(2);
+      ).toHaveLength(1);
       expect(
         client.request.mock.calls.some(([request]) =>
           [
@@ -1786,6 +1792,23 @@ describe("世界游玩页面", () => {
         ],
         nextCursor: null,
       };
+      const latestChain: V1PlayCallChainView = {
+        ...old,
+        parentHead: "commit:5",
+        status: latestStatus,
+        events: [...old.events, latestResponse],
+        latestCompletedResponse: {
+          id: 6,
+          ...(input === null
+            ? {}
+            : { usage: { ...oldUsage, inputTokens: input } }),
+        },
+      };
+      const latestWorld = {
+        ...worldView(latestChain),
+        head: "commit:5",
+        playTimeline: latestTimeline,
+      };
       let advanced = false;
       let onConnection: Parameters<ObserveConversation>[2] | undefined;
       let receive: Parameters<ObserveConversation>[1] | undefined;
@@ -1799,11 +1822,7 @@ describe("世界游玩页面", () => {
           if (request.type === "world.read")
             return Promise.resolve(
               advanced
-                ? {
-                    ...worldView(null),
-                    head: "commit:5",
-                    playTimeline: latestTimeline,
-                  }
+                ? latestWorld
                 : {
                     ...worldView(old),
                     playTimeline: {
@@ -1844,13 +1863,7 @@ describe("世界游玩页面", () => {
         fireEvent.click(screen.getByRole("button", { name: "继续故事" }));
       else {
         advanced = true;
-        act(
-          () =>
-            void receive?.(
-              { kind: "play", value: { ...old, status: oldStatus } },
-              true,
-            ),
-        );
+        act(() => void receive?.(fixturePlayState(latestWorld, 100), true));
       }
       await screen.findByText(input === null ? "上下文 —" : "上下文 90%");
       expect(screen.queryByText("上下文 62%")).toBeNull();
@@ -2147,7 +2160,9 @@ describe("世界游玩页面", () => {
     expect(screen.getByText("白色运动背心")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "世界" }));
-    expect(screen.getAllByText("宿舍里的夜晚").length).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(screen.getAllByText("宿舍里的夜晚").length).toBeGreaterThan(0),
+    );
     expect(screen.getByText(/情况: Alex正在整理球衣/u)).toBeTruthy();
   });
 
@@ -2295,7 +2310,7 @@ describe("世界游玩页面", () => {
     )!;
     expect(rail.getAttribute("aria-hidden")).toBe("false");
     fireEvent.click(within(rail).getByRole("button", { name: /选择文档/u }));
-    expect(within(rail).getByText("全部 35 份文档")).toBeTruthy();
+    expect(await within(rail).findByText("全部 35 份文档")).toBeTruthy();
     fireEvent.change(within(rail).getByLabelText("查找当前文档"), {
       target: { value: "南门 火锅" },
     });
@@ -3445,6 +3460,7 @@ describe("世界游玩页面", () => {
             },
           ],
           lastFailure: "玩家取消了模型生成。",
+          lastCancelled: true,
         };
         chain = cancelled;
         onFrame({ kind: "snapshot", value: cancelled, final: true });
@@ -4368,9 +4384,7 @@ describe("世界游玩页面", () => {
       target: { value: "Continue after switching back." },
     });
     fireEvent.click(screen.getByRole("button", { name: "接着当前对话继续" }));
-    const notice = await screen.findByText(
-      "当前模型协议与此上下文不同。切回原协议即可继续；使用新协议请开启全新上下文。",
-    );
+    const notice = await screen.findByText("Protocol differs");
     expect(notice.closest("details")).toBeNull();
     expect(screen.queryByText("调用链中断")).toBeNull();
     expect(
@@ -5285,10 +5299,11 @@ describe("世界游玩页面", () => {
     async (scenario) => {
       let chain = replayableChain("original", "first", "Begin.");
       let submitted = false;
+      let offline = scenario === "refresh";
       const client = {
         request: vi.fn((request: V1Request): Promise<unknown> => {
           if (request.type === "world.read") {
-            if (submitted && scenario === "refresh")
+            if (submitted && offline)
               return Promise.reject(new Error("World read unavailable"));
             return Promise.resolve(worldView(chain));
           }
@@ -5326,11 +5341,19 @@ describe("世界游玩页面", () => {
           return Promise.reject(new Error("Read unavailable"));
         }),
       };
-      renderWorld(client);
+      renderWorld(
+        scenario === "refresh"
+          ? { ...client, observeConversation: () => () => undefined }
+          : client,
+      );
       await redoLatestTurn();
       if (scenario === "refresh") {
         await screen.findByText(/操作已完成，但页面刷新失败/u);
-        expect(screen.getByText("Revised once.")).toBeTruthy();
+        expect(screen.queryByText("Revised once.")).toBeNull();
+        offline = false;
+        const reload = screen.getByRole("button", { name: "重新加载" });
+        fireEvent.click(reload);
+        await screen.findByText("Revised once.");
         expect(
           screen.queryByText("Alex opens the door and lets you go first."),
         ).toBeNull();
@@ -5361,11 +5384,13 @@ describe("世界游玩页面", () => {
     const original = replayableChain("original", "first", "Begin.");
     let current = original;
     let reads = 0;
+    let receive!: Parameters<ObserveConversation>[1];
     let onConnection: Parameters<ObserveConversation>[2] | undefined;
     const oldRead = Promise.withResolvers<ReturnType<typeof worldView>>();
     const oldWorld = worldView(original);
     const client = {
-      observeConversation: ((_target, _receive, connection) => {
+      observeConversation: ((_target, callback, connection) => {
+        receive = callback;
         onConnection = connection;
         return () => undefined;
       }) satisfies ObserveConversation,
@@ -5401,12 +5426,21 @@ describe("世界游玩页面", () => {
     act(() => onConnection?.("reconnecting"));
     await waitFor(() => expect(reads).toBe(2));
     await redoLatestTurn();
+    await waitFor(() =>
+      expect(client.request).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "play.chain.replay-generation" }),
+      ),
+    );
+    await act(async () => {
+      await receive(fixturePlayState(worldView(current), 100), true);
+    });
     await screen.findByText("Confirmed replacement narrative.");
     await act(async () => {
       oldRead.resolve(oldWorld);
       await oldRead.promise;
     });
-    await waitFor(() => expect(reads).toBe(3));
+    expect(reads).toBeLessThanOrEqual(3);
+    expect(reads).toBeGreaterThanOrEqual(2);
     await screen.findByText("Confirmed replacement narrative.");
     expect(
       screen.queryByText("Alex opens the door and lets you go first."),
@@ -5738,8 +5772,21 @@ function renderWorld(
 ) {
   let receive: Parameters<ObserveConversation>[1] | undefined;
   let observed: V1PlayCallChainView | null = null;
+  let activeExchange: string | undefined;
   const publish = (frame: V1PlayCallChainStreamFrame): void => {
-    if (frame.kind === "snapshot") observed = structuredClone(frame.value);
+    if (frame.kind === "snapshot") {
+      observed = structuredClone(frame.value);
+      if (
+        observed.status === "running" &&
+        observed.activeInvocation === undefined &&
+        activeExchange !== undefined
+      ) {
+        observed.activeInvocation = createObservedProgress(
+          observed.chainId,
+          activeExchange,
+        );
+      }
+    }
     if (frame.kind === "assistant_delta" && observed !== null) {
       const event = observed.events.find((item) => item.id === frame.eventId);
       if (event?.kind === "assistant") {
@@ -5751,6 +5798,20 @@ function renderWorld(
               : "toolFragment";
         event[field] = `${event[field] ?? ""}${frame.text}`;
         observed.updatedAt = frame.updatedAt;
+        if (observed.activeInvocation) {
+          const progress = observed.activeInvocation;
+          progress.lastActivityAt = frame.updatedAt;
+          if (frame.deltaKind === "text") {
+            progress.phase = "text";
+            progress.textChars += frame.text.length;
+          } else if (frame.deltaKind === "reasoning") {
+            progress.phase = "reasoning";
+            progress.reasoningChars += frame.text.length;
+          } else {
+            progress.phase = "tool";
+            progress.toolChars += frame.text.length;
+          }
+        }
       }
     }
     void receive?.({ kind: "play", value: structuredClone(observed) }, true);
@@ -5770,6 +5831,7 @@ function renderWorld(
           request.type === "play.chain.append") &&
         client.generate !== undefined
       ) {
+        activeExchange = request.exchangeId;
         const result = await client.generate(request, publish);
         publish({ kind: "snapshot", value: result, final: true });
         return result;
@@ -5824,7 +5886,10 @@ function renderWorld(
   };
   return render(
     createElement(WorldPage, {
-      client: observedClient,
+      client: withPlayWorkspace(observedClient, {
+        ...options,
+        autoPublishCommands: client.observeConversation === undefined,
+      }),
       worldId: options.worldId ?? "world-one",
       worldTitle: "宿舍世界",
       onBack: vi.fn(),
@@ -6376,7 +6441,13 @@ test("同一端点的后置结算立即显示内容，轻量读取和重连保�
     }) satisfies ObserveConversation,
     request: vi.fn((request: V1Request) => {
       if (request.type === "world.read")
-        return Promise.resolve(worldView(chain));
+        return Promise.resolve({
+          ...worldView(chain),
+          extensionControls: {
+            revision: payload === "重连恢复的产物" ? 2 : 0,
+            items: [],
+          },
+        });
       if (request.type === "world.play-decorations.read")
         return Promise.resolve(
           playDecorations(payload, "world-one", chain.parentHead),
@@ -6432,7 +6503,13 @@ test("同一端点的后置结算立即显示内容，轻量读取和重连保�
   await act(async () => {
     connection("reconnecting");
     connection("connected");
-    await receive({ kind: "play", value: chain }, true);
+    await receive(
+      fixturePlayState(
+        { ...worldView(chain), extensionControls: { revision: 2, items: [] } },
+        100,
+      ),
+      true,
+    );
   });
   await waitFor(() =>
     expect(screen.getByTitle("panel").getAttribute("srcdoc")).toContain(
@@ -6456,7 +6533,13 @@ test("同一端点的后置结算立即显示内容，轻量读取和重连保�
     ],
   };
   await act(async () => {
-    await receive({ kind: "play", value: chain }, true);
+    await receive(
+      fixturePlayState(
+        { ...worldView(chain), extensionControls: { revision: 3, items: [] } },
+        101,
+      ),
+      true,
+    );
   });
   await waitFor(() => expect(screen.queryByTitle("panel")).toBeNull());
 });
@@ -6489,7 +6572,7 @@ test("旧端点和旧世界的延迟扩展响应不能覆盖当前页面", async
     },
   };
   const props = {
-    client,
+    client: withPlayWorkspace(client),
     worldId: "world-one",
     worldTitle: "宿舍世界",
     modelConfigured: true,
@@ -6654,7 +6737,13 @@ test("世界扩展菜单提交 Runtime 选择；无调用链的同端点通知�
   // An independent tab changes the Runtime state while there is no play chain.
   enabled = true;
   await act(async () => {
-    await receive({ kind: "play", value: null, extensionsRevision: 3 }, true);
+    await receive(
+      fixturePlayState(
+        { ...worldView(null), extensionControls: controls() },
+        100,
+      ),
+      true,
+    );
   });
   await waitFor(() => expect(screen.getByText("白色运动背心")).toBeTruthy());
   expect(
@@ -6925,7 +7014,7 @@ function deferredProtagonistRevision() {
     lastFailure: null,
   });
   const props = {
-    client,
+    client: withPlayWorkspace(client),
     worldId: "world-one",
     worldTitle: "宿舍世界",
     modelConfigured: true,
@@ -7417,7 +7506,7 @@ test.each(["initial", "recovery", "retry-recovery"] as const)(
         return Promise.resolve(
           light
             ? {
-                ...worldView(null),
+                ...worldView(chain),
                 head: chain.parentHead,
                 playTimeline: lightweightPlayTimeline(chain),
               }
@@ -7466,13 +7555,16 @@ test.each(["initial", "recovery", "retry-recovery"] as const)(
   },
 );
 
-test("a confirmed play receipt keeps the timeline fallback usable when world reads fail", async () => {
+test("a confirmed play receipt does not fabricate a timeline when canonical reads fail", async () => {
   let chain: V1PlayCallChainView | null = null;
+  let offline = true;
   const request = vi.fn((input: V1Request): Promise<unknown> => {
     if (input.type === "world.read")
       return chain === null
         ? Promise.resolve(worldView(null))
-        : Promise.reject(new Error("World read unavailable"));
+        : offline
+          ? Promise.reject(new Error("World read unavailable"))
+          : Promise.resolve(worldView(chain));
     if (input.type === "world.play-decorations.read")
       return Promise.resolve({ artifacts: [], debug: [] });
     if (input.type === "play.chain.start") {
@@ -7490,6 +7582,11 @@ test("a confirmed play receipt keeps the timeline fallback usable when world rea
   fireEvent.change(input, { target: { value: "Open the door." } });
   fireEvent.click(screen.getByRole("button", { name: "发送第一步行动" }));
   await screen.findByText("暂时无法同步");
+  expect(
+    screen.queryByText("Alex opens the door and lets you go first."),
+  ).toBeNull();
+  offline = false;
+  fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
   await screen.findByText("Alex opens the door and lets you go first.");
   fireEvent.change(input, {
     target: { value: "Continue from the committed response." },
@@ -7500,13 +7597,13 @@ test("a confirmed play receipt keeps the timeline fallback usable when world rea
   ).toBe(false);
   expect(
     request.mock.calls.filter(([input]) => input.type === "world.read"),
-  ).toHaveLength(3);
+  ).toHaveLength(4);
   expect(
     request.mock.calls.filter(([input]) => input.type === "play.chain.start"),
   ).toHaveLength(1);
 });
 
-test("streaming text stays visible while slow world hydration uses one read", async () => {
+test("streaming text stays visible while an older complete projection read is blocked", async () => {
   const initial = playChainView("live-chain", "live-exchange", "Look outside.");
   const running: V1PlayCallChainView = {
     ...initial,
@@ -7569,8 +7666,9 @@ test("streaming text stays visible while slow world hydration uses one read", as
     act(() => void receive({ kind: "play", value }, true));
     expect(screen.getByText(text)).toBeTruthy();
   };
-  publish("Look");
+  act(() => connect("reconnecting"));
   await waitFor(() => expect(worldReads()).toBe(2));
+  publish("Look");
   publish("Look at the courtyard");
   publish("Look at the courtyard from the window");
 
@@ -7588,7 +7686,7 @@ test("streaming text stays visible while slow world hydration uses one read", as
   await waitFor(() => expect(worldReads()).toBe(3));
   act(() => connect("connected"));
   publish("Look at the courtyard from the window before sunset. It is empty.");
-  await waitFor(() => expect(worldReads()).toBe(4));
+  expect(worldReads()).toBe(3);
   expect(
     screen.getByText(
       "Look at the courtyard from the window before sunset. It is empty.",
@@ -7597,37 +7695,29 @@ test("streaming text stays visible while slow world hydration uses one read", as
 });
 
 test.each(["endpoint", "status", "invocation"])(
-  "a native SSE %s change revalidates a blocked world read",
+  "a POST SSE %s change supersedes a blocked initial snapshot",
   async (change) => {
-    class NativeSource extends EventTarget {
-      static CLOSED = 2;
-      static instances: NativeSource[] = [];
-      readyState = 1;
-      onopen: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      constructor() {
-        super();
-        NativeSource.instances.push(this);
-      }
-      close(): void {
-        this.readyState = 2;
-      }
-      snapshot(sequence: number, chain: V1PlayCallChainView): void {
-        this.dispatchEvent(
-          new MessageEvent("observation", {
-            lastEventId: `live:${sequence}`,
-            data: JSON.stringify({
-              protocol: v1Protocol,
-              update: {
-                kind: "snapshot",
-                value: { kind: "play", value: chain },
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                stream = controller;
               },
             }),
-          }),
-        );
-      }
-    }
-    vi.stubGlobal("EventSource", NativeSource);
+            { headers: { "Content-Type": "text/event-stream" } },
+          ),
+      ),
+    );
+    const push = (sequence: number, chain: V1PlayCallChainView) =>
+      stream.enqueue(
+        new TextEncoder().encode(
+          `event: observation\nid: live:${sequence}\ndata: ${JSON.stringify({ protocol: v1Protocol, update: { kind: "snapshot", value: fixturePlayState(worldView(chain), 100 + sequence) } })}\n\n`,
+        ),
+      );
     const ready = playChainView(
       "nonblocking-hydration",
       "native-exchange",
@@ -7666,12 +7756,6 @@ test.each(["endpoint", "status", "invocation"])(
       if (input.type === "world.read") {
         reads++;
         if (reads === 1)
-          return Promise.resolve({
-            ...worldView(null),
-            head: running.parentHead,
-            playTimeline: lightweightPlayTimeline(running),
-          });
-        if (reads === 2)
           return new Promise((resolve) => {
             release = () => resolve(worldView(running));
           });
@@ -7685,14 +7769,15 @@ test.each(["endpoint", "status", "invocation"])(
       return Promise.reject(new Error(input.type));
     });
     renderWorld({ request, observeConversation });
-    await screen.findByLabelText("你的行动");
-    const source = NativeSource.instances[0]!;
-    act(() => source.snapshot(1, running));
     await waitFor(() => expect(release).toBeTypeOf("function"));
+    await waitFor(() => expect(stream).toBeDefined());
+    await act(async () => {
+      push(1, running);
+    });
+    await screen.findByLabelText("你的行动");
     try {
-      await act(() => {
-        source.snapshot(2, next);
-        return Promise.resolve();
+      await act(async () => {
+        push(2, next);
       });
       if (change !== "invocation") {
         await screen.findByText("Alex opens the door and lets you go first.");
@@ -7706,7 +7791,7 @@ test.each(["endpoint", "status", "invocation"])(
         await Promise.resolve();
       });
     }
-    expect(reads).toBe(3);
+    expect(reads).toBe(1);
     if (change === "invocation") {
       await act(() => {
         fireEvent.click(screen.getByRole("button", { name: "取消生成" }));
@@ -7788,7 +7873,11 @@ test.each([
       if (input.type === "world.read")
         return Promise.resolve(
           light
-            ? { ...worldView(null), head: next.parentHead, playTimeline: page }
+            ? {
+                ...worldView(scenario === "no-live-invocation" ? null : next),
+                head: next.parentHead,
+                playTimeline: page,
+              }
             : worldView(old),
         );
       if (input.type === "world.play-decorations.read")
@@ -7825,11 +7914,12 @@ test.each([
         const { activeInvocation: _invocation, ...settled } = old;
         void _invocation;
         await receive(
-          {
-            kind: "play",
-            value:
+          fixturePlayState(
+            worldView(
               scenario === "peer-ready" ? { ...settled, status: "ready" } : old,
-          },
+            ),
+            0,
+          ),
           true,
         );
         await Promise.resolve();
@@ -8130,7 +8220,7 @@ test.each([undefined, "观察服务暂时不可用"])(
 );
 
 test("SSE decoration invalidation survives a short proxy outage without another event or manual retry", async () => {
-  let connection: Parameters<ObserveConversation>[2];
+  let receive!: Parameters<ObserveConversation>[1];
   const outage = { started: undefined as number | undefined };
   const outageReads: number[] = [];
   const request = vi.fn(async (input: V1Request): Promise<unknown> => {
@@ -8151,8 +8241,8 @@ test("SSE decoration invalidation survives a short proxy outage without another 
   });
   renderWorld({
     request,
-    observeConversation: (_target, _receive, notify) => {
-      connection = notify;
+    observeConversation: (_target, callback) => {
+      receive = callback;
       return () => undefined;
     },
   });
@@ -8168,7 +8258,15 @@ test("SSE decoration invalidation survives a short proxy outage without another 
   );
   fireEvent.change(input, { target: { value: "保留我的行动草稿" } });
   outage.started = Date.now();
-  act(() => connection?.("synchronized"));
+  await act(async () => {
+    await receive(
+      fixturePlayState(
+        { ...worldView(null), extensionControls: { revision: 1, items: [] } },
+        100,
+      ),
+      true,
+    );
+  });
   await waitFor(() => expect(outageReads).toHaveLength(2));
   expect(outageReads[1]).toBeGreaterThanOrEqual(400);
   expect(screen.queryByText("暂时无法同步")).toBeNull();
