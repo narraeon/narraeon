@@ -439,9 +439,25 @@ test("repeated disconnect notices schedule one recovery while the world and stre
     });
     await route.fulfill({ response });
   });
-  await interruptObservation(page, false);
+  // Duplicate notices for one failed fetch must not be confused with a
+  // genuine second outage after the reconnection has opened.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as { isPlayObservationReady(): boolean }
+        ).isPlayObservationReady(),
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(() => {
+    const probe = window as unknown as {
+      interruptPlayObservation(terminal: boolean): void;
+    };
+    probe.interruptPlayObservation(false);
+    probe.interruptPlayObservation(false);
+  });
   await expect.poll(() => captured).toBe(true);
-  await interruptObservation(page, false);
   const delivered = page.waitForEvent("requestfinished", {
     predicate: (request) =>
       request.url().endsWith("/api/runtime/v1") &&
