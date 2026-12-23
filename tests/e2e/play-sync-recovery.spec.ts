@@ -284,6 +284,7 @@ for (const observe of [true, false]) {
     let writes = 0;
     let inspections = 0;
     let receiptDropped = false;
+    let receiptAbortCompleted = false;
     let recoveryReads = 0;
     let committedExchange = "";
     await page.route("**/api/runtime/v1", async (route) => {
@@ -305,6 +306,7 @@ for (const observe of [true, false]) {
       if (observe) await expect(reply).toBeVisible();
       receiptDropped = true;
       await route.abort("failed");
+      receiptAbortCompleted = true;
     });
     page.on("request", (request) => {
       if (receiptDropped && isPlayRead(request)) recoveryReads++;
@@ -320,7 +322,14 @@ for (const observe of [true, false]) {
     await expect(
       page.getByText("The committed reply is visible.", { exact: true }),
     ).toBeVisible();
+    // SSE can clear the input while the intercepted HTTP receipt is still
+    // awaiting its own proof of the visible reply. Do not reload or confirm
+    // recovery until the deliberate lost receipt has actually reached the UI.
+    await expect.poll(() => receiptAbortCompleted).toBe(true);
     await expect(input).toHaveValue("");
+    await expect(
+      page.getByRole("button", { name: "Continue story", exact: true }),
+    ).toBeEnabled();
     await expect(
       page.locator(".call-chain-failure, .play-call-failure"),
     ).toHaveCount(0);
