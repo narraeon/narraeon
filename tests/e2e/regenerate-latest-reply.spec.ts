@@ -410,8 +410,30 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
       .getByLabel("玩家行动", { exact: true })
       .fill("我停下来问路。");
     await replayDialog.getByLabel("本轮临时要求").fill("只回答路况");
+    // Lose only the successful replay receipt: the authoritative timeline must
+    // confirm the same operation without another replay or provider dispatch.
+    let replaySends = 0;
+    await page.route("**/api/runtime/v1", async (route) => {
+      const { request } = route.request().postDataJSON() as {
+        request: V1Request;
+      };
+      if (request.type === "play.chain.replay-generation") {
+        replaySends++;
+        const receipt = await route.fetch();
+        expect(receipt.ok()).toBe(true);
+        await route.abort("failed");
+      } else {
+        await route.continue();
+      }
+    });
     await replayDialog.getByRole("button", { name: "确认重推" }).click();
     await expect(timeline).toContainText("插入玩家行动后的剧情");
+    await expect(
+      page.getByText("已重推；原剧情及后续进展已离开当前时间线。", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(replaySends).toBe(1);
     await expect(timeline).toContainText("重新生成的第二段回复");
     await expect(timeline).not.toContainText("只重写后的续写正文");
     await expect(timeline).not.toContainText("续写之后的剧情");
