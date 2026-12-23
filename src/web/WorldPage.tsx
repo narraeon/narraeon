@@ -956,6 +956,7 @@ export function WorldPage({
     activeStatus !== "running" &&
     !worldRevisionLocked &&
     !synchronizing &&
+    !syncFailed &&
     !awaitingConfiguration;
   useLayoutEffect(() => {
     if (!playIdle || !restoreRegenerationFocus.current) return;

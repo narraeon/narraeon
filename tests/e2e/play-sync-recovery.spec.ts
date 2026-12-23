@@ -850,6 +850,72 @@ for (const background of [false, true])
     expect((await state()).writes).toBe(0);
   });
 
+test("a confirmed play write with unavailable canonical reads cannot send from stale context", async ({
+  page,
+}) => {
+  await prepareWorld(page, "Confirmed write offline");
+  await interruptObservation(page, true);
+  let offline = false;
+  let failedReads = 0;
+  let startCalls = 0;
+  let appendCalls = 0;
+  await page.route("**/api/runtime/v1/observation?**", async (route) => {
+    if (offline && isPlayRead(route.request())) {
+      failedReads++;
+      await route.fulfill({ status: 503, body: "Fixture offline" });
+    } else await route.continue();
+  });
+  await page.route("**/api/runtime/v1", async (route) => {
+    const command = runtimeInput(route);
+    if (command?.type === "play.chain.append") appendCalls++;
+    if (command?.type !== "play.chain.start") return route.continue();
+    startCalls++;
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    offline = true;
+    await route.fulfill({ response });
+  });
+  const input = page.getByLabel("Your action", { exact: true });
+  const start = page.getByRole("button", {
+    name: "Send action from a fresh context",
+    exact: true,
+  });
+  await input.fill("Open the door.");
+  await start.click();
+  await expect(input).toHaveValue("");
+  await expect.poll(() => failedReads).toBeGreaterThan(0);
+  const notice = page.getByText("Temporarily unable to sync", {
+    exact: true,
+  });
+  await expect(notice).toBeVisible();
+
+  await input.fill("I speak again.");
+  await expect(start).toBeDisabled();
+  await input.press("Enter");
+  await expect(input).toHaveValue("I speak again.");
+  expect(startCalls).toBe(1);
+  expect(appendCalls).toBe(0);
+  expect(providerCalls).toBe(1);
+
+  offline = false;
+  await page.getByRole("button", { name: "Reload", exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(
+    page.getByText("The committed reply is visible.", { exact: true }),
+  ).toBeVisible();
+  await expect(input).toHaveValue("I speak again.");
+  const append = page.getByRole("button", {
+    name: "Append action",
+    exact: true,
+  });
+  await expect(append).toBeEnabled();
+  await append.click();
+  await expect(input).toHaveValue("");
+  expect(startCalls).toBe(1);
+  expect(appendCalls).toBe(1);
+  expect(providerCalls).toBe(2);
+});
+
 function isPlayRead(request: Request): boolean {
   const url = new URL(request.url());
   return (
