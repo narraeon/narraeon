@@ -54,6 +54,15 @@ export function PlayFailureNotice({
           )}
         </p>
       )}
+      {recovery?.canContinuePartial &&
+        recovery.acceptPartial === undefined &&
+        recovery.freshContextReason === undefined && (
+          <p>
+            {uiText(
+              "如果上游拒绝了原稿，续写将重新生成完整回复，可能修改原稿。",
+            )}
+          </p>
+        )}
       {kind === "chatgpt_plan_quota" && (
         <p>
           <ChatGptUsageLink />

@@ -267,6 +267,8 @@ export function continuePartialRequest(
 
 interface InterruptedPlayContext {
   status: string;
+  canRetry?: boolean;
+  freshContextReason?: string;
   importedFromArchive?: true;
   events: V1PlayCallChainEvent[];
   lastRequest: ModelHostExchange | null;
@@ -313,6 +315,38 @@ export function playAssistantPrefill(
   return context.lastRequest && event
     ? prefillFor(context.lastRequest, event.text)
     : null;
+}
+
+/** A refused draft is reference material for a new response, not an accepted
+ * assistant prefix. Ordinary interrupted prose retains exact-prefix recovery. */
+export function playAssistantRecovery(
+  context: InterruptedPlayContext,
+): { kind: "exact" | "regenerate"; text: string } | null {
+  const prefix = playAssistantPrefill(context);
+  if (prefix !== null) return { kind: "exact", text: prefix.text };
+  const request = context.lastRequest;
+  if (
+    context.status !== "interrupted" ||
+    context.canRetry !== true ||
+    context.freshContextReason !== undefined ||
+    context.importedFromArchive ||
+    request?.modelConfig?.provider !== "chat_completions" ||
+    request.modelConfig.chatgptPlanAccountFingerprint !== undefined
+  )
+    return null;
+  const event = context.events.findLast((item) => item.kind === "assistant");
+  if (
+    event?.kind !== "assistant" ||
+    event.status !== "interrupted" ||
+    event.responseKind !== "empty" ||
+    event.providerRefused !== true ||
+    event.exchange !== request.exchange ||
+    event.attempt !== context.lastRequestAttempt ||
+    event.toolFragment !== undefined ||
+    !event.text.trim()
+  )
+    return null;
+  return { kind: "regenerate", text: event.text };
 }
 
 /** Local acceptance can preserve ordinary prose even on connections without prefill. */

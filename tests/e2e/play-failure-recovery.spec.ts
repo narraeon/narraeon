@@ -16,7 +16,12 @@ type ProviderStep =
   | { kind: "reject" | "disconnect" | "context_limit" }
   | {
       kind:
-        "text" | "output_limit" | "partial" | "upstream_error" | "after_stop";
+        | "text"
+        | "output_limit"
+        | "partial"
+        | "upstream_error"
+        | "after_stop"
+        | "refused";
       text: string;
     };
 let provider: Server;
@@ -61,7 +66,7 @@ test.beforeAll(async () => {
         }
         if (step.kind !== "partial")
           response.write(
-            `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: step.kind === "output_limit" ? "length" : "stop" }] })}\n\n`,
+            `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: step.kind === "output_limit" ? "length" : step.kind === "refused" ? "content_filter" : "stop" }] })}\n\n`,
           );
         if (step.kind === "partial" || step.kind === "after_stop")
           setTimeout(() => response.destroy(), 100);
@@ -497,6 +502,63 @@ for (const locale of ["zh-CN", "en"] as const)
       )
       .toMatchObject({ chainId: freshChain.chainId, status: "ready" });
   });
+
+test("上游拒绝的正文仅能主动请求完整新回复，不得采用", async ({ page }) => {
+  steps.length = 0;
+  providerRequests.length = 0;
+  const { created, reopenWorld } = await openRecoveryWorld(
+    page,
+    "zh-CN",
+    "Refused draft",
+  );
+  const worldId = created.world.worldId;
+  const inspect = () =>
+    runtime<V1PlayCallChainView>(page, { type: "play.chain.inspect", worldId });
+  const storyExport = async () =>
+    (
+      await runtime<V1StoryExport>(page, {
+        type: "world.story.export",
+        worldId,
+        format: "text",
+      })
+    ).content;
+  const draft = "未被接受的旧灯影。";
+  steps.push({ kind: "refused", text: draft });
+  await page.getByLabel("你的行动", { exact: true }).fill("仔细看看。");
+  await page
+    .getByRole("button", { name: "从全新上下文发送行动", exact: true })
+    .click();
+  const resume = page.getByRole("button", { name: "续写", exact: true });
+  await expect(resume).toBeEnabled();
+  expect(await storyExport()).not.toContain(draft);
+  expect(providerRequests).toHaveLength(1);
+  await expect(
+    page.getByRole("button", { name: "采用这段正文", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(
+      "如果上游拒绝了原稿，续写将重新生成完整回复，可能修改原稿。",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await reopenWorld();
+  await expect(resume).toBeEnabled();
+  const accepted = "新的完整灯影。";
+  steps.push({ kind: "text", text: accepted });
+  await resume.click();
+  await expect
+    .poll(inspect)
+    .toMatchObject({ status: "ready", lastFailure: null });
+  expect(providerRequests).toHaveLength(2);
+  const request = JSON.parse(providerRequests[1]!) as {
+    messages: { role: string; content?: string }[];
+  };
+  expect(request.messages.at(-1)).toMatchObject({ role: "user" });
+  expect(request.messages.at(-1)?.content).toContain(draft);
+  const exported = await storyExport();
+  expect(exported).toContain(accepted);
+  expect(exported).not.toContain(draft);
+});
 
 for (const locale of ["zh-CN", "en"] as const)
   test(`${locale}: read and adopt an interrupted reply before the next action`, async ({

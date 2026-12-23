@@ -16,7 +16,7 @@ import {
   acceptablePlayPartial,
   canAcceptPlayEnding,
   matchesInterruptedPlayProse,
-  playAssistantPrefill,
+  playAssistantRecovery,
 } from "../model/AssistantPrefill.ts";
 import {
   captureRequestContext,
@@ -536,7 +536,7 @@ export class FileNativePlayTimelineStore {
       canRetry: value.canRetry && !freshContextReason,
       canContinuePartial:
         freshContextReason === undefined &&
-        playAssistantPrefill(value) !== null,
+        playAssistantRecovery(value) !== null,
       ...(freshContextReason === undefined ? {} : { freshContextReason }),
       acceptablePartialEventId: freshContextReason
         ? null
@@ -2425,6 +2425,10 @@ function validAssistantEventCore(value: Record<string, unknown>): boolean {
         value.status === "completed" &&
         value.responseKind === "narrative" &&
         typeof value.committedHead === "string")) &&
+    (value.providerRefused === undefined ||
+      (value.providerRefused === true &&
+        value.status === "interrupted" &&
+        value.responseKind === "empty")) &&
     (value.checkpoint === undefined ||
       (value.checkpoint === true &&
         value.status === "completed" &&

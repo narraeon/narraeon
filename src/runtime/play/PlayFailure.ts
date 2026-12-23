@@ -39,6 +39,23 @@ export function playFreshContextReason(
   return "world_changed";
 }
 
+/** Evidence supplied by the provider, not inferred from displayed prose or error wording. */
+export function explicitlyRejectedPlayProse(error: unknown): boolean {
+  if (
+    !(error instanceof ModelHostFailureError) ||
+    typeof error.details !== "object" ||
+    !error.details
+  )
+    return false;
+  const details = error.details as Record<string, unknown>;
+  return [
+    details.code,
+    details.type,
+    details.reason,
+    details.providerCode,
+  ].some((value) => value === "content_filter" || value === "refusal");
+}
+
 /** Ordinary upstream errors can follow valid text; an explicit refusal or invalid terminal cannot settle that prefix. */
 export function providerRejectedPlayProse(error: unknown): boolean {
   if (error instanceof ChatGptPlanInterruptedError)
@@ -53,12 +70,7 @@ export function providerRejectedPlayProse(error: unknown): boolean {
   )
     return false;
   const details = error.details as Record<string, unknown>;
-  if (
-    [details.code, details.type, details.reason, details.providerCode].some(
-      (value) => value === "content_filter" || value === "refusal",
-    )
-  )
-    return true;
+  if (explicitlyRejectedPlayProse(error)) return true;
   if (details.chatgptPlanFailure === undefined) return false;
   return (
     details.stage !== "sse_terminal_failure" ||
