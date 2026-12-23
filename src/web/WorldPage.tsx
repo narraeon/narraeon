@@ -13,7 +13,7 @@ import {
   useWorldSurfaceRead,
   type PlayerRevisionContinuation,
   type WorldMessage,
-  type WorldPageClient,
+  type WorldWorkspaceClient,
   type WorldReadView,
 } from "./WorldPlayStore.ts";
 import {
@@ -216,7 +216,7 @@ export function WorldPage({
   initialProtagonistCustomization,
   onProtagonistCustomizationFinished,
 }: {
-  client: WorldPageClient;
+  client: WorldWorkspaceClient;
   worldId: string;
   worldTitle: string;
   modelConfigured: boolean;

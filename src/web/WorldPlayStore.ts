@@ -93,8 +93,11 @@ interface WorldPlayDecorationsView {
 
 export interface WorldPageClient {
   observeConversation?: ObserveConversation;
-  readConversation(target: ConversationTarget): Promise<ConversationState>;
   request(request: V1Request): Promise<unknown>;
+}
+
+export interface WorldWorkspaceClient extends WorldPageClient {
+  readConversation(target: ConversationTarget): Promise<ConversationState>;
 }
 
 type PlayObservation = Extract<ConversationState, { kind: "play" }>;
@@ -131,7 +134,7 @@ export function useWorldPlayStore({
   onWorldRead,
   onCancellationObserved,
 }: {
-  client: WorldPageClient;
+  client: WorldWorkspaceClient;
   worldId: string;
   onWorldRead: (view: WorldReadView, preserveControlDraft: boolean) => void;
   onCancellationObserved: () => void;
@@ -196,16 +199,24 @@ export function useWorldPlayStore({
       if (changed) {
         accepted.current = snapshot;
         const view = worldReadView(snapshot);
+        const {
+          playTimeline: _timeline,
+          playCallChain: _chain,
+          ...worldFields
+        } = view;
+        void _timeline;
+        void _chain;
+        const surfaceView = { ...worldFields, playCallChain: null };
         // Surface values have their own read scope/head. They never update play core.
         setWorld((current) =>
           current?.worldId === view.worldId
             ? {
-                ...view,
+                ...surfaceView,
                 state: current.state,
                 control: current.control,
                 runtime: current.runtime,
               }
-            : view,
+            : surfaceView,
         );
         setPage((current) => ({
           snapshot,
@@ -272,10 +283,10 @@ export function useWorldPlayStore({
       }
       if (timeline.activeStatus !== "running") {
         setPlayProgress(null);
+        const last = timeline.items.at(-1);
         if (
           next.value?.lastCancelled === true ||
-          (timeline.items.at(-1)?.kind === "event" &&
-            timeline.items.at(-1)?.event.kind === "cancellation")
+          (last?.kind === "event" && last.event.kind === "cancellation")
         )
           onCancellationObserved();
       }

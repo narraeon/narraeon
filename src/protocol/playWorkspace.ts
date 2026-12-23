@@ -53,7 +53,7 @@ export interface PlayCommandResult {
   chainId: string;
   status: V1PlayCallChainView["status"];
   lastFailure: V1PlayCallChainView["lastFailure"];
-  lastFailureKind?: V1PlayCallChainView["lastFailureKind"];
+  lastFailureKind?: NonNullable<V1PlayCallChainView["lastFailureKind"]>;
   canRetry: boolean;
   canContinuePartial?: boolean;
   freshContextReason?: FreshContextReason;
