@@ -1,5 +1,8 @@
 import { emptyAggregatedModelUsage } from "../../src/protocol/modelUsage.ts";
-import type { ConversationTarget } from "../../src/protocol/conversationObservation.ts";
+import type {
+  ConversationTarget,
+  ConversationUpdate,
+} from "../../src/protocol/conversationObservation.ts";
 import {
   observeConversation,
   type ObserveConversation,
@@ -8419,11 +8422,8 @@ test("same-generation retry discards an in-flight obsolete history page", async 
   expect(screen.queryByText(/Provider stream disconnected midway/u)).toBeNull();
   await waitFor(() =>
     expect(
-      (
-        screen.getByRole("button", {
-          name: "加载更早的故事",
-        }) as HTMLButtonElement
-      ).disabled,
+      screen.getByRole<HTMLButtonElement>("button", { name: "加载更早的故事" })
+        .disabled,
     ).toBe(false),
   );
   fireEvent.click(screen.getByRole("button", { name: "加载更早的故事" }));
@@ -8436,4 +8436,138 @@ test("same-generation retry discards an in-flight obsolete history page", async 
         input.type === "play.chain.append" || input.type === "play.chain.start",
     ),
   ).toBe(false);
+});
+
+test("a complete read cannot change the active SSE delta base for text, reasoning or tools", async () => {
+  const initial = playChainView("overlap", "same-invocation", "Look outside.");
+  const activeInvocation = createObservedProgress(
+    initial.chainId,
+    "same-invocation",
+  );
+  const running = {
+    ...initial,
+    status: "running" as const,
+    activeInvocation: {
+      ...activeInvocation,
+      phase: "text" as const,
+      textChars: 1,
+      reasoningChars: 1,
+      toolChars: 1,
+    },
+    events: initial.events.map((event) =>
+      event.kind === "assistant"
+        ? {
+            ...event,
+            status: "streaming" as const,
+            responseKind: "pending" as const,
+            text: "甲",
+            reasoning: "想",
+            toolFragment: "{",
+          }
+        : event,
+    ),
+  };
+  const base = fixturePlayState(worldView(running), 1);
+  const overlapping = {
+    ...base,
+    value: {
+      ...running,
+      events: running.events.map((event) =>
+        event.kind === "assistant"
+          ? { ...event, text: "甲乙", reasoning: "想一", toolFragment: '{"' }
+          : event,
+      ),
+    },
+  };
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              stream = controller;
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } },
+        ),
+      ),
+    ),
+  );
+  const push = (sequence: number, update: ConversationUpdate) =>
+    stream.enqueue(
+      new TextEncoder().encode(
+        `event: observation\nid: overlap:${sequence}\ndata: ${JSON.stringify({ protocol: v1Protocol, update })}\n\n`,
+      ),
+    );
+  const readConversation = vi.fn(() => Promise.resolve(base));
+  const client = {
+    observeConversation,
+    readConversation,
+    request: vi.fn((request: V1Request) =>
+      request.type === "world.play-decorations.read"
+        ? Promise.resolve(
+            playDecorations(null, "world-one", running.parentHead),
+          )
+        : Promise.resolve([]),
+    ),
+  };
+  const props = {
+    client,
+    worldId: "world-one",
+    worldTitle: "宿舍世界",
+    modelConfigured: true,
+    onBack: vi.fn(),
+    onConfigureModel: vi.fn(),
+    onRenameWorld: () => Promise.resolve(),
+    onOpenWorld: () => Promise.resolve(),
+    configurationKey: "configuration:1",
+    initialReadingPreferences: {
+      ...defaultAppReadingPreferences,
+      showTechnicalInfo: true,
+    },
+  };
+  const page = render(createElement(WorldPage, props));
+  await screen.findByText("甲");
+  await act(() => {
+    push(1, { kind: "snapshot", value: base });
+    return Promise.resolve();
+  });
+  readConversation.mockResolvedValue(overlapping);
+  page.rerender(
+    createElement(WorldPage, {
+      ...props,
+      configurationKey: "configuration:2",
+      configurationPublication: { instance: "fixture-runtime", version: 2 },
+    }),
+  );
+  await waitFor(() => expect(readConversation).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText("甲乙")).toBeNull();
+  await act(() => {
+    push(2, {
+      kind: "play_delta",
+      chainId: running.chainId,
+      updatedAt: 2,
+      progress: {
+        ...running.activeInvocation,
+        textChars: 3,
+        reasoningChars: 3,
+        toolChars: 3,
+      },
+      deltas: [
+        { eventId: 4, field: "text", text: "乙丙" },
+        { eventId: 4, field: "reasoning", text: "一二" },
+        { eventId: 4, field: "toolFragment", text: '"}' },
+      ],
+    });
+    return Promise.resolve();
+  });
+  await screen.findByText("甲乙丙");
+  fireEvent.click(screen.getByText("模型推理"));
+  expect(screen.getByText("想一二")).toBeTruthy();
+  const progress = screen.getByRole("status", { name: "本次模型调用进度" });
+  expect(within(progress).getAllByText("3 字")).toHaveLength(3);
+  expect(screen.queryByText("甲乙乙丙")).toBeNull();
+  expect(screen.queryByText("想一一二")).toBeNull();
 });
