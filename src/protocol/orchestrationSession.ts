@@ -1,4 +1,6 @@
 import type {
+  V1AuthoringConversationCore,
+  V1AuthoringObservationStamp,
   V1SettingImprovementHistoryItem,
   V1SettingImprovementView,
 } from "./v1.ts";
@@ -111,6 +113,9 @@ export interface V1OrchestrationOverview {
 }
 
 export interface V1OrchestrationStatus {
+  workspace?: V1AuthoringConversationCore<V1OrchestrationView> & {
+    stamp?: V1AuthoringObservationStamp;
+  };
   /** Durable observation token (increases on persisted conversation changes). */
   revision: string;
   /** The effective draft version, including when there is no unapplied draft. */

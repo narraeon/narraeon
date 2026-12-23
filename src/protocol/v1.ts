@@ -577,7 +577,29 @@ export interface V1SettingImprovementOverview {
   history: V1SettingImprovementHistoryItem[];
 }
 
+/** Saved conversation data, independent of the currently streaming progress. */
+export interface V1AuthoringConversationCore<
+  View,
+  History = V1SettingImprovementHistoryItem,
+> {
+  selectedView: View | null;
+  latestSessionId: string | null;
+  history: History[];
+}
+export interface V1AuthoringObservationStamp {
+  instance: string;
+  version: number;
+  coreRevision: number;
+}
+
 export interface V1SettingImprovementStatus {
+  workspace?: V1AuthoringConversationCore<V1SettingImprovementView> & {
+    stamp?: V1AuthoringObservationStamp;
+    treeRevision: string;
+    title: string;
+    gameplay: Gameplay;
+    status: "usable" | "needs_repair";
+  };
   /** Changes only when durable conversation/history state changes. */
   revision: string;
   selected: null | {
@@ -842,6 +864,16 @@ export interface V1WorldRevisionOverview {
 }
 
 export interface V1WorldRevisionStatus {
+  workspace?: V1AuthoringConversationCore<
+    V1WorldRevisionView,
+    V1WorldRevisionHistoryItem
+  > & {
+    stamp?: V1AuthoringObservationStamp;
+    epoch: Omit<V1WorldRevisionEpochView, "files"> | null;
+    sealedEpochs: V1WorldRevisionSealedEpochView[];
+    treeRevision: string;
+    worldHead: string;
+  };
   /** Changes only when durable epoch or conversation history changes. */
   revision: string;
   selected: null | {

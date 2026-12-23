@@ -12,9 +12,14 @@ import type {
   V1OrchestrationStatus,
   V1OrchestrationView,
 } from "../protocol/orchestrationSession.ts";
+import type {
+  ConversationState,
+  ConversationTarget,
+} from "../protocol/conversationObservation.ts";
 import type { PlayRequestContext } from "../protocol/playRequestContext.ts";
 import type {
   V1AuthoringRequestPreview,
+  V1AuthoringObservationStamp,
   V1Request,
   V1SettingConversationTurn,
 } from "../protocol/v1.ts";
@@ -62,12 +67,14 @@ interface Projection {
   selectedId: string | undefined;
   overview: V1OrchestrationOverview;
   selected: V1OrchestrationView | null;
+  stamp?: V1AuthoringObservationStamp;
 }
 
 interface OrchestrationConversationPanelProps {
   client: {
     request<T>(request: V1Request): Promise<T>;
     observeConversation?: ObserveConversation;
+    readConversation?(target: ConversationTarget): Promise<ConversationState>;
   };
   presetId: string;
   presetName: string;
@@ -92,6 +99,29 @@ function acknowledged(
   id: string,
 ): boolean {
   return view?.confirmedRequestIds?.includes(id) === true;
+}
+
+function workspaceProjection(
+  status: V1OrchestrationStatus,
+  presetId: string,
+  selectedId: string | undefined,
+): Projection {
+  const workspace = status.workspace!;
+  return {
+    selectedId,
+    ...(workspace.stamp === undefined ? {} : { stamp: workspace.stamp }),
+    selected: workspace.selectedView,
+    overview: {
+      presetId,
+      revision: status.draftRevision,
+      currentRevision: status.currentRevision,
+      history: workspace.history,
+      latest:
+        workspace.latestSessionId === workspace.selectedView?.sessionId
+          ? workspace.selectedView
+          : null,
+    },
+  };
 }
 
 export function OrchestrationConversationPanel({
@@ -119,7 +149,7 @@ export function OrchestrationConversationPanel({
       return { kind: "session", id: restored.sessionId };
     if (restored?.continuation.kind === "continue_context")
       return { kind: "session", id: restored.continuation.sessionId };
-    return { kind: "latest" };
+    return { kind: restored === null ? "latest" : "new" };
   });
   const [projection, setProjection] = useState<Projection | null>(null);
   const [observed, setObserved] = useState<V1OrchestrationStatus | null>(null);
@@ -151,6 +181,19 @@ export function OrchestrationConversationPanel({
 
   const selectedId = choice.kind === "session" ? choice.id : undefined;
   const readProjection = useCallback(async (): Promise<Projection> => {
+    if (client.readConversation !== undefined) {
+      const observation = await client.readConversation({
+        kind: "orchestration",
+        id: presetId,
+        ...(selectedId === undefined ? {} : { sessionId: selectedId }),
+      });
+      if (
+        observation.kind !== "orchestration" ||
+        observation.value.workspace === undefined
+      )
+        throw new Error(uiText("无法刷新编排对话。"));
+      return workspaceProjection(observation.value, presetId, selectedId);
+    }
     const [overview, selected] = await Promise.all([
       client.request<V1OrchestrationOverview>({
         type: "orchestration.overview",
@@ -169,7 +212,18 @@ export function OrchestrationConversationPanel({
   const reconcileProjection = useRef<((value: Projection) => void) | null>(
     null,
   );
+  const acceptedProjection = useRef<Projection | null>(null);
   const applyProjection = useCallback((value: Projection) => {
+    const previous = acceptedProjection.current;
+    if (
+      previous?.selectedId === value.selectedId &&
+      previous?.stamp?.instance === value.stamp?.instance &&
+      previous?.stamp !== undefined &&
+      value.stamp !== undefined &&
+      previous.stamp.coreRevision >= value.stamp.coreRevision
+    )
+      return;
+    acceptedProjection.current = value;
     setProjection(value);
     reconcileProjection.current?.(value);
   }, []);
@@ -188,26 +242,70 @@ export function OrchestrationConversationPanel({
         : null
       : choice.kind === "latest"
         ? (projection?.overview.latest ?? null)
-        : inFlight !== null &&
-            acknowledged(projection?.overview.latest, inFlight.requestId)
+        : (inFlight ?? uncertain) !== null &&
+            acknowledged(
+              projection?.overview.latest,
+              (inFlight ?? uncertain)!.requestId,
+            )
           ? projection!.overview.latest
           : null;
   const activeProgress =
-    visibleSession?.sessionId === progress?.sessionId ? progress : undefined;
+    visibleSession?.sessionId === progress?.sessionId &&
+    visibleSession?.runStatus === "running"
+      ? progress
+      : undefined;
   const workspaceRunning =
     projection?.overview.history.some(
       ({ runStatus }) => runStatus === "running",
     ) === true;
   const running =
     (activeProgress?.runStatus ?? visibleSession?.runStatus) === "running";
+  const refreshingRevision = useRef<string | null>(null);
+  const refreshObservedPreset = useEffectEvent((revision: string) => {
+    if (
+      revision === effectiveRevision ||
+      refreshingRevision.current === revision
+    )
+      return;
+    refreshingRevision.current = revision;
+    void refreshPreset()
+      .catch(() => undefined)
+      .finally(() => {
+        if (refreshingRevision.current === revision)
+          refreshingRevision.current = null;
+      });
+  });
   const reportProjection = useEffectEvent(
-    async (status: V1OrchestrationStatus, durable: boolean) => {
+    (status: V1OrchestrationStatus, durable: boolean) => {
+      const previous = acceptedProjection.current;
+      const stamp = status.workspace?.stamp;
+      if (
+        previous?.selectedId === selectedId &&
+        previous?.stamp?.instance === stamp?.instance &&
+        previous?.stamp !== undefined &&
+        stamp !== undefined &&
+        previous.stamp.coreRevision > stamp.coreRevision
+      )
+        return;
       setObserved(status);
-      if (!durable) return;
-      const received = await target.recover();
-      if (received === null) throw new Error(uiText("无法刷新编排对话。"));
-      if (received.overview.revision !== effectiveRevision)
-        await refreshPreset();
+      if (status.workspace !== undefined) {
+        const next = workspaceProjection(status, presetId, selectedId);
+        if (
+          previous?.selectedId !== selectedId ||
+          previous?.stamp?.instance !== stamp?.instance ||
+          previous?.stamp?.coreRevision !== stamp?.coreRevision
+        ) {
+          target.accept();
+          applyProjection(next);
+          refreshObservedPreset(status.draftRevision);
+        }
+        return;
+      }
+      if (durable)
+        void target.recover().then((received) => {
+          if (received !== null)
+            refreshObservedPreset(received.overview.revision);
+        });
     },
   );
   useEffect(
@@ -218,9 +316,9 @@ export function OrchestrationConversationPanel({
           id: presetId,
           ...(selectedId === undefined ? {} : { sessionId: selectedId }),
         },
-        async (state, durable, isCurrent) => {
+        (state, durable, isCurrent) => {
           if (state.kind === "orchestration" && isCurrent?.() !== false)
-            await reportProjection(state.value, durable);
+            reportProjection(state.value, durable);
         },
         (state, detail) =>
           setConnectionNotice(conversationConnectionText(state, detail)),

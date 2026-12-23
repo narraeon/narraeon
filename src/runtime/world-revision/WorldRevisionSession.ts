@@ -294,6 +294,50 @@ export class WorldRevisionSession {
     });
   }
 
+  async workspaceStatus(
+    worldId: string,
+    worldHead: string,
+    sessionId?: string,
+  ): Promise<V1WorldRevisionStatus> {
+    return this.#authoring.mutate(async () => {
+      const sessions = await this.#recoverWorldSessions(worldId);
+      const [active, sealedEpochs] = await Promise.all([
+        this.#workspace.active(worldId),
+        this.#workspace.sealed(worldId),
+      ]);
+      const latest = sessions.find((session) => !session.damagedContinuation);
+      const selected =
+        sessionId === undefined
+          ? latest
+          : sessions.find((session) => session.sessionId === sessionId);
+      const epoch = active ?? (await this.#workspace.latest(worldId));
+      const epochView =
+        epoch === null
+          ? null
+          : this.#workspace.view(epoch, active?.epochId === epoch.epochId);
+      const epochMetadata =
+        epochView === null ? null : withoutEpochFiles(epochView);
+      return {
+        revision: statusFingerprint(epoch, sessions),
+        selected:
+          selected === undefined ? null : this.#authoring.progress(selected),
+        workspace: {
+          selectedView:
+            selected === undefined ? null : this.#view(selected, active, false),
+          latestSessionId: latest?.sessionId ?? null,
+          history: sessions.map(historyItem),
+          epoch: epochMetadata,
+          sealedEpochs,
+          treeRevision:
+            active === null
+              ? `head:${worldHead}`
+              : `epoch:${active.epochId}:${active.revision}`,
+          worldHead,
+        },
+      };
+    });
+  }
+
   async readSession(
     worldId: string,
     sessionId: string,
@@ -1194,8 +1238,10 @@ export class WorldRevisionSession {
   #view(
     session: StoredWorldRevisionSession,
     epoch?: Pick<StoredWorldRevisionEpoch, "epochId" | "revision"> | null,
+    includeLive = true,
   ): V1WorldRevisionView {
     const view = this.#authoring.view(session);
+    if (!includeLive) view.progress.streaming = null;
     return {
       ...view,
       worldId: session.worldId,
@@ -1406,4 +1452,11 @@ function assertWorld(
     throw new WorldRevisionWorkspaceError(
       "World-revision conversation belongs to another world",
     );
+}
+
+function withoutEpochFiles({
+  files: _files,
+  ...metadata
+}: V1WorldRevisionEpochView): Omit<V1WorldRevisionEpochView, "files"> {
+  return metadata;
 }

@@ -39,6 +39,7 @@ export function useAuthoringWorkspace(
       view: state.view,
       history,
       latestSessionId:
+        state.target?.latestSessionId ??
         state.target?.latest?.sessionId ??
         (kind === "setting" ? (history[0]?.sessionId ?? null) : null),
       requestFailure: state.requestFailure,

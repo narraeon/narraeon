@@ -478,44 +478,105 @@ export class V1Runtime {
             target.id,
           ),
         };
-      case "setting": {
-        if (previous?.kind === "setting")
-          return {
+      case "setting":
+      case "orchestration":
+      case "revision":
+        return this.#readAuthoringWorkspace(target, previous);
+    }
+  }
+
+  async #readAuthoringWorkspace(
+    target: Extract<
+      ConversationTarget,
+      { kind: "setting" | "revision" | "orchestration" }
+    >,
+    previous?: ConversationState,
+  ): Promise<ConversationState> {
+    const scope = `${target.kind}:${target.id}`;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const start = this.#conversationChanges.stamp(scope);
+      const sameCore = (
+        stamp: { instance: string; coreRevision: number } | undefined,
+      ) =>
+        stamp?.instance === start.instance &&
+        stamp.coreRevision === start.coreRevision;
+      let state: ConversationState;
+      switch (target.kind) {
+        case "setting":
+          state = {
             kind: "setting",
-            value: this.#settingImprovements.observeProgress(previous.value),
+            value:
+              previous?.kind === "setting" &&
+              sameCore(previous.value.workspace?.stamp)
+                ? this.#settingImprovements.observeProgress(previous.value)
+                : await this.#settingImprovements.workspaceStatus(
+                    target.id,
+                    target.sessionId,
+                  ),
           };
-        const status = await this.#settingImprovements.status(
-          target.id,
-          target.sessionId,
-        );
-        const content = await this.#content.readCurrentTreeContentPackage(
-          target.id,
-        );
+          break;
+        case "revision":
+          state = {
+            kind: "revision",
+            value:
+              previous?.kind === "revision" &&
+              sameCore(previous.value.workspace?.stamp)
+                ? this.#worldRevisions.observeProgress(previous.value)
+                : await this.#worldRevisions.workspaceStatus(
+                    target.id,
+                    await this.#worlds.currentHead(target.id),
+                    target.sessionId,
+                  ),
+          };
+          break;
+        case "orchestration":
+          state = {
+            kind: "orchestration",
+            value:
+              previous?.kind === "orchestration" &&
+              sameCore(previous.value.workspace?.stamp)
+                ? this.#orchestration.observeProgress(previous.value)
+                : await this.#orchestration.status(
+                    target.id,
+                    target.sessionId,
+                    true,
+                  ),
+          };
+          break;
+      }
+      const stamp = this.#conversationChanges.stamp(scope);
+      if (start.coreRevision !== stamp.coreRevision) continue;
+      // Core is unchanged during pure token updates. Refresh only the transient progress.
+      if (state.kind === "setting" && state.value.workspace) {
         return {
           kind: "setting",
-          value: {
-            ...status,
-            revision: `${status.revision}:${content.treeRevision}`,
-          },
+          value: this.#settingImprovements.observeProgress({
+            ...state.value,
+            workspace: { ...state.value.workspace, stamp },
+          }),
         };
       }
-      case "orchestration":
-        return {
-          kind: "orchestration",
-          value:
-            previous?.kind === "orchestration"
-              ? this.#orchestration.observeProgress(previous.value)
-              : await this.#orchestration.status(target.id, target.sessionId),
-        };
-      case "revision":
+      if (state.kind === "revision" && state.value.workspace) {
         return {
           kind: "revision",
-          value:
-            previous?.kind === "revision"
-              ? this.#worldRevisions.observeProgress(previous.value)
-              : await this.#worldRevisions.status(target.id, target.sessionId),
+          value: this.#worldRevisions.observeProgress({
+            ...state.value,
+            workspace: { ...state.value.workspace, stamp },
+          }),
         };
+      }
+      if (state.kind === "orchestration" && state.value.workspace) {
+        return {
+          kind: "orchestration",
+          value: this.#orchestration.observeProgress({
+            ...state.value,
+            workspace: { ...state.value.workspace, stamp },
+          }),
+        };
+      }
+      return state;
     }
+    throw new Error("Authoring workspace is still being synchronized");
   }
 
   async #dispatch(
