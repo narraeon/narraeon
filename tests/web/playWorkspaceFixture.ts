@@ -13,6 +13,9 @@ import type {
   V1PlayTimelineItem,
   V1PlayTimelinePage,
   V1Request,
+  V1WorldRevisionOverview,
+  V1WorldRevisionView,
+  V1WorldRevisionStatus,
 } from "../../src/protocol/v1.ts";
 import { projectPlayToolResult } from "../../src/shared/play-tool-result-projection.ts";
 import type { WorldReadView } from "../../src/web/WorldPlayStore.ts";
@@ -325,14 +328,75 @@ export function withPlayWorkspace<T extends FixtureClient>(
     readVersion.set(worldId, ++clock);
     return snapshot(updated);
   }
+  async function readRevision(
+    target: ConversationTarget,
+  ): Promise<Extract<ConversationState, { kind: "revision" }>> {
+    if (target.kind !== "revision") throw new Error("Not a revision fixture");
+    const version = ++clock;
+    const overview = (await client.request({
+      type: "world.revision.overview",
+      worldId: target.id,
+    })) as V1WorldRevisionOverview;
+    let selected = overview.latest;
+    if (
+      target.sessionId !== undefined &&
+      selected?.sessionId !== target.sessionId
+    )
+      selected = (await client.request({
+        type: "world.revision.session.read",
+        worldId: target.id,
+        sessionId: target.sessionId,
+      })) as V1WorldRevisionView;
+    const worldHead =
+      worlds.get(target.id)?.head ?? overview.epoch?.baseHead ?? "commit:1";
+    const epoch = overview.epoch;
+    const { files: _files, ...metadata } = epoch ?? { files: [] };
+    void _files;
+    const value: V1WorldRevisionStatus = {
+      revision: String(version),
+      selected:
+        selected === null
+          ? null
+          : {
+              sessionId: selected.sessionId,
+              runStatus: selected.runStatus,
+              progress: selected.progress,
+            },
+      workspace: {
+        stamp: { instance: "fixture-runtime", version, coreRevision: version },
+        ...{ configured: options.modelConfigured ?? true, compatible: true },
+        selectedView:
+          selected === null
+            ? null
+            : {
+                ...selected,
+                progress: { ...selected.progress, streaming: null },
+              },
+        latestSessionId: overview.latest?.sessionId ?? null,
+        history: overview.history,
+        epoch:
+          epoch === null
+            ? null
+            : (metadata as Omit<
+                NonNullable<V1WorldRevisionOverview["epoch"]>,
+                "files"
+              >),
+        sealedEpochs: overview.sealedEpochs,
+        treeRevision: epoch?.locked
+          ? `epoch:${epoch.epochId}:${epoch.revision}`
+          : `head:${worldHead}`,
+        worldHead,
+      },
+    };
+    return { kind: "revision", value };
+  }
+
   const readConversation = async (
     target: ConversationTarget,
   ): Promise<ConversationState> => {
-    if (target.kind !== "play") {
-      // Legacy authoring fixtures in this test file still load via their own
-      // target readers; do not synthesize a play core on those targets.
-      throw new Error("No fixture for authoring observation");
-    }
+    if (target.kind === "revision") return readRevision(target);
+    if (target.kind !== "play")
+      throw new Error("No fixture for this workspace");
     const version = ++clock;
     const world = (await client.request({
       type: "world.read",
@@ -353,8 +417,20 @@ export function withPlayWorkspace<T extends FixtureClient>(
   ) => {
     if (target.kind !== "play")
       return (
-        client.observeConversation?.(target, receive, connection) ??
-        (() => undefined)
+        client.observeConversation?.(
+          target,
+          async (state, changed, current) => {
+            if (
+              state.kind === "revision" &&
+              state.value.workspace === undefined
+            ) {
+              const projected = await readRevision(target);
+              if (current?.() !== false)
+                await receive(projected, changed, current);
+            } else await receive(state, changed, current);
+          },
+          connection,
+        ) ?? (() => undefined)
       );
     observers.set(target.id, receive);
     const stop = client.observeConversation?.(
@@ -375,10 +451,9 @@ export function withPlayWorkspace<T extends FixtureClient>(
   const request = async (input: V1Request): Promise<unknown> => {
     const base = "worldId" in input ? worlds.get(input.worldId) : undefined;
     if (input.type === "world.surface.read" && base !== undefined) {
+      let result: unknown;
       try {
-        const result = await client.request(input);
-        if (Array.isArray(result) && result.length > 0) return result;
-        if (input.surface === "runtime") return result ?? base.runtime;
+        result = await client.request(input);
       } catch (error) {
         if (
           !(error instanceof Error) ||
@@ -386,11 +461,31 @@ export function withPlayWorkspace<T extends FixtureClient>(
         )
           throw error;
       }
-      return input.surface === "runtime"
-        ? base.runtime
-        : input.surface === "revision"
-          ? (base.worldRevision?.files ?? [])
-          : base[input.surface];
+      if (input.surface === "control" && input.controlDraft === true) {
+        if (result && typeof result === "object" && "baseFingerprint" in result)
+          return result;
+        return {
+          files: Array.isArray(result) && result.length ? result : base.control,
+          baseFingerprint: "fixture-control-base",
+          candidate: null,
+        };
+      }
+      if (Array.isArray(result) && result.length > 0) return result;
+      if (input.surface === "runtime") return result ?? base.runtime;
+      if (input.surface === "revision")
+        return (
+          base.worldRevision?.files ?? [
+            ...base.state.map((file) => ({
+              ...file,
+              path: `state/${file.path}`,
+            })),
+            ...base.control.map((file) => ({
+              ...file,
+              path: `control/${file.path}`,
+            })),
+          ]
+        );
+      return base[input.surface];
     }
     if (input.type === "world.play-decorations.read" && base !== undefined) {
       try {

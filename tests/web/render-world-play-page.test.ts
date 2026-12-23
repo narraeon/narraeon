@@ -1078,6 +1078,22 @@ describe("世界游玩页面", () => {
               presets: [],
             },
           });
+        if (input.type === "object-preferences.read")
+          return Promise.resolve({
+            preset: {
+              source: "workspace",
+              id: null,
+              name: null,
+              revision: null,
+            },
+            connection: {
+              source: "workspace",
+              id: null,
+              name: null,
+              available: false,
+            },
+            prompts: { play: [], author: [] },
+          });
         if (input.type === "world.read")
           return Promise.resolve(worldView(chain));
         if (input.type === "artifacts.debug") return Promise.resolve([]);
