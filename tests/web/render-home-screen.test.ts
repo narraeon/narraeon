@@ -596,10 +596,10 @@ describe("世界工作区主页", () => {
       throw new Error(`unexpected request: ${resolvedInput.type}`);
     });
     const readConversation = vi.fn(
-      async (target: ConversationTarget): Promise<ConversationState> => {
+      (target: ConversationTarget): Promise<ConversationState> => {
         if (target.kind !== "play")
-          throw new Error("unexpected observation target");
-        return {
+          return Promise.reject(new Error("unexpected observation target"));
+        return Promise.resolve({
           kind: "play",
           value: null,
           workspace: {
@@ -630,7 +630,7 @@ describe("世界工作区主页", () => {
               },
             },
           },
-        };
+        });
       },
     );
     const client = { request, readConversation } as unknown as RuntimeClient;
