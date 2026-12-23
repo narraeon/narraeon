@@ -183,13 +183,20 @@ test("opening content page reads the tree only through its target loader", async
     name: "Audit content tree",
   });
   const reads: string[] = [];
-  await page.route("**/api/runtime/v1", async (route) => {
-    const { request: req } = route.request().postDataJSON() as {
-      request: V1Request;
-    };
+  const observations: URL[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() !== "POST") return;
+    if (
+      url.pathname === "/api/runtime/v1/observation" &&
+      url.searchParams.get("kind") === "setting" &&
+      url.searchParams.get("id") === pack.localId
+    )
+      observations.push(url);
+    if (url.pathname !== "/api/runtime/v1") return;
+    const { request: req } = request.postDataJSON() as { request: V1Request };
     if ("packageId" in req && req.packageId === pack.localId)
       reads.push(req.type);
-    await route.continue();
   });
   await page.goto("/#/library");
   await page
@@ -199,11 +206,8 @@ test("opening content page reads the tree only through its target loader", async
     })
     .click();
   await expect(page).toHaveURL(new RegExp("/content/" + pack.localId + "$"));
-  await expect
-    .poll(
-      () => reads.filter((r) => r === "setting-improvement.overview").length,
-    )
-    .toBeGreaterThanOrEqual(1);
+  await expect.poll(() => observations.length).toBeGreaterThanOrEqual(1);
+  expect(reads.filter((r) => r === "setting-improvement.overview")).toEqual([]);
   // The loader can defer files until the editor is opened.
   await expect(
     page.getByRole("heading", { name: "Audit content tree · AI 设定完善" }),
@@ -235,7 +239,7 @@ test("persistent preference read failure is a recoverable read error, not missin
   await page.goto("/#/world/" + worldId);
   await expect.poll(() => reads).toBe(2);
   await expect(
-    page.getByText("暂时无法同步有效模型配置，请重新加载。"),
+    page.locator(".sync-notice").getByText("暂时无法同步", { exact: true }),
   ).toBeVisible();
   await expect(
     page.getByText("你可以先写下行动。配置模型连接后，再由你发送。"),
@@ -250,6 +254,6 @@ test("persistent preference read failure is a recoverable read error, not missin
     page.getByRole("button", { name: "从全新上下文发送行动", exact: true }),
   ).toBeEnabled();
   await expect(
-    page.getByText("暂时无法同步有效模型配置，请重新加载。"),
+    page.locator(".sync-notice").getByText("暂时无法同步", { exact: true }),
   ).toHaveCount(0);
 });
