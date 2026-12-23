@@ -45,7 +45,58 @@ export interface PlayWorkspaceCore {
     usingChatGptPlan: boolean;
   };
   freshContextReason?: FreshContextReason;
+  actions: PlayWorkspaceActions;
   recentCommand?: PlayCommandResult;
+}
+
+export interface PlayWorkspaceActions {
+  start: boolean;
+  append: boolean;
+  continueStory: boolean;
+  retry: boolean;
+  continuePartial: boolean;
+  acceptPartial: boolean;
+  abandonReplay: boolean;
+  cancel: boolean;
+}
+
+/** Project existing Runtime guards without introducing another state machine.
+ * These are availability hints; actual commands still validate at dispatch. */
+export function playWorkspaceActions(
+  core: Omit<PlayWorkspaceCore, "actions">,
+  savedRecoveryAvailable: boolean,
+  cancellable: boolean,
+): PlayWorkspaceActions {
+  const page = core.playTimeline;
+  const idle =
+    core.worldRevision?.locked !== true && page.activeStatus !== "running";
+  const continuous =
+    idle &&
+    core.freshContextReason === undefined &&
+    !core.archiveNeedsFreshContext;
+  const currentModel = core.model.configured && !core.model.protocolMismatch;
+  const ready = continuous && page.activeStatus === "ready" && currentModel;
+  const interrupted = continuous && page.activeStatus === "interrupted";
+  const saved = page.activeRetryUsesSavedConnection === true;
+  return {
+    start: idle && core.model.configured,
+    append: ready,
+    continueStory: ready,
+    retry:
+      interrupted &&
+      page.activeCanRetry &&
+      (page.activeLastFailureKind === "dispatch_budget" && saved
+        ? savedRecoveryAvailable
+        : currentModel),
+    continuePartial:
+      interrupted &&
+      page.activeCanContinuePartial === true &&
+      (saved ? savedRecoveryAvailable : currentModel),
+    acceptPartial:
+      interrupted && page.activeAcceptablePartialEventId !== undefined,
+    abandonReplay: idle && page.activePendingReplay === true,
+    cancel: cancellable,
+  };
 }
 
 export interface PlayCommandResult {

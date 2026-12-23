@@ -991,6 +991,22 @@ export class PlayCallChain {
     );
   }
 
+  async frozenRecoveryRoute(
+    worldId: string,
+  ): Promise<FrozenConnectionRoute | undefined> {
+    const session = await this.#worldSession(worldId);
+    return session?.lastRequest?.modelConfig?.route;
+  }
+
+  worldInvocationCancellable(worldId: string): boolean {
+    return [...this.#activeInvocations.values()].some(
+      (active) =>
+        active.worldId === worldId &&
+        active.abortable &&
+        !active.controller.signal.aborted,
+    );
+  }
+
   /** A settled resident is finished even before its invocation map entry is removed. */
   currentInvocationExchangeId(
     worldId: string,

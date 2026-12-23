@@ -137,17 +137,14 @@ test("play snapshot materializes core once for ten live fragments and retains ex
       id: "continue-exchange",
       status: "ready",
     });
-    expect(continued.workspace?.core.playTimeline.items).toContainEqual(
-      expect.objectContaining({
-        kind: "event",
-        event: expect.objectContaining({
-          kind: "assistant",
-          generationStart: expect.objectContaining({
-            exchangeId: "continue-exchange",
-          }),
-        }),
-      }),
-    );
+    expect(
+      continued.workspace?.core.playTimeline.items.filter(
+        (item) =>
+          item.kind === "event" &&
+          item.event.kind === "assistant" &&
+          item.event.generationStart?.exchangeId === "continue-exchange",
+      ),
+    ).toHaveLength(1);
     expect(modelFetch).toHaveBeenCalledTimes(2);
   } finally {
     controller?.close();

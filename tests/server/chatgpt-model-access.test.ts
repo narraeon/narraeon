@@ -294,8 +294,8 @@ test("play workspace POST read and SSE share scoped plan capability through reco
     label: "Fixture",
     status: "plan_authorized",
   };
-  vi.spyOn(ChatGptAuth.prototype, "listAccounts").mockImplementation(
-    async () => [{ ...identity }],
+  vi.spyOn(ChatGptAuth.prototype, "listAccounts").mockImplementation(() =>
+    Promise.resolve([{ ...identity }]),
   );
   vi.spyOn(ChatGptAuth.prototype, "listModels").mockResolvedValue([
     { id: plan.modelId, displayName: "Fixture" },
@@ -303,9 +303,12 @@ test("play workspace POST read and SSE share scoped plan capability through reco
   const readToken = vi
     .spyOn(ChatGptAuth.prototype, "getAccessToken")
     .mockResolvedValue(bearer);
-  vi.spyOn(ChatGptAuth.prototype, "disconnect").mockImplementation(async () => {
+  vi.spyOn(ChatGptAuth.prototype, "disconnect").mockImplementation(() => {
     identity.status = "signed_out";
-    return { account: { ...identity }, remoteRevocationConfirmed: true };
+    return Promise.resolve({
+      account: { ...identity },
+      remoteRevocationConfirmed: true,
+    });
   });
   const aborts: AbortController[] = [];
   try {
@@ -383,7 +386,10 @@ test("play workspace POST read and SSE share scoped plan capability through reco
             }
             const next = await reader.read();
             if (next.done) throw Error("SSE ended before a play snapshot");
-            buffer += decoder.decode(next.value, { stream: true });
+            const bytes: unknown = next.value;
+            if (!(bytes instanceof Uint8Array))
+              throw Error("Invalid SSE bytes");
+            buffer += decoder.decode(bytes, { stream: true });
           }
         };
         return { read, abort };

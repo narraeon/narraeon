@@ -1,6 +1,10 @@
-import type {
-  PlayCommandResult,
-  PlayWorkspaceSnapshot,
+import { RuntimeDomainError } from "../RuntimeDomainError.ts";
+import { ChatGptAuthError } from "../model/ChatGptAuth.ts";
+import {
+  playWorkspaceActions,
+  type PlayWorkspaceCore,
+  type PlayCommandResult,
+  type PlayWorkspaceSnapshot,
 } from "../../protocol/playWorkspace.ts";
 import type { V1PlayCallChainView } from "../../protocol/v1.ts";
 import type { ConversationChanges } from "../ConversationChanges.ts";
@@ -147,54 +151,80 @@ export class PlayWorkspaceProjection {
           : undefined);
     const usable = preferences.preset.revision !== null && model !== null;
     const recentCommand = this.#recent.get(worldId);
+    const core: Omit<PlayWorkspaceCore, "actions"> = {
+      worldId,
+      head: world.head,
+      playerViews: world.playerViews,
+      worldRevision: world.worldRevision,
+      archiveNeedsFreshContext: world.archiveNeedsFreshContext,
+      extensionControls: world.extensionControls,
+      suppressedPlayerViewIds: world.suppressedPlayerViewIds,
+      playTimeline: {
+        ...timeline,
+        ...(chain === null
+          ? {}
+          : {
+              activeCanRetry:
+                freshContextReason === undefined && chain.canRetry,
+              activeCanContinuePartial:
+                freshContextReason === undefined &&
+                (chain.canContinuePartial ?? false),
+              activeAcceptablePartialEventId:
+                freshContextReason === undefined
+                  ? chain.acceptablePartialEventId
+                  : undefined,
+              activeFreshContextReason: freshContextReason,
+            }),
+      },
+      usage:
+        chain === null
+          ? null
+          : {
+              worldId,
+              chainId: chain.chainId,
+              ...(chain.contextWindowTokens === undefined
+                ? {}
+                : { contextWindowTokens: chain.contextWindowTokens }),
+              ...(chain.latestCompletedResponse === undefined
+                ? {}
+                : { latestCompletedResponse: chain.latestCompletedResponse }),
+            },
+      model: {
+        configured: usable,
+        ...(model === null ? {} : { protocol: model.provider }),
+        protocolMismatch: !compatible,
+        usingChatGptPlan: model?.chatgptPlan !== undefined,
+      },
+      ...(freshContextReason === undefined ? {} : { freshContextReason }),
+      ...(recentCommand === undefined ? {} : { recentCommand }),
+    };
+    const route =
+      core.playTimeline.activeStatus === "interrupted" &&
+      core.playTimeline.activeRetryUsesSavedConnection === true
+        ? await chains.frozenRecoveryRoute(worldId)
+        : undefined;
+    const savedRecoveryAvailable =
+      route !== undefined &&
+      (await models
+        .bindFrozen(route)
+        .then(() => true)
+        .catch((error: unknown) => {
+          if (
+            error instanceof RuntimeDomainError ||
+            error instanceof ChatGptAuthError
+          )
+            return false;
+          throw error;
+        }));
     return {
       stamp,
       core: {
-        worldId,
-        head: world.head,
-        playerViews: world.playerViews,
-        worldRevision: world.worldRevision,
-        archiveNeedsFreshContext: world.archiveNeedsFreshContext,
-        extensionControls: world.extensionControls,
-        suppressedPlayerViewIds: world.suppressedPlayerViewIds,
-        playTimeline: {
-          ...timeline,
-          ...(chain === null
-            ? {}
-            : {
-                activeCanRetry:
-                  freshContextReason === undefined && chain.canRetry,
-                activeCanContinuePartial:
-                  freshContextReason === undefined &&
-                  (chain.canContinuePartial ?? false),
-                activeAcceptablePartialEventId:
-                  freshContextReason === undefined
-                    ? chain.acceptablePartialEventId
-                    : undefined,
-                activeFreshContextReason: freshContextReason,
-              }),
-        },
-        usage:
-          chain === null
-            ? null
-            : {
-                worldId,
-                chainId: chain.chainId,
-                ...(chain.contextWindowTokens === undefined
-                  ? {}
-                  : { contextWindowTokens: chain.contextWindowTokens }),
-                ...(chain.latestCompletedResponse === undefined
-                  ? {}
-                  : { latestCompletedResponse: chain.latestCompletedResponse }),
-              },
-        model: {
-          configured: usable,
-          ...(model === null ? {} : { protocol: model.provider }),
-          protocolMismatch: !compatible,
-          usingChatGptPlan: model?.chatgptPlan !== undefined,
-        },
-        ...(freshContextReason === undefined ? {} : { freshContextReason }),
-        ...(recentCommand === undefined ? {} : { recentCommand }),
+        ...core,
+        actions: playWorkspaceActions(
+          core,
+          savedRecoveryAvailable,
+          chains.worldInvocationCancellable(worldId),
+        ),
       },
     };
   }

@@ -41,10 +41,6 @@ import { uiText } from "./i18n.ts";
 import { type PlayRunProgressValue } from "./PlayRunProgressState.ts";
 import { useReadTarget } from "./useReadTarget.ts";
 
-type PlayContextUsageProjection = Pick<
-  V1PlayCallChainView,
-  "worldId" | "chainId" | "contextWindowTokens" | "latestCompletedResponse"
->;
 export type PlayerRevisionContinuation = Extract<
   V1Request,
   { type: "play.chain.revise-player" }
@@ -101,10 +97,10 @@ export interface WorldWorkspaceClient extends WorldPageClient {
 }
 
 type PlayObservation = Extract<ConversationState, { kind: "play" }>;
-type WorkspacePage = {
+interface WorkspacePage {
   snapshot: PlayWorkspaceSnapshot;
   timeline: V1PlayTimelinePage;
-};
+}
 function worldReadView(snapshot: PlayWorkspaceSnapshot): WorldReadView {
   const { core } = snapshot;
   return {
@@ -167,7 +163,8 @@ export function useWorldPlayStore({
   const applyProjection = useCallback(
     (next: PlayObservation, source: "read" | "stream") => {
       const snapshot = next.workspace;
-      const prior = accepted.current;
+      const prior =
+        accepted.current?.core.worldId === worldId ? accepted.current : null;
       if (snapshot == null) {
         if (source === "stream" || prior === null) setSynchronizing(true);
         return false;
@@ -228,19 +225,22 @@ export function useWorldPlayStore({
         const old = prior?.core;
         const core = snapshot.core;
         if (
-          old?.head !== core.head ||
-          old.extensionControls.revision !== core.extensionControls.revision ||
-          JSON.stringify(
-            old.playTimeline.items.filter(
-              (item) => item.kind === "event" && item.event.kind === "followup",
-            ),
-          ) !==
+          old !== undefined &&
+          (old.head !== core.head ||
+            old.extensionControls.revision !==
+              core.extensionControls.revision ||
             JSON.stringify(
-              core.playTimeline.items.filter(
+              old.playTimeline.items.filter(
                 (item) =>
                   item.kind === "event" && item.event.kind === "followup",
               ),
-            )
+            ) !==
+              JSON.stringify(
+                core.playTimeline.items.filter(
+                  (item) =>
+                    item.kind === "event" && item.event.kind === "followup",
+                ),
+              ))
         ) {
           setDecorationRevision((current) => current + 1);
         }
@@ -249,7 +249,6 @@ export function useWorldPlayStore({
       setSynchronizing(false);
       const timeline = snapshot.core.playTimeline;
       if (source === "stream" || !observationActive.current) {
-        latestObservation.current = next;
         // Store only the current live provider events; the paged timeline owns
         // durable events. A first-party HTTP read never appends to this base.
         const chain = next.value;
@@ -257,19 +256,19 @@ export function useWorldPlayStore({
           chain !== null &&
           chain.chainId === timeline.activeChainId &&
           timeline.activeStatus === "running";
-        setLive(
-          active
-            ? {
-                ...chain,
-                previousContexts: [],
-                events: chain.events.filter(
-                  (event) =>
-                    (event.kind === "assistant" || event.kind === "followup") &&
-                    event.status === "streaming",
-                ),
-              }
-            : null,
-        );
+        const liveChain = active
+          ? {
+              ...chain,
+              previousContexts: [],
+              events: chain.events.filter(
+                (event) =>
+                  (event.kind === "assistant" || event.kind === "followup") &&
+                  event.status === "streaming",
+              ),
+            }
+          : null;
+        latestObservation.current = { ...next, value: liveChain };
+        setLive(liveChain);
         if (active) setPlayProgressNow(Date.now());
       } else {
         setLive((current) =>
@@ -385,7 +384,7 @@ export function useWorldPlayStore({
           setObservationStopped(true);
           setObservationError(
             new RuntimeRequestError(
-              message?.trim() ||
+              message?.trim() ??
                 uiText(
                   "实时连接已停止。请重新加载以重新连接；模型生成不会重新发送。",
                 ),
@@ -450,7 +449,10 @@ export function useWorldPlayStore({
   );
   const playTimeline = useMemo(() => {
     if (page === null) return null;
-    if (live === null || live.chainId !== page.timeline.activeChainId)
+    if (
+      live?.chainId === undefined ||
+      live.chainId !== page.timeline.activeChainId
+    )
       return page.timeline;
     const events = new Map(live.events.map((event) => [event.id, event]));
     return {
@@ -521,7 +523,11 @@ function mergePlayTimelinePage(
   current: V1PlayTimelinePage | null,
   page: V1PlayTimelinePage,
 ): V1PlayTimelinePage {
-  if (current?.generation !== page.generation) return page;
+  if (
+    current?.worldId !== page.worldId ||
+    current.generation !== page.generation
+  )
+    return page;
   const key = (item: V1PlayTimelineItem): string =>
     item.kind === "genesis"
       ? `genesis:${item.messageId}`

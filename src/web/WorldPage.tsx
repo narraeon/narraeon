@@ -557,39 +557,33 @@ export function WorldPage({
   const modelConfigured =
     workspace?.core.model.configured ?? parentModelConfigured;
   const usingChatGptPlan = workspace?.core.model.usingChatGptPlan ?? false;
-  const [confirmedConfigurationKey, setConfirmedConfigurationKey] =
-    useState(configurationKey);
-  const awaitingPublication =
-    configurationPublication !== undefined &&
-    (workspace === undefined ||
-      (workspace.stamp.instance === configurationPublication.instance &&
-        workspace.stamp.version < configurationPublication.version));
-  const awaitingConfiguration =
-    configurationPending ||
-    awaitingPublication ||
-    (configurationPublication === undefined &&
-      configurationKey !== confirmedConfigurationKey);
+  const workspaceInstance = workspace?.stamp.instance;
+  const publicationInstance = configurationPublication?.instance;
+  const publicationVersion = configurationPublication?.version;
+  const refreshAppConfiguration = useEffectEvent(() => {
+    void onRecoverWorkspace?.().catch(() => undefined);
+  });
   useEffect(() => {
-    if (configurationPending || !awaitingConfiguration) return;
-    let current = true;
-    void worldTarget.recover().then((next) => {
-      // Check the accepted canonical snapshot, not a late rejected read.
-      if (
-        current &&
-        next?.workspace != null &&
-        configurationPublication === undefined
-      )
-        setConfirmedConfigurationKey(configurationKey);
-    });
-    return () => {
-      current = false;
-    };
+    if (
+      workspaceInstance !== undefined &&
+      publicationInstance !== undefined &&
+      workspaceInstance !== publicationInstance
+    )
+      refreshAppConfiguration();
+  }, [workspaceInstance, publicationInstance]);
+  const awaitingPublication =
+    publicationInstance !== undefined &&
+    (workspace?.stamp.instance !== publicationInstance ||
+      workspace.stamp.version < (publicationVersion ?? 0));
+  const awaitingConfiguration = configurationPending || awaitingPublication;
+  useEffect(() => {
+    if (!configurationPending && awaitingPublication)
+      void worldTarget.recover();
   }, [
-    configurationKey,
     configurationPending,
-    configurationPublication?.instance,
-    configurationPublication?.version,
-    awaitingConfiguration,
+    awaitingPublication,
+    publicationInstance,
+    publicationVersion,
     worldTarget,
   ]);
 
@@ -936,10 +930,6 @@ export function WorldPage({
     );
   const activeCanRetry = freshContextReason === undefined && reportedCanRetry;
   const pendingReplay = playTimeline?.activePendingReplay === true;
-  const savedRecoveryConnection =
-    playTimeline?.activeRetryUsesSavedConnection ?? false;
-  const retryUsesSavedConnection =
-    activeFailureKind === "dispatch_budget" && savedRecoveryConnection;
   const modelProtocolMismatch =
     modelConfigured &&
     freshContextReason === undefined &&
@@ -973,7 +963,8 @@ export function WorldPage({
     if (document.activeElement === document.body)
       regenerationTriggerRef.current?.focus({ preventScroll: true });
   }, [playIdle]);
-  const canStartFresh = hasPlayerText && playIdle;
+  const actions = workspace?.core.actions;
+  const canStartFresh = hasPlayerText && playIdle && actions?.start === true;
   const currentRecovery =
     activeStatus === "interrupted" && activeCanRetry
       ? activeFailureKind === "dispatch_budget"
@@ -982,12 +973,11 @@ export function WorldPage({
       : null;
   const canAppend =
     playIdle &&
-    (!modelProtocolMismatch ||
-      (!hasPlayerText && activeCanRetry && retryUsesSavedConnection)) &&
-    freshContextReason === undefined &&
     (activeChainId === null
-      ? hasPlayerText
-      : activeStatus === "ready" || (!hasPlayerText && activeCanRetry));
+      ? hasPlayerText && actions?.start === true
+      : hasPlayerText
+        ? actions?.append === true
+        : actions?.continueStory === true || actions?.retry === true);
   const defaultSubmitFresh =
     preferFreshContext || activeChainId === null || activeChainStale;
   const defaultSubmitEnabled = defaultSubmitFresh ? canStartFresh : canAppend;
@@ -1017,30 +1007,14 @@ export function WorldPage({
   ): Promise<void> {
     const fresh = context === "fresh" || activeChainId === null;
     const hasSubmittedText = submittedText.trim().length > 0;
-    const retry =
-      !fresh &&
-      !hasSubmittedText &&
-      activeStatus === "interrupted" &&
-      (retryUsesSavedConnection ||
-        (recovery === "continue_partial" && savedRecoveryConnection));
-    if (
-      (!modelConfigured && !retry) ||
-      !playIdle ||
-      playSubmissionInFlight.current
-    )
-      return;
-    if (
-      fresh
-        ? !hasSubmittedText
-        : (modelProtocolMismatch && !retry) ||
-          freshContextReason !== undefined ||
-          (activeStatus !== "ready" &&
-            (hasSubmittedText ||
-              !(recovery === "continue_partial"
-                ? activeCanContinuePartial
-                : activeCanRetry)))
-    )
-      return;
+    const allowed = fresh
+      ? hasSubmittedText && actions?.start === true
+      : hasSubmittedText
+        ? actions?.append === true
+        : recovery === "continue_partial"
+          ? actions?.continuePartial === true
+          : actions?.continueStory === true || actions?.retry === true;
+    if (!playIdle || playSubmissionInFlight.current || !allowed) return;
     setGenerationReplay(null);
     setPlayRequestRecovery(null);
     playSubmissionInFlight.current = true;
@@ -1186,7 +1160,8 @@ export function WorldPage({
       playSubmissionInFlight.current ||
       world === null ||
       activeChainId === null ||
-      !canAcceptPartial
+      !canAcceptPartial ||
+      actions?.acceptPartial !== true
     )
       return;
     playSubmissionInFlight.current = true;
@@ -1723,7 +1698,12 @@ export function WorldPage({
   }
 
   async function abandonPendingReplay(): Promise<void> {
-    if (world === null || activeChainId === null || !playIdle || !pendingReplay)
+    if (
+      world === null ||
+      activeChainId === null ||
+      !playIdle ||
+      actions?.abandonReplay !== true
+    )
       return;
     setPending("revise");
     try {
@@ -2020,22 +2000,17 @@ export function WorldPage({
       : undefined,
     playDisabled:
       !playIdle ||
-      (!retryUsesSavedConnection &&
-        (!modelConfigured || modelProtocolMismatch)),
-    continueDisabled:
-      !playIdle ||
-      (!savedRecoveryConnection && (!modelConfigured || modelProtocolMismatch)),
+      (freshContextReason === undefined
+        ? actions?.retry !== true
+        : actions?.start !== true),
+    continueDisabled: !playIdle || actions?.continuePartial !== true,
     configureDisabled: !playIdle || navigationBusy,
     onRetry: () => void submitPlayChain("append", ""),
     onConfigureModel,
   };
 
   const composer = useConversationComposer(
-    (modelConfigured ||
-      (retryUsesSavedConnection &&
-        !defaultSubmitFresh &&
-        currentRecovery !== null)) &&
-      defaultSubmitEnabled,
+    defaultSubmitEnabled,
     submitCurrentMode,
   );
 
@@ -2445,23 +2420,15 @@ export function WorldPage({
             }}
             submission={{
               composer,
-              canAppend:
-                canAppend &&
-                (modelConfigured ||
-                  (retryUsesSavedConnection && currentRecovery !== null)),
-              canStartFresh: canStartFresh && modelConfigured,
+              canAppend,
+              canStartFresh,
               primaryAction,
               currentAction: toolProtocolChanged
                 ? null
                 : activeChainId === null
                   ? "first"
                   : (currentRecovery ?? "current"),
-              defaultSubmitEnabled:
-                defaultSubmitEnabled &&
-                (modelConfigured ||
-                  (retryUsesSavedConnection &&
-                    !defaultSubmitFresh &&
-                    currentRecovery !== null)),
+              defaultSubmitEnabled,
               submitting: pending === "play-fresh" || pending === "play-append",
               onSubmitAlternate: submitPlayChain,
             }}
