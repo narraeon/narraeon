@@ -10,6 +10,68 @@ import type { SillyTavernSource } from "../../src/shared/sillytavern-source.ts";
 
 test.use({ runtimeScope: "orchestration-conversation" });
 
+test("orchestration restores different input drafts after closing the assistant and reloading", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await runtime(page, { type: "preferences.save", locale: "zh-CN" });
+  const seed = await library(page);
+  const first = await runtime<{ preset: { id: string } }>(page, {
+    type: "play.copy",
+    presetId: seed.currentPresetId,
+  });
+  const second = await runtime<{ preset: { id: string } }>(page, {
+    type: "play.copy",
+    presetId: seed.currentPresetId,
+  });
+  let calls = 0;
+  const provider = await fixtureProvider(() => {
+    calls++;
+    return { content: "已收到。" };
+  });
+  try {
+    await configure(page, provider.url);
+    const launch = page.getByRole("button", { name: "AI 编辑", exact: true });
+    const close = page.getByRole("button", {
+      name: "关闭 AI 编辑",
+      exact: true,
+    });
+    const message = page.getByRole("textbox", { name: "给编排助手的消息" });
+    await page.goto(`/#/orchestrations/${first.preset.id}`);
+    await launch.click();
+    await message.fill("第一个编排的草稿");
+    await close.click();
+    await launch.click();
+    await expect(message).toHaveValue("第一个编排的草稿");
+    await close.click();
+    await page.goto(`/#/orchestrations/${second.preset.id}`);
+    await launch.click();
+    await expect(message).toHaveValue("");
+    await message.fill("第二个编排的草稿");
+    await close.click();
+    await page.goto(`/#/orchestrations/${first.preset.id}`);
+    await launch.click();
+    await page.reload();
+    await expect(message).toHaveValue("第一个编排的草稿");
+    expect(calls).toBe(0);
+    await page
+      .getByRole("button", { name: "发送给编排助手", exact: true })
+      .click();
+    await expect(message).toHaveValue("");
+    await page.reload();
+    await expect(message).toHaveValue("");
+    await close.click();
+    await page.goto(`/#/orchestrations/${second.preset.id}`);
+    await launch.click();
+    await expect(message).toHaveValue("第二个编排的草稿");
+    expect(calls).toBe(1);
+    await runtime(page, { type: "play.delete", presetId: first.preset.id });
+    await runtime(page, { type: "play.delete", presetId: second.preset.id });
+  } finally {
+    await provider.close();
+  }
+});
+
 test("orchestration draws live text while the changed preset read is held", async ({
   page,
 }) => {

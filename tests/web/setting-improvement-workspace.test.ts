@@ -21,6 +21,7 @@ import { SettingImprovementPanel } from "../../src/web/SettingImprovementPanel.t
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -115,15 +116,18 @@ test.each(["content-package", "world-revision"] as const)(
 
 test("resubmitting an unconfirmed draft reuses its Runtime request ID", async () => {
   const onSend = vi
-    .fn<(message: string, requestId: string) => Promise<void>>()
-    .mockResolvedValue(undefined);
+    .fn<(message: string, requestId: string) => Promise<boolean>>()
+    .mockResolvedValue(true);
   onSend.mockRejectedValueOnce(new Error("response lost"));
   renderPanel(undefined, { onSend });
   const input = screen.getByLabelText<HTMLTextAreaElement>("继续这段对话");
   fireEvent.change(input, { target: { value: "Keep my message" } });
   const send = screen.getByRole("button", { name: "发送" });
   fireEvent.click(send);
-  await waitFor(() => expect(input.value).toBe("Keep my message"));
+  await waitFor(() => {
+    expect(input.value).toBe("Keep my message");
+    expect((send as HTMLButtonElement).disabled).toBe(false);
+  });
   fireEvent.click(send);
   await waitFor(() => expect(onSend.mock.calls).toHaveLength(2));
   expect(onSend.mock.calls[1]).toEqual(onSend.mock.calls[0]);
@@ -185,7 +189,7 @@ test.each([
 ] as const)(
   "%s opens a new composer when its context has expired",
   (target, reason, explanation) => {
-    const onSend = vi.fn(() => Promise.resolve());
+    const onSend = vi.fn(() => Promise.resolve(true));
     const onResume = vi.fn(() => Promise.resolve());
     const onFreshContext = vi.fn();
     renderPanel(undefined, {
@@ -363,7 +367,7 @@ function renderPanel(
   options: {
     currentFileContents?: string;
     target?: "content-package" | "world-revision";
-    onSend?: (text: string, requestId: string) => Promise<void>;
+    onSend?: (text: string, requestId: string) => Promise<boolean>;
     onCreateWorld?: () => void;
     history?: V1SettingImprovementHistoryItem[];
     onSelectSession?: (sessionId: string) => Promise<void>;
@@ -388,6 +392,7 @@ function renderPanel(
 ): void {
   render(
     createElement(SettingImprovementPanel, {
+      draftOwnerId: "fixture-owner",
       packageName: "Test package",
       ...(options.target === undefined ? {} : { target: options.target }),
       modelConfigured: true,
@@ -500,7 +505,7 @@ function renderPanel(
         ...(options.onEditMessage === undefined
           ? {}
           : { onEditMessage: options.onEditMessage }),
-        onSend: options.onSend ?? (() => Promise.resolve()),
+        onSend: options.onSend ?? (() => Promise.resolve(true)),
         onCancel: () => Promise.resolve(),
         onResume: options.onResume ?? (() => Promise.resolve()),
         onFreshContext: options.onFreshContext ?? (() => undefined),
@@ -530,7 +535,7 @@ for (const target of ["content-package", "world-revision"] as const) {
         removeEventListener: vi.fn(),
       })),
     );
-    const onSend = vi.fn(() => Promise.resolve());
+    const onSend = vi.fn(() => Promise.resolve(true));
     renderPanel(undefined, { target, onSend });
     const input = screen.getByLabelText("继续这段对话");
     fireEvent.change(input, { target: { value: "第一行" } });
@@ -550,8 +555,8 @@ for (const target of ["content-package", "world-revision"] as const) {
     let finish!: () => void;
     const onSend = vi.fn(
       () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
+        new Promise<boolean>((resolve) => {
+          finish = () => resolve(true);
         }),
     );
     renderPanel(undefined, { target, onSend });
@@ -582,7 +587,7 @@ test("发送尚未返回时立即禁用快捷创建，世界修订不显示创�
     onCreateWorld,
     onSend: () =>
       new Promise((resolve) => {
-        finish = resolve;
+        finish = () => resolve(true);
       }),
   });
   fireEvent.change(screen.getByRole("textbox", { name: "继续这段对话" }), {
@@ -608,8 +613,8 @@ test("发送等待期间已打开的文件编辑器也被禁用，结算后恢�
   renderPanel(undefined, {
     target: "world-revision",
     onSend: () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
+      new Promise<boolean>((resolve) => {
+        finish = () => resolve(true);
       }),
   });
   fireEvent.click(screen.getByRole("button", { name: "编辑" }));

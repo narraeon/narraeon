@@ -59,6 +59,7 @@ import {
   type OrchestrationPendingRequest,
 } from "./orchestration-ai-workbench.ts";
 import { useConversationComposer } from "./useConversationComposer.ts";
+import { useLocalInputDraft } from "./useLocalInputDraft.ts";
 import { useReadTarget } from "./useReadTarget.ts";
 
 type Send = Extract<V1Request, { type: "orchestration.message" }>;
@@ -89,8 +90,6 @@ interface OrchestrationConversationPanelProps {
   surface: OrchestrationSurface;
   focusedEntryId: string | undefined;
   focusedEntryName: string | undefined;
-  message: string;
-  editMessage: (message: string) => void;
   modelConfigured: boolean;
   configurationPublication?: WorkspacePublication | undefined;
   configurationPending?: boolean | undefined;
@@ -148,8 +147,6 @@ export function OrchestrationConversationPanel({
   surface,
   focusedEntryId,
   focusedEntryName,
-  message,
-  editMessage,
   modelConfigured: configuredPreference,
   configurationPublication,
   configurationPending: configurationSaving = false,
@@ -185,10 +182,10 @@ export function OrchestrationConversationPanel({
   const [confirmation, setConfirmation] =
     useState<ConfirmationRequest<RequestConfirmation> | null>(null);
   const messageInput = useRef<HTMLTextAreaElement>(null);
-  const latestMessage = useRef(message);
-  useLayoutEffect(() => {
-    latestMessage.current = message;
-  }, [message]);
+  const [message, editMessage, clearSubmittedMessage] = useLocalInputDraft(
+    "orchestration",
+    presetId,
+  );
   const commandActive = useRef(false);
   const livePanel = useRef(false);
   useEffect(() => {
@@ -351,11 +348,8 @@ export function OrchestrationConversationPanel({
     input: Send | Resume,
     view: V1OrchestrationView,
   ): void {
-    if (
-      input.type === "orchestration.message" &&
-      latestMessage.current === input.message
-    )
-      editMessage("");
+    if (input.type === "orchestration.message")
+      clearSubmittedMessage(input.message);
     setUncertain(null);
     saveOrchestrationPendingRequest(presetId, null);
     if (choice.kind === "new") choose({ kind: "session", id: view.sessionId });
@@ -385,7 +379,11 @@ export function OrchestrationConversationPanel({
     setProtocolMismatch(false);
     try {
       const receipt = await client.request<V1OrchestrationView>(input);
-      if (!livePanel.current) return;
+      if (!livePanel.current) {
+        if (input.type === "orchestration.message")
+          clearSubmittedMessage(input.message);
+        return;
+      }
       confirmReceipt(input, receipt);
       await refresh().catch(() => undefined);
     } catch (error: unknown) {

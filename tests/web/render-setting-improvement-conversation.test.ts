@@ -246,6 +246,7 @@ function renderWith({
 }): string {
   return renderToStaticMarkup(
     createElement(SettingImprovementPanel, {
+      draftOwnerId: "fixture-owner",
       target,
       packageName: "Test",
       modelConfigured: true,
@@ -285,7 +286,7 @@ function renderWith({
         now: Date.now(),
       },
       conversationActions: {
-        onSend: () => Promise.resolve(),
+        onSend: () => Promise.resolve(true),
         onCancel: () => Promise.resolve(),
         onResume: () => Promise.resolve(),
         onFreshContext: () => undefined,

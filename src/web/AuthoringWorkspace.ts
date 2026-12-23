@@ -601,15 +601,15 @@ export class AuthoringWorkspace {
   async send(
     message: string,
     requestId = createClientId("authoring-message"),
-  ): Promise<void> {
-    if (!this.active || this.state.applying) return;
+  ): Promise<boolean> {
+    if (!this.active || this.state.applying) return false;
     const valid = this.current();
     if (this.state.dirty)
       throw new Error(uiText("请先保存文件编辑，再继续 AI 设定完善。"));
     const sessionId =
       typeof this.selection === "string" ? this.selection : null;
     if (sessionId === null) this.selection = { requestId };
-    await this.settleRequest(valid, sessionId, requestId, () =>
+    return this.settleRequest(valid, sessionId, requestId, () =>
       this.target.send(message, sessionId, requestId),
     );
   }
@@ -662,14 +662,14 @@ export class AuthoringWorkspace {
     sessionId: string | null,
     requestId: string,
     request: () => Promise<AuthoringConversationView>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.unconfirmedRequest = null;
     this.update({ requestFailure: null, notice: "" });
     let view: AuthoringConversationView;
     try {
       view = await request();
     } catch (error) {
-      if (!valid()) return;
+      if (!valid()) return false;
       const warning = errorMessage(error);
       const requestRecovery = modelSendRecovery(error);
       this.unconfirmedRequest =
@@ -678,7 +678,7 @@ export class AuthoringWorkspace {
           : null;
       this.update({ requestFailure: warning, requestRecovery });
       await this.recoverCommand(valid);
-      if (!valid()) return;
+      if (!valid()) return false;
       const candidate = this.state.view;
       if (
         !(error instanceof RuntimeRequestError) ||
@@ -695,12 +695,13 @@ export class AuthoringWorkspace {
       this.update({ requestFailure: null });
       view = candidate;
     }
-    if (!valid()) return;
+    if (!valid()) return true;
     const changedSelection = this.selection !== view.sessionId;
     this.selection = view.sessionId;
     this.reader.accept({ complete: false });
     if (changedSelection) this.observeSelection();
     await this.refreshAfterCommit(valid);
+    return true;
   }
   async cancel(): Promise<void> {
     if (

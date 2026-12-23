@@ -72,6 +72,43 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(installObservationProbe);
 });
 
+test("unsent play action and note survive world switches and reload, then clear on accepted send", async ({
+  page,
+}) => {
+  const first = await prepareWorld(page, "Local input draft first");
+  const action = page.getByLabel("Your action", { exact: true });
+  const text = "Draft before navigation";
+  const noteText = "Describe the door briefly";
+  await action.fill(text);
+  await page.getByLabel("More", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "One-turn request", exact: true })
+    .click();
+  const note = page.getByRole("textbox", { name: "One-turn request text" });
+  await note.fill(noteText);
+  const second = await prepareWorld(page, "Local input draft second");
+  expect(second).not.toBe(first);
+  await expect(action).toHaveValue("");
+  await action.fill("Another world's draft");
+  await page.goto(`/#/world/${first}`);
+  await expect(action).toHaveValue(text);
+  await expect(note).toHaveValue(noteText);
+  await page.reload();
+  await expect(action).toHaveValue(text);
+  await expect(note).toHaveValue(noteText);
+  expect(providerCalls).toBe(0);
+  await page
+    .getByRole("button", { name: "Send action from a fresh context" })
+    .click();
+  await expect(action).toHaveValue("");
+  await expect(note).toHaveCount(0);
+  await page.reload();
+  await expect(action).toHaveValue("");
+  await page.goto(`/#/world/${second}`);
+  await expect(action).toHaveValue("Another world's draft");
+  expect(providerCalls).toBe(1);
+});
+
 test("a play observation gap recovers live text without losing the draft or writing again", async ({
   page,
 }) => {

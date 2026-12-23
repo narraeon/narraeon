@@ -1111,7 +1111,6 @@ export function PlayPresetScreen({
                         setAiPane("conversation");
                         onAiEditingChange?.({
                           presetId: receipt.preset.id,
-                          message: "",
                         });
                       }
                       setFeedback({
@@ -1368,7 +1367,7 @@ export function PlayPresetScreen({
                         onAiEditingChange(null);
                       } else {
                         setAiPane("conversation");
-                        onAiEditingChange({ presetId: draft.id, message: "" });
+                        onAiEditingChange({ presetId: draft.id });
                       }
                     }}
                   >
@@ -1758,10 +1757,6 @@ export function PlayPresetScreen({
                         workspaceView === "files"
                           ? undefined
                           : focusedPrompt?.name
-                      }
-                      message={aiEditing.message}
-                      editMessage={(message) =>
-                        onAiEditingChange?.({ presetId: draft.id, message })
                       }
                       modelConfigured={modelConnection !== undefined}
                       configurationPublication={configurationPublication}
