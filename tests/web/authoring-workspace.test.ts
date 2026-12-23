@@ -1236,6 +1236,33 @@ test.each(["setting", "revision"] as const)(
 );
 
 test.each(["apply", "discard"] as const)(
+  "world %s uses the confirmed epoch while a secondary file read is pending",
+  async (action) => {
+    const f = fixture("revision");
+    await f.workspace.open();
+    const held = deferred<unknown>();
+    const original = f.request.getMockImplementation()!;
+    f.request.mockImplementation((input) => {
+      if (input.type === "world.revision.overview") return held.promise;
+      if (input.type === `world.revision.${action}`) return Promise.resolve({});
+      return original(input);
+    });
+    f.setFiles("saved newer revision");
+    await f.publish();
+    expect(f.workspace.getSnapshot().loading).toBe(true);
+    expect(await f.workspace.finish(action)).toEqual({ changed: false });
+    expect(f.request).toHaveBeenCalledWith({
+      type: `world.revision.${action}`,
+      worldId: "target",
+      epochId: "epoch",
+      expectedRevision: "saved newer revision",
+    });
+    f.workspace.close();
+    held.resolve(f.overview());
+  },
+);
+
+test.each(["apply", "discard"] as const)(
   "world %s excludes editing and conversation switching until the command settles",
   async (action) => {
     const f = fixture("revision");

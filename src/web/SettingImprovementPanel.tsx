@@ -501,8 +501,9 @@ export function SettingImprovementPanel({
     (!revisingWorld && (running || hasUnsavedFileDraft));
   const discardTarget = revisionActions?.discardTarget ?? null;
   const revisionLocked = discardTarget !== null;
+  const revisionWritePending = contentEditor.saving === true || draftsLocked;
   const discardLocked =
-    loading ||
+    revisionWritePending ||
     interactionLocked ||
     hasUnsavedFileDraft ||
     discardTarget === null;
@@ -1031,6 +1032,7 @@ export function SettingImprovementPanel({
                 type="button"
                 disabled={
                   interactionLocked ||
+                  revisionWritePending ||
                   hasUnsavedFileDraft ||
                   !revisionActions.canApply ||
                   revisionActions.applying

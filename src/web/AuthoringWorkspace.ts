@@ -797,7 +797,8 @@ export class AuthoringWorkspace {
     if (
       !this.active ||
       this.state.applying ||
-      this.state.loading ||
+      this.state.savingFiles ||
+      this.state.draftsLocked ||
       snapshot === null ||
       !epoch?.locked ||
       (expectedEpoch !== undefined &&
