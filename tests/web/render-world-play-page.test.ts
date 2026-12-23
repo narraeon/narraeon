@@ -4352,13 +4352,18 @@ describe("世界游玩页面", () => {
     },
   );
 
-  test("并发协议切换被 Runtime 拒绝时保留玩家输入和追加入口", async () => {
+  test("协议切换拒绝时保留玩家输入，权威投影恢复兼容后才恢复追加入口", async () => {
     const chain = {
       ...playChainView("existing", "first", "Begin."),
       modelProtocol: "chat_completions" as const,
     };
     let incompatible = true;
+    let receive!: Parameters<ObserveConversation>[1];
     const client = {
+      observeConversation: ((_target, callback) => {
+        receive = callback;
+        return () => undefined;
+      }) satisfies ObserveConversation,
       request: vi.fn(<T>(request: V1Request): Promise<T> => {
         if (request.type === "world.read")
           return Promise.resolve(worldView(chain) as T);
@@ -4384,18 +4389,42 @@ describe("世界游玩页面", () => {
       target: { value: "Continue after switching back." },
     });
     fireEvent.click(screen.getByRole("button", { name: "接着当前对话继续" }));
-    const notice = await screen.findByText("Protocol differs");
+    await waitFor(() =>
+      expect(client.request).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "play.chain.append" }),
+      ),
+    );
+    await act(async () => {
+      await receive(
+        fixturePlayState(worldView(chain), 100, {
+          activeModelProtocol: "openai_responses",
+        }),
+        true,
+      );
+    });
+    const notice = await screen.findByText(
+      "当前模型协议与此上下文不同。切回原协议即可继续；使用新协议请开启全新上下文。",
+    );
     expect(notice.closest("details")).toBeNull();
     expect(screen.queryByText("调用链中断")).toBeNull();
     expect(
       screen.getByRole<HTMLButtonElement>("button", {
         name: "接着当前对话继续",
       }).disabled,
-    ).toBe(false);
+    ).toBe(true);
     expect(screen.getByLabelText<HTMLTextAreaElement>("你的行动").value).toBe(
       "Continue after switching back.",
     );
     incompatible = false;
+    await act(async () => {
+      await receive(
+        fixturePlayState(worldView(chain), 101, {
+          activeModelProtocol: "chat_completions",
+        }),
+        true,
+      );
+    });
+    expect(screen.queryByText(/当前模型协议与此上下文不同/u)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "接着当前对话继续" }));
     await waitFor(() =>
       expect(
@@ -6678,8 +6707,9 @@ function playDecorations(
 test("世界扩展菜单提交 Runtime 选择；无调用链的同端点通知也刷新纯界面，关闭不被 fallback 补回", async () => {
   let receive!: Parameters<ObserveConversation>[1];
   let enabled = true;
+  let revision = 1;
   const controls = () => ({
-    revision: enabled ? 1 : 2,
+    revision,
     items: [
       {
         key: "view:status",
@@ -6716,6 +6746,7 @@ test("世界扩展菜单提交 Runtime 选择；无调用链的同端点通知�
         });
       if (request.type === "world.extensions.set") {
         enabled = request.value !== "off";
+        revision++;
         return Promise.resolve(controls());
       }
       throw new Error(`Unexpected request ${request.type}`);
@@ -6736,6 +6767,7 @@ test("世界扩展菜单提交 Runtime 选择；无调用链的同端点通知�
   });
   // An independent tab changes the Runtime state while there is no play chain.
   enabled = true;
+  revision++;
   await act(async () => {
     await receive(
       fixturePlayState(
@@ -7597,7 +7629,7 @@ test("a confirmed play receipt does not fabricate a timeline when canonical read
   ).toBe(false);
   expect(
     request.mock.calls.filter(([input]) => input.type === "world.read"),
-  ).toHaveLength(4);
+  ).toHaveLength(3);
   expect(
     request.mock.calls.filter(([input]) => input.type === "play.chain.start"),
   ).toHaveLength(1);
@@ -7700,8 +7732,8 @@ test.each(["endpoint", "status", "invocation"])(
     let stream!: ReadableStreamDefaultController<Uint8Array>;
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () =>
+      vi.fn(() =>
+        Promise.resolve(
           new Response(
             new ReadableStream<Uint8Array>({
               start(controller) {
@@ -7710,6 +7742,7 @@ test.each(["endpoint", "status", "invocation"])(
             }),
             { headers: { "Content-Type": "text/event-stream" } },
           ),
+        ),
       ),
     );
     const push = (sequence: number, chain: V1PlayCallChainView) =>
@@ -7771,13 +7804,15 @@ test.each(["endpoint", "status", "invocation"])(
     renderWorld({ request, observeConversation });
     await waitFor(() => expect(release).toBeTypeOf("function"));
     await waitFor(() => expect(stream).toBeDefined());
-    await act(async () => {
+    await act(() => {
       push(1, running);
+      return Promise.resolve();
     });
     await screen.findByLabelText("你的行动");
     try {
-      await act(async () => {
+      await act(() => {
         push(2, next);
+        return Promise.resolve();
       });
       if (change !== "invocation") {
         await screen.findByText("Alex opens the door and lets you go first.");

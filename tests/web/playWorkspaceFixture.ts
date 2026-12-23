@@ -306,10 +306,7 @@ export function withPlayWorkspace<T extends FixtureClient>(
       playCallChain: chain,
     };
     delete updated.playTimeline;
-    if (
-      base.playTimeline !== undefined &&
-      base.playTimeline.activeChainId === chain.chainId
-    ) {
+    if (base.playTimeline?.activeChainId === chain.chainId) {
       const derived = legacyTimelinePage(updated);
       // Keep the fixture's explicit committed page identity, but publish the
       // newly observed chain's durable events in that page.
