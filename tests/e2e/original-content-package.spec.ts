@@ -165,7 +165,23 @@ test("a one-sentence idea becomes an editable package and a first played turn af
       .getByRole("button", { name: "Create", exact: true })
       .click();
     const freshInput = page.getByLabel("Message the model in a fresh context");
-    await expect(freshInput).toBeDisabled();
+    await expect(freshInput).toBeEnabled();
+    await freshInput.fill(idea);
+    await expect(button("Send")).toBeDisabled();
+    let modelMessages = 0;
+    page.on("request", (request) => {
+      if (
+        request.url().endsWith("/api/runtime/v1") &&
+        request.method() === "POST" &&
+        (request.postDataJSON() as { request?: V1Request }).request?.type ===
+          "setting-improvement.message"
+      )
+        modelMessages++;
+    });
+    await freshInput.press("Enter");
+    await expect(freshInput).toHaveValue(idea);
+    expect(modelMessages).toBe(0);
+    expect(requests).toHaveLength(0);
     const packageUrl = page.url();
     const packageId = (await workspace()).contentPackages[0]!.localId;
     expect(new URL(packageUrl).hash).toBe(`#/content/${packageId}`);
@@ -205,9 +221,10 @@ test("a one-sentence idea becomes an editable package and a first played turn af
       }),
     ).toBeVisible();
     await expect(freshInput).toBeEnabled();
+    await expect(freshInput).toHaveValue(idea);
+    expect(modelMessages).toBe(0);
     expect(requests).toHaveLength(0);
 
-    await freshInput.fill(idea);
     await button("Send").click();
     const retry = button("Resend request");
     await expect(retry).toBeEnabled();

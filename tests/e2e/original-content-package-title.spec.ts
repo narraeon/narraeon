@@ -215,10 +215,12 @@ for (const { locale, decision } of scenarios) {
       const createStarted = Promise.withResolvers<void>();
       const releaseCreate = Promise.withResolvers<void>();
       let renameAttempts = 0;
+      let modelMessages = 0;
       await page.route("**/api/runtime/v1", async (route) => {
         const command = (
           route.request().postDataJSON() as { request: V1Request }
         ).request;
+        if (command.type === "setting-improvement.message") modelMessages++;
         if (
           command.type === "content.rename" ||
           command.type === "world.create"
@@ -333,7 +335,17 @@ for (const { locale, decision } of scenarios) {
       } else if (decision === "edit") {
         await title.fill(editedTitle);
         const composer = page.locator(".setting-conversation-composer");
-        await expect(composer.getByRole("textbox")).toBeDisabled();
+        const pendingMessage = "Keep this message while saving the title.";
+        const input = composer.getByRole("textbox");
+        await expect(input).toBeEnabled();
+        await input.fill(pendingMessage);
+        await expect(
+          composer.getByRole("button", { name: "Send", exact: true }),
+        ).toBeDisabled();
+        await input.press("Enter");
+        await expect(input).toHaveValue(pendingMessage);
+        expect(modelMessages).toBe(1);
+        expect(provider.requests).toHaveLength(3);
         await expect(composer).toContainText(
           "Save the edited title or keep the current title to continue chatting.",
         );
@@ -394,6 +406,13 @@ for (const { locale, decision } of scenarios) {
       await expect(page).toHaveURL(new RegExp(`/#/content/${packageId}$`, "u"));
       await expect(page.getByText(reply, { exact: true })).toBeVisible();
       await expect(title).toBeHidden();
+      if (decision === "edit") {
+        await expect(
+          page.locator(".setting-conversation-composer").getByRole("textbox"),
+        ).toHaveValue("Keep this message while saving the title.");
+        expect(modelMessages).toBe(1);
+        expect(provider.requests).toHaveLength(3);
+      }
       expect((await workspace()).worlds).toEqual([]);
 
       try {

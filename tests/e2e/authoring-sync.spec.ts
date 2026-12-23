@@ -477,7 +477,7 @@ for (const kind of ["setting", "revision"] as const) {
       await expect(editor).not.toBeVisible();
 
       const { warning, save, discard } = fileDraftActions(page, kind, locale);
-      await expect(composer(page)).toBeDisabled();
+      await expectPausedComposer(page, draftMessage, locale);
       await expect(warning).toBeVisible();
 
       let saves = 0;
@@ -511,8 +511,8 @@ for (const kind of ["setting", "revision"] as const) {
         await expect.poll(() => saves).toBe(1);
         await expect(save).toBeDisabled();
         await expect(discard).toBeDisabled();
-        await expect(composer(page)).toBeDisabled();
         await page.keyboard.press("Enter");
+        await expectPausedComposer(page, draftMessage, locale);
         await openEditor(page, kind, locale);
         const drawer = page
           .getByRole("complementary")
@@ -537,7 +537,7 @@ for (const kind of ["setting", "revision"] as const) {
       await openEditor(page, kind, locale);
       await editor.fill("Discard this local draft.");
       await closeFiles.click();
-      await expect(composer(page)).toBeDisabled();
+      await expectPausedComposer(page, draftMessage, locale);
       await save.focus();
       await page.keyboard.press("Tab");
       await expect(discard).toBeFocused();
@@ -961,6 +961,12 @@ for (const kind of ["setting", "revision"] as const) {
     page,
   }) => {
     await prepare(page, kind);
+    // A writable draft is not proof that the effective model configuration has loaded.
+    await composer(page).fill("Check model readiness before preview.");
+    await expect(
+      page.getByRole("button", { name: "发送", exact: true }),
+    ).toBeEnabled();
+    await composer(page).fill("");
     const preview = page.locator(".authoring-prompt-preview");
     await preview
       .getByRole("button", { name: "预览下一条请求", exact: true })
@@ -1098,7 +1104,8 @@ for (const kind of ["setting", "revision"] as const) {
     await expect(page.getByRole("alert")).toContainText(
       kind === "setting" ? "玩法文件必须是合法 JSON" : invalidPath,
     );
-    await expect(composer(page)).toBeDisabled();
+    const messageDraft = "Keep this draft while correcting the file.";
+    await expectPausedComposer(page, messageDraft);
     await expect(save).toBeEnabled();
     expect(await target.files()).toEqual(baseline);
     await openEditor(page, kind);
@@ -1109,6 +1116,7 @@ for (const kind of ["setting", "revision"] as const) {
     await closeFiles.click();
     await discard.click();
     await expect(composer(page)).toBeEnabled();
+    await expect(composer(page)).toHaveValue(messageDraft);
     expect(await target.files()).toEqual(baseline);
     await expect(
       userText(page, "Keep this conversation through rejected validation."),
@@ -1418,12 +1426,14 @@ test("a conflicting content-package save explains the rejection with the drawer 
     "background-color",
     "rgb(251, 237, 235)",
   );
-  await expect(composer(page)).toBeDisabled();
+  const messageDraft = "Keep this draft while resolving the conflict.";
+  await expectPausedComposer(page, messageDraft);
   await openEditor(page, "setting");
   await expect(editor).toHaveValue(localEdit);
   await closeFiles.click();
   await discard.click();
   await expect(composer(page)).toBeEnabled();
+  await expect(composer(page)).toHaveValue(messageDraft);
   await openEditor(page, "setting");
   await expect(editor).toHaveValue(laterEdit);
 });
@@ -1623,6 +1633,44 @@ function userText(page: Page, text: string) {
 function composer(page: Page) {
   return page.locator("#setting-conversation-input");
 }
+async function expectPausedComposer(
+  page: Page,
+  draft: string,
+  locale: "zh-CN" | "en" = "zh-CN",
+) {
+  const input = composer(page);
+  await expect(input).toBeEnabled();
+  await input.fill(draft);
+  await expect(
+    page.getByRole("button", {
+      name: locale === "zh-CN" ? "发送" : "Send",
+      exact: true,
+    }),
+  ).toBeDisabled();
+  let dispatches = 0;
+  const trackDispatch = (request: Request) => {
+    if (
+      request.url().endsWith("/api/runtime/v1") &&
+      request.method() === "POST" &&
+      (
+        request.postDataJSON() as { request?: V1Request }
+      ).request?.type.endsWith(".message")
+    )
+      dispatches++;
+  };
+  page.on("request", trackDispatch);
+  const calls = providerCalls;
+  try {
+    await input.press("Enter");
+    await settlePaint(page);
+    await expect(input).toHaveValue(draft);
+    expect(dispatches).toBe(0);
+    expect(providerCalls).toBe(calls);
+  } finally {
+    page.off("request", trackDispatch);
+  }
+}
+
 function fileDraftActions(
   page: Page,
   kind: Kind,

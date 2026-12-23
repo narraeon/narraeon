@@ -488,7 +488,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   );
   await page.getByRole("button", { name: "全部收起" }).click();
   await expect(repairedTrace).not.toHaveAttribute("open", "");
-  await page.getByRole("button", { name: "历史" }).click();
+  await page.getByRole("button", { name: "历史", exact: true }).click();
   const settingHistory = page.locator(".setting-conversation-history");
   const repairedHistory = settingHistory
     .locator("button")
@@ -734,12 +734,15 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
 
   await page.getByRole("button", { name: "全新上下文" }).click();
   await expect(page.getByText("下一条消息将开启全新上下文")).toBeVisible();
-  await page.getByRole("button", { name: "历史" }).click();
+  await page.getByRole("button", { name: "历史", exact: true }).click();
   await repairedHistory.click();
   await expect(page.getByText("正在继续历史对话")).toBeVisible();
   await expect(page.getByLabel("继续这段对话")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "收起对话历史", exact: true }),
+  ).toBeHidden();
 
-  await page.getByRole("button", { name: "历史" }).click();
+  await page.getByRole("button", { name: "历史", exact: true }).click();
   await page
     .getByRole("button", {
       name: "删除对话：Repair the damaged character document.",
