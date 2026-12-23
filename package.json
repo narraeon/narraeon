@@ -1,6 +1,6 @@
 {
   "name": "narraeon",
-  "version": "1.3.3",
+  "version": "1.3.4",
   "description": "Local-first AI roleplay workspace with file-native worlds, persistent state, and forkable timelines.",
   "license": "Apache-2.0",
   "type": "module",
