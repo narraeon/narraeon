@@ -2,9 +2,10 @@ import type {
   ConversationState,
   ConversationTarget,
 } from "../../src/protocol/conversationObservation.ts";
-import type {
-  PlayWorkspaceCore,
-  PlayCommandResult,
+import {
+  playWorkspaceActions,
+  type PlayWorkspaceCore,
+  type PlayCommandResult,
 } from "../../src/protocol/playWorkspace.ts";
 import type {
   V1PlayCallChainEvent,
@@ -210,7 +211,7 @@ function fixtureCore(
       ? {}
       : { latestCompletedResponse: chain.latestCompletedResponse }),
   };
-  return {
+  const core: Omit<PlayWorkspaceCore, "actions"> = {
     worldId: world.worldId,
     head: world.head,
     playerViews: world.playerViews,
@@ -233,6 +234,14 @@ function fixtureCore(
     },
     ...(freshContextReason ? { freshContextReason } : {}),
     ...(command === undefined ? {} : { recentCommand: command }),
+  };
+  return {
+    ...core,
+    actions: playWorkspaceActions(
+      core,
+      timeline.activeRetryUsesSavedConnection === true,
+      chain?.activeInvocation !== undefined && chain.status === "running",
+    ),
   };
 }
 
@@ -364,7 +373,8 @@ export function withPlayWorkspace<T extends FixtureClient>(
             },
       workspace: {
         stamp: { instance: "fixture-runtime", version, coreRevision: version },
-        ...{ configured: options.modelConfigured ?? true, compatible: true },
+        configured: options.modelConfigured ?? true,
+        compatible: true,
         selectedView:
           selected === null
             ? null
