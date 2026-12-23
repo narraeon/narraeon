@@ -349,6 +349,8 @@ export function useWorldPlayStore({
   useEffect(() => {
     if (client.observeConversation === undefined) return;
     let active = true;
+    let rebuilding = true;
+    let outage = false;
     const unsubscribe = client.observeConversation(
       { kind: "play", id: worldId },
       (next, _changed, isCurrent) => {
@@ -356,13 +358,27 @@ export function useWorldPlayStore({
         observationActive.current = true;
         setObservationStopped(false);
         setObservationError(undefined);
-        if (applyProjection(next, "stream")) worldTarget.accept();
+        const changed = applyProjection(next, "stream");
+        const valid =
+          next.workspace != null &&
+          accepted.current?.stamp.instance === next.workspace.stamp.instance &&
+          accepted.current.stamp.coreRevision ===
+            next.workspace.stamp.coreRevision;
+        if (changed || (rebuilding && valid)) worldTarget.accept();
+        if (valid) {
+          rebuilding = false;
+          outage = false;
+        }
+
         // A transient core gap has no authority to replace the visible page.
         // The same observer publishes again when settlement finishes.
       },
       (connection, message) => {
         if (!active) return;
-        if (connection === "connected" || connection === "synchronized") return;
+        if (connection === "connected" || connection === "synchronized") {
+          rebuilding = true;
+          return;
+        }
         observationActive.current = false;
         latestObservation.current = null;
         if (connection === "failed") {
@@ -377,7 +393,10 @@ export function useWorldPlayStore({
             ),
           );
         }
-        void worldTarget.refresh();
+        if (!outage) {
+          outage = true;
+          void worldTarget.refresh();
+        }
       },
     );
     return () => {
@@ -391,8 +410,11 @@ export function useWorldPlayStore({
   async function refreshWorld(
     preserveControlDraft = true,
   ): Promise<WorldReadView> {
+    const before = accepted.current;
     const next = await worldTarget.refresh();
-    const snapshot = next?.workspace ?? accepted.current;
+    const snapshot =
+      next?.workspace ??
+      (accepted.current !== before ? accepted.current : null);
     if (snapshot == null) throw new Error(uiText("暂时无法同步"));
     const view = worldReadView(snapshot);
     if (!preserveControlDraft) onWorldRead(view, false);
@@ -400,6 +422,7 @@ export function useWorldPlayStore({
   }
   function recoverPlay(): Promise<PlayObservation | null> {
     if (observationStopped) setObservationRevision((current) => current + 1);
+    if (decorationFailed) void decorationTarget.recover();
     return worldTarget.recover();
   }
 

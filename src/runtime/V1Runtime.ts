@@ -363,6 +363,9 @@ export class V1Runtime {
     playCallChainObserver?: PlayCallChainObserver,
   ): Promise<V1Response> {
     assertV1RequestType(request.type);
+    const configurationReadStamp =
+      this.#conversationChanges.configurationStamp();
+    let response: V1Response | undefined;
     const observedCommand =
       request.type === "play.chain.start" ||
       request.type === "play.chain.append"
@@ -370,8 +373,13 @@ export class V1Runtime {
         : request.type === "play.chain.replay-generation"
           ? { worldId: request.worldId, id: request.operationId }
           : undefined;
-    if (observedCommand !== undefined)
-      this.#playWorkspace.commandStarted(observedCommand.worldId);
+    if (
+      "worldId" in request &&
+      request.type.startsWith("play.chain.") &&
+      mayChangeUserState(request.type) &&
+      request.type !== "play.chain.cancel"
+    )
+      this.#playWorkspace.commandStarted(request.worldId);
     try {
       const result = await this.#dispatch(request, playCallChainObserver);
       if (observedCommand !== undefined) {
@@ -387,7 +395,8 @@ export class V1Runtime {
         );
       }
       await this.#recordPlayInterruption(request, result);
-      return { protocol: v1Protocol, result };
+      response = { protocol: v1Protocol, result };
+      return response;
     } catch (error) {
       if (error instanceof ChatGptAuthError)
         throw new V1ProtocolError(
@@ -404,22 +413,42 @@ export class V1Runtime {
     } finally {
       // Explicit commands may partially settle before failing. Readers recover
       // through the same Runtime projection, never infer success from this signal.
-      if (
+      const configChanged =
+        request.type === "object-preferences.set" ||
         request.type === "model.chatgpt.sign-in-status" ||
         (mayChangeUserState(request.type) &&
           (request.type.startsWith("model.") ||
             request.type === "preferences.save" ||
             ("presetId" in request &&
               (request.type.startsWith("play.") ||
-                request.type.startsWith("orchestration.")))))
-      )
-        this.#conversationChanges.publishKnown();
-      if (request.type === "object-preferences.set") {
-        const { kind, id } = request.target;
-        if (kind === "world") {
-          this.#conversationChanges.publish(`play:${id}`);
-          this.#conversationChanges.publish(`revision:${id}`);
-        } else this.#conversationChanges.publish(`setting:${id}`);
+                request.type.startsWith("orchestration.")))));
+      if (configChanged) this.#conversationChanges.publishKnown();
+      if (response !== undefined) {
+        const viewStamp = configChanged
+          ? this.#conversationChanges.configurationStamp()
+          : configurationReadStamp;
+        if (
+          request.type === "object-preferences.read" ||
+          request.type === "object-preferences.set" ||
+          request.type === "model.read" ||
+          request.type === "model.save" ||
+          request.type === "model.select" ||
+          request.type === "model.delete"
+        ) {
+          response.result = { ...(response.result as object), viewStamp };
+        } else if (request.type === "model.copy") {
+          const result = response.result as { library: object };
+          response.result = {
+            ...result,
+            library: { ...result.library, viewStamp },
+          };
+        } else if (request.type === "workspace.read") {
+          const result = response.result as { model: object };
+          response.result = {
+            ...result,
+            model: { ...result.model, viewStamp },
+          };
+        }
       }
       if (mayChangeUserState(request.type)) {
         if ("packageId" in request)

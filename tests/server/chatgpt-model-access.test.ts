@@ -11,6 +11,10 @@ import {
   type ChatGptSignInAttempt,
 } from "../../src/protocol/chatGptAuth.ts";
 import type { SaveModelConnectionInput } from "../../src/protocol/modelConnections.ts";
+import type {
+  ConversationState,
+  ConversationUpdate,
+} from "../../src/protocol/conversationObservation.ts";
 import { v1Protocol, type V1Request } from "../../src/protocol/v1.ts";
 import { ChatGptAuth } from "../../src/runtime/model/ChatGptAuth.ts";
 import { startWebServer } from "../../src/server/startWebServer.ts";
@@ -55,6 +59,7 @@ async function start(
   const origin = trustedOrigins?.[0] ?? `http://127.0.0.1:${port}`;
   return {
     origin,
+    server,
     close: () => server.close(),
     async rpc(
       request: V1Request,
@@ -275,6 +280,154 @@ test("self-hosted Web origins can use a saved ChatGPT plan, including after rest
       expect(modelFetch).toHaveBeenCalledTimes(3);
     } finally {
       await reopened.close();
+    }
+  } finally {
+    vi.restoreAllMocks();
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("play workspace POST read and SSE share scoped plan capability through reconnect and revocation", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "narraeon-workspace-plan-"));
+  const identity: ChatGptAccount = {
+    id: accountId,
+    label: "Fixture",
+    status: "plan_authorized",
+  };
+  vi.spyOn(ChatGptAuth.prototype, "listAccounts").mockImplementation(
+    async () => [{ ...identity }],
+  );
+  vi.spyOn(ChatGptAuth.prototype, "listModels").mockResolvedValue([
+    { id: plan.modelId, displayName: "Fixture" },
+  ]);
+  const readToken = vi
+    .spyOn(ChatGptAuth.prototype, "getAccessToken")
+    .mockResolvedValue(bearer);
+  vi.spyOn(ChatGptAuth.prototype, "disconnect").mockImplementation(async () => {
+    identity.status = "signed_out";
+    return { account: { ...identity }, remoteRevocationConfirmed: true };
+  });
+  const aborts: AbortController[] = [];
+  try {
+    await writeFile(join(workspace, "index.html"), "<main>Fixture</main>");
+    const web = await start(workspace, "127.0.0.1");
+    try {
+      const connection = await web.rpc({
+        type: "model.save",
+        connection: plan,
+      });
+      expect(connection).toMatchObject({ result: { configured: true } });
+      const pkg = (await web.rpc({
+        type: "content.create-sample",
+        locale: "en",
+      })) as { result: { localId: string } };
+      const created = (await web.rpc({
+        type: "world.create",
+        operationId: "plan-world",
+        packageId: pkg.result.localId,
+      })) as { result: { world: { worldId: string } } };
+      const worldId = created.result.world.worldId;
+      const query = `kind=play&id=${worldId}`;
+      const snapshot = async (origin?: string) => {
+        const response = await web.server.inject({
+          method: "POST",
+          url: `/api/runtime/v1/observation?${query}`,
+          headers: {
+            host: new URL(web.origin).host,
+            ...(origin === undefined ? {} : { origin }),
+          },
+        });
+        expect(response.body).not.toContain(bearer);
+        expect(response.statusCode).toBe(200);
+        const body = response.json<{ result: ConversationState }>();
+        if (body.result.kind !== "play") throw Error("Unexpected target");
+        return body.result.workspace;
+      };
+      const connect = async (method: "GET" | "POST", origin?: string) => {
+        const abort = new AbortController();
+        aborts.push(abort);
+        const response = await fetch(
+          `${web.origin}/api/runtime/v1/events?${query}`,
+          {
+            method,
+            headers: origin === undefined ? {} : { origin },
+            signal: abort.signal,
+          },
+        );
+        expect(response.status).toBe(200);
+        const reader = response.body!.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        const read = async () => {
+          for (;;) {
+            const end = buffer.indexOf("\n\n");
+            if (end !== -1) {
+              const frame = buffer.slice(0, end);
+              buffer = buffer.slice(end + 2);
+              const data = frame
+                .split("\n")
+                .find((line) => line.startsWith("data: "));
+              if (!frame.includes("event: observation") || data === undefined)
+                continue;
+              expect(data).not.toContain(bearer);
+              const update = (
+                JSON.parse(data.slice(6)) as { update: ConversationUpdate }
+              ).update;
+              if (
+                update.kind === "snapshot" &&
+                update.value.kind === "play" &&
+                update.value.workspace != null
+              )
+                return update.value.workspace;
+              continue;
+            }
+            const next = await reader.read();
+            if (next.done) throw Error("SSE ended before a play snapshot");
+            buffer += decoder.decode(next.value, { stream: true });
+          }
+        };
+        return { read, abort };
+      };
+      const authorized = await snapshot(web.origin);
+      expect(authorized?.core.model).toMatchObject({
+        configured: true,
+        usingChatGptPlan: true,
+      });
+      const stream = await connect("POST", web.origin);
+      expect((await stream.read()).core.model).toEqual(authorized?.core.model);
+      const native = await snapshot();
+      expect(native?.core.model).toMatchObject({
+        configured: false,
+        usingChatGptPlan: false,
+      });
+      const legacy = await connect("GET", web.origin);
+      expect((await legacy.read()).core.model.configured).toBe(false);
+      legacy.abort.abort();
+      const untrusted = await web.server.inject({
+        method: "POST",
+        url: `/api/runtime/v1/observation?${query}`,
+        headers: {
+          host: new URL(web.origin).host,
+          origin: "https://untrusted.example",
+        },
+      });
+      expect(untrusted.statusCode).toBe(403);
+      await web.rpc({ type: "model.chatgpt.disconnect", accountId });
+      const revoked = await stream.read();
+      expect(revoked.core.model).toMatchObject({
+        configured: false,
+        usingChatGptPlan: false,
+      });
+      stream.abort.abort();
+      const reconnect = await connect("POST", web.origin);
+      expect((await reconnect.read()).core.model).toEqual(
+        (await snapshot(web.origin))?.core.model,
+      );
+      reconnect.abort.abort();
+      expect(readToken).not.toHaveBeenCalled();
+    } finally {
+      for (const abort of aborts) abort.abort();
+      await web.close();
     }
   } finally {
     vi.restoreAllMocks();

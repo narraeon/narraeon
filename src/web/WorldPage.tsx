@@ -199,6 +199,7 @@ export function WorldPage({
   objectConfigurationIssue,
   configurationKey,
   configurationPending = false,
+  configurationPublication,
   onBack,
   showWorkspaceBack = true,
   onConfigureModel,
@@ -225,6 +226,7 @@ export function WorldPage({
   objectConfigurationIssue?: string | undefined;
   configurationKey?: string | undefined;
   configurationPending?: boolean | undefined;
+  configurationPublication?: { instance: string; version: number } | undefined;
   usingChatGptPlan?: boolean;
   onBack: () => void;
   showWorkspaceBack?: boolean;
@@ -557,17 +559,26 @@ export function WorldPage({
   const usingChatGptPlan = workspace?.core.model.usingChatGptPlan ?? false;
   const [confirmedConfigurationKey, setConfirmedConfigurationKey] =
     useState(configurationKey);
+  const awaitingPublication =
+    configurationPublication !== undefined &&
+    (workspace === undefined ||
+      (workspace.stamp.instance === configurationPublication.instance &&
+        workspace.stamp.version < configurationPublication.version));
+  const awaitingConfiguration =
+    configurationPending ||
+    awaitingPublication ||
+    (configurationPublication === undefined &&
+      configurationKey !== confirmedConfigurationKey);
   useEffect(() => {
-    if (configurationPending || configurationKey === confirmedConfigurationKey)
-      return;
+    if (configurationPending || !awaitingConfiguration) return;
     let current = true;
-    void worldTarget.recover().then(async (next) => {
-      if (!current) return;
-      // A fresh stream core can retire the in-flight recovery. A second
-      // read is still read-only and checks the post-save configuration.
-      const snapshot =
-        next?.workspace ?? (await worldTarget.recover())?.workspace;
-      if (current && snapshot != null)
+    void worldTarget.recover().then((next) => {
+      // Check the accepted canonical snapshot, not a late rejected read.
+      if (
+        current &&
+        next?.workspace != null &&
+        configurationPublication === undefined
+      )
         setConfirmedConfigurationKey(configurationKey);
     });
     return () => {
@@ -576,11 +587,11 @@ export function WorldPage({
   }, [
     configurationKey,
     configurationPending,
-    confirmedConfigurationKey,
+    configurationPublication?.instance,
+    configurationPublication?.version,
+    awaitingConfiguration,
     worldTarget,
   ]);
-  const awaitingConfiguration =
-    configurationPending || configurationKey !== confirmedConfigurationKey;
 
   const readingChange = useRef(onReadingPreferencesChange);
   useEffect(() => {
@@ -942,6 +953,9 @@ export function WorldPage({
   useEffect(() => {
     if (previousConfiguration.current === configurationKey) return;
     previousConfiguration.current = configurationKey;
+    setPlayRequestRecovery((current) =>
+      current?.kind === "protocol_mismatch" ? null : current,
+    );
     refreshConfiguration();
   }, [configurationKey]);
   const playProgressActive = playProgress !== null;
@@ -1750,6 +1764,8 @@ export function WorldPage({
     restoreRegenerationFocus.current = true;
     setPending("revise");
     setFeedback({ kind: "status", text: uiText("正在重推…") });
+    const operationId = createClientId("replay-generation");
+    consumeCheckpointPreference();
     try {
       const revised = await worldTarget.command(() =>
         requestRuntime<{
@@ -1760,7 +1776,7 @@ export function WorldPage({
           continuation: Exclude<PlayerRevisionContinuation, "auto">;
         }>(client, {
           type: "play.chain.replay-generation",
-          operationId: createClientId("replay-generation"),
+          operationId,
           worldId,
           chainId: target.chainId,
           eventId: target.event.id,
@@ -1768,7 +1784,6 @@ export function WorldPage({
           ...replacement,
         }),
       );
-      consumeCheckpointPreference();
       const continued = revised.playCallChain;
       await refreshRevisedTimeline();
       const message =
@@ -1792,7 +1807,20 @@ export function WorldPage({
             : message,
       });
     } catch (reason: unknown) {
-      setFeedback({ kind: "error", text: errorMessage(reason) });
+      const confirmed = confirmedObservation()?.workspace?.core.recentCommand;
+      if (hasUnconfirmedOutcome(reason) && confirmed?.id === operationId) {
+        setFeedback({
+          kind: confirmed.status === "interrupted" ? "error" : "status",
+          text:
+            confirmed.status === "interrupted"
+              ? playFailureDescription(
+                  confirmed.lastFailureKind,
+                  confirmed.canRetry,
+                  confirmed.canContinuePartial,
+                )
+              : uiText("已重推；原剧情及后续进展已离开当前时间线。"),
+        });
+      } else setFeedback({ kind: "error", text: errorMessage(reason) });
     } finally {
       setPending(null);
     }
@@ -2435,7 +2463,11 @@ export function WorldPage({
               submitting: pending === "play-fresh" || pending === "play-append",
               onSubmitAlternate: submitPlayChain,
             }}
-            disabled={!playIdle}
+            disabled={
+              pending !== null ||
+              activeStatus === "running" ||
+              worldRevisionLocked
+            }
             showTechnicalInfo={readingPreferences.showTechnicalInfo}
             compactStatus={compactPlayStatus}
             contextUsage={{

@@ -2399,6 +2399,7 @@ const worldPageEnglishMessages: Record<string, string> = {
   "世界名称已保存。": "World name saved.",
   "← 返回工作区": "← Back to workspace",
   "正在打开世界…": "Opening world…",
+  "正在同步世界…": "Synchronizing world…",
   工作区: "Workspace",
   正在游玩的世界: "World in play",
   世界概况: "World overview",
