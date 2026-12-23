@@ -110,8 +110,8 @@ export interface AuthoringTarget {
   kind: "setting" | "revision";
   id: string;
   read(): Promise<AuthoringTargetSnapshot>;
-  readCore?(sessionId?: string): Promise<AuthoringObservation>;
-  readFiles?(observation: AuthoringObservation): Promise<{
+  readCore(sessionId?: string): Promise<AuthoringObservation>;
+  readFiles(observation: AuthoringObservation): Promise<{
     files: ContentTreeFile[];
     packageDetail?: AuthoringPackageDetail;
   }>;
@@ -231,38 +231,32 @@ export function contentPackageTarget(
     messages: contentPackageMessages,
     id,
     read,
-    ...(client.readConversation === undefined
-      ? {}
-      : {
-          readCore: async (sessionId?: string) => {
-            const observation = await client.readConversation!({
-              kind: "setting",
-              id,
-              ...(sessionId === undefined ? {} : { sessionId }),
-            });
-            if (
-              observation.kind !== "setting" ||
-              observation.value.workspace === undefined
-            )
-              throw new Error(
-                "The setting workspace observation is unavailable",
-              );
-            return observation;
-          },
-          readFiles: async (observation: AuthoringObservation) => {
-            if (observation.kind !== "setting")
-              throw new Error("Wrong authoring target");
-            const detail = await request<AuthoringPackageDetail>(client, {
-              type: "content.read",
-              packageId: id,
-            });
-            if (
-              detail.treeRevision !== observation.value.workspace?.treeRevision
-            )
-              throw new Error("The setting file tree has changed");
-            return { files: detail.files, packageDetail: detail };
-          },
-        }),
+    readCore: async (sessionId?: string) => {
+      if (client.readConversation === undefined)
+        throw new Error("No workspace observation client");
+      const observation = await client.readConversation({
+        kind: "setting",
+        id,
+        ...(sessionId === undefined ? {} : { sessionId }),
+      });
+      if (
+        observation.kind !== "setting" ||
+        observation.value.workspace === undefined
+      )
+        throw new Error("The setting workspace observation is unavailable");
+      return observation;
+    },
+    readFiles: async (observation: AuthoringObservation) => {
+      if (observation.kind !== "setting")
+        throw new Error("Wrong authoring target");
+      const detail = await request<AuthoringPackageDetail>(client, {
+        type: "content.read",
+        packageId: id,
+      });
+      if (detail.treeRevision !== observation.value.workspace?.treeRevision)
+        throw new Error("The setting file tree has changed");
+      return { files: detail.files, packageDetail: detail };
+    },
     readSession: (sessionId) =>
       request(client, {
         type: "setting-improvement.session.read",
@@ -450,54 +444,50 @@ export function worldRevisionTarget(
       snapshot(
         await request(client, { type: "world.revision.overview", worldId: id }),
       ),
-    ...(client.readConversation === undefined
-      ? {}
-      : {
-          readCore: async (sessionId?: string) => {
-            const observation = await client.readConversation!({
-              kind: "revision",
-              id,
-              ...(sessionId === undefined ? {} : { sessionId }),
-            });
-            if (
-              observation.kind !== "revision" ||
-              observation.value.workspace === undefined
-            )
-              throw new Error(
-                "The revision workspace observation is unavailable",
-              );
-            return observation;
-          },
-          readFiles: async (observation: AuthoringObservation) => {
-            if (
-              observation.kind !== "revision" ||
-              observation.value.workspace === undefined
-            )
-              throw new Error("Wrong authoring target");
-            const { epoch, worldHead } = observation.value.workspace;
-            if (epoch?.locked) {
-              const current = await request<V1WorldRevisionOverview>(client, {
-                type: "world.revision.overview",
-                worldId: id,
-              });
-              if (
-                !current.epoch?.locked ||
-                current.epoch.epochId !== epoch.epochId ||
-                current.epoch.revision !== epoch.revision
-              )
-                throw new Error("The revision file tree has changed");
-              return { files: current.epoch.files };
-            }
-            return {
-              files: await request<ContentTreeFile[]>(client, {
-                type: "world.surface.read",
-                worldId: id,
-                surface: "revision",
-                head: worldHead,
-              }),
-            };
-          },
+    readCore: async (sessionId?: string) => {
+      if (client.readConversation === undefined)
+        throw new Error("No workspace observation client");
+      const observation = await client.readConversation({
+        kind: "revision",
+        id,
+        ...(sessionId === undefined ? {} : { sessionId }),
+      });
+      if (
+        observation.kind !== "revision" ||
+        observation.value.workspace === undefined
+      )
+        throw new Error("The revision workspace observation is unavailable");
+      return observation;
+    },
+    readFiles: async (observation: AuthoringObservation) => {
+      if (
+        observation.kind !== "revision" ||
+        observation.value.workspace === undefined
+      )
+        throw new Error("Wrong authoring target");
+      const { epoch, worldHead } = observation.value.workspace;
+      if (epoch?.locked) {
+        const current = await request<V1WorldRevisionOverview>(client, {
+          type: "world.revision.overview",
+          worldId: id,
+        });
+        if (
+          !current.epoch?.locked ||
+          current.epoch.epochId !== epoch.epochId ||
+          current.epoch.revision !== epoch.revision
+        )
+          throw new Error("The revision file tree has changed");
+        return { files: current.epoch.files };
+      }
+      return {
+        files: await request<ContentTreeFile[]>(client, {
+          type: "world.surface.read",
+          worldId: id,
+          surface: "revision",
+          head: worldHead,
         }),
+      };
+    },
     readSession: async (sessionId) =>
       request(client, {
         type: "world.revision.session.read",

@@ -83,15 +83,7 @@ export class AuthoringWorkspace {
   private selection: string | { requestId?: string } | null = null;
   private selectionVersion = 0;
   private observationVersion = 0;
-  private progressVersion = 0;
-  private reader: ReadTarget<
-    | { observation: AuthoringObservation }
-    | {
-        snapshot: AuthoringTargetSnapshot;
-        view: AuthoringConversationView | null;
-        progressVersion: number;
-      }
-  >;
+  private reader: ReadTarget<AuthoringObservation>;
   private canonicalObservation: AuthoringObservation | null = null;
   private fileReader: ReadTarget<{
     revision: string;
@@ -115,11 +107,7 @@ export class AuthoringWorkspace {
     this.fileReader = new ReadTarget({
       load: async () => {
         const observation = this.canonicalObservation;
-        if (
-          observation === null ||
-          observation.value.workspace === undefined ||
-          this.target.readFiles === undefined
-        )
+        if (observation?.value.workspace === undefined)
           throw new Error("The authoring workspace has not been received");
         return {
           revision: observation.value.workspace.treeRevision,
@@ -158,7 +146,12 @@ export class AuthoringWorkspace {
         this.update({ loading: false });
       },
       onSyncFailure: (syncFailed, syncError) => {
-        if (this.active) this.update({ syncFailed, syncError });
+        if (this.active)
+          this.update({
+            syncFailed,
+            syncError,
+            ...(syncFailed ? { loading: true } : {}),
+          });
       },
     });
   }
@@ -179,6 +172,8 @@ export class AuthoringWorkspace {
   };
   private update(patch: Partial<AuthoringWorkspaceState>): void {
     const next = { ...this.state, ...patch };
+    if ("files" in patch || "baseline" in patch)
+      next.dirty = !sameAuthoringFiles(next.files, next.baseline);
     // Recovery belongs to the last command failure, not to the conversation.
     if ("requestFailure" in patch)
       next.requestRecovery = patch.requestRecovery ?? null;
@@ -205,12 +200,12 @@ export class AuthoringWorkspace {
       return;
     }
     this.update({
-      target: snapshot,
+      target: { ...snapshot, files },
       serverFiles: files,
       ...(!this.state.dirty && this.saving === null && submitted === null
         ? {
-            files: cloneFiles(files),
-            baseline: cloneFiles(files),
+            files,
+            baseline: files,
             baselineRevision: revisionOf(snapshot),
           }
         : {}),
@@ -246,50 +241,20 @@ export class AuthoringWorkspace {
   private createReader() {
     const valid = this.current();
     return new ReadTarget({
-      load: async () => {
-        const selection = this.selection;
-        if (this.target.readCore !== undefined)
-          return {
-            observation: await this.target.readCore(
-              typeof selection === "string" ? selection : undefined,
-            ),
-          };
-        const progressVersion = this.progressVersion;
-        const snapshot = await this.target.read();
-        const view =
-          typeof selection === "string" &&
-          selection !== snapshot.latest?.sessionId &&
-          snapshot.history.some((session) => session.sessionId === selection)
-            ? await this.target.readSession(selection)
-            : snapshot.latest;
-        return { snapshot, view, progressVersion };
-      },
-      apply: (result) => {
-        if (!valid()) return;
-        if ("observation" in result) {
-          this.acceptWorkspace(result.observation, false);
-          return;
-        }
-        let { snapshot, view, progressVersion } = result;
-        const live = this.state.view;
-        // Keep progress delivered during this read; a newer Runtime snapshot still wins.
-        if (
-          progressVersion !== this.progressVersion &&
-          view !== null &&
-          live?.sessionId === view.sessionId &&
-          live.progress.updatedAt > view.progress.updatedAt
-        )
-          view = {
-            ...view,
-            runStatus: live.runStatus,
-            progress: live.progress,
-          };
-        this.accept(snapshot, false);
-        this.acceptView(view);
-        this.update({ loading: false });
+      load: () =>
+        this.target.readCore(
+          typeof this.selection === "string" ? this.selection : undefined,
+        ),
+      apply: (observation) => {
+        if (valid()) this.acceptWorkspace(observation, false);
       },
       onSyncFailure: (syncFailed, syncError) => {
-        if (valid()) this.update({ syncFailed, syncError, loading: false });
+        if (valid())
+          this.update({
+            syncFailed,
+            syncError,
+            ...(syncFailed ? { loading: false } : {}),
+          });
       },
     });
   }
@@ -330,9 +295,8 @@ export class AuthoringWorkspace {
     const prior = this.canonicalObservation?.value.workspace;
     const stamp = workspace.stamp;
     if (
-      prior?.stamp !== undefined &&
       stamp !== undefined &&
-      prior.stamp.instance === stamp.instance &&
+      prior?.stamp?.instance === stamp.instance &&
       stamp.coreRevision < prior.stamp.coreRevision
     )
       return;
@@ -365,7 +329,21 @@ export class AuthoringWorkspace {
       if (streaming && changed) this.reader.accept();
       this.acceptView(displayed);
     }
-    if (!changed) return;
+    if (!changed) {
+      if (
+        streaming &&
+        this.state.syncFailed &&
+        this.state.target?.fileRevision === workspace.treeRevision
+      ) {
+        this.reader.accept();
+        this.update({
+          syncFailed: false,
+          syncError: undefined,
+          loading: false,
+        });
+      }
+      return;
+    }
     const old = this.state.target;
     const fileRevision = old?.fileRevision;
     const filesCurrent = fileRevision === workspace.treeRevision;
@@ -493,10 +471,9 @@ export class AuthoringWorkspace {
     const valid = this.current();
     // The complete observation and explicit read share a core; a file slice
     // need not finish before the stream starts drawing.
-    if (this.target.readCore !== undefined) this.observeSelection();
+    this.observeSelection();
     await this.reader.read();
     if (!valid() || this.state.target === null) return;
-    if (this.target.readCore === undefined) this.observeSelection();
     await this.confirmFiles();
   }
   private observeSelection(): void {
@@ -507,7 +484,6 @@ export class AuthoringWorkspace {
     const alive = () => valid() && version === this.observationVersion;
     const selected =
       typeof this.selection === "string" ? this.selection : undefined;
-    let receivedRevision = false;
     let awaitingReconnect = this.connectionFault;
     this.unsubscribe = this.observe?.(
       {
@@ -515,44 +491,15 @@ export class AuthoringWorkspace {
         id: this.target.id,
         ...(selected === undefined ? {} : { sessionId: selected }),
       },
-      (observation, changed, isCurrent) => {
-        const deliveryCurrent = () => alive() && isCurrent?.() !== false;
-        if (!deliveryCurrent() || observation.kind !== this.target.kind) return;
+      (observation, _changed, isCurrent) => {
         if (
-          (observation.kind === "setting" || observation.kind === "revision") &&
-          observation.value.workspace !== undefined
-        ) {
-          this.acceptWorkspace(observation, true);
+          !alive() ||
+          isCurrent?.() === false ||
+          observation.kind !== this.target.kind
+        )
           return;
-        }
-        const alreadyLoaded =
-          !receivedRevision &&
-          observation.kind === "setting" &&
-          observation.value.revision === this.state.target?.observationRevision;
-        if (changed) {
-          if (!alreadyLoaded) {
-            // A newer revision needs a read begun after its notification.
-            void (receivedRevision
-              ? this.reader.recover()
-              : this.reader.read());
-          }
-          receivedRevision = true;
-        }
-        if (!changed || alreadyLoaded) {
-          const status = observation.value.selected;
-          const view = this.state.view;
-          if (status !== null && view?.sessionId === status.sessionId) {
-            this.progressVersion++;
-            this.update({
-              now: Date.now(),
-              view: {
-                ...view,
-                runStatus: status.runStatus,
-                progress: status.progress,
-              },
-            });
-          }
-        }
+        if (observation.kind === "setting" || observation.kind === "revision")
+          this.acceptWorkspace(observation, true);
       },
       (connection) => {
         if (!alive()) return;
@@ -626,8 +573,7 @@ export class AuthoringWorkspace {
     });
     this.observeSelection();
     await this.reader.read();
-    if (valid() && this.target.readCore === undefined)
-      this.update({ loading: false });
+    if (valid()) await this.confirmFiles();
   }
 
   async send(
@@ -731,9 +677,7 @@ export class AuthoringWorkspace {
     const changedSelection = this.selection !== view.sessionId;
     this.selection = view.sessionId;
     this.reader.accept({ complete: false });
-    if (this.target.readCore === undefined) this.update({ view });
-    if (changedSelection || this.target.readCore === undefined)
-      this.observeSelection();
+    if (changedSelection) this.observeSelection();
     await this.refreshAfterCommit(valid);
   }
   async cancel(): Promise<void> {
@@ -746,13 +690,9 @@ export class AuthoringWorkspace {
     const valid = this.current();
     this.update({ requestFailure: null });
     try {
-      const view = await this.target.cancel(this.selection);
+      await this.target.cancel(this.selection);
       if (valid()) {
         this.reader.accept({ complete: false });
-        if (this.target.readCore === undefined) {
-          this.update({ view });
-          this.observeSelection();
-        }
         await this.refreshAfterCommit(valid);
       }
     } catch (error: unknown) {
@@ -896,8 +836,7 @@ export class AuthoringWorkspace {
       !this.active ||
       this.state.applying ||
       this.draftHolds > 0 ||
-      (this.target.readCore !== undefined &&
-        this.state.target?.fileRevision !== this.canonicalTreeRevision)
+      this.state.target?.fileRevision !== this.canonicalTreeRevision
     )
       return;
     this.update({
@@ -951,7 +890,8 @@ export class AuthoringWorkspace {
       !this.active ||
       this.state.applying ||
       !this.state.dirty ||
-      this.state.target === null
+      this.state.target === null ||
+      this.state.target.fileRevision !== this.canonicalTreeRevision
     )
       return;
     const valid = this.current();
@@ -972,7 +912,7 @@ export class AuthoringWorkspace {
       if (!valid()) return;
       this.reader.accept({ complete: false });
       this.acceptSavedFiles(next, submitted);
-      this.observeSelection();
+      void this.refreshAfterCommit(valid);
     } catch (error: unknown) {
       if (!valid()) return;
       if (error instanceof AuthoringConflictError) {
@@ -1005,7 +945,7 @@ export class AuthoringWorkspace {
     const edited = sameAuthoringFiles(submitted, draft)
       ? cloneFiles(baseline)
       : draft;
-    const core = this.target.readCore === undefined ? null : this.state.target;
+    const core = this.state.target;
     this.update({
       target:
         core === null

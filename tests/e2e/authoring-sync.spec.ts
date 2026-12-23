@@ -547,10 +547,6 @@ for (const kind of ["setting", "revision"] as const) {
     let writes = 0;
     await page.route("**/api/runtime/v1", async (route) => {
       const input = runtimeInput(route);
-      if (input?.type === `${target.prefix}.overview`) {
-        reads++;
-        if (offline) return route.abort("failed");
-      }
       if (
         input?.type === `${target.prefix}.message` ||
         input?.type === "world.revision.open"
@@ -558,14 +554,25 @@ for (const kind of ["setting", "revision"] as const) {
         writes++;
       await route.continue();
     });
+    await page.route(authoringReadPattern, async (route) => {
+      if (!isAuthoringRead(route.request(), kind)) return route.continue();
+      reads++;
+      if (offline) return route.abort("failed");
+      await route.continue();
+    });
+    await page.route("**/api/runtime/v1/events?*", (route) =>
+      offline
+        ? route.fulfill({ status: 403, body: "Fixture offline" })
+        : route.continue(),
+    );
     await target.open();
     await expect(syncNotice(page)).toBeVisible();
-    expect(reads).toBe(2);
+    expect(reads).toBeGreaterThanOrEqual(1);
     offline = false;
     await page.getByRole("button", { name: "重新加载", exact: true }).click();
     await expect(composer(page)).toBeEnabled();
     await expect(syncNotice(page)).toHaveCount(0);
-    expect(reads).toBeGreaterThanOrEqual(3);
+    expect(reads).toBeGreaterThanOrEqual(2);
     expect(writes).toBe(0);
   });
 
@@ -637,14 +644,14 @@ for (const kind of ["setting", "revision"] as const) {
   });
 
   for (const stale of ["old-request", "another-session"] as const)
-    test(`${kind} ${stale} readback renders its records and retains unconfirmed text`, async ({
+    test(`${kind} ${stale} readback does not bind another conversation and retains unconfirmed text`, async ({
       page,
     }) => {
       const target = await prepare(page, kind);
       const text = "Identical text is not a request identity.";
       await send(page, text);
       await expect(composer(page)).toBeEnabled();
-      const old = await target.overview();
+      const old = await readAuthoringCore(page, kind, target.id);
       if (stale === "another-session")
         await page
           .getByRole("button", { name: "全新上下文", exact: true })
@@ -658,15 +665,18 @@ for (const kind of ["setting", "revision"] as const) {
           const response = await route.fetch();
           expect(response.ok()).toBe(true);
           await route.abort("failed");
-        } else if (input?.type === `${target.prefix}.overview`) {
-          await route.fulfill({
-            json: { protocol: "narraeon.runtime/v1", result: old },
-          });
         } else await route.continue();
       });
+      await page.route(authoringReadPattern, (route) =>
+        isAuthoringRead(route.request(), kind)
+          ? route.fulfill({ json: old })
+          : route.continue(),
+      );
       await send(page, text);
       await expect(composer(page)).toHaveValue(text);
-      await expect(userText(page, text)).toHaveCount(1);
+      await expect(userText(page, text)).toHaveCount(
+        stale === "another-session" ? 0 : 1,
+      );
       expect(writes).toBe(1);
       expect(providerCalls).toBe(2);
     });
@@ -684,10 +694,6 @@ for (const kind of ["setting", "revision"] as const) {
     let writes = 0;
     await page.route("**/api/runtime/v1", async (route) => {
       const input = runtimeInput(route);
-      if (input?.type === `${target.prefix}.overview`) {
-        reads++;
-        if (offline) return route.abort("failed");
-      }
       if (
         input?.type === "world.revision.open" ||
         input?.type === `${target.prefix}.message`
@@ -695,6 +701,17 @@ for (const kind of ["setting", "revision"] as const) {
         writes++;
       await route.continue();
     });
+    await page.route(authoringReadPattern, async (route) => {
+      if (!isAuthoringRead(route.request(), kind)) return route.continue();
+      reads++;
+      if (offline) return route.abort("failed");
+      await route.continue();
+    });
+    await page.route("**/api/runtime/v1/events?*", (route) =>
+      offline
+        ? route.fulfill({ status: 403, body: "Fixture offline" })
+        : route.continue(),
+    );
     await interruptObservation(page);
     await expect(syncNotice(page)).toBeVisible();
     expect(reads).toBe(1);
@@ -718,7 +735,7 @@ for (const kind of ["setting", "revision"] as const) {
   test(`${kind} a terminal observation failure keeps manual recovery when reconnect cannot open`, async ({
     page,
   }) => {
-    const target = await prepare(page, kind);
+    await prepare(page, kind);
     await send(page, "Conversation before a terminal disconnect.");
     await expectObservation(page);
     await page.route("**/api/runtime/v1/events?**", (route) =>
@@ -726,12 +743,7 @@ for (const kind of ["setting", "revision"] as const) {
     );
     let reads = 0;
     page.on("request", (request) => {
-      if (
-        request.url().endsWith("/api/runtime/v1") &&
-        (request.postDataJSON() as { request?: V1Request }).request?.type ===
-          `${target.prefix}.overview`
-      )
-        reads++;
+      if (isAuthoringRead(request, kind)) reads++;
     });
     await interruptObservation(page, true);
     await expect(syncNotice(page)).toBeVisible();
@@ -756,9 +768,8 @@ for (const kind of ["setting", "revision"] as const) {
     let reads = 0;
     let captured = false;
     let release!: () => void;
-    await page.route("**/api/runtime/v1", async (route) => {
-      if (runtimeInput(route)?.type !== `${target.prefix}.overview`)
-        return route.continue();
+    await page.route(authoringReadPattern, async (route) => {
+      if (!isAuthoringRead(route.request(), kind)) return route.continue();
       reads++;
       if (captured) return route.continue();
       const response = await route.fetch();
@@ -779,7 +790,7 @@ for (const kind of ["setting", "revision"] as const) {
     await settlePaint(page);
     release();
     await expect(userText(page, "The newer observed revision.")).toHaveCount(1);
-    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(reads).toBe(1);
     await expect(syncNotice(page)).toHaveCount(0);
     expect(providerCalls).toBe(2);
   });
@@ -820,7 +831,7 @@ for (const kind of ["setting", "revision"] as const) {
   }) => {
     const target = await prepare(page, kind);
     await send(page, "Original message before an unconfirmed edit.");
-    const old = await target.overview();
+    const old = await readAuthoringCore(page, kind, target.id);
     await silenceObservation(page);
     let edits = 0;
     await page.route("**/api/runtime/v1", async (route) => {
@@ -830,12 +841,13 @@ for (const kind of ["setting", "revision"] as const) {
         const response = await route.fetch();
         expect(response.ok()).toBe(true);
         await route.abort("failed");
-      } else if (input?.type === `${target.prefix}.overview`) {
-        await route.fulfill({
-          json: { protocol: "narraeon.runtime/v1", result: old },
-        });
       } else await route.continue();
     });
+    await page.route(authoringReadPattern, (route) =>
+      isAuthoringRead(route.request(), kind)
+        ? route.fulfill({ json: old })
+        : route.continue(),
+    );
     await page.getByRole("button", { name: "修改消息", exact: true }).click();
     const draft = page.locator(".setting-message-edit textarea");
     await draft.fill("Keep this unconfirmed edit draft.");
@@ -1226,11 +1238,8 @@ for (const kind of ["setting", "revision"] as const) {
       await expectObservation(page);
       let captured = false;
       let release!: () => void;
-      await page.route("**/api/runtime/v1", async (route) => {
-        if (
-          runtimeInput(route)?.type !== `${target.prefix}.overview` ||
-          captured
-        )
+      await page.route(authoringReadPattern, async (route) => {
+        if (!isAuthoringRead(route.request(), kind) || captured)
           return route.continue();
         const response = await route.fetch();
         captured = true;
@@ -1251,10 +1260,7 @@ for (const kind of ["setting", "revision"] as const) {
         userText(page, "First independent conversation."),
       ).toBeVisible();
       await composer(page).fill("Keep the newly selected session's draft.");
-      const predicate = (request: Request) =>
-        request.url().endsWith("/api/runtime/v1") &&
-        (request.postDataJSON() as { request: V1Request }).request.type ===
-          `${target.prefix}.overview`;
+      const predicate = (request: Request) => isAuthoringRead(request, kind);
       const delivery =
         late === "success"
           ? page.waitForEvent("requestfinished", { predicate })
@@ -1393,9 +1399,6 @@ test("world revision reflects the lock before and after a discarded epoch", asyn
   ).toBeVisible();
   expect(await overview()).toEqual(sealed);
   expect(commands.filter((type) => type.startsWith("world.revision."))).toEqual(
-    expect.arrayContaining(["world.revision.overview"]),
-  );
-  expect(commands.filter((type) => type.startsWith("world.revision."))).toEqual(
     commands.filter((type) =>
       [
         "world.revision.overview",
@@ -1423,11 +1426,14 @@ test("world revision first-edit lock receipt is never replayed during read recov
       expect(response.ok()).toBe(true);
       offline = true;
       await route.abort("failed");
-    } else if (input?.type === "world.revision.overview" && opens > 0) {
-      reads++;
-      if (offline) return route.abort("failed");
-      await route.continue();
     } else await route.continue();
+  });
+  await page.route(authoringReadPattern, async (route) => {
+    if (!isAuthoringRead(route.request(), "revision") || opens === 0)
+      return route.continue();
+    reads++;
+    if (offline) return route.abort("failed");
+    await route.continue();
   });
   const editor = await openEditor(page, "revision");
   await editor.fill("Preserve the draft while its lock receipt is lost.");
@@ -1605,6 +1611,23 @@ async function settlePaint(page: Page) {
       ),
   );
 }
+const authoringReadPattern = "**/api/runtime/v1/observation?*";
+function isAuthoringRead(request: Request, kind: Kind): boolean {
+  const url = new URL(request.url());
+  return (
+    url.pathname === "/api/runtime/v1/observation" &&
+    url.searchParams.get("kind") === kind
+  );
+}
+async function readAuthoringCore(page: Page, kind: Kind, id: string) {
+  const response = await page.request.post(
+    `/api/runtime/v1/observation?kind=${kind}&id=${id}`,
+  );
+  expect(response.ok()).toBe(true);
+  const result: unknown = await response.json();
+  return result;
+}
+
 async function expectObservation(page: Page) {
   await expect
     .poll(() =>

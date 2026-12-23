@@ -1458,5 +1458,6 @@ function withoutEpochFiles({
   files: _files,
   ...metadata
 }: V1WorldRevisionEpochView): Omit<V1WorldRevisionEpochView, "files"> {
+  void _files;
   return metadata;
 }

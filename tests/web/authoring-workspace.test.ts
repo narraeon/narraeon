@@ -1,5 +1,8 @@
 import { expect, test, vi } from "vitest";
-import type { ConversationTarget } from "../../src/protocol/conversationObservation.ts";
+import type {
+  ConversationState,
+  ConversationTarget,
+} from "../../src/protocol/conversationObservation.ts";
 import type {
   V1Request,
   V1SettingImprovementView,
@@ -52,6 +55,7 @@ function fixture(kind: "setting" | "revision") {
   const view = (sessionId: string): V1SettingImprovementView => ({
     sessionId,
     packageId: "target",
+    ...(kind === "revision" ? { worldId: "target", epochId: "epoch" } : {}),
     legacyDraft: null,
     runStatus: "ready",
     messages: [],
@@ -61,6 +65,8 @@ function fixture(kind: "setting" | "revision") {
     lastFailure: null,
   });
   let latest = view("recent");
+  let coreRevision = 0;
+  let version = 0;
   const epoch = (): V1WorldRevisionEpochView => ({
     epochId: "epoch",
     worldId: "target",
@@ -114,8 +120,102 @@ function fixture(kind: "setting" | "revision") {
       return view(input.sessionId);
     throw new Error(`Unexpected request ${input.type}`);
   });
+  const stamp = () => ({ instance: "fixture", version, coreRevision });
+  function observation(
+    target: ConversationTarget,
+    snapshot = overview(),
+    revision = stamp(),
+    fileRevision = files[0]!.contents,
+    selected = snapshot.latest,
+  ): ConversationState {
+    const selectedView = {
+      ...selected,
+      progress: { ...selected.progress, streaming: null },
+    };
+    const status = {
+      revision: String(revision.coreRevision),
+      selected: {
+        sessionId: selected.sessionId,
+        runStatus: selected.runStatus,
+        progress: selected.progress,
+      },
+    };
+    const workspace = {
+      stamp: revision,
+      selectedView,
+      latestSessionId: snapshot.latest.sessionId,
+      history: snapshot.history,
+    };
+    if (kind === "setting")
+      return {
+        kind,
+        value: {
+          ...status,
+          workspace: {
+            ...workspace,
+            treeRevision: `rev:${fileRevision}`,
+            title: "target",
+            gameplay: { mode: "interactive-fiction" },
+            status: "usable",
+          },
+        },
+      };
+    const active = snapshot.epoch;
+    return {
+      kind: "revision",
+      value: {
+        ...status,
+        workspace: {
+          ...workspace,
+          selectedView: {
+            ...selectedView,
+            worldId: "target",
+            epochId: "epoch",
+          },
+          history: workspace.history.map((item) => ({
+            ...item,
+            epochId: "epoch",
+          })),
+          epoch: active ?? null,
+          sealedEpochs: [],
+          worldHead: "commit:1",
+          treeRevision: active?.locked
+            ? `epoch:${active.epochId}:${active.revision}`
+            : "head:commit:1",
+        },
+      },
+    };
+  }
   const client = {
     request,
+    readConversation: async (target: ConversationTarget) => {
+      const revision = stamp();
+      const fileRevision = files[0]!.contents;
+      const snapshot = (await request(
+        kind === "setting"
+          ? { type: "setting-improvement.overview", packageId: "target" }
+          : { type: "world.revision.overview", worldId: "target" },
+      )) as ReturnType<typeof overview>;
+      const selected =
+        "sessionId" in target &&
+        target.sessionId !== undefined &&
+        target.sessionId !== snapshot.latest.sessionId
+          ? ((await request(
+              kind === "setting"
+                ? {
+                    type: "setting-improvement.session.read",
+                    packageId: "target",
+                    sessionId: target.sessionId,
+                  }
+                : {
+                    type: "world.revision.session.read",
+                    worldId: "target",
+                    sessionId: target.sessionId,
+                  },
+            )) as V1SettingImprovementView)
+          : snapshot.latest;
+      return observation(target, snapshot, revision, fileRevision, selected);
+    },
     observeConversation: ((target, receive, connection) => {
       const item = { target, receive, connection };
       subscribers.add(item);
@@ -137,27 +237,44 @@ function fixture(kind: "setting" | "revision") {
     view,
     overview,
     setFiles: (value: string) => {
+      if (files[0]!.contents !== value) coreRevision++;
+      version++;
       files = [{ path: "control/frame.yaml", contents: value }];
     },
     setLatest: (value: V1SettingImprovementView) => {
+      const { progress: _oldProgress, ...old } = latest;
+      const { progress: _newProgress, ...next } = value;
+      void _oldProgress;
+      void _newProgress;
+      if (JSON.stringify(old) !== JSON.stringify(next)) coreRevision++;
+      version++;
       latest = value;
     },
-    publish: async (durableChanged = true, revision = "next") => {
-      for (const item of [...subscribers])
+    publish: async (durableChanged = true, _revision = "next") => {
+      void _revision;
+      if (durableChanged) {
+        coreRevision++;
+        version++;
+      }
+      for (const item of [...subscribers]) {
+        const target = item.target;
+        const selected =
+          "sessionId" in target &&
+          target.sessionId !== undefined &&
+          target.sessionId !== latest.sessionId
+            ? view(target.sessionId)
+            : latest;
         await item.receive(
-          {
-            kind,
-            value: {
-              revision,
-              selected: {
-                sessionId: latest.sessionId,
-                runStatus: latest.runStatus,
-                progress: latest.progress,
-              },
-            },
-          },
+          observation(
+            target,
+            overview(),
+            stamp(),
+            files[0]!.contents,
+            selected,
+          ),
           durableChanged,
         );
+      }
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     },
   };
@@ -334,7 +451,7 @@ test.each(["setting", "revision"] as const)(
     expect(
       f.request.mock.calls.filter(([input]) => input.type.endsWith("overview")),
     ).toHaveLength(1);
-    expect(f.request).toHaveBeenCalledTimes(kind === "setting" ? 2 : 1);
+    expect(f.request).toHaveBeenCalledTimes(1);
     const final = {
       ...f.view("recent"),
       progress: { exchange: 1, toolCalls: 0, streaming: null, updatedAt: 20 },
@@ -577,13 +694,13 @@ test.each(["same", "new files", "new history"] as const)(
       const contentReads = () =>
         f.request.mock.calls.filter(([input]) => input.type === "content.read")
           .length;
-      expect(contentReads()).toBe(first === "same" ? 0 : 1);
+      expect(contentReads()).toBe(first === "new files" ? 1 : 0);
       expect(f.workspace.getSnapshot().files[0]?.contents).toBe(fileRevision);
       expect(f.workspace.getSnapshot().view?.runStatus).toBe("running");
 
       f.setFiles("changed again");
       await f.publish(true, `${historyRevision}:rev:changed again`);
-      expect(contentReads()).toBe(first === "same" ? 1 : 2);
+      expect(contentReads()).toBe(first === "new files" ? 2 : 1);
       expect(f.workspace.getSnapshot().files[0]?.contents).toBe(
         "changed again",
       );
@@ -990,7 +1107,7 @@ test.each(["setting", "revision"] as const)(
       }
       return original(input);
     });
-    const hydrating = f.publish();
+    const hydrating = f.workspace.refresh();
     f.workspace.editFiles([
       { path: "control/frame.yaml", contents: "saved by user" },
     ]);
@@ -1017,7 +1134,7 @@ test.each(["setting", "revision"] as const)(
     f.request.mockImplementation((input) =>
       input.type.endsWith("overview") ? read.promise : original(input),
     );
-    const hydrating = f.publish();
+    const hydrating = f.workspace.refresh();
     f.workspace.startFresh();
     read.resolve(f.overview());
     await hydrating;
