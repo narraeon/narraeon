@@ -1295,8 +1295,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   const modelStamp = workspace.model.viewStamp;
   const configurationPublication =
     objectStamp !== undefined &&
-    (modelStamp === undefined ||
-      objectStamp.instance !== modelStamp.instance ||
+    (objectStamp.instance !== modelStamp?.instance ||
       objectStamp.version >= modelStamp.version)
       ? objectStamp
       : modelStamp;

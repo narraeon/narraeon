@@ -69,9 +69,8 @@ export function useObjectPreferences(
         const received = view.viewStamp;
         if (
           current?.key === key &&
-          previous !== undefined &&
           received !== undefined &&
-          previous.instance === received.instance &&
+          previous?.instance === received.instance &&
           received.version < previous.version
         )
           return current;
@@ -92,8 +91,7 @@ export function useObjectPreferences(
       if (
         modelInstance !== undefined &&
         modelVersion !== undefined &&
-        received !== undefined &&
-        received.instance === modelInstance &&
+        received?.instance === modelInstance &&
         received.version < modelVersion
       )
         throw new Error(

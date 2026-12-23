@@ -795,6 +795,7 @@ function fixture(locale: AppLocale = "zh-CN") {
   });
   const readConversation = vi.fn(
     async (target: ConversationTarget): Promise<ConversationState> => {
+      await Promise.resolve();
       if (target.kind !== "setting")
         throw new Error("Unexpected observation kind");
       const detail = packages.find((p) => p.localId === target.id);
