@@ -534,32 +534,19 @@ test("#496 player text stays close to its heading and clear of the menu hit targ
     await mobile.keyboard.press("Escape");
     await expect(menu).toBeFocused();
 
-    // Earlier worlds can supply committed messages without a paged timeline or an active chain.
+    // Committed history stays readable even when realtime observation is
+    // unavailable. The first-party page cold-loads the Runtime's canonical
+    // timeline, rather than reconstructing the retired legacy client shape.
     await mobile.route("**/api/runtime/v1/events*", (route) =>
       route.fulfill({ status: 204 }),
     );
-    await mobile.route("**/api/runtime/v1", async (route) => {
-      const { request } = route.request().postDataJSON() as {
-        request: V1Request;
-      };
-      if (request.type !== "world.read") return route.fallback();
-      const response = await route.fetch();
-      const data = (await response.json()) as {
-        result: Record<string, unknown>;
-      };
-      delete data.result.playTimeline;
-      data.result.playCallChain = null;
-      data.result.committedMessages = [
-        { role: "player", exactText: short, head: "commit:1" },
-      ];
-      await route.fulfill({ response, json: data });
-    });
     await mobile.reload();
-    const legacy = mobile.locator(".player-message > article");
-    await expectPlayerHeading(legacy, 44, true);
-    await legacy.getByRole("button", { name: "玩家消息操作" }).tap();
+    const restored = players(mobile).first();
+    await expect(restored.locator("p")).toHaveText(short);
+    await expectPlayerHeading(restored, 44, true);
+    await restored.getByRole("button", { name: "玩家消息操作" }).tap();
     await expect(
-      legacy.getByRole("button", { name: "创建分叉" }),
+      restored.getByRole("button", { name: "创建分叉" }),
     ).toBeVisible();
   } finally {
     await mobile.unrouteAll({ behavior: "wait" });
