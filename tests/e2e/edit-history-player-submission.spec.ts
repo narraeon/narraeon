@@ -526,14 +526,22 @@ test("故事模式开关持久化，最新检查点自动预选且取消后只�
   await expect(
     page.getByText("下一条消息将开启全新上下文", { exact: true }),
   ).toHaveCount(0);
+  await expect(page.getByLabel("你的行动")).toHaveValue("保留这份行动草稿。");
   await expect(
-    page.getByRole("button", { name: "继续故事", exact: true }),
+    page.getByRole("button", { name: "追加行动", exact: true }),
   ).toBeEnabled();
   await page.reload();
   await expect(page).toHaveURL(/#\/world\//u);
   await expect(
     page.getByText("下一条消息将开启全新上下文", { exact: true }),
   ).toHaveCount(0);
+  await expect(page.getByLabel("你的行动")).toHaveValue("保留这份行动草稿。");
+  await expect(
+    page.getByRole("button", { name: "追加行动", exact: true }),
+  ).toBeEnabled();
+  // The local draft is now restored on either navigation or reload; clearing
+  // it still exposes the continuation of the existing context.
+  await page.getByLabel("你的行动").fill("");
   await expect(
     page.getByRole("button", { name: "继续故事", exact: true }),
   ).toBeEnabled();
