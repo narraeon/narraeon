@@ -165,7 +165,10 @@ export function useWorldPlayStore({
       const prior =
         accepted.current?.core.worldId === worldId ? accepted.current : null;
       if (snapshot == null) {
-        if (source === "stream" || prior === null) setSynchronizing(true);
+        // A successful read can explicitly report a gap in the authoritative
+        // core. Retain the old display, not its dispatch capabilities.
+        if (next.synchronizing || source === "stream" || prior === null)
+          setSynchronizing(true);
         return false;
       }
       if (

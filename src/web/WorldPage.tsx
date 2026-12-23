@@ -2555,7 +2555,17 @@ export function WorldPage({
               </div>
             ) : null}
             {synchronizing || awaitingConfiguration ? (
-              <p role="status">{uiText("正在同步世界…")}</p>
+              <div className="model-required-callout" role="status">
+                <p>{uiText("正在同步世界…")}</p>
+                {synchronizing &&
+                dialog === null &&
+                !syncFailed &&
+                !observationStopped ? (
+                  <button type="button" onClick={() => void recoverPlay()}>
+                    {uiText("重新加载")}
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             <SyncNotice
               reason={worldSyncError ?? observationError}
