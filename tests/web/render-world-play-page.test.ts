@@ -8329,3 +8329,111 @@ test("SSE decoration invalidation survives a short proxy outage without another 
     ),
   ).toBe(true);
 });
+
+test("same-generation retry discards an in-flight obsolete history page", async () => {
+  const chain = interruptedChainView();
+  const initialPage = {
+    ...legacyTimelinePage(worldView(chain)),
+    generation: "same-generation",
+    nextCursor: "earlier",
+  };
+  const firstWorld = { ...worldView(chain), playTimeline: initialPage };
+  const deferred = Promise.withResolvers<V1PlayTimelinePage>();
+  const earlier: V1PlayTimelinePage = {
+    ...initialPage,
+    items: [
+      {
+        kind: "genesis",
+        messageId: "older",
+        role: "narrator",
+        exactText: "An earlier committed story remains.",
+      },
+      ...initialPage.items.filter(
+        (item) => item.kind === "event" && item.event.kind === "failure",
+      ),
+    ],
+    nextCursor: null,
+  };
+  let pages = 0;
+  let receive!: Parameters<ObserveConversation>[1];
+  const request = vi.fn((input: V1Request): Promise<unknown> => {
+    if (input.type === "world.read") return Promise.resolve(firstWorld);
+    if (input.type === "play.timeline.page")
+      return ++pages === 1
+        ? deferred.promise
+        : Promise.resolve({
+            ...earlier,
+            items: earlier.items.filter((item) => item.kind === "genesis"),
+            supersededEvents: [{ chainId: chain.chainId, eventIds: [2, 3] }],
+          });
+    if (input.type === "world.play-decorations.read")
+      return Promise.resolve(
+        playDecorations(null, "world-one", chain.parentHead),
+      );
+    return Promise.reject(new Error(input.type));
+  });
+  renderWorld({
+    request,
+    observeConversation: (_target, callback) => {
+      receive = callback;
+      return () => undefined;
+    },
+  });
+  const load = await screen.findByRole("button", { name: "加载更早的故事" });
+  fireEvent.click(load);
+  await waitFor(() => expect(pages).toBe(1));
+  const retried: V1PlayCallChainView = {
+    ...chain,
+    status: "running",
+    canRetry: false,
+    lastFailure: null,
+    supersededEventIds: [2, 3],
+    events: [
+      chain.events[0]!,
+      {
+        id: 4,
+        kind: "assistant",
+        text: "正在重试",
+        status: "streaming",
+        responseKind: "pending",
+        attempt: 2,
+        exchange: 1,
+      },
+    ],
+  };
+  const revisedWorld = {
+    ...worldView(retried),
+    playTimeline: {
+      ...legacyTimelinePage(worldView(retried)),
+      generation: initialPage.generation,
+      nextCursor: initialPage.nextCursor,
+    },
+  };
+  await act(async () => {
+    await receive(fixturePlayState(revisedWorld, 100), true);
+  });
+  await act(async () => {
+    deferred.resolve(earlier);
+    await deferred.promise;
+  });
+  expect(screen.queryByText(/Provider stream disconnected midway/u)).toBeNull();
+  await waitFor(() =>
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "加载更早的故事",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "加载更早的故事" }));
+  await screen.findByText("An earlier committed story remains.");
+  expect(screen.queryByText(/Provider stream disconnected midway/u)).toBeNull();
+  expect(pages).toBe(2);
+  expect(
+    request.mock.calls.some(
+      ([input]) =>
+        input.type === "play.chain.append" || input.type === "play.chain.start",
+    ),
+  ).toBe(false);
+});
