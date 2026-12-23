@@ -2352,6 +2352,21 @@ const worldPageEnglishMessages: Record<string, string> = {
     "The model continued from the existing context without appending a player instruction.",
   "调用链已返回；模型完成的叙事和世界变化已经分别提交。":
     "The call chain returned. Completed narrative and world changes were committed separately.",
+  "正在同步有效模型配置，请稍候。":
+    "Synchronizing the effective model configuration. Please wait.",
+  "请先应用或放弃高级控制修改，再进入世界修订。":
+    "Apply or discard the advanced control edits before opening world revision.",
+  "有一份未应用的控制候选。恢复后需重新预览。":
+    "There is an unapplied control candidate. Preview it again after restoring it.",
+  "旧控制候选的基准已变化或未知，只能核对内容后基于当前控制重新编辑。":
+    "The saved candidate has a changed or unknown base. Review it and edit from the current control instead.",
+  查看旧控制候选: "Inspect the saved control candidate",
+  恢复控制候选: "Restore control candidate",
+  放弃控制候选: "Discard control candidate",
+  "控制文件基准已变化。你的修改仍在，请核对当前控制后重新编辑。":
+    "The control base has changed. Your edits are still here. Review current control before editing again.",
+  "预览所用的内容已变化，请重新预览。":
+    "Preview inputs changed. Preview them again.",
   "这份控制草稿已被其他操作替换或移除。你的修改仍在，请重新预览。":
     "The control draft was replaced or removed. Your edits are still here. Preview them again.",
   "世界控制修改已预览，可以一次性应用。":

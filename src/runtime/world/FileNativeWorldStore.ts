@@ -9,7 +9,7 @@ import {
   isBackgroundPath,
 } from "../image/BackgroundFiles.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
-import type { V1Request } from "../../protocol/v1.ts";
+import type { V1Request, V1ControlDraftView } from "../../protocol/v1.ts";
 import { compareWorldActivity } from "../../shared/world-activity-order.ts";
 import {
   captureNarrativeOrigin,
@@ -1114,9 +1114,75 @@ export class FileNativeWorldStore {
     return { head, operationId };
   }
 
+  async readControlEditor(
+    worldId: string,
+    head?: string,
+  ): Promise<V1ControlDraftView> {
+    const files = await this.readSurface(worldId, "control", head);
+    const root = join(this.#worldsRoot, worldId);
+    const candidate = await this.#controlCandidate(root);
+    return {
+      files,
+      baseFingerprint: controlDraftFingerprint(files),
+      candidate,
+    };
+  }
+
+  async #controlCandidate(
+    root: string,
+  ): Promise<V1ControlDraftView["candidate"]> {
+    const files = await readTree(
+      join(root, "runtime/control-draft"),
+      readControlFile,
+    );
+    if (files.length === 0) return null;
+    const fingerprint = controlDraftFingerprint(files);
+    const metadata = await readOptionalJson<{
+      baseFingerprint: string;
+      fingerprint: string;
+    }>(join(root, "runtime/control-draft-base.json"));
+    return {
+      files,
+      fingerprint,
+      baseFingerprint:
+        metadata?.fingerprint === fingerprint ? metadata.baseFingerprint : null,
+    };
+  }
+
+  async discardControlDraft(
+    worldId: string,
+    expectedFingerprint: string,
+  ): Promise<{ discarded: true }> {
+    assertIdentity(worldId, "World ID");
+    return this.operations.withExclusiveWorldStateMutation(
+      worldId,
+      async () => {
+        await this.ensureCurrentStorage(worldId);
+        const root = join(this.#worldsRoot, worldId);
+        await readPublicationAt(root);
+        const candidate = await this.#controlCandidate(root);
+        if (candidate !== null) {
+          if (candidate.fingerprint !== expectedFingerprint)
+            throw controlDraftChanged();
+          await this.#removeControlDraft(root);
+        }
+        return { discarded: true };
+      },
+    );
+  }
+
+  async #removeControlDraft(root: string): Promise<void> {
+    await rm(join(root, "runtime/control-draft"), {
+      recursive: true,
+      force: true,
+    });
+    await rm(join(root, "runtime/control-draft-base.json"), { force: true });
+  }
+
   async saveControlDraft(
     worldId: string,
     files: readonly ContentTreeFile[],
+    expectedBaseFingerprint?: string,
   ): Promise<{ fingerprint: string }> {
     assertIdentity(worldId, "World ID");
     for (const file of files) {
@@ -1139,6 +1205,12 @@ export class FileNativeWorldStore {
           const current = await new WorldLedgerAuthority(root).recoverSurface(
             "control",
           );
+          const baseFingerprint = controlDraftFingerprint(current);
+          if (
+            expectedBaseFingerprint !== undefined &&
+            expectedBaseFingerprint !== baseFingerprint
+          )
+            throw controlBaseChanged();
           assertControlGameplayUnchanged(current, files);
           if (files.length === 0) throw unsavedControlDraft();
           const staging = join(root, `runtime/.control-draft-${randomUUID()}`);
@@ -1150,9 +1222,24 @@ export class FileNativeWorldStore {
               : await readTree(staged, readControlFile);
             assertOpaqueControlResourcesUnchanged(current, written);
             const final = join(root, "runtime/control-draft");
+            const fingerprint = controlDraftFingerprint(written);
+            const metadata = join(staging, "base.json");
+            await writeFile(
+              metadata,
+              JSON.stringify({ baseFingerprint, fingerprint }),
+            );
+            // Clear the previous binding before replacing the candidate, so an
+            // interruption cannot publish new files with an old base.
+            await rm(join(root, "runtime/control-draft-base.json"), {
+              force: true,
+            });
             await rm(final, { recursive: true, force: true });
             await rename(staged, final);
-            return { fingerprint: controlDraftFingerprint(written) };
+            await rename(
+              metadata,
+              join(root, "runtime/control-draft-base.json"),
+            );
+            return { fingerprint };
           } finally {
             await rm(staging, { recursive: true, force: true });
           }
@@ -1216,19 +1303,23 @@ export class FileNativeWorldStore {
     worldId: string,
     prompt: CreationPreviewInput,
     expectedFingerprint?: string,
-  ): Promise<PromptPreview> {
-    const { root, draft, fingerprint } = await this.#readControlDraft(
-      worldId,
-      expectedFingerprint,
+  ): Promise<PromptPreview & { previewFingerprint: string }> {
+    const { root, draft, fingerprint, baseFingerprint } =
+      await this.#readControlDraft(worldId, expectedFingerprint);
+    const authority = new WorldLedgerAuthority(root);
+    const endpoint = await authority.recover();
+    assertControlBase(
+      baseFingerprint,
+      await authority.recoverSurface("control", endpoint.head),
     );
-    const state = await new WorldLedgerAuthority(root).recoverState();
-    return this.#compileControlDraft(
+    const preview = this.#compileControlDraft(
       worldId,
       prompt,
-      state,
+      endpoint.state,
       draft,
       fingerprint,
     );
+    return { ...preview, previewFingerprint: sha256(JSON.stringify(preview)) };
   }
 
   #compileControlDraft(
@@ -1282,6 +1373,7 @@ export class FileNativeWorldStore {
     worldId: string,
     prompt: CreationPreviewInput,
     expectedFingerprint?: string,
+    expectedPreviewFingerprint?: string,
   ): Promise<{ controlFingerprint: string; preview: PromptPreview }> {
     try {
       return await this.operations.withExclusiveWorldStateMutation(
@@ -1292,16 +1384,15 @@ export class FileNativeWorldStore {
               "operation_conflict",
               "World control is frozen by a running attempt",
             );
-          const { root, draft, fingerprint } = await this.#readControlDraft(
-            worldId,
-            expectedFingerprint,
-          );
+          const { root, draft, fingerprint, baseFingerprint } =
+            await this.#readControlDraft(worldId, expectedFingerprint);
           const authority = new WorldLedgerAuthority(root);
           const endpoint = await authority.recover();
           const current = await authority.recoverSurface(
             "control",
             endpoint.head,
           );
+          assertControlBase(baseFingerprint, current);
           assertOpaqueControlResourcesUnchanged(current, draft);
           const preview = this.#compileControlDraft(
             worldId,
@@ -1310,6 +1401,19 @@ export class FileNativeWorldStore {
             draft,
             fingerprint,
           );
+          if (
+            expectedPreviewFingerprint !== undefined &&
+            sha256(JSON.stringify(preview)) !== expectedPreviewFingerprint
+          )
+            throw new RuntimeDomainError(
+              "World-control preview inputs changed; preview again",
+              {
+                receipt: {
+                  code: "operation_conflict",
+                  details: { reason: "control_draft_changed" },
+                },
+              },
+            );
           assertControlGameplayUnchanged(current, draft);
           // 控制编辑应用是一轮 `control_apply`：只含 control 改动，与其他轮一样可回退。
           await this.#commitHistoryChange({
@@ -1325,10 +1429,7 @@ export class FileNativeWorldStore {
             historyAppend: [],
             control: draft,
           });
-          await rm(join(root, "runtime/control-draft"), {
-            recursive: true,
-            force: true,
-          });
+          await this.#removeControlDraft(root);
           return {
             controlFingerprint: preview.diagnosticBinding.controlFingerprint,
             preview,
@@ -1372,17 +1473,19 @@ export class FileNativeWorldStore {
   async #readControlDraft(
     worldId: string,
     expectedFingerprint: string | undefined,
-  ): Promise<{ root: string; draft: ContentTreeFile[]; fingerprint: string }> {
+  ): Promise<{
+    root: string;
+    draft: ContentTreeFile[];
+    fingerprint: string;
+    baseFingerprint: string;
+  }> {
     assertIdentity(worldId, "World ID");
     const root = join(this.#worldsRoot, worldId);
-    let draft: ContentTreeFile[];
+    let candidate: V1ControlDraftView["candidate"];
     try {
       await this.ensureCurrentStorage(worldId);
       await readPublicationAt(root);
-      draft = await readTree(
-        join(root, "runtime/control-draft"),
-        readControlFile,
-      );
+      candidate = await this.#controlCandidate(root);
     } catch (error: unknown) {
       if (
         expectedFingerprint !== undefined &&
@@ -1392,14 +1495,19 @@ export class FileNativeWorldStore {
         throw controlDraftChanged(error);
       throw error;
     }
-    const fingerprint = controlDraftFingerprint(draft);
     if (
       expectedFingerprint !== undefined &&
-      (draft.length === 0 || fingerprint !== expectedFingerprint)
+      candidate?.fingerprint !== expectedFingerprint
     )
       throw controlDraftChanged();
-    if (draft.length === 0) throw unsavedControlDraft();
-    return { root, draft, fingerprint };
+    if (candidate === null) throw unsavedControlDraft();
+    if (candidate.baseFingerprint === null) throw controlBaseChanged();
+    return {
+      root,
+      draft: candidate.files,
+      fingerprint: candidate.fingerprint,
+      baseFingerprint: candidate.baseFingerprint,
+    };
   }
 
   /** Bind the current Authority endpoint for a model-directed play call chain. */
@@ -2625,6 +2733,26 @@ function unsavedControlDraft(): FileNativeWorldCreationError {
     "content_package_needs_repair",
     "World-control draft has not been saved",
   );
+}
+
+function controlBaseChanged(): RuntimeDomainError {
+  return new RuntimeDomainError(
+    "World-control base changed; review the current control before editing again",
+    {
+      receipt: {
+        code: "operation_conflict",
+        details: { reason: "control_base_changed" },
+      },
+    },
+  );
+}
+
+function assertControlBase(
+  baseFingerprint: string,
+  current: readonly ContentTreeFile[],
+): void {
+  if (controlDraftFingerprint(current) !== baseFingerprint)
+    throw controlBaseChanged();
 }
 
 function controlDraftChanged(cause?: unknown): RuntimeDomainError {

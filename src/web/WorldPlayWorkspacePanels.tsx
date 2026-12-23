@@ -22,6 +22,7 @@ import {
 import type {
   ContentTreeFile,
   V1PlayContextReadingView,
+  V1ControlDraftView,
 } from "../protocol/v1.ts";
 import { useAndroidBack } from "./androidBridge.ts";
 import { StoryMarkdown } from "./StoryMarkdown.tsx";
@@ -929,6 +930,10 @@ export function WorldManagementDialog({
   controlEditorOpen,
   onControlEditorOpenChange,
   controlFiles,
+  controlCandidate,
+  canRestoreControlCandidate,
+  onRestoreControlCandidate,
+  onDiscardControlCandidate,
   controlState,
   controlDirty,
   controlPreview,
@@ -957,6 +962,10 @@ export function WorldManagementDialog({
   controlEditorOpen: boolean;
   onControlEditorOpenChange: (open: boolean) => void;
   controlFiles: readonly ContentTreeFile[] | null;
+  controlCandidate: V1ControlDraftView["candidate"];
+  canRestoreControlCandidate: boolean;
+  onRestoreControlCandidate: () => void;
+  onDiscardControlCandidate: () => void;
   controlState: readonly ContentTreeFile[] | null;
   controlDirty: boolean;
   controlPreview: unknown;
@@ -973,7 +982,10 @@ export function WorldManagementDialog({
 }): React.JSX.Element {
   const editingDisabled = revisionLocked || pending !== null;
   const canPreview =
-    !editingDisabled && modelConfigured && controlFiles !== null;
+    !editingDisabled &&
+    modelConfigured &&
+    controlFiles !== null &&
+    controlCandidate === null;
   const preview = () => {
     if (canPreview) onPreviewControl();
   };
@@ -1107,6 +1119,48 @@ export function WorldManagementDialog({
                   ? uiText("有尚未应用的修改")
                   : uiText("当前已应用控制")}
               </span>
+              {controlCandidate !== null && (
+                <section>
+                  <p role="status">
+                    {uiText(
+                      canRestoreControlCandidate
+                        ? "有一份未应用的控制候选。恢复后需重新预览。"
+                        : "旧控制候选的基准已变化或未知，只能核对内容后基于当前控制重新编辑。",
+                    )}
+                  </p>
+                  <details>
+                    <summary>{uiText("查看旧控制候选")}</summary>
+                    {controlCandidate.files.map((file) => (
+                      <div key={file.path}>
+                        <strong>{file.path}</strong>
+                        <pre>
+                          {file.encoding === "base64"
+                            ? uiText("二进制资源")
+                            : file.contents}
+                        </pre>
+                      </div>
+                    ))}
+                  </details>
+                  <div className="button-row">
+                    {canRestoreControlCandidate && (
+                      <button
+                        type="button"
+                        disabled={editingDisabled}
+                        onClick={onRestoreControlCandidate}
+                      >
+                        {uiText("恢复控制候选")}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={editingDisabled}
+                      onClick={onDiscardControlCandidate}
+                    >
+                      {uiText("放弃控制候选")}
+                    </button>
+                  </div>
+                </section>
+              )}
               {controlFiles === null ? (
                 <p className="field-note" role="status">
                   {uiText("正在读取世界控制文件…")}
@@ -1115,7 +1169,7 @@ export function WorldManagementDialog({
                 <WorldControlFilesEditor
                   files={controlFiles}
                   state={controlState}
-                  editingDisabled={editingDisabled}
+                  editingDisabled={editingDisabled || controlCandidate !== null}
                   dirty={controlDirty}
                   onChange={onControlFiles}
                   onPreview={preview}

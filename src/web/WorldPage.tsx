@@ -90,6 +90,7 @@ import { flushSync } from "react-dom";
 
 import type {
   ContentTreeFile,
+  V1ControlDraftView,
   V1PlayCallChainView,
   V1PlayCallChainEvent,
   V1PlayContextReadingView,
@@ -149,6 +150,7 @@ type PendingAction =
   | "accept-partial"
   | "control-preview"
   | "control-apply"
+  | "control-discard"
   | "rename"
   | "story-export"
   | "revise"
@@ -188,6 +190,7 @@ export interface WorldComposerDraft {
 interface ControlPreviewAttempt {
   files: ContentTreeFile[];
   fingerprint?: string;
+  previewFingerprint?: string;
 }
 
 export function WorldPage({
@@ -225,6 +228,7 @@ export function WorldPage({
   objectSettings?: React.ReactNode;
   objectConfigurationIssue?: string | undefined;
   configurationKey?: string | undefined;
+  configurationPending?: boolean | undefined;
   usingChatGptPlan?: boolean;
   onBack: () => void;
   showWorkspaceBack?: boolean;
@@ -389,15 +393,18 @@ export function WorldPage({
   const [observedCheckpoints, setObservedCheckpoints] = useState<string[]>([]);
   const [selectedDocument, setSelectedDocument] = useState("");
   const [controlEditorOpen, setControlEditorOpen] = useState(false);
-  const [controlFiles, setControlFiles] = useState<ContentTreeFile[]>([]);
+  const [controlRead, setControlRead] = useState<
+    (V1ControlDraftView & { head: string }) | null
+  >(null);
+  const [controlDraft, setControlDraft] = useState<{
+    baseFingerprint: string;
+    edited: ContentTreeFile[];
+  } | null>(null);
+  const controlFiles = controlDraft?.edited ?? controlRead?.files;
+  const controlDirty = controlDraft !== null;
   const [authoringNavigation, setAuthoringNavigation] = useState(
     idleWorkspaceNavigation,
   );
-  const [controlDirty, setControlDirty] = useState(false);
-  const controlDirtyRef = useRef(false);
-  useLayoutEffect(() => {
-    controlDirtyRef.current = controlDirty;
-  }, [controlDirty]);
   const controlPreviewAttempt = useRef<ControlPreviewAttempt | null>(null);
   const [previewedControl, setPreviewedControl] = useState<{
     attempt: ControlPreviewAttempt;
@@ -483,7 +490,8 @@ export function WorldPage({
     protagonistBusy ||
     (protagonistCustomization !== null &&
       authoring.view?.runStatus === "running") ||
-    pending === "control-apply";
+    pending === "control-apply" ||
+    pending === "control-discard";
   useLayoutEffect(() => {
     onNavigationProtectionChange?.({
       dirty: navigationDirty,
@@ -492,38 +500,25 @@ export function WorldPage({
     return () => onNavigationProtectionChange?.(idleWorkspaceNavigation);
   }, [onNavigationProtectionChange, navigationDirty, navigationBusy]);
 
-  const onWorldRead = useCallback(
-    (next: WorldReadView, preserveControlDraft: boolean) => {
-      const submission = unconfirmedSubmission.current;
-      if (
-        submission?.worldId === next.worldId &&
-        recordedPlaySubmission(
-          submission,
-          next.playCallChain,
-          next.playTimeline,
-        )
-      ) {
-        unconfirmedSubmission.current = null;
-        setPlayerText((current) =>
-          current === submission.playerText ? "" : current,
-        );
-        setFeedback((current) =>
-          current?.submission === submission.exchangeId ? null : current,
-        );
-      }
-      if (!preserveControlDraft && next.control.length > 0) {
-        setControlFiles(next.control);
-        setControlDirty(false);
-        controlPreviewAttempt.current = null;
-        setPreviewedControl(null);
-      }
-      if (next.state.length > 0)
-        setSelectedDocument((current) =>
-          selectedStateDocument(next.state, current),
-        );
-    },
-    [],
-  );
+  const onWorldRead = useCallback((next: WorldReadView) => {
+    const submission = unconfirmedSubmission.current;
+    if (
+      submission?.worldId === next.worldId &&
+      recordedPlaySubmission(submission, next.playCallChain, next.playTimeline)
+    ) {
+      unconfirmedSubmission.current = null;
+      setPlayerText((current) =>
+        current === submission.playerText ? "" : current,
+      );
+      setFeedback((current) =>
+        current?.submission === submission.exchangeId ? null : current,
+      );
+    }
+    if (next.state.length > 0)
+      setSelectedDocument((current) =>
+        selectedStateDocument(next.state, current),
+      );
+  }, []);
   const onCancellationObserved = useCallback(() => {
     if (cancelledExchangeRef.current !== null)
       setFeedback({ kind: "status", text: uiText("模型生成已取消。") });
@@ -544,8 +539,6 @@ export function WorldPage({
     confirmedObservedChain,
     stateHead,
     setStateHead,
-    controlHead,
-    setControlHead,
     runtimeHead,
     setRuntimeHead,
     displayedDecorations,
@@ -645,27 +638,26 @@ export function WorldPage({
     target: controlTarget,
     syncFailed: controlFailed,
     syncError: controlError,
-  } = useWorldSurfaceRead<ContentTreeFile[]>(
-    client,
-    worldId,
-    "control",
-    worldHead,
-    controlEditorVisible,
+  } = useReadTarget(
     useCallback(
-      (control: ContentTreeFile[] | null) => {
-        if (control === null) return;
-        setWorld((current) =>
-          current !== null && current.head === worldHead
-            ? { ...current, control }
-            : current,
-        );
-        setControlHead(worldHead ?? null);
-        if (!controlDirtyRef.current)
-          setControlFiles((previous) =>
-            sameControlFiles(previous, control) ? previous : control,
-          );
+      () =>
+        controlEditorVisible && worldHead !== undefined
+          ? requestRuntime<V1ControlDraftView>(client, {
+              type: "world.surface.read",
+              worldId,
+              surface: "control",
+              head: worldHead,
+              controlDraft: true,
+            })
+          : Promise.resolve(null),
+      [client, worldId, worldHead, controlEditorVisible],
+    ),
+    useCallback(
+      (view: V1ControlDraftView | null) => {
+        if (view !== null && worldHead !== undefined)
+          setControlRead({ ...view, head: worldHead });
       },
-      [worldHead, setControlHead, setWorld],
+      [worldHead],
     ),
   );
   const {
@@ -695,9 +687,8 @@ export function WorldPage({
     if (stateVisible && stateHead !== worldHead) void stateTarget.read();
   }, [stateTarget, stateVisible, stateHead, worldHead]);
   useEffect(() => {
-    if (controlEditorVisible && controlHead !== worldHead)
-      void controlTarget.read();
-  }, [controlTarget, controlEditorVisible, controlHead, worldHead]);
+    if (controlEditorVisible) void controlTarget.read();
+  }, [controlTarget, controlEditorVisible]);
   useEffect(() => {
     if (managementVisible && runtimeHead !== worldHead)
       void runtimeTarget.read();
@@ -1455,7 +1446,9 @@ export function WorldPage({
           preview:
             isResponseRecord(preview) &&
             isResponseRecord(preview.diagnosticBinding) &&
-            preview.diagnosticBinding.controlFingerprint === expectedFingerprint
+            preview.diagnosticBinding.controlFingerprint ===
+              expectedFingerprint &&
+            typeof preview.previewFingerprint === "string"
               ? preview
               : null,
         };
@@ -1483,6 +1476,8 @@ export function WorldPage({
           });
           return;
         }
+        if (typeof result.preview.previewFingerprint !== "string") return;
+        result.attempt.previewFingerprint = result.preview.previewFingerprint;
         setPreviewedControl({
           attempt: result.attempt,
           payload: result.preview,
@@ -1521,6 +1516,11 @@ export function WorldPage({
   }
 
   async function previewControl(): Promise<void> {
+    const baseFingerprint =
+      controlDraft?.baseFingerprint ?? controlRead?.baseFingerprint;
+    if (controlFiles === undefined || baseFingerprint === undefined) return;
+    if (controlDraft === null)
+      setControlDraft({ baseFingerprint, edited: controlFiles });
     invalidateControlPreview();
     const attempt: ControlPreviewAttempt = { files: controlFiles };
     controlPreviewAttempt.current = attempt;
@@ -1532,12 +1532,22 @@ export function WorldPage({
           type: "world.control-draft.save",
           worldId,
           files: attempt.files,
+          baseFingerprint,
         }),
       );
       if (controlPreviewAttempt.current !== attempt) return;
       if (!isResponseRecord(receipt) || typeof receipt.fingerprint !== "string")
         throw unreadableResponse(200);
-      attempt.fingerprint = receipt.fingerprint;
+      const fingerprint = receipt.fingerprint;
+      attempt.fingerprint = fingerprint;
+      setControlRead((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              candidate: { files: attempt.files, fingerprint, baseFingerprint },
+            },
+      );
       controlPreviewTarget.accept({ complete: false });
       await controlPreviewTarget.read();
     } catch (reason: unknown) {
@@ -1566,14 +1576,19 @@ export function WorldPage({
           type: "world.control-draft.apply",
           worldId,
           expectedFingerprint,
+          ...(attempt?.previewFingerprint === undefined
+            ? {}
+            : { expectedPreviewFingerprint: attempt.previewFingerprint }),
         }),
       );
       acceptWorldChange();
       if (controlPreviewAttempt.current === attempt) {
         invalidateControlPreview();
-        setControlDirty(false);
+        setControlDraft(null);
+        setControlRead(null);
       }
       await readAfterCommit(() => refreshWorld());
+      void controlTarget.recover();
       setFeedback({ kind: "status", text: uiText("世界控制已整批应用。") });
     } catch (reason: unknown) {
       if (
@@ -1587,7 +1602,41 @@ export function WorldPage({
     }
   }
 
+  async function discardControl(): Promise<void> {
+    const candidate = controlRead?.candidate;
+    setPending("control-discard");
+    try {
+      if (candidate !== null && candidate !== undefined)
+        await client.request({
+          type: "world.control-draft.discard",
+          worldId,
+          expectedFingerprint: candidate.fingerprint,
+        });
+      invalidateControlPreview();
+      setControlDraft(null);
+      setControlRead((current) =>
+        current === null ? null : { ...current, candidate: null },
+      );
+      setFeedback(null);
+      void controlTarget.recover();
+    } catch (reason: unknown) {
+      setFeedback({ kind: "error", text: errorMessage(reason) });
+    } finally {
+      setPending(null);
+    }
+  }
+
   function openRevision(path?: string): void {
+    if (controlDraft !== null) {
+      // Keep the active editor until the user applies or explicitly discards.
+      setDialog("manage");
+      setControlEditorOpen(true);
+      setFeedback({
+        kind: "error",
+        text: uiText("请先应用或放弃高级控制修改，再进入世界修订。"),
+      });
+      return;
+    }
     if (path !== undefined) setSelectedDocument(path);
     setDialog("revision");
     setRightRailOpen(false);
@@ -3134,25 +3183,50 @@ export function WorldPage({
               controlEditorOpen={controlEditorOpen}
               onControlEditorOpenChange={setControlEditorOpen}
               controlFiles={
-                controlDirty || controlHead === worldHead ? controlFiles : null
+                controlDirty || controlRead?.head === worldHead
+                  ? (controlFiles ?? null)
+                  : null
               }
+              controlCandidate={
+                controlDirty ? null : (controlRead?.candidate ?? null)
+              }
+              canRestoreControlCandidate={
+                controlRead?.candidate?.baseFingerprint ===
+                controlRead?.baseFingerprint
+              }
+              onRestoreControlCandidate={() => {
+                const candidate = controlRead?.candidate;
+                if (
+                  candidate?.baseFingerprint !== null &&
+                  candidate?.baseFingerprint === controlRead?.baseFingerprint &&
+                  candidate !== undefined &&
+                  candidate !== null
+                ) {
+                  setControlDraft({
+                    baseFingerprint: candidate.baseFingerprint,
+                    edited: candidate.files,
+                  });
+                  invalidateControlPreview();
+                }
+              }}
+              onDiscardControlCandidate={() => void discardControl()}
               controlState={stateHead === worldHead ? world.state : null}
               controlDirty={controlDirty}
               controlPreview={controlPreview?.payload ?? null}
               onControlFiles={(value) => {
-                setControlFiles(value);
-                setControlDirty(true);
+                const baseFingerprint =
+                  controlDraft?.baseFingerprint ?? controlRead?.baseFingerprint;
+                if (baseFingerprint === undefined) return;
+                if (
+                  controlRead?.candidate === null &&
+                  controlRead.baseFingerprint === baseFingerprint &&
+                  sameControlFiles(controlRead.files, value)
+                )
+                  setControlDraft(null);
+                else setControlDraft({ baseFingerprint, edited: value });
                 invalidateControlPreview();
               }}
-              onResetControl={
-                controlHead !== worldHead
-                  ? undefined
-                  : () => {
-                      setControlFiles(world.control);
-                      setControlDirty(false);
-                      invalidateControlPreview();
-                    }
-              }
+              onResetControl={() => void discardControl()}
               onRename={() => void renameCurrentWorld()}
               onExportStory={(format) => void downloadStory(format)}
               onDerive={() => void deriveWorld(world.head)}
@@ -3245,7 +3319,9 @@ function isControlDraftConflict(reason: unknown): boolean {
     reason instanceof RuntimeRequestError &&
     reason.protocolCode === "operation_conflict" &&
     isResponseRecord(reason.details) &&
-    reason.details.reason === "control_draft_changed"
+    ["control_draft_changed", "control_base_changed"].includes(
+      String(reason.details.reason),
+    )
   );
 }
 

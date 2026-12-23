@@ -1,7 +1,11 @@
 import { expect, type Page } from "@playwright/test";
 
 import { appLocales } from "../../src/protocol/appPreferences.ts";
-import type { ContentTreeFile, V1Request } from "../../src/protocol/v1.ts";
+import type {
+  ContentTreeFile,
+  V1Request,
+  V1WorldRevisionOverview,
+} from "../../src/protocol/v1.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
 import {
   rawControlFile,
@@ -200,3 +204,112 @@ async function runtime<Result = unknown>(
   expect(response.ok(), JSON.stringify(body.error)).toBe(true);
   return body.result;
 }
+
+test("one page resolves a control candidate before revision; a refreshed candidate never locks revision (#549)", async ({
+  page,
+}) => {
+  await runtime(page, { type: "preferences.save", locale: "zh-CN" });
+  await runtime(page, {
+    type: "model.save",
+    connection: {
+      name: "Control candidate fixture",
+      presetId: "custom",
+      provider: "chat_completions",
+      baseUrl: "http://127.0.0.1:1/v1",
+      apiKey: "fixture-key",
+      modelId: "fixture-model",
+      contextWindowTokens: 64_000,
+      maxOutputTokens: 8_192,
+    },
+  });
+  const { localId } = await runtime<{ localId: string }>(page, {
+    type: "content.create",
+  });
+  const {
+    world: { worldId },
+  } = await runtime<{ world: { worldId: string } }>(page, {
+    type: "world.create",
+    operationId: crypto.randomUUID(),
+    packageId: localId,
+  });
+  const address = `/#/world/${worldId}`;
+  await page.goto(address);
+  const dialog = page.getByRole("dialog", { name: "世界管理" });
+  const openControl = async () => {
+    await page.getByRole("button", { name: "世界管理", exact: true }).click();
+    await dialog.getByText("世界控制 · 高级编辑", { exact: true }).click();
+    await selectControlFile(dialog, worldRulesPath);
+    return rawControlFile(dialog, worldRulesPath);
+  };
+  const edit = await openControl();
+  const base = await edit.inputValue();
+  const source = base + "\nCONTROL_A\n";
+  const preview = dialog.getByRole("button", { name: "预览世界控制" });
+  const apply = dialog.getByRole("button", { name: "整批应用世界控制" });
+  const close = dialog.getByRole("button", { name: "关闭", exact: true });
+  const enterRevision = async () => {
+    await page.getByRole("button", { name: "世界", exact: true }).click();
+    await page
+      .getByRole("button", { name: "修订当前世界", exact: true })
+      .click();
+  };
+  await edit.fill(source);
+  await preview.click();
+  await expect(apply).toBeEnabled();
+  await close.click();
+  await enterRevision();
+  await expect(
+    dialog.getByText("请先应用或放弃高级控制修改，再进入世界修订。"),
+  ).toBeVisible();
+  await selectControlFile(dialog, worldRulesPath);
+  await expect(edit).toHaveValue(source);
+  await expect(apply).toBeEnabled();
+  await close.click();
+
+  // Reload explicitly abandons the browser-owned editor, not the saved candidate.
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  // The previous inactive candidate must not prevent opening revision.
+  await enterRevision();
+  await expect(
+    page.getByRole("navigation", { name: "世界修订工具" }),
+  ).toBeVisible();
+  const opened = await runtime<V1WorldRevisionOverview>(page, {
+    type: "world.revision.open",
+    worldId,
+  });
+  const epoch = opened.epoch!;
+  const revisionPath = "control/blocks/world.md";
+  const edited = await runtime<V1WorldRevisionOverview>(page, {
+    type: "world.revision.files.replace",
+    worldId,
+    epochId: epoch.epochId,
+    expectedRevision: epoch.revision,
+    files: epoch.files.map((file) =>
+      file.path === revisionPath
+        ? { ...file, contents: file.contents + "\nREVISION_B\n" }
+        : file,
+    ),
+  });
+  await runtime(page, {
+    type: "world.revision.apply",
+    worldId,
+    epochId: epoch.epochId,
+    expectedRevision: edited.epoch!.revision,
+  });
+  await page.reload();
+  const current = await openControl();
+  await expect(current).toHaveValue(base + "\nREVISION_B\n");
+  await expect(
+    dialog.getByText(
+      "旧控制候选的基准已变化或未知，只能核对内容后基于当前控制重新编辑。",
+    ),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "恢复控制候选" }),
+  ).toHaveCount(0);
+  await expect(preview).toBeDisabled();
+  await dialog.getByRole("button", { name: "放弃控制候选" }).click();
+  await expect(preview).toBeEnabled();
+  await expect(current).toHaveValue(base + "\nREVISION_B\n");
+});

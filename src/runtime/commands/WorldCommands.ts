@@ -191,6 +191,11 @@ export class WorldCommands {
           };
         });
       case "world.surface.read":
+        if (request.surface === "control" && request.controlDraft === true)
+          return this.#services.worlds.readControlEditor(
+            request.worldId,
+            request.head,
+          );
         return request.surface === "runtime"
           ? this.#services.worlds.readSurface(
               request.worldId,
@@ -278,6 +283,12 @@ export class WorldCommands {
         return this.#services.worlds.saveControlDraft(
           request.worldId,
           request.files,
+          request.baseFingerprint,
+        );
+      case "world.control-draft.discard":
+        return this.#services.worlds.discardControlDraft(
+          request.worldId,
+          request.expectedFingerprint,
         );
       case "world.control-draft.preview": {
         const prompt = {
@@ -305,6 +316,7 @@ export class WorldCommands {
           request.worldId,
           prompt,
           request.expectedFingerprint,
+          request.expectedPreviewFingerprint,
         );
       }
       case "world.derive": {

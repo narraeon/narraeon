@@ -324,6 +324,7 @@ export type V1Request =
       type: "world.control-draft.save";
       worldId: string;
       files: ContentTreeFile[];
+      baseFingerprint?: string;
     }
   | {
       type: "world.control-draft.preview";
@@ -334,6 +335,12 @@ export type V1Request =
       type: "world.control-draft.apply";
       worldId: string;
       expectedFingerprint?: string;
+      expectedPreviewFingerprint?: string;
+    }
+  | {
+      type: "world.control-draft.discard";
+      worldId: string;
+      expectedFingerprint: string;
     }
   | { type: "world.revision.open"; worldId: string }
   | { type: "world.revision.overview"; worldId: string }
@@ -491,6 +498,7 @@ export type V1Request =
       worldId: string;
       surface: "state" | "control" | "history" | "runtime" | "revision";
       head?: string;
+      controlDraft?: boolean;
     }
   | { type: "world.extensions.read"; worldId: string }
   | {
@@ -1224,4 +1232,15 @@ export function assertV1RequestType(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Advanced control editor reads the actual tree and its content-based base together. */
+export interface V1ControlDraftView {
+  files: ContentTreeFile[];
+  baseFingerprint: string;
+  candidate: {
+    files: ContentTreeFile[];
+    fingerprint: string;
+    baseFingerprint: string | null;
+  } | null;
 }
