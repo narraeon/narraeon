@@ -2031,6 +2031,31 @@ export function WorldPage({
     submitCurrentMode,
   );
 
+  const openingWorld = world?.worldId !== worldId;
+  const showPlayRecovery = openingWorld || dialog === null;
+  const playSyncFailed = syncFailed || observationStopped;
+  const playSyncNotice = (
+    <>
+      {openingWorld || synchronizing || awaitingConfiguration ? (
+        <div className="model-required-callout" role="status">
+          <p>
+            {openingWorld ? uiText("正在打开世界…") : uiText("正在同步世界…")}
+          </p>
+          {synchronizing && showPlayRecovery && !playSyncFailed ? (
+            <button type="button" onClick={() => void recoverPlay()}>
+              {uiText("重新加载")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <SyncNotice
+        reason={worldSyncError ?? observationError}
+        failed={showPlayRecovery && playSyncFailed}
+        onRead={recoverPlay}
+      />
+    </>
+  );
+
   if (world?.worldId !== worldId)
     return (
       <main className="world-reader-page world-page-loading">
@@ -2042,11 +2067,7 @@ export function WorldPage({
             {uiText("← 返回工作区")}
           </button>
         )}
-        <SyncNotice
-          failed={syncFailed}
-          reason={worldSyncError}
-          onRead={recoverPlay}
-        />
+        {playSyncNotice}
         {feedback?.kind === "error" ? (
           <DismissibleNotice
             className="world-feedback error"
@@ -2054,8 +2075,6 @@ export function WorldPage({
             text={feedback.text}
             onDismiss={() => setFeedback(null)}
           />
-        ) : !syncFailed ? (
-          <p role="status">{uiText("正在打开世界…")}</p>
         ) : null}
       </main>
     );
@@ -2554,24 +2573,7 @@ export function WorldPage({
                 )}
               </div>
             ) : null}
-            {synchronizing || awaitingConfiguration ? (
-              <div className="model-required-callout" role="status">
-                <p>{uiText("正在同步世界…")}</p>
-                {synchronizing &&
-                dialog === null &&
-                !syncFailed &&
-                !observationStopped ? (
-                  <button type="button" onClick={() => void recoverPlay()}>
-                    {uiText("重新加载")}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-            <SyncNotice
-              reason={worldSyncError ?? observationError}
-              failed={dialog === null && (syncFailed || observationStopped)}
-              onRead={recoverPlay}
-            />
+            {playSyncNotice}
             {pendingReplay ? (
               <div className="play-retry-note" role="status">
                 <p>

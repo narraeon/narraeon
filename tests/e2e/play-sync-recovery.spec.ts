@@ -573,7 +573,8 @@ test("initial world read failure retries once and manual recovery only reads", a
   await expect(
     page.getByText("Temporarily unable to sync", { exact: true }),
   ).toBeVisible();
-  expect(reads).toBeGreaterThanOrEqual(2);
+  // A stopped stream can show the shared notice before the bounded retry ends.
+  await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
   expect(reads).toBeLessThanOrEqual(3);
   offline = false;
   await page.getByRole("button", { name: "Reload", exact: true }).click();
@@ -969,6 +970,72 @@ for (const fault of [
     expect(providerCalls).toBe(2);
   });
 }
+
+test("initial synchronizing read with stopped SSE offers read-only recovery", async ({
+  page,
+}) => {
+  const title = "Recover initial play snapshot";
+  await prepareWorld(page, title, false);
+  let unavailable = true;
+  let stopped = 0;
+  let reads = 0;
+  let writes = 0;
+  await page.route("**/api/runtime/v1/events?**", async (route) => {
+    if (
+      unavailable &&
+      new URL(route.request().url()).searchParams.get("kind") === "play"
+    ) {
+      stopped++;
+      await route.fulfill({ status: 403, body: "Fixture SSE stopped" });
+    } else await route.continue();
+  });
+  await page.route("**/api/runtime/v1/observation?**", async (route) => {
+    if (unavailable && isPlayRead(route.request())) {
+      reads++;
+      await route.fulfill({
+        status: 200,
+        json: {
+          protocol: "narraeon.runtime/v1",
+          result: {
+            kind: "play",
+            value: null,
+            workspace: null,
+            synchronizing: true,
+          },
+        },
+      });
+    } else await route.continue();
+  });
+  await page.route("**/api/runtime/v1", async (route) => {
+    const command = runtimeInput(route);
+    if (
+      command?.type === "play.chain.start" ||
+      command?.type === "play.chain.append"
+    )
+      writes++;
+    await route.continue();
+  });
+  await page
+    .getByRole("button", { name: `Open world: ${title}`, exact: true })
+    .click();
+  await expect.poll(() => stopped).toBeGreaterThan(0);
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await expect(page.getByText("Opening world…", { exact: true })).toBeVisible();
+  const notice = page.getByText("Temporarily unable to sync", { exact: true });
+  await expect(notice).toBeVisible();
+
+  unavailable = false;
+  const reload = page.getByRole("button", { name: "Reload", exact: true });
+  await expect(reload).toHaveCount(1);
+  await reload.click();
+  await expect(notice).toHaveCount(0);
+  await expect(
+    page.getByText("Alex waits beside the closed door.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Your action", { exact: true })).toBeVisible();
+  expect(writes).toBe(0);
+  expect(providerCalls).toBe(0);
+});
 
 function isPlayRead(request: Request): boolean {
   const url = new URL(request.url());
