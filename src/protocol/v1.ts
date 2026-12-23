@@ -585,6 +585,9 @@ export interface V1AuthoringConversationCore<
   selectedView: View | null;
   latestSessionId: string | null;
   history: History[];
+  /** Same publication as the selected conversation and recovery capability. */
+  configured?: boolean;
+  compatible?: boolean;
 }
 export interface V1AuthoringObservationStamp {
   instance: string;

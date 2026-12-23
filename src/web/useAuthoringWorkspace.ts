@@ -47,6 +47,7 @@ export function useAuthoringWorkspace(
       syncFailed: state.syncFailed,
       syncError: state.syncError,
       now: state.now,
+      configuration: state.configuration,
     },
   };
 }

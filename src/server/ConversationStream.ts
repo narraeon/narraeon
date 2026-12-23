@@ -7,6 +7,7 @@ import {
   type ConversationTarget,
 } from "../protocol/conversationObservation.ts";
 import { v1Protocol } from "../protocol/v1.ts";
+import { ConversationReadPending } from "../runtime/ConversationReadPending.ts";
 import type { V1Runtime } from "../runtime/V1Runtime.ts";
 
 /** A connection observes an independently owned Runtime task. No connection
@@ -84,6 +85,11 @@ export function registerConversationStream(
           previous = next;
         }
       } catch (error: unknown) {
+        if (error instanceof ConversationReadPending) {
+          durableChanged = true;
+          changes += 1;
+          return;
+        }
         request.log.error(
           { err: error, conversationTarget: target },
           "conversation observation failed",
@@ -149,6 +155,8 @@ export function registerConversationStream(
           ),
         });
       } catch (error: unknown) {
+        if (error instanceof ConversationReadPending)
+          return reply.code(503).send({ error: error.message });
         await runtime.recordConversationFailure?.(target, error);
         throw error;
       }

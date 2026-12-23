@@ -3,6 +3,7 @@ import type {
   ContentTreeFile,
   V1SettingImprovementRollbackResult,
   V1WorldRevisionEpochView,
+  V1AuthoringObservationStamp,
 } from "../protocol/v1.ts";
 import { RuntimeRequestError } from "./runtimeClient.ts";
 import { createClientId } from "./ClientId.ts";
@@ -44,6 +45,13 @@ export interface AuthoringWorkspaceState {
   syncError: unknown;
   notice: string;
   now: number;
+  configuration?:
+    | {
+        stamp: V1AuthoringObservationStamp;
+        configured: boolean;
+        compatible?: boolean;
+      }
+    | undefined;
 }
 const cloneFiles = (files: readonly ContentTreeFile[]) =>
   files.map((file) => ({ ...file }));
@@ -393,7 +401,20 @@ export class AuthoringWorkspace {
           }
         : {}),
     };
-    this.update({ target: next, loading: !filesCurrent });
+    this.update({
+      target: next,
+      loading: !filesCurrent,
+      configuration:
+        stamp === undefined || workspace.configured === undefined
+          ? undefined
+          : {
+              stamp,
+              configured: workspace.configured,
+              ...(workspace.compatible === undefined
+                ? {}
+                : { compatible: workspace.compatible }),
+            },
+    });
     const treeChanged = this.canonicalTreeRevision !== workspace.treeRevision;
     this.canonicalTreeRevision = workspace.treeRevision;
     if (treeChanged) this.fileReader.retarget();
@@ -467,6 +488,7 @@ export class AuthoringWorkspace {
       syncFailed: false,
       syncError: undefined,
       notice: "",
+      configuration: undefined,
     });
     const valid = this.current();
     // The complete observation and explicit read share a core; a file slice
@@ -709,16 +731,12 @@ export class AuthoringWorkspace {
     try {
       const next = await this.target.deleteSession(sessionId);
       if (!valid() || this.state.target === null) return;
-      this.accept({
-        ...this.state.target,
-        ...next,
-        files: next.revision?.epoch?.files ?? this.state.serverFiles,
-      });
+      this.reader.accept({ complete: false });
       if (this.selection === sessionId || this.selection === null) {
         this.selection = next.latest?.sessionId ?? null;
-        this.update({ view: next.latest });
+        this.canonicalObservation = null;
+        this.observeSelection();
       }
-      this.observeSelection();
       this.update({
         notice: uiText(this.target.messages.deleted),
       });
@@ -858,7 +876,18 @@ export class AuthoringWorkspace {
     this.update({ loading: true, requestFailure: null });
     const pending = opening
       .then((next) => {
-        if (valid()) this.accept(next);
+        if (valid()) {
+          // The open receipt confirms the exact new epoch and its base tree.
+          if (
+            next.fileRevision !== undefined &&
+            this.canonicalTreeRevision !== next.fileRevision
+          ) {
+            this.canonicalTreeRevision = next.fileRevision;
+            this.fileReader.retarget();
+          }
+          this.accept(next);
+          void this.refreshAfterCommit(valid);
+        }
       })
       .catch(async (error: unknown) => {
         if (valid()) {

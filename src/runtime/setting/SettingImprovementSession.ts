@@ -20,6 +20,7 @@ import {
 } from "../authoring/AuthoringEditPlan.ts";
 import {
   assertCompatibleAuthoring,
+  compatibleAuthoringSelection,
   authoringRecovery,
   checkpointNextAuthoringDispatch,
   recoverAuthoringDispatch,
@@ -292,6 +293,7 @@ export class SettingImprovementSession {
   async workspaceStatus(
     packageId: string,
     sessionId?: string,
+    configuration?: { configured: boolean; host?: ModelHost },
   ): Promise<V1SettingImprovementStatus> {
     return this.#authoring.mutate(async () => {
       const summary = await this.#store.summariesSnapshotByPackage(packageId);
@@ -318,10 +320,18 @@ export class SettingImprovementSession {
         selected === null
           ? null
           : this.#view(selected, contentTreeFingerprint(content.files), false);
+      const compatible = compatibleAuthoringSelection(
+        selected,
+        configuration?.host,
+      );
       return {
         revision: `${summary.revision}:${content.treeRevision}`,
         selected: selected === null ? null : this.#authoring.progress(selected),
         workspace: {
+          ...(configuration === undefined
+            ? {}
+            : { configured: configuration.configured }),
+          ...(compatible === undefined ? {} : { compatible }),
           selectedView,
           latestSessionId:
             summaries.find((item) => !item.damagedContinuation)?.sessionId ??

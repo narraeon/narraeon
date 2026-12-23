@@ -19,6 +19,7 @@ import {
 } from "../authoring/AuthoringEditPlan.ts";
 import {
   assertCompatibleAuthoring,
+  compatibleAuthoringSelection,
   authoringRecovery,
   checkpointNextAuthoringDispatch,
   recoverAuthoringDispatch,
@@ -298,6 +299,7 @@ export class WorldRevisionSession {
     worldId: string,
     worldHead: string,
     sessionId?: string,
+    configuration?: { configured: boolean; host?: ModelHost },
   ): Promise<V1WorldRevisionStatus> {
     return this.#authoring.mutate(async () => {
       const sessions = await this.#recoverWorldSessions(worldId);
@@ -317,11 +319,19 @@ export class WorldRevisionSession {
           : this.#workspace.view(epoch, active?.epochId === epoch.epochId);
       const epochMetadata =
         epochView === null ? null : withoutEpochFiles(epochView);
+      const compatible = compatibleAuthoringSelection(
+        selected,
+        configuration?.host,
+      );
       return {
         revision: statusFingerprint(epoch, sessions),
         selected:
           selected === undefined ? null : this.#authoring.progress(selected),
         workspace: {
+          ...(configuration === undefined
+            ? {}
+            : { configured: configuration.configured }),
+          ...(compatible === undefined ? {} : { compatible }),
           selectedView:
             selected === undefined ? null : this.#view(selected, active, false),
           latestSessionId: latest?.sessionId ?? null,

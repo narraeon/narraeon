@@ -1,5 +1,6 @@
 import { PlayWorkspaceProjection } from "./play/PlayWorkspaceProjection.ts";
 import type { BackgroundRequest } from "../protocol/backgrounds.ts";
+import { ConversationReadPending } from "./ConversationReadPending.ts";
 import type { FrozenConnectionRoute } from "./model/ModelHost.ts";
 import type { ObjectTarget } from "../protocol/objectPreferences.ts";
 import { ObjectConfiguration } from "./config/ObjectConfiguration.ts";
@@ -601,6 +602,10 @@ export class V1Runtime {
                 : await this.#settingImprovements.workspaceStatus(
                     target.id,
                     target.sessionId,
+                    await this.#authoringConfiguration({
+                      kind: "package",
+                      id: target.id,
+                    }),
                   ),
           };
           break;
@@ -615,6 +620,10 @@ export class V1Runtime {
                     target.id,
                     await this.#worlds.currentHead(target.id),
                     target.sessionId,
+                    await this.#authoringConfiguration({
+                      kind: "world",
+                      id: target.id,
+                    }),
                   ),
           };
           break;
@@ -628,7 +637,7 @@ export class V1Runtime {
                 : await this.#orchestration.status(
                     target.id,
                     target.sessionId,
-                    true,
+                    await this.#authoringConfiguration(),
                   ),
           };
           break;
@@ -665,7 +674,35 @@ export class V1Runtime {
       }
       return state;
     }
-    throw new Error("Authoring workspace is still being synchronized");
+    throw new ConversationReadPending();
+  }
+
+  async #authoringConfiguration(
+    target?: ObjectTarget,
+  ): Promise<{ configured: boolean; host?: FileNativeModelHost }> {
+    const selection =
+      target === undefined
+        ? null
+        : await this.#objectConfiguration.view(target);
+    const configured =
+      selection === null
+        ? (await this.#models.view()).configured
+        : selection.connection.available && selection.preset.revision !== null;
+    if (!configured) return { configured };
+    try {
+      const host = await this.#modelHost(
+        selection?.connection.id ?? undefined,
+        target !== undefined,
+      );
+      return { configured, host };
+    } catch (error) {
+      if (
+        error instanceof ModelConnectionUnavailableError ||
+        error instanceof ChatGptAuthError
+      )
+        return { configured: false };
+      throw error;
+    }
   }
 
   async #dispatch(

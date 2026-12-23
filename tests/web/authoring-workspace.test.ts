@@ -89,7 +89,7 @@ function fixture(kind: "setting" | "revision") {
       sessionId,
       createdAt: 1,
       updatedAt: 1,
-      runStatus: "ready",
+      runStatus: "ready" as const,
       messageCount: 0,
       turnCount: 0,
       exchangeCount: 0,
@@ -148,7 +148,7 @@ function fixture(kind: "setting" | "revision") {
     };
     if (kind === "setting")
       return {
-        kind,
+        kind: "setting",
         value: {
           ...status,
           workspace: {

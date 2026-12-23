@@ -23,6 +23,7 @@ import { authoringConversationTurns } from "../authoring/AuthoringCallDetails.ts
 import { authoringActiveBinding } from "../authoring/AuthoringRequestSnapshot.ts";
 import {
   assertCompatibleAuthoring,
+  compatibleAuthoringSelection,
   authoringRecovery,
   checkpointNextAuthoringDispatch,
   recoverAuthoringDispatch,
@@ -329,7 +330,7 @@ export class OrchestrationEditorSession {
   status(
     presetId: string,
     sessionId?: string,
-    includeCore = false,
+    configuration?: { configured: boolean; host?: ModelHost },
   ): Promise<V1OrchestrationStatus> {
     return this.#authoring.mutate(async () => {
       const { target, sessions } = await this.#load(presetId);
@@ -352,15 +353,21 @@ export class OrchestrationEditorSession {
           ]),
         )
         .digest("hex");
+      const compatible = compatibleAuthoringSelection(
+        selected,
+        configuration?.host,
+      );
       return {
         revision,
         draftRevision: target.revision,
         currentRevision: target.currentRevision,
         selected:
           selected === undefined ? null : this.#authoring.progress(selected),
-        ...(includeCore
+        ...(configuration !== undefined
           ? {
               workspace: {
+                configured: configuration.configured,
+                ...(compatible === undefined ? {} : { compatible }),
                 selectedView:
                   selected === undefined
                     ? null

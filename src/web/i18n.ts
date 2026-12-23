@@ -298,6 +298,7 @@ const englishMessages: Record<string, string> = {
   "读取页面数据失败，请重新加载。如果仍然失败，请检查服务日志。":
     "Could not read page data. Reload, and check the service logs if it keeps failing.",
   暂时无法同步: "Temporarily unable to sync",
+  "正在同步模型配置…": "Synchronizing model configuration…",
   重新加载: "Reload",
   页面出错了: "Something went wrong",
   导出诊断日志: "Export diagnostic logs",

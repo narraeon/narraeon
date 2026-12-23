@@ -315,6 +315,8 @@ export function PlayPresetScreen({
   promptOrderNavigation,
   onSelectionChange,
   modelConnection,
+  configurationPublication,
+  configurationPending,
   onEditModelConnection,
   aiEditing,
   onAiEditingChange,
@@ -334,6 +336,8 @@ export function PlayPresetScreen({
   } | null;
   onSelectionChange?: (presetId: string) => void;
   modelConnection?: ModelConnectionView | undefined;
+  configurationPublication?: { instance: string; version: number } | undefined;
+  configurationPending?: boolean | undefined;
   onEditModelConnection?: () => void;
   aiEditing?: OrchestrationAiWorkbenchDraft | null;
   onAiEditingChange?: (draft: OrchestrationAiWorkbenchDraft | null) => void;
@@ -1758,6 +1762,8 @@ export function PlayPresetScreen({
                         onAiEditingChange?.({ presetId: draft.id, message })
                       }
                       modelConfigured={modelConnection !== undefined}
+                      configurationPublication={configurationPublication}
+                      configurationPending={configurationPending}
                       configureModel={onConfigureAiModel}
                       localDirty={dirty}
                       menuBusy={pending}

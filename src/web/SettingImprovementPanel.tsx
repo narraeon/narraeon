@@ -91,6 +91,8 @@ interface SettingImprovementPanelProps {
   packageName: string;
   playBackgrounds?: React.ReactNode;
   modelConfigured: boolean;
+  configurationPublication?: { instance: string; version: number } | undefined;
+  configurationPending?: boolean | undefined;
   objectSettings?: React.ReactNode;
   objectConfigurationIssue?: string | undefined;
   configurationKey?: string | undefined;
@@ -105,6 +107,13 @@ interface SettingImprovementPanelProps {
     syncFailed?: boolean;
     syncError?: unknown;
     now: number;
+    configuration?:
+      | {
+          stamp: { instance: string; version: number };
+          configured: boolean;
+          compatible?: boolean;
+        }
+      | undefined;
   };
   notice: string;
   contentEditor: Omit<ContentTreeEditorProps, "onDelete"> & {
@@ -213,7 +222,9 @@ export function SettingImprovementPanel({
   target = "content-package",
   packageName,
   playBackgrounds,
-  modelConfigured,
+  modelConfigured: configuredPreference,
+  configurationPublication,
+  configurationPending: configurationSaving = false,
   objectSettings,
   objectConfigurationIssue,
   configurationKey,
@@ -223,8 +234,9 @@ export function SettingImprovementPanel({
     view,
     history,
     latestSessionId,
-    requestFailure,
-    requestRecovery,
+    requestFailure: commandFailure,
+    requestRecovery: commandRecovery,
+    configuration,
     syncFailed = false,
     syncError,
     now,
@@ -322,6 +334,30 @@ export function SettingImprovementPanel({
     return () => observer.disconnect();
   }, []);
   const loading = loadingTarget || contentEditor.saving === true;
+  const configurationPending =
+    configurationSaving ||
+    (configurationPublication !== undefined &&
+      (configuration?.stamp.instance !== configurationPublication.instance ||
+        configuration.stamp.version < configurationPublication.version));
+  const modelConfigured = configuration?.configured ?? configuredPreference;
+  const modelMismatch =
+    !configurationPending &&
+    view !== null &&
+    configuration?.compatible === false;
+  const commandMismatchCleared =
+    commandRecovery?.kind === "protocol_mismatch" &&
+    !configurationPending &&
+    configuration?.compatible === true;
+  const requestRecovery = modelMismatch
+    ? { kind: "protocol_mismatch" as const }
+    : commandMismatchCleared
+      ? null
+      : commandRecovery;
+  const requestFailure = modelMismatch
+    ? ""
+    : commandMismatchCleared
+      ? null
+      : commandFailure;
   const fileSaveConflict = !rightRailOpen && contentEditor.conflict === true;
   const running = view?.runStatus === "running" || submitting;
   const rollbackRunning = rollingBackFile !== null;
@@ -381,7 +417,9 @@ export function SettingImprovementPanel({
     hasUnsavedFileDraft ||
     draftsLocked ||
     titleDirty ||
-    !modelConfigured;
+    !modelConfigured ||
+    configurationPending ||
+    modelMismatch;
   const interactionLocked = editBusy || editing !== null;
   if (
     editing !== null &&
@@ -391,7 +429,8 @@ export function SettingImprovementPanel({
     setEditing(null);
   const navigationDirty =
     hasUnsavedFileDraft || titleDirty || editing?.draft !== editing?.original;
-  const navigationBusy = editBusy || loading || draftsLocked;
+  const navigationBusy =
+    editBusy || contentEditor.saving === true || draftsLocked;
   useLayoutEffect(() => {
     onNavigationProtectionChange?.({
       dirty: navigationDirty,
@@ -409,12 +448,16 @@ export function SettingImprovementPanel({
     loading ||
     interactionLocked ||
     !modelConfigured ||
+    configurationPending ||
+    modelMismatch ||
     hasUnsavedFileDraft ||
     titleDirty;
   const resumeDisabled =
     loading ||
     interactionLocked ||
-    (!modelConfigured && view?.retryUsesSavedConnection !== true) ||
+    configurationPending ||
+    ((!modelConfigured || modelMismatch) &&
+      view?.retryUsesSavedConnection !== true) ||
     hasUnsavedFileDraft ||
     titleDirty;
   const rollbackDisabled =
@@ -616,6 +659,8 @@ export function SettingImprovementPanel({
       hasUnsavedFileDraft ||
       draftsLocked ||
       !modelConfigured ||
+      configurationPending ||
+      modelMismatch ||
       submittingRef.current ||
       editing.draft.trim().length === 0
     )
@@ -1051,7 +1096,9 @@ export function SettingImprovementPanel({
             )}
 
             {objectSettings}
-            {!modelConfigured ? (
+            {configurationPending ? (
+              <p role="status">{uiText("正在同步模型配置…")}</p>
+            ) : !modelConfigured ? (
               <section className="setting-improvement-blocker" role="status">
                 <p>
                   {objectConfigurationIssue ??
@@ -1211,7 +1258,7 @@ export function SettingImprovementPanel({
             />
 
             <div className="setting-conversation-messages">
-              {loading ? (
+              {loading && view === null ? (
                 <p className="setting-conversation-empty">
                   {uiText(
                     revisingWorld

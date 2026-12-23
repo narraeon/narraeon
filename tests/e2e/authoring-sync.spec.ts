@@ -20,6 +20,7 @@ let provider: Server;
 let providerUrl = "";
 let providerCalls = 0;
 let rejectModel = false;
+let holdText: Promise<void> | null = null;
 let toolBatches: { name: string; arguments: object }[][] = [];
 
 test.beforeAll(async () => {
@@ -57,6 +58,19 @@ test.beforeAll(async () => {
           );
           return;
         }
+        if (holdText !== null) {
+          const gate = holdText;
+          response.write(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: "Visible before files synchronize." } }] })}\n\n`,
+          );
+          void gate.then(() =>
+            response.end(
+              `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\n` +
+                "data: [DONE]\n\n",
+            ),
+          );
+          return;
+        }
         response.end(
           `data: ${JSON.stringify({ choices: [{ delta: { content: "The authoring reply is visible." } }] })}\n\n` +
             `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\n` +
@@ -83,11 +97,67 @@ test.afterAll(async () => {
 test.beforeEach(async ({ page }) => {
   providerCalls = 0;
   rejectModel = false;
+  holdText = null;
   toolBatches = [];
   await page.addInitScript(installObservationProbe);
 });
 
 for (const kind of ["setting", "revision"] as const) {
+  test(`${kind} draws live text while an updated file slice is held`, async ({
+    page,
+  }) => {
+    const target = await prepare(page, kind);
+    // Establish an active revision / selected authoring conversation.
+    await send(page, "Start an authoring conversation.");
+    const path = "control/blocks/world.md";
+    const current = (await target.files()).find(
+      (file) => file.path === path,
+    )!.contents;
+    const prefix = kind === "setting" ? "setting" : "world_revision";
+    toolBatches.push([
+      { name: `${prefix}_read`, arguments: { path } },
+      {
+        name: `${prefix}_write_file`,
+        arguments: { path, contents: current + "\n\nPublished tool edit.\n" },
+      },
+    ]);
+    const files = Promise.withResolvers<void>();
+    const model = Promise.withResolvers<void>();
+    const captured = Promise.withResolvers<void>();
+    holdText = model.promise;
+    let held = false;
+    await page.route("**/api/runtime/v1", async (route) => {
+      if (
+        runtimeInput(route)?.type !==
+          (kind === "setting" ? "content.read" : "world.revision.overview") ||
+        held
+      )
+        return route.continue();
+      held = true;
+      const response = await route.fetch();
+      captured.resolve();
+      await files.promise;
+      await route.fulfill({ response });
+    });
+    try {
+      await composer(page).fill("Publish the tool edit and respond.");
+      await page.getByRole("button", { name: "发送", exact: true }).click();
+      await captured.promise;
+      await expect(
+        page.getByText("Visible before files synchronize.", { exact: true }),
+      ).toBeVisible();
+      expect(providerCalls).toBe(3);
+      const running = await target.overview();
+      expect(running.latest?.runStatus).toBe("running");
+    } finally {
+      files.resolve();
+      model.resolve();
+      holdText = null;
+    }
+    await expect(composer(page)).toBeEnabled();
+    expect(providerCalls).toBe(3);
+  });
+
   test(`${kind} keeps the workbench header above the scrolling conversation`, async ({
     page,
   }) => {
