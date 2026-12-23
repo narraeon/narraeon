@@ -4,6 +4,7 @@ import { appLocales } from "../../src/protocol/appPreferences.ts";
 import type {
   ContentTreeFile,
   V1Request,
+  V1ControlDraftView,
   V1WorldRevisionOverview,
 } from "../../src/protocol/v1.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
@@ -313,3 +314,130 @@ test("one page resolves a control candidate before revision; a refreshed candida
   await expect(preview).toBeEnabled();
   await expect(current).toHaveValue(base + "\nREVISION_B\n");
 });
+
+for (const committed of [true, false]) {
+  test(`lost control apply response releases only a confirmed draft (${committed ? "committed" : "not committed"}) (#549)`, async ({
+    page,
+  }) => {
+    await runtime(page, { type: "preferences.save", locale: "zh-CN" });
+    await runtime(page, {
+      type: "model.save",
+      connection: {
+        name: "Control candidate fixture",
+        presetId: "custom",
+        provider: "chat_completions",
+        baseUrl: "http://127.0.0.1:1/v1",
+        apiKey: "fixture-key",
+        modelId: "fixture-model",
+        contextWindowTokens: 64_000,
+        maxOutputTokens: 8_192,
+      },
+    });
+    const { localId } = await runtime<{ localId: string }>(page, {
+      type: "content.create",
+    });
+    const {
+      world: { worldId },
+    } = await runtime<{ world: { worldId: string } }>(page, {
+      type: "world.create",
+      operationId: crypto.randomUUID(),
+      packageId: localId,
+    });
+    const address = `/#/world/${worldId}`;
+    await page.goto(address);
+    const dialog = page.getByRole("dialog", { name: "世界管理" });
+    const openControl = async () => {
+      await page.getByRole("button", { name: "世界管理", exact: true }).click();
+      await dialog.getByText("世界控制 · 高级编辑", { exact: true }).click();
+      await selectControlFile(dialog, worldRulesPath);
+      return rawControlFile(dialog, worldRulesPath);
+    };
+    const edit = await openControl();
+    const base = await edit.inputValue();
+    const source = base + "\nCONTROL_A\n";
+    const preview = dialog.getByRole("button", { name: "预览世界控制" });
+    const apply = dialog.getByRole("button", { name: "整批应用世界控制" });
+    const close = dialog.getByRole("button", { name: "关闭", exact: true });
+    const enterRevision = async () => {
+      await page.getByRole("button", { name: "世界", exact: true }).click();
+      await page
+        .getByRole("button", { name: "修订当前世界", exact: true })
+        .click();
+    };
+    await edit.fill(source);
+    const addedPath = "control/blocks/added.md";
+    await dialog.getByText("新建文件", { exact: true }).click();
+    await dialog.getByLabel("新文件路径").fill(addedPath);
+    await dialog.getByRole("button", { name: "加入草稿", exact: true }).click();
+    await selectControlFile(dialog, addedPath);
+    await rawControlFile(dialog, addedPath).fill("# Added rule\n");
+    await selectControlFile(dialog, worldRulesPath);
+    await preview.click();
+    await expect(apply).toBeEnabled();
+    let applies = 0;
+    let confirmations = 0;
+    await page.route("**/api/runtime/v1", async (route) => {
+      const { request } = route.request().postDataJSON() as {
+        request: V1Request;
+      };
+      if (request.type === "world.control-draft.apply") {
+        applies++;
+        if (committed) {
+          const response = await route.fetch();
+          expect(response.ok()).toBe(true);
+        }
+        await route.abort("failed");
+        return;
+      }
+      if (
+        applies > 0 &&
+        request.type === "world.surface.read" &&
+        request.surface === "control" &&
+        request.controlDraft === true &&
+        request.head === undefined
+      )
+        confirmations++;
+      await route.continue();
+    });
+    await apply.click();
+    if (committed) {
+      await expect(
+        dialog.getByText("世界控制已整批应用。", { exact: true }),
+      ).toBeVisible();
+    } else {
+      await expect(apply).toBeEnabled();
+      await expect(edit).toHaveValue(source);
+    }
+    const view = await runtime<V1ControlDraftView>(page, {
+      type: "world.surface.read",
+      worldId,
+      surface: "control",
+      controlDraft: true,
+    });
+    expect(worldRules(view.files)).toBe(committed ? source : base);
+    expect(view.candidate === null).toBe(committed);
+    const addedFile = { path: "blocks/added.md", contents: "# Added rule\n" };
+    expect(
+      (committed ? view.files : view.candidate?.files)?.find(
+        ({ path }) => path === addedFile.path,
+      ),
+    ).toEqual(addedFile);
+    expect(confirmations).toBe(1);
+    expect(applies).toBe(1);
+    await close.click();
+    await enterRevision();
+    if (committed) {
+      await expect(
+        page.getByRole("navigation", { name: "世界修订工具" }),
+      ).toBeVisible({ timeout: 3000 });
+    } else {
+      await expect(
+        dialog.getByText("请先应用或放弃高级控制修改，再进入世界修订。", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await selectControlFile(dialog, worldRulesPath);
+      await expect(edit).toHaveValue(source);
+    }
+  });
+}

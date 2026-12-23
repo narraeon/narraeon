@@ -1470,6 +1470,7 @@ export function WorldPage({
     const attempt = controlPreview?.attempt;
     const expectedFingerprint = attempt?.fingerprint;
     if (
+      attempt === undefined ||
       expectedFingerprint === undefined ||
       controlPreviewAttempt.current !== attempt ||
       activeStatus === "running"
@@ -1477,16 +1478,36 @@ export function WorldPage({
       return;
     setPending("control-apply");
     try {
-      await worldTarget.command(() =>
-        client.request({
-          type: "world.control-draft.apply",
+      try {
+        await worldTarget.command(() =>
+          client.request({
+            type: "world.control-draft.apply",
+            worldId,
+            expectedFingerprint,
+            ...(attempt.previewFingerprint === undefined
+              ? {}
+              : { expectedPreviewFingerprint: attempt.previewFingerprint }),
+          }),
+        );
+      } catch (reason: unknown) {
+        if (!hasUnconfirmedOutcome(reason)) throw reason;
+        // The current, unpinned tree is the authority when the apply receipt
+        // was lost. Confirm the exact submitted contents and that Runtime
+        // removed the candidate, without sending apply again.
+        const current = await requestRuntime<V1ControlDraftView>(client, {
+          type: "world.surface.read",
           worldId,
-          expectedFingerprint,
-          ...(attempt?.previewFingerprint === undefined
-            ? {}
-            : { expectedPreviewFingerprint: attempt.previewFingerprint }),
-        }),
-      );
+          surface: "control",
+          controlDraft: true,
+        }).catch(() => null);
+        if (
+          controlPreviewAttempt.current !== attempt ||
+          current?.candidate !== null ||
+          current.baseFingerprint !== expectedFingerprint ||
+          !sameControlFiles(current.files, attempt.files)
+        )
+          throw reason;
+      }
       acceptWorldChange();
       if (controlPreviewAttempt.current === attempt) {
         invalidateControlPreview();
@@ -3203,17 +3224,14 @@ function sameControlFiles(
   previous: readonly ContentTreeFile[],
   next: readonly ContentTreeFile[],
 ): boolean {
-  return (
-    previous.length === next.length &&
-    previous.every((file, index) => {
-      const other = next[index];
-      return (
-        file.path === other?.path &&
-        file.contents === other.contents &&
-        file.encoding === other.encoding
-      );
-    })
-  );
+  if (previous.length !== next.length) return false;
+  const byPath = new Map(next.map((file) => [file.path, file]));
+  return previous.every((file) => {
+    const other = byPath.get(file.path);
+    return (
+      file.contents === other?.contents && file.encoding === other.encoding
+    );
+  });
 }
 
 function isControlDraftConflict(reason: unknown): boolean {
