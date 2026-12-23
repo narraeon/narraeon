@@ -455,7 +455,17 @@ export class V1Runtime {
     );
   }
 
-  async readConversation(
+  readConversation(
+    target: ConversationTarget,
+    previous?: ConversationState,
+    chatGptAccess = false,
+  ): Promise<ConversationState> {
+    return this.#chatGptAccess.run(chatGptAccess, () =>
+      this.#readConversation(target, previous),
+    );
+  }
+
+  async #readConversation(
     target: ConversationTarget,
     previous?: ConversationState,
   ): Promise<ConversationState> {

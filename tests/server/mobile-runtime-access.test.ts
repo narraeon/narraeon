@@ -129,6 +129,16 @@ test("Android authenticates every Runtime route before touching state or archive
           }),
           server.inject({
             method: "POST",
+            url: `${api}/events?kind=play&id=${fixture.worldId}`,
+            headers,
+          }),
+          server.inject({
+            method: "POST",
+            url: `${api}/observation?kind=play&id=${fixture.worldId}`,
+            headers,
+          }),
+          server.inject({
+            method: "POST",
             url: archives,
             headers: { ...headers, "content-type": "application/zip" },
             payload: Buffer.from("ZIP"),
@@ -139,7 +149,7 @@ test("Android authenticates every Runtime route before touching state or archive
           server.inject({ url: image, headers }),
         ]);
         expect(denied.map(({ statusCode }) => statusCode)).toEqual([
-          403, 403, 403, 403, 403, 403, 403,
+          403, 403, 403, 403, 403, 403, 403, 403, 403,
         ]);
       }
       const crossOrigin = await server.inject({

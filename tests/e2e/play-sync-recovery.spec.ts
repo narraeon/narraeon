@@ -1,7 +1,7 @@
 import { expect, type Page, type Request, type Route } from "@playwright/test";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { test } from "../support/isolatedRuntimeTest.ts";
-import type { ConversationUpdate } from "../../src/protocol/conversationObservation.ts";
+import { installObservationProbe } from "./observationProbe.ts";
 import type { V1PlayCallChainView, V1Request } from "../../src/protocol/v1.ts";
 
 test.use({ runtimeScope: "play-sync-recovery" });
@@ -69,73 +69,7 @@ test.beforeEach(async ({ page }) => {
   rejectModel = false;
   providerCalls = 0;
   heldResponse = null;
-  await page.addInitScript(() => {
-    const sources: EventSource[] = [];
-    const opened = new WeakSet<EventSource>();
-    let gapText: string | undefined;
-    const NativeEventSource = window.EventSource;
-    window.EventSource = class extends NativeEventSource {
-      constructor(url: string | URL, configuration?: EventSourceInit) {
-        super(url, configuration);
-        sources.push(this);
-        this.addEventListener("open", () => opened.add(this));
-        this.addEventListener(
-          "observation",
-          (event) => {
-            if (gapText === undefined || !this.url.includes("kind=play"))
-              return;
-            const { data, lastEventId } = event as MessageEvent<string>;
-            const { update } = JSON.parse(data) as {
-              update: ConversationUpdate;
-            };
-            if (
-              update.kind !== "play_delta" ||
-              !update.deltas.some((delta) => delta.text === gapText)
-            )
-              return;
-            gapText = undefined;
-            event.stopImmediatePropagation();
-            this.dispatchEvent(
-              new MessageEvent("observation", {
-                data,
-                lastEventId: lastEventId.replace(
-                  /:(\d+)$/,
-                  (_match, sequence: string) => `:${Number(sequence) + 1}`,
-                ),
-              }),
-            );
-          },
-          { capture: true },
-        );
-      }
-    };
-    Object.assign(window, {
-      skipPlayDeltaSequence: (text: string) => {
-        gapText = text;
-      },
-      playObservationCount: () =>
-        sources.filter((source) => source.url.includes("kind=play")).length,
-      isPlayObservationReady: () =>
-        sources.some(
-          (source) =>
-            source.url.includes("kind=play") &&
-            source.readyState === EventSource.OPEN &&
-            opened.has(source),
-        ),
-      interruptPlayObservation: (terminal: boolean) => {
-        for (const source of sources) {
-          if (
-            !source.url.includes("kind=play") ||
-            source.readyState === EventSource.CLOSED
-          )
-            continue;
-          if (terminal) source.close();
-          for (let index = 0; index < 3; index++)
-            source.dispatchEvent(new Event("error"));
-        }
-      },
-    });
-  });
+  await page.addInitScript(installObservationProbe);
 });
 
 test("a play observation gap recovers live text without losing the draft or writing again", async ({
@@ -215,6 +149,85 @@ test("a play observation gap recovers live text without losing the draft or writ
       finish(heldResponse, finalText);
       heldResponse = null;
       await run;
+    }
+  }
+});
+
+test("returning to a mobile-sized page replaces a silent observation before the next action", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await prepareWorld(page, "Mobile observation resume");
+  const draft = page.getByLabel("Your action", { exact: true });
+  await draft.fill("I open the door.");
+  await page
+    .getByRole("button", {
+      name: "Send action from a fresh context",
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByText("The committed reply is visible.", { exact: true }),
+  ).toBeVisible();
+  await expect(draft).toHaveValue("");
+  await draft.fill("I step through the door.");
+  const observationCount = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as { playObservationCount(): number }
+      ).playObservationCount(),
+    );
+  const initialCount = await observationCount();
+  await page.evaluate(() => {
+    (
+      window as unknown as { silencePlayObservation(): void }
+    ).silencePlayObservation();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(observationCount).toBe(initialCount + 1);
+  await expect(draft).toHaveValue("I step through the door.");
+  hold = true;
+  await page
+    .getByRole("button", { name: "Append action", exact: true })
+    .click();
+  try {
+    await expect.poll(() => heldResponse !== null).toBe(true);
+    const response = heldResponse!;
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.write(textFrame("The next reply is still streaming."));
+    await expect(
+      page.getByText("I step through the door.", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("The next reply is still streaming.", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Cancel generation" }),
+    ).toBeVisible();
+    expect(providerCalls).toBe(2);
+    finish(response, " This is the final part.");
+    heldResponse = null;
+    await expect(
+      page.getByText(
+        "The next reply is still streaming. This is the final part.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    expect(providerCalls).toBe(2);
+  } finally {
+    if (heldResponse !== null) {
+      finish(heldResponse);
+      heldResponse = null;
     }
   }
 });

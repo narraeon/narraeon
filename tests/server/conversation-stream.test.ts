@@ -1,6 +1,7 @@
 import Fastify from "fastify";
 import { afterEach, expect, test, vi } from "vitest";
 import { registerConversationStream } from "../../src/server/ConversationStream.ts";
+import { checkWebAccess } from "../../src/server/WebAccess.ts";
 import { ConversationChanges } from "../../src/runtime/ConversationChanges.ts";
 import type {
   ConversationState,
@@ -50,7 +51,7 @@ for (const kind of ["play", "setting", "revision", "orchestration"] as const) {
       });
       const response = await fetch(
         `${address}/api/runtime/v1/events?kind=${kind}&id=target-one`,
-        { signal: abort.signal },
+        { method: "POST", signal: abort.signal },
       );
       expect(response.headers.get("content-type")).toContain(
         "text/event-stream",
@@ -93,7 +94,9 @@ test("an invalidation during an asynchronous initial read is delivered without p
     if (first) {
       first = false;
       changes.publish("setting:target-one");
-      await Promise.resolve();
+      // Invalidation arrives during a read longer than the coalescing delay.
+      // A timer that fires while reading must not lose the later publication.
+      await new Promise((resolve) => setTimeout(resolve, 65));
       return { kind: "setting", value: { revision: "before", selected: null } };
     }
     return { kind: "setting", value: { revision: "after", selected: null } };
@@ -112,7 +115,7 @@ test("an invalidation during an asynchronous initial read is delivered without p
   });
   const response = await fetch(
     `${address}/api/runtime/v1/events?kind=setting&id=target-one`,
-    { signal: abort.signal },
+    { method: "POST", signal: abort.signal },
   );
   const reader = response.body!.getReader();
   let text = "";
@@ -152,4 +155,116 @@ test("observation failures are recorded and sent to the page with their reason",
     { kind: "play", id: "world-missing" },
     expect.objectContaining({ message: "World does not exist" }),
   );
+});
+
+test("first-party POST stream and ordinary read propagate validated Origin access independently", async () => {
+  const changes = new ConversationChanges();
+  const server = Fastify();
+  let port = 0;
+  server.addHook("onRequest", async (request, reply) => {
+    await checkWebAccess(port, []).call(server, request, reply);
+  });
+  let revision = "initial";
+  const readConversation = vi.fn(
+    (
+      _target: ConversationTarget,
+      _previous?: ConversationState,
+      access = false,
+    ): Promise<ConversationState> =>
+      Promise.resolve({
+        kind: "setting",
+        value: {
+          revision: `${revision}:${access ? "authorized" : "native"}`,
+          selected: null,
+        },
+      }),
+  );
+  registerConversationStream(server, {
+    readConversation,
+    subscribeConversation: (target, listener) =>
+      changes.subscribe(`${target.kind}:${target.id}`, listener),
+  });
+  cleanup.push(() => server.close());
+  const address = await server.listen({ port: 0, host: "127.0.0.1" });
+  port = Number(new URL(address).port);
+  const eventUrl = `${address}/api/runtime/v1/events?kind=setting&id=target-one`;
+  const snapshotUrl = `${address}/api/runtime/v1/observation?kind=setting&id=target-one`;
+
+  for (const url of [eventUrl, snapshotUrl]) {
+    const denied = await fetch(url, {
+      method: "POST",
+      headers: { origin: "https://untrusted.example" },
+    });
+    expect(denied.status).toBe(403);
+    const hostDenied = await server.inject({
+      method: "POST",
+      url: new URL(url).pathname + new URL(url).search,
+      headers: { host: "untrusted.example", origin: address },
+    });
+    expect(hostDenied.statusCode).toBe(403);
+  }
+  expect(readConversation).not.toHaveBeenCalled();
+  const connect = async (method: "GET" | "POST", origin?: string) => {
+    const abort = new AbortController();
+    cleanup.push(() => {
+      abort.abort();
+      return Promise.resolve();
+    });
+    const response = await fetch(eventUrl, {
+      signal: abort.signal,
+      method,
+      ...(origin === undefined ? {} : { headers: { origin } }),
+    });
+    expect(response.status).toBe(200);
+    return { abort, reader: response.body!.getReader() };
+  };
+  const readUntil = async (
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    marker: string,
+  ) => {
+    let text = "";
+    const decoder = new TextDecoder();
+    while (!text.includes(marker)) {
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error("Stream closed");
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+    return text;
+  };
+
+  const first = await connect("POST", address);
+  expect(await readUntil(first.reader, "initial:authorized")).toContain(
+    '"kind":"snapshot"',
+  );
+  const nativePost = await connect("POST");
+  expect(await readUntil(nativePost.reader, "initial:native")).toContain(
+    '"kind":"snapshot"',
+  );
+  const legacy = await connect("GET", address);
+  expect(await readUntil(legacy.reader, "initial:native")).toContain(
+    '"kind":"snapshot"',
+  );
+  const authorizedSnapshot = await fetch(snapshotUrl, {
+    method: "POST",
+    headers: { origin: address },
+  });
+  expect(await authorizedSnapshot.json()).toMatchObject({
+    result: { value: { revision: "initial:authorized" } },
+  });
+  const nativeSnapshot = await fetch(snapshotUrl, { method: "POST" });
+  expect(await nativeSnapshot.json()).toMatchObject({
+    result: { value: { revision: "initial:native" } },
+  });
+  // The notification is dispatched outside every original HTTP request's
+  // async context. Each connection must retain only its own access.
+  revision = "changed";
+  changes.publish("setting:target-one");
+  await readUntil(first.reader, "changed:authorized");
+  await readUntil(legacy.reader, "changed:native");
+  await readUntil(nativePost.reader, "changed:native");
+  first.abort.abort();
+  const second = await connect("POST", address);
+  await readUntil(second.reader, "changed:authorized");
+  // preClose aborts observation streams without waiting for clients to leave.
+  await server.close();
 });

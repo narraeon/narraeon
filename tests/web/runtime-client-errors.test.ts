@@ -188,42 +188,53 @@ test("常见 Runtime 错误都有中英文提示", () => {
   }
 });
 
-test("对话同步失败时显示服务端给出的原因", () => {
-  class Source extends EventTarget {
-    static CLOSED = 2;
-    static instance: Source | null = null;
-    readyState = 1;
-    onopen: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    readonly url: string;
-    constructor(url: string) {
-      super();
-      this.url = url;
-      Source.instance = this;
-    }
-    close() {
-      this.readyState = 2;
-    }
-  }
-  vi.stubGlobal("EventSource", Source);
+test("ordinary observation reads the same typed target snapshot using POST", async () => {
+  const fetch = vi.fn(() =>
+    Promise.resolve(
+      Response.json({
+        protocol: "narraeon.runtime/v1",
+        result: { kind: "setting", value: { revision: "r1", selected: null } },
+      }),
+    ),
+  );
+  vi.stubGlobal("fetch", fetch);
+  await expect(
+    new RuntimeClient().readConversation({
+      kind: "setting",
+      id: "package-one",
+      sessionId: "session-one",
+    }),
+  ).resolves.toEqual({
+    kind: "setting",
+    value: { revision: "r1", selected: null },
+  });
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/runtime/v1/observation?kind=setting&id=package-one&sessionId=session-one",
+    { method: "POST" },
+  );
+});
+
+test("对话同步失败时显示服务端给出的原因", async () => {
+  respondWith(
+    new Response(
+      `event: failure\ndata: ${JSON.stringify({ message: "World does not exist" })}\n\n`,
+      { headers: { "content-type": "text/event-stream" } },
+    ),
+  );
   const connection = vi.fn();
   const close = observeConversation(
     { kind: "play", id: "world-one" },
     () => undefined,
     connection,
   );
-  Source.instance!.dispatchEvent(
-    new MessageEvent("failure", {
-      data: JSON.stringify({ message: "World does not exist" }),
-    }),
-  );
+  await vi.waitFor(() => expect(connection).toHaveBeenCalled());
   expect(connection).toHaveBeenCalledWith(
     "failed",
     "世界不存在，可能已被删除。",
   );
   expect(
     conversationConnectionText("failed", "世界不存在，可能已被删除。"),
-  ).toBe("对话同步失败：世界不存在，可能已被删除。　请重新打开此页面。");
+  ).toBe("对话同步失败：世界不存在，可能已被删除。\u3000请重新打开此页面。");
   expect(conversationConnectionText("failed")).toBe(
     "对话同步失败，请重新打开此页面。",
   );

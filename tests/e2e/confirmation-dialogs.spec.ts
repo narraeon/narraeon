@@ -1,3 +1,4 @@
+import { installObservationProbe } from "./observationProbe.ts";
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { ModelConnectionLibraryView } from "../../src/protocol/modelConnections.ts";
 import type { ProtagonistTemplatesView } from "../../src/protocol/protagonistTemplates.ts";
@@ -307,19 +308,7 @@ test("revision discard keeps newer work saved while the confirmation is open", a
   const epoch = opened.epoch!;
   const writes = browserWrites(page, ["world.revision.discard"]);
   // Keep observation from winning the race so the Runtime precondition is exercised.
-  await page.addInitScript(() => {
-    const NativeEventSource = window.EventSource;
-    window.EventSource = class extends NativeEventSource {
-      constructor(url: string | URL, options?: EventSourceInit) {
-        super(url, options);
-        if (
-          new URL(url, window.location.href).searchParams.get("kind") ===
-          "revision"
-        )
-          this.close();
-      }
-    };
-  });
+  await page.addInitScript(installObservationProbe, { blockKind: "revision" });
 
   await page.goto(`/#/world/${worldId}`);
   await page.getByRole("button", { name: "Continue revision" }).click();

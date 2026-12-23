@@ -1,3 +1,4 @@
+import { installObservationProbe } from "./observationProbe.ts";
 import {
   expect,
   type Locator,
@@ -83,36 +84,7 @@ test.beforeEach(async ({ page }) => {
   providerCalls = 0;
   rejectModel = false;
   toolBatches = [];
-  await page.addInitScript(() => {
-    const sources: EventSource[] = [];
-    const NativeEventSource = window.EventSource;
-    window.EventSource = class extends NativeEventSource {
-      constructor(url: string | URL, options?: EventSourceInit) {
-        super(url, options);
-        sources.push(this);
-      }
-    };
-    const authoringSources = () =>
-      sources.filter(
-        (source) =>
-          /kind=(setting|revision)/u.test(source.url) &&
-          source.readyState !== EventSource.CLOSED,
-      );
-    Object.assign(window, {
-      authoringObservationReady: () =>
-        authoringSources().some(
-          (source) => source.readyState === EventSource.OPEN,
-        ),
-      silenceAuthoringObservation: () =>
-        authoringSources().forEach((source) => source.close()),
-      interruptAuthoringObservation: (terminal: boolean) =>
-        authoringSources().forEach((source) => {
-          if (terminal) source.close();
-          for (let index = 0; index < 3; index++)
-            source.dispatchEvent(new Event("error"));
-        }),
-    });
-  });
+  await page.addInitScript(installObservationProbe);
 });
 
 for (const kind of ["setting", "revision"] as const) {

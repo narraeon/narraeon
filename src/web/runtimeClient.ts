@@ -1,5 +1,12 @@
 import { mayChangeUserState } from "../protocol/requestEffect.ts";
-import { observeConversation } from "./ConversationObserver.ts";
+import {
+  observeConversation,
+  conversationTargetQuery,
+} from "./ConversationObserver.ts";
+import type {
+  ConversationState,
+  ConversationTarget,
+} from "../protocol/conversationObservation.ts";
 import type { V1Request } from "../protocol/v1.ts";
 import { v1Protocol } from "../protocol/v1Version.ts";
 import { getWebLocale, uiText } from "./i18n.ts";
@@ -51,6 +58,21 @@ function requestFailure(
 
 export class RuntimeClient {
   readonly observeConversation = observeConversation;
+  async readConversation(
+    target: ConversationTarget,
+  ): Promise<ConversationState> {
+    const result = await exchangeAt(
+      `/api/runtime/v1/observation?${conversationTargetQuery(target)}`,
+      `${target.kind}.observe`,
+      { method: "POST" },
+    );
+    if (!isResponseRecord(result) || result.kind !== target.kind)
+      throw new RuntimeRequestError(
+        uiText("Narraeon 服务版本与页面不匹配，请刷新页面。"),
+        { kind: "protocol" },
+      );
+    return result as ConversationState;
+  }
   async request<T = unknown>(request: V1Request): Promise<T> {
     try {
       return (await exchange(request)) as T;
@@ -64,17 +86,25 @@ export class RuntimeClient {
 
 async function exchange(request: V1Request): Promise<unknown> {
   const body = JSON.stringify({ protocol: v1Protocol, request });
+  return exchangeAt("/api/runtime/v1", request.type, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+  });
+}
+
+async function exchangeAt(
+  url: string,
+  requestType: string,
+  init: RequestInit,
+): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch("/api/runtime/v1", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-    });
+    response = await fetch(url, init);
   } catch (cause) {
     throw new RuntimeRequestError(runtimeConnectionErrorText(), {
       kind: "connection",
-      requestType: request.type,
+      requestType: requestType,
       cause,
     });
   }
@@ -82,10 +112,10 @@ async function exchange(request: V1Request): Promise<unknown> {
   try {
     text = await response.text();
   } catch (cause) {
-    throw rpcResponseError(response, request.type, "body_interrupted", cause);
+    throw rpcResponseError(response, requestType, "body_interrupted", cause);
   }
   if (text.trim() === "")
-    throw rpcResponseError(response, request.type, "empty_body");
+    throw rpcResponseError(response, requestType, "empty_body");
   let payload: unknown;
   try {
     payload = JSON.parse(text);
@@ -95,7 +125,7 @@ async function exchange(request: V1Request): Promise<unknown> {
       response.headers.get("content-type")?.toLowerCase().includes("text/html")
         ? "html_body"
         : "invalid_json";
-    throw rpcResponseError(response, request.type, reason, cause);
+    throw rpcResponseError(response, requestType, reason, cause);
   }
   if (!response.ok)
     throw httpResponseError(response.status, payload, {
@@ -103,13 +133,13 @@ async function exchange(request: V1Request): Promise<unknown> {
         isResponseRecord(payload) && payload.protocol === v1Protocol,
     });
   if (!isResponseRecord(payload) || typeof payload.protocol !== "string")
-    throw rpcResponseError(response, request.type, "invalid_envelope");
+    throw rpcResponseError(response, requestType, "invalid_envelope");
   if (payload.protocol !== v1Protocol)
     throw new RuntimeRequestError(
       uiText("Narraeon 服务版本与页面不匹配，请刷新页面。"),
       { kind: "protocol", status: response.status },
     );
   if (!Object.hasOwn(payload, "result") || "error" in payload)
-    throw rpcResponseError(response, request.type, "invalid_envelope");
+    throw rpcResponseError(response, requestType, "invalid_envelope");
   return payload.result;
 }
