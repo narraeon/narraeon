@@ -137,7 +137,6 @@ export function useWorldPlayStore({
 }) {
   const [world, setWorld] = useState<WorldReadView | null>(null);
   const [stateHead, setStateHead] = useState<string | null>(null);
-  const [controlHead, setControlHead] = useState<string | null>(null);
   const [runtimeHead, setRuntimeHead] = useState<string | null>(null);
   const [decorations, setDecorations] = useState<
     (WorldPlayDecorationsView & { worldId: string }) | null
@@ -490,8 +489,6 @@ export function useWorldPlayStore({
     workspace: page?.snapshot,
     stateHead,
     setStateHead,
-    controlHead,
-    setControlHead,
     runtimeHead,
     setRuntimeHead,
     displayedDecorations,

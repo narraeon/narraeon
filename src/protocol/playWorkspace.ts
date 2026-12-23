@@ -19,6 +19,20 @@ export interface WorkspaceStamp {
   coreRevision: number;
 }
 
+export type WorkspacePublication = Pick<WorkspaceStamp, "instance" | "version">;
+
+/** A confirmed configuration is usable only with its publication or a newer one. */
+export function workspacePublicationPending(
+  expected: WorkspacePublication | undefined,
+  observed: WorkspacePublication | undefined,
+): boolean {
+  return (
+    expected !== undefined &&
+    (observed?.instance !== expected.instance ||
+      observed.version < expected.version)
+  );
+}
+
 /** A single coherent, bounded, durable playback view. Expensive surfaces and
  * extension details have their own endpoints. Live provider output belongs
  * to the observation connection, not to this view. */

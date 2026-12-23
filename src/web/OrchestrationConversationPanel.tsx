@@ -17,6 +17,10 @@ import type {
   ConversationTarget,
 } from "../protocol/conversationObservation.ts";
 import type { PlayRequestContext } from "../protocol/playRequestContext.ts";
+import {
+  workspacePublicationPending,
+  type WorkspacePublication,
+} from "../protocol/playWorkspace.ts";
 import type {
   V1AuthoringRequestPreview,
   V1AuthoringObservationStamp,
@@ -87,7 +91,7 @@ interface OrchestrationConversationPanelProps {
   message: string;
   editMessage: (message: string) => void;
   modelConfigured: boolean;
-  configurationPublication?: { instance: string; version: number } | undefined;
+  configurationPublication?: WorkspacePublication | undefined;
   configurationPending?: boolean | undefined;
   configureModel?: (() => void) | undefined;
   localDirty: boolean;
@@ -249,9 +253,7 @@ export function OrchestrationConversationPanel({
           : null;
   const configurationPending =
     configurationSaving ||
-    (configurationPublication !== undefined &&
-      (projection?.stamp?.instance !== configurationPublication.instance ||
-        projection.stamp.version < configurationPublication.version));
+    workspacePublicationPending(configurationPublication, projection?.stamp);
   const modelConfigured = projection?.configured ?? configuredPreference;
   const modelMismatch =
     !configurationPending &&

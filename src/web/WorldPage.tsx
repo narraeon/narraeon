@@ -102,7 +102,10 @@ import {
   type AppPreferences,
   type AppReadingPreferences,
 } from "../protocol/appPreferences.ts";
-import type { ModelProviderKind } from "../protocol/modelConnections.ts";
+import {
+  workspacePublicationPending,
+  type WorkspacePublication,
+} from "../protocol/playWorkspace.ts";
 import type { RenderedPlayerView } from "../protocol/playerViews.ts";
 import { createClientId } from "./ClientId.ts";
 import {
@@ -221,13 +224,11 @@ export function WorldPage({
   worldId: string;
   worldTitle: string;
   modelConfigured: boolean;
-  activeModelProtocol?: ModelProviderKind | undefined;
   objectSettings?: React.ReactNode;
   objectConfigurationIssue?: string | undefined;
   configurationKey?: string | undefined;
   configurationPending?: boolean | undefined;
-  configurationPublication?: { instance: string; version: number } | undefined;
-  usingChatGptPlan?: boolean;
+  configurationPublication?: WorkspacePublication | undefined;
   onBack: () => void;
   showWorkspaceBack?: boolean;
   onPlayReaderChange?: (reader: HTMLElement | null) => void;
@@ -571,10 +572,10 @@ export function WorldPage({
     )
       refreshAppConfiguration();
   }, [workspaceInstance, publicationInstance]);
-  const awaitingPublication =
-    publicationInstance !== undefined &&
-    (workspace?.stamp.instance !== publicationInstance ||
-      workspace.stamp.version < (publicationVersion ?? 0));
+  const awaitingPublication = workspacePublicationPending(
+    configurationPublication,
+    workspace?.stamp,
+  );
   const awaitingConfiguration = configurationPending || awaitingPublication;
   useEffect(() => {
     if (!configurationPending && awaitingPublication)

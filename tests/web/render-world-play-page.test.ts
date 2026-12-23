@@ -5948,7 +5948,6 @@ function renderWorld(
         ? {}
         : { initialReadingPreferences: options.initialReadingPreferences }),
       modelConfigured: options.modelConfigured ?? true,
-      activeModelProtocol: options.activeModelProtocol,
     }),
   );
 }

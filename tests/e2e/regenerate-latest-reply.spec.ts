@@ -410,8 +410,29 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
       .getByLabel("玩家行动", { exact: true })
       .fill("我停下来问路。");
     await replayDialog.getByLabel("本轮临时要求").fill("只回答路况");
-    // Lose only the successful replay receipt: the authoritative timeline must
-    // confirm the same operation without another replay or provider dispatch.
+    // Close SSE before dropping the successful replay receipt; a single
+    // authoritative recovery read must confirm it without replay or dispatch.
+    let blockedEvents = 0;
+    let confirmedReadbacks = 0;
+    let outageReadbacks = 0;
+    let replayCompleted = false;
+    await page.route("**/api/runtime/v1/events?**", async (route) => {
+      blockedEvents++;
+      await route.fulfill({
+        status: 403,
+        body: "Observation blocked in fixture",
+      });
+    });
+    await page.route("**/api/runtime/v1/observation?**", async (route) => {
+      const afterReplay = replayCompleted;
+      const receipt = await route.fetch();
+      await route.fulfill({ response: receipt });
+      if (afterReplay) confirmedReadbacks++;
+      else outageReadbacks++;
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => blockedEvents).toBe(1);
+    await expect.poll(() => outageReadbacks).toBeGreaterThan(0);
     let replaySends = 0;
     await page.route("**/api/runtime/v1", async (route) => {
       const { request } = route.request().postDataJSON() as {
@@ -421,6 +442,7 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
         replaySends++;
         const receipt = await route.fetch();
         expect(receipt.ok()).toBe(true);
+        replayCompleted = true;
         await route.abort("failed");
       } else {
         await route.continue();
@@ -434,6 +456,7 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
       }),
     ).toBeVisible();
     expect(replaySends).toBe(1);
+    expect(confirmedReadbacks).toBe(1);
     await expect(timeline).toContainText("重新生成的第二段回复");
     await expect(timeline).not.toContainText("只重写后的续写正文");
     await expect(timeline).not.toContainText("续写之后的剧情");

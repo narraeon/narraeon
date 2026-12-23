@@ -15,9 +15,10 @@ test("orchestration draws live text while the changed preset read is held", asyn
 }) => {
   await runtime(page, { type: "preferences.save", locale: "en" });
   const initial = await library(page);
-  const preset = initial.presets.find(
-    ({ id }) => id === initial.currentPresetId,
-  )!;
+  // Exercise a disposable copy so this saved edit cannot become another test's draft.
+  const { preset } = await runtime<{
+    preset: FileNativePlayPresetLibrary["presets"][number];
+  }>(page, { type: "play.copy", presetId: initial.currentPresetId });
   let calls = 0;
   const model = Promise.withResolvers<void>();
   const read = Promise.withResolvers<void>();
@@ -85,6 +86,18 @@ test("orchestration draws live text while the changed preset read is held", asyn
     ).toBeVisible();
     await expect(message).toHaveValue("");
     expect(calls).toBe(2);
+    await expect
+      .poll(
+        async () =>
+          (
+            await runtime<V1OrchestrationOverview>(page, {
+              type: "orchestration.overview",
+              presetId: preset.id,
+            })
+          ).latest?.runStatus,
+      )
+      .toBe("ready");
+    await runtime(page, { type: "play.delete", presetId: preset.id });
   } finally {
     read.resolve();
     model.resolve();

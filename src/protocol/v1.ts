@@ -29,6 +29,7 @@ import type { SampleContentPackageId } from "./sampleContentPackages.ts";
 import type { ImageRequest } from "./imageConnections.ts";
 import type { ModelUsage } from "./modelUsage.ts";
 import type { FreshContextReason, PlayFailureKind } from "./playFailure.ts";
+import type { WorkspaceStamp } from "./playWorkspace.ts";
 import { isV1RequestType, validateV1Request } from "./v1RequestValidation.ts";
 import { v1Protocol } from "./v1Version.ts";
 
@@ -589,11 +590,7 @@ export interface V1AuthoringConversationCore<
   configured?: boolean;
   compatible?: boolean;
 }
-export interface V1AuthoringObservationStamp {
-  instance: string;
-  version: number;
-  coreRevision: number;
-}
+export type V1AuthoringObservationStamp = WorkspaceStamp;
 
 export interface V1SettingImprovementStatus {
   workspace?: V1AuthoringConversationCore<V1SettingImprovementView> & {

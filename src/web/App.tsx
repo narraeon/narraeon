@@ -1495,10 +1495,6 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         worldId={worldId}
         worldTitle={selectedWorld?.title ?? uiText("未命名世界")}
         modelConfigured={objectModelConfigured}
-        activeModelProtocol={objectModel?.provider}
-        usingChatGptPlan={
-          objectModelConfigured && objectModel?.chatGptAccountId !== undefined
-        }
         objectSettings={objectSettings}
         objectConfigurationIssue={objectIssue}
         configurationKey={objectConfigurationKey}

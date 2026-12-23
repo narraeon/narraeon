@@ -9,6 +9,10 @@ import {
   ModelRetryStatus,
 } from "./ModelRetryStatus.tsx";
 import type { PlayRequestContext } from "../protocol/playRequestContext.ts";
+import {
+  workspacePublicationPending,
+  type WorkspacePublication,
+} from "../protocol/playWorkspace.ts";
 import { RequestContextDetails } from "./PlayRequestContextDetails.tsx";
 import {
   ModelCallDetails,
@@ -91,7 +95,7 @@ interface SettingImprovementPanelProps {
   packageName: string;
   playBackgrounds?: React.ReactNode;
   modelConfigured: boolean;
-  configurationPublication?: { instance: string; version: number } | undefined;
+  configurationPublication?: WorkspacePublication | undefined;
   configurationPending?: boolean | undefined;
   objectSettings?: React.ReactNode;
   objectConfigurationIssue?: string | undefined;
@@ -336,9 +340,7 @@ export function SettingImprovementPanel({
   const loading = loadingTarget || contentEditor.saving === true;
   const configurationPending =
     configurationSaving ||
-    (configurationPublication !== undefined &&
-      (configuration?.stamp.instance !== configurationPublication.instance ||
-        configuration.stamp.version < configurationPublication.version));
+    workspacePublicationPending(configurationPublication, configuration?.stamp);
   const modelConfigured = configuration?.configured ?? configuredPreference;
   const modelMismatch =
     !configurationPending &&
