@@ -1,16 +1,14 @@
 import {
   useCallback,
   useEffect,
-  useEffectEvent,
+  useMemo,
   useRef,
   useState,
-  type Dispatch,
   type SetStateAction,
 } from "react";
 import type {
   ContentTreeFile,
   V1PlayCallChainEvent,
-  V1PlayCallChainStreamFrame,
   V1PlayCallChainView,
   V1PlayTimelineEventSummary,
   V1PlayTimelineItem,
@@ -34,18 +32,15 @@ import type {
 } from "./ArtifactDebugger.tsx";
 import { RuntimeRequestError } from "./RuntimeResponse.ts";
 import type { ObserveConversation } from "./ConversationObserver.ts";
+import type {
+  ConversationState,
+  ConversationTarget,
+} from "../protocol/conversationObservation.ts";
+import type { PlayWorkspaceSnapshot } from "../protocol/playWorkspace.ts";
 import { uiText } from "./i18n.ts";
-import {
-  progressFromCallChain,
-  type PlayRunProgressValue,
-} from "./PlayRunProgressState.ts";
-import { isResponseRecord } from "./RuntimeResponse.ts";
+import { type PlayRunProgressValue } from "./PlayRunProgressState.ts";
 import { useReadTarget } from "./useReadTarget.ts";
 
-type PlayContextUsageProjection = Pick<
-  V1PlayCallChainView,
-  "worldId" | "chainId" | "contextWindowTokens" | "latestCompletedResponse"
->;
 export type PlayerRevisionContinuation = Extract<
   V1Request,
   { type: "play.chain.revise-player" }
@@ -97,143 +92,220 @@ export interface WorldPageClient {
   request(request: V1Request): Promise<unknown>;
 }
 
+export interface WorldWorkspaceClient extends WorldPageClient {
+  readConversation(target: ConversationTarget): Promise<ConversationState>;
+}
+
+type PlayObservation = Extract<ConversationState, { kind: "play" }>;
+interface WorkspacePage {
+  snapshot: PlayWorkspaceSnapshot;
+  timeline: V1PlayTimelinePage;
+}
+function worldReadView(snapshot: PlayWorkspaceSnapshot): WorldReadView {
+  const { core } = snapshot;
+  return {
+    worldId: core.worldId,
+    head: core.head,
+    state: [],
+    control: [],
+    history: [],
+    runtime: { head: core.head, surfaces: "lazy" },
+    playerViews: core.playerViews,
+    extensionControls: core.extensionControls,
+    suppressedPlayerViewIds: core.suppressedPlayerViewIds,
+    committedMessages: [],
+    playCallChain: null,
+    playTimeline: core.playTimeline,
+    worldRevision: core.worldRevision,
+    archiveNeedsFreshContext: core.archiveNeedsFreshContext,
+  };
+}
+
+/** Core publication and connection-local live delivery have separate owners.
+ * A command/read cannot move the live append base; the observer reconstructs
+ * deltas and only hands complete live values to this hook. */
 export function useWorldPlayStore({
   client,
   worldId,
   onWorldRead,
   onCancellationObserved,
 }: {
-  client: WorldPageClient;
+  client: WorldWorkspaceClient;
   worldId: string;
   onWorldRead: (view: WorldReadView, preserveControlDraft: boolean) => void;
   onCancellationObserved: () => void;
 }) {
   const [world, setWorld] = useState<WorldReadView | null>(null);
   const [stateHead, setStateHead] = useState<string | null>(null);
-  const [controlHead, setControlHead] = useState<string | null>(null);
   const [runtimeHead, setRuntimeHead] = useState<string | null>(null);
-  // Decorations have their own lifetime: lightweight world reads intentionally
-  // contain empty artifact arrays and must not replace this loaded projection.
   const [decorations, setDecorations] = useState<
     (WorldPlayDecorationsView & { worldId: string }) | null
   >(null);
   const [decorationRevision, setDecorationRevision] = useState(0);
-  const worldProjectionVersion = useRef(0);
-  const initializedWorldId = useRef<string | null>(null);
-  const reconcileObservedPlay = useRef<((world: WorldReadView) => void) | null>(
-    null,
-  );
-  const observedPlayForRecovery = useRef<{
-    worldId: string;
-    chain: V1PlayCallChainView;
-    isCurrent: (() => boolean) | undefined;
-  } | null>(null);
+  const [page, setPage] = useState<WorkspacePage | null>(null);
+  const accepted = useRef<PlayWorkspaceSnapshot | null>(null);
+  const previousInstances = useRef(new Set<string>());
+  const observationActive = useRef(false);
   const [observationStopped, setObservationStopped] = useState(false);
   const [observationError, setObservationError] =
     useState<RuntimeRequestError>();
   const [observationRevision, setObservationRevision] = useState(0);
-  const [playProgress, setPlayProgress] = useState<PlayRunProgressValue | null>(
-    null,
-  );
+  const [synchronizing, setSynchronizing] = useState(true);
+  const [live, setLive] = useState<V1PlayCallChainView | null>(null);
+  const latestObservation = useRef<PlayObservation | null>(null);
+  const [localProgress, setPlayProgress] =
+    useState<PlayRunProgressValue | null>(null);
   const [playProgressNow, setPlayProgressNow] = useState(0);
-  const [playCallChain, setPlayCallChain] =
-    useState<V1PlayCallChainView | null>(null);
-  const [playContextUsage, setPlayContextUsage] =
-    useState<PlayContextUsageProjection | null>(null);
-  const [playTimeline, setPlayTimeline] = useState<V1PlayTimelinePage | null>(
-    null,
-  );
   const worldHead = world?.head;
   const openedWorldId = world?.worldId;
-  const applyWorld = useCallback(
-    (
-      next: WorldReadView,
-      preserveControlDraft: boolean,
-      mergeTimeline = false,
-    ): void => {
-      worldProjectionVersion.current++;
-      const nextChain = next.playCallChain;
-      const nextTimeline = next.playTimeline ?? legacyTimelinePage(next);
-      setWorld((current) =>
-        current?.worldId === next.worldId &&
-        next.state.length === 0 &&
-        next.control.length === 0
+
+  const applyProjection = useCallback(
+    (next: PlayObservation, source: "read" | "stream") => {
+      const snapshot = next.workspace;
+      const prior =
+        accepted.current?.core.worldId === worldId ? accepted.current : null;
+      if (snapshot == null) {
+        // A successful read can explicitly report a gap in the authoritative
+        // core. Retain the old display, not its dispatch capabilities.
+        if (next.synchronizing || source === "stream" || prior === null)
+          setSynchronizing(true);
+        return false;
+      }
+      if (
+        snapshot.core.worldId !== worldId ||
+        previousInstances.current.has(snapshot.stamp.instance)
+      )
+        return false;
+      if (
+        prior !== null &&
+        snapshot.stamp.instance === prior.stamp.instance &&
+        snapshot.stamp.coreRevision < prior.stamp.coreRevision
+      )
+        return false;
+
+      const newInstance =
+        prior !== null && prior.stamp.instance !== snapshot.stamp.instance;
+      const changed =
+        prior === null ||
+        newInstance ||
+        prior.stamp.coreRevision !== snapshot.stamp.coreRevision;
+      if (newInstance) {
+        previousInstances.current.add(prior.stamp.instance);
+        setLive(null);
+        if (source === "read" && observationActive.current)
+          setObservationRevision((current) => current + 1);
+      }
+      if (changed) {
+        accepted.current = snapshot;
+        const view = worldReadView(snapshot);
+        const {
+          playTimeline: _timeline,
+          playCallChain: _chain,
+          ...worldFields
+        } = view;
+        void _timeline;
+        void _chain;
+        const surfaceView = { ...worldFields, playCallChain: null };
+        // Surface values have their own read scope/head. They never update play core.
+        setWorld((current) =>
+          current?.worldId === view.worldId
+            ? {
+                ...surfaceView,
+                state: current.state,
+                control: current.control,
+                runtime: current.runtime,
+              }
+            : surfaceView,
+        );
+        setPage((current) => ({
+          snapshot,
+          timeline: mergePlayTimelinePage(
+            newInstance ? null : (current?.timeline ?? null),
+            view.playTimeline!,
+          ),
+        }));
+        const old = prior?.core;
+        const core = snapshot.core;
+        if (
+          old !== undefined &&
+          (old.head !== core.head ||
+            old.extensionControls.revision !==
+              core.extensionControls.revision ||
+            JSON.stringify(
+              old.playTimeline.items.filter(
+                (item) =>
+                  item.kind === "event" && item.event.kind === "followup",
+              ),
+            ) !==
+              JSON.stringify(
+                core.playTimeline.items.filter(
+                  (item) =>
+                    item.kind === "event" && item.event.kind === "followup",
+                ),
+              ))
+        ) {
+          setDecorationRevision((current) => current + 1);
+        }
+        onWorldRead({ ...view, playCallChain: next.value }, prior !== null);
+      }
+      setSynchronizing(false);
+      const timeline = snapshot.core.playTimeline;
+      if (source === "stream" || !observationActive.current) {
+        // Store only the current live provider events; the paged timeline owns
+        // durable events. A first-party HTTP read never appends to this base.
+        const chain = next.value;
+        const active =
+          chain !== null &&
+          chain.chainId === timeline.activeChainId &&
+          timeline.activeStatus === "running";
+        const liveChain = active
           ? {
-              ...next,
-              state: current.state,
-              control: current.control,
-              runtime: current.runtime,
+              ...chain,
+              previousContexts: [],
+              events: chain.events.filter(
+                (event) =>
+                  (event.kind === "assistant" || event.kind === "followup") &&
+                  event.status === "streaming",
+              ),
             }
-          : next,
-      );
-      if (next.state.length > 0) setStateHead(next.head);
-      if (next.control.length > 0) setControlHead(next.head);
-      if (!isResponseRecord(next.runtime) || next.runtime.surfaces !== "lazy")
-        setRuntimeHead(next.head);
-      onWorldRead(next, preserveControlDraft);
-      // Retain only usage metadata across lightweight reads, never the old
-      // endpoint or running/retry state that would override the new timeline.
-      setPlayCallChain(nextChain);
-      setPlayContextUsage((current) =>
-        nextChain !== null
-          ? projectPlayContextUsage(nextChain)
-          : current?.worldId === next.worldId &&
-              current.chainId === nextTimeline.activeChainId
+          : null;
+        latestObservation.current = { ...next, value: liveChain };
+        setLive(liveChain);
+        if (active) setPlayProgressNow(Date.now());
+      } else {
+        setLive((current) =>
+          timeline.activeStatus === "running" &&
+          current?.chainId === timeline.activeChainId &&
+          current.activeInvocation?.exchangeId ===
+            timeline.activeInvocationExchangeId
             ? current
             : null,
-      );
-      setPlayTimeline((current) =>
-        mergeTimeline && next.playTimeline !== undefined
-          ? mergePlayTimelinePage(current, nextTimeline)
-          : nextTimeline,
-      );
-      const runningChainId = nextChain?.chainId ?? nextTimeline.activeChainId;
-      if (
-        (nextChain?.status ?? nextTimeline.activeStatus) === "running" &&
-        runningChainId !== null
-      ) {
-        setPlayProgress((current) => {
-          const exchangeId =
-            nextTimeline.activeInvocationExchangeId !== undefined
-              ? nextTimeline.activeInvocationExchangeId
-              : (nextChain?.activeInvocation?.exchangeId ??
-                (current?.chainId === runningChainId
-                  ? current.exchangeId
-                  : null));
-          return exchangeId === null
-            ? null
-            : progressFromCallChain(
-                runningChainId,
-                exchangeId,
-                nextChain,
-                current,
-              );
-        });
-        setPlayProgressNow(Date.now());
-      } else setPlayProgress(null);
+        );
+      }
+      if (timeline.activeStatus !== "running") {
+        setPlayProgress(null);
+        const last = timeline.items.at(-1);
+        if (
+          next.value?.lastCancelled === true ||
+          (last?.kind === "event" && last.event.kind === "cancellation")
+        )
+          onCancellationObserved();
+      }
+      return changed;
     },
-    [onWorldRead],
+    [worldId, onWorldRead, onCancellationObserved],
   );
 
-  function applyPlayCallChain(next: V1PlayCallChainView): void {
-    worldProjectionVersion.current++;
-    setPlayCallChain(next);
-    setPlayContextUsage(projectPlayContextUsage(next));
-  }
-
-  const loadWorld = useCallback(
-    () =>
-      requestRuntime<WorldReadView>(client, { type: "world.read", worldId }),
-    [client, worldId],
-  );
+  const loadWorld = useCallback(async (): Promise<PlayObservation> => {
+    const next = await client.readConversation({ kind: "play", id: worldId });
+    if (next.kind !== "play") throw new Error("Unexpected workspace target");
+    return next;
+  }, [client, worldId]);
   const applyReadWorld = useCallback(
-    (next: WorldReadView) => {
-      const initialized = initializedWorldId.current === next.worldId;
-      initializedWorldId.current = next.worldId;
-      applyWorld(next, initialized, true);
-      reconcileObservedPlay.current?.(next);
+    (next: PlayObservation) => {
+      applyProjection(next, "read");
     },
-    [applyWorld],
+    [applyProjection],
   );
   const {
     target: worldTarget,
@@ -259,7 +331,7 @@ export function useWorldPlayStore({
     ),
     useCallback(
       (next: WorldPlayDecorationsView) => {
-        if (next.head === worldHead) setDecorations({ ...next, worldId });
+        if (next?.head === worldHead) setDecorations({ ...next, worldId });
       },
       [worldId, worldHead],
     ),
@@ -270,243 +342,139 @@ export function useWorldPlayStore({
         ? decorationTarget.refresh()
         : decorationTarget.read());
   }, [decorationTarget, openedWorldId, worldId, decorationRevision]);
-
   const displayedDecorations =
     decorations?.worldId === worldId && decorations.head === worldHead
       ? decorations
       : null;
 
-  const observationNeedsVerification = useEffectEvent(
-    (chain: V1PlayCallChainView | null) =>
-      playTimeline?.worldId === worldId &&
-      playTimeline.activeChainId !== null &&
-      (chain === null || timelineHasNewerActivity(playTimeline, chain)),
-  );
   useEffect(() => {
-    if (client.observeConversation === undefined || openedWorldId !== worldId)
-      return;
-    interface PlayObservation {
-      key: string | null;
-      verification: string | undefined;
-      chain: V1PlayCallChainView | null;
-      isCurrent: (() => boolean) | undefined;
-    }
-    type Hydration = Omit<PlayObservation, "chain">;
-    let pendingHydration: { observation: PlayObservation } | undefined;
-    let hydrated: Hydration | undefined;
-    let visibleObservation: PlayObservation | undefined;
+    if (client.observeConversation === undefined) return;
     let active = true;
-    let observedDecorations: string | undefined;
-    let observedExtensions: number | undefined;
+    let rebuilding = true;
     let outage = false;
-    const showObservation = (observation: PlayObservation) => {
-      const { chain } = observation;
-      if (chain === null) return;
-      visibleObservation = observation;
-      observedPlayForRecovery.current = {
-        worldId,
-        chain,
-        isCurrent: observation.isCurrent,
-      };
-      applyPlayCallChain(chain);
-      if (chain.status === "running") {
-        setPlayProgress((current) =>
-          progressFromCallChain(
-            chain.chainId,
-            chain.activeInvocation?.exchangeId ??
-              (current?.chainId === chain.chainId ? current.exchangeId : null),
-            chain,
-            current,
-          ),
-        );
-        setPlayProgressNow(Date.now());
-      } else setPlayProgress(null);
-      applyPlayTimelineFrame(
-        { kind: "snapshot", value: chain, final: chain.status !== "running" },
-        setPlayTimeline,
-      );
-      if (
-        chain.lastCancelled === true ||
-        chain.events.at(-1)?.kind === "cancellation"
-      )
-        onCancellationObserved();
-    };
-    reconcileObservedPlay.current = (projection) => {
-      const observation = pendingHydration?.observation;
-      if (observation === undefined || observation.isCurrent?.() === false)
-        return;
-      const { key, verification, isCurrent } = observation;
-      hydrated = { key, verification, isCurrent };
-      const page = projection.playTimeline ?? legacyTimelinePage(projection);
-      // A durable read can trail live events in the same invocation. An
-      // older frame being verified cannot replace a newer frame already shown.
-      const latest =
-        verification !== undefined &&
-        visibleObservation?.key === key &&
-        visibleObservation.isCurrent?.() !== false &&
-        visibleObservation.chain !== null &&
-        !timelineHasNewerActivity(page, visibleObservation.chain)
-          ? visibleObservation
-          : observation;
-      // Apply the newest compatible live text after the durable timeline, in
-      // the same update as the read so an older streaming prefix cannot flash.
-      if (
-        latest.chain !== null &&
-        !timelineHasNewerActivity(page, latest.chain)
-      )
-        showObservation(latest);
-    };
     const unsubscribe = client.observeConversation(
       { kind: "play", id: worldId },
-      (observation, _changed, isCurrent) => {
-        if (!active || observation.kind !== "play") return;
+      (next, _changed, isCurrent) => {
+        if (!active || isCurrent?.() === false || next.kind !== "play") return;
+        observationActive.current = true;
         setObservationStopped(false);
         setObservationError(undefined);
-        if (observation.extensionsRevision !== observedExtensions) {
-          observedExtensions = observation.extensionsRevision;
-          setDecorationRevision((current) => current + 1);
+        const changed = applyProjection(next, "stream");
+        const valid =
+          next.workspace != null &&
+          accepted.current?.stamp.instance === next.workspace.stamp.instance &&
+          accepted.current.stamp.coreRevision ===
+            next.workspace.stamp.coreRevision;
+        if (changed || (rebuilding && valid)) worldTarget.accept();
+        if (valid) {
+          rebuilding = false;
+          outage = false;
         }
-        const next = observation.value;
-        const verifyFirst = observationNeedsVerification(next);
-        if (next === null || verifyFirst)
-          observedPlayForRecovery.current = null;
-        const key =
-          next === null
-            ? null
-            : JSON.stringify([
-                next.chainId,
-                next.parentHead,
-                next.status,
-                next.activeInvocation?.exchangeId,
-              ]);
-        if (next !== null) {
-          // Follow-up outcomes can update decorations without changing the world endpoint.
-          const revision = JSON.stringify([
-            key,
-            next.events
-              .filter((event) => event.kind === "followup")
-              .map((event) => event.id),
-          ]);
-          if (observedDecorations !== revision) {
-            observedDecorations = revision;
-            setDecorationRevision((current) => current + 1);
-          }
-        }
-        const lastEvent = next?.events.at(-1);
-        const verification = verifyFirst
-          ? JSON.stringify([
-              lastEvent?.id,
-              lastEvent?.kind,
-              lastEvent?.kind === "assistant" ? lastEvent.status : undefined,
-            ])
-          : undefined;
-        const latest = { key, verification, chain: next, isCurrent };
-        const matches = (read: Hydration | undefined) =>
-          read?.key === key &&
-          read.isCurrent?.() !== false &&
-          (verification === undefined || read.verification === verification);
-        const needsHydration =
-          (verifyFirst || next !== null) && !matches(hydrated);
-        const shared = matches(pendingHydration?.observation)
-          ? pendingHydration
-          : undefined;
-        // A revision can legitimately shorten a chain. Verify an older-looking
-        // snapshot before exposing it in place of a newer visible event.
-        if (!verifyFirst && next !== null) {
-          if (shared === undefined)
-            worldTarget.accept({ complete: !needsHydration });
-          showObservation(latest);
-        }
-        if (shared !== undefined) {
-          shared.observation = latest;
-          return;
-        }
-        if (!needsHydration) {
-          pendingHydration = undefined;
-          return;
-        }
-        if (verifyFirst && pendingHydration !== undefined)
-          worldTarget.accept({ complete: false });
-        const requested = { observation: latest };
-        hydrated = undefined;
-        pendingHydration = requested;
-        // Keep receiving live frames while the world read is in flight.
-        void worldTarget.read().then(() => {
-          if (pendingHydration === requested) pendingHydration = undefined;
-        });
+
+        // A transient core gap has no authority to replace the visible page.
+        // The same observer publishes again when settlement finishes.
       },
       (connection, message) => {
         if (!active) return;
-        if (connection !== "synchronized")
-          observedPlayForRecovery.current = null;
         if (connection === "connected" || connection === "synchronized") {
-          outage = false;
-          hydrated = undefined;
-          pendingHydration = undefined;
-          observedDecorations = undefined;
-          setDecorationRevision((current) => current + 1);
-        } else {
-          if (connection === "failed") {
-            setObservationStopped(true);
-            setObservationError(
-              new RuntimeRequestError(
-                message?.trim()
-                  ? message
-                  : uiText(
-                      "实时连接已停止。请重新加载以重新连接；模型生成不会重新发送。",
-                    ),
-                { kind: "connection" },
-              ),
-            );
-          }
-          if (!outage) {
-            outage = true;
-            if (pendingHydration !== undefined) {
-              pendingHydration = undefined;
-              worldTarget.accept({ complete: false });
-            }
-            void worldTarget.refresh();
-          }
+          rebuilding = true;
+          return;
+        }
+        observationActive.current = false;
+        latestObservation.current = null;
+        if (connection === "failed") {
+          setObservationStopped(true);
+          setObservationError(
+            new RuntimeRequestError(
+              message?.trim() ??
+                uiText(
+                  "实时连接已停止。请重新加载以重新连接；模型生成不会重新发送。",
+                ),
+              { kind: "connection" },
+            ),
+          );
+        }
+        if (!outage) {
+          outage = true;
+          void worldTarget.refresh();
         }
       },
     );
     return () => {
       active = false;
-      observedPlayForRecovery.current = null;
-      reconcileObservedPlay.current = null;
+      observationActive.current = false;
+      latestObservation.current = null;
       unsubscribe();
     };
-  }, [
-    client,
-    worldId,
-    openedWorldId,
-    worldTarget,
-    observationRevision,
-    onCancellationObserved,
-  ]);
+  }, [client, worldId, worldTarget, observationRevision, applyProjection]);
 
   async function refreshWorld(
     preserveControlDraft = true,
   ): Promise<WorldReadView> {
-    const next = await worldTarget.read();
-    if (next === null) throw new Error(uiText("暂时无法同步"));
-    if (!preserveControlDraft) applyWorld(next, false);
-    return next;
+    const before = accepted.current;
+    const next = await worldTarget.refresh();
+    const snapshot =
+      next?.workspace ??
+      (accepted.current !== before ? accepted.current : null);
+    if (snapshot == null) throw new Error(uiText("暂时无法同步"));
+    const view = worldReadView(snapshot);
+    if (!preserveControlDraft) onWorldRead(view, false);
+    return view;
   }
-
-  function recoverPlay(): Promise<WorldReadView | null> {
+  function recoverPlay(): Promise<PlayObservation | null> {
     if (observationStopped) setObservationRevision((current) => current + 1);
+    if (decorationFailed) void decorationTarget.recover();
     return worldTarget.recover();
   }
 
-  function confirmedObservedChain(): V1PlayCallChainView | null {
-    const observation = observedPlayForRecovery.current;
-    return observation?.worldId === worldId &&
-      observation.isCurrent?.() !== false
-      ? observation.chain
-      : null;
+  function confirmedObservation(): PlayObservation | null {
+    const snapshot = accepted.current;
+    if (snapshot === null) return null;
+    const latest = latestObservation.current;
+    if (
+      latest?.workspace?.stamp.instance === snapshot.stamp.instance &&
+      latest.workspace.stamp.coreRevision === snapshot.stamp.coreRevision
+    )
+      return latest;
+    return { kind: "play", value: null, workspace: snapshot };
   }
-
+  const setPlayTimeline = useCallback(
+    (update: SetStateAction<V1PlayTimelinePage | null>) => {
+      setPage((current) => {
+        if (current === null) return null;
+        const timeline =
+          typeof update === "function" ? update(current.timeline) : update;
+        return timeline === null ? current : { ...current, timeline };
+      });
+    },
+    [],
+  );
+  const playTimeline = useMemo(() => {
+    if (page === null) return null;
+    if (
+      live?.chainId === undefined ||
+      live.chainId !== page.timeline.activeChainId
+    )
+      return page.timeline;
+    const events = new Map(live.events.map((event) => [event.id, event]));
+    return {
+      ...page.timeline,
+      items: page.timeline.items.map((item) => {
+        if (
+          item.kind !== "event" ||
+          item.chainId !== live.chainId ||
+          (item.event.kind !== "assistant" && item.event.kind !== "followup") ||
+          item.event.status !== "streaming"
+        )
+          return item;
+        const event = events.get(item.event.id);
+        return event === undefined
+          ? item
+          : { ...item, event: summarizeTimelineEvent(event) };
+      }),
+    };
+  }, [page, live]);
+  const playProgress = live?.activeInvocation ?? localProgress;
   return {
     world,
     setWorld,
@@ -515,16 +483,15 @@ export function useWorldPlayStore({
     worldTarget,
     syncFailed,
     worldSyncError,
-    worldProjectionVersion,
     observationStopped,
     observationError,
     refreshWorld,
     recoverPlay,
-    confirmedObservedChain,
+    confirmedObservation,
+    synchronizing,
+    workspace: page?.snapshot,
     stateHead,
     setStateHead,
-    controlHead,
-    setControlHead,
     runtimeHead,
     setRuntimeHead,
     displayedDecorations,
@@ -534,13 +501,10 @@ export function useWorldPlayStore({
     decorationTarget,
     decorationFailed,
     decorationError,
-    playCallChain,
-    setPlayCallChain,
-    playContextUsage,
-    setPlayContextUsage,
+    playCallChain: live,
+    playContextUsage: page?.snapshot.core.usage ?? null,
     playTimeline,
     setPlayTimeline,
-    applyPlayCallChain,
     playProgress,
     setPlayProgress,
     playProgressNow,
@@ -555,62 +519,15 @@ export function requestRuntime<T>(
   return client.request(request) as Promise<T>;
 }
 
-function timelineHasNewerActivity(
-  page: V1PlayTimelinePage,
-  chain: V1PlayCallChainView,
-): boolean {
-  if (page.activeChainId !== chain.chainId) return true;
-
-  const item = page.items.findLast(
-    (item) => item.kind === "event" && item.chainId === chain.chainId,
-  );
-  if (item?.kind !== "event") return false;
-  const event = chain.events.at(-1);
-  if (event === undefined || item.event.id > event.id) return true;
-  if (item.event.id !== event.id) return false;
-  if (
-    item.event.kind === "assistant" &&
-    item.event.status !== "completed" &&
-    event.kind === "assistant" &&
-    event.status === "completed"
-  )
-    return false;
-  if (
-    page.activeStatus === "running" &&
-    page.activeInvocationExchangeId !== undefined &&
-    page.activeInvocationExchangeId !==
-      (chain.activeInvocation?.exchangeId ?? null)
-  )
-    return true;
-  return (
-    (chain.status === "running" && page.activeStatus !== "running") ||
-    (item.event.kind === "assistant" &&
-      item.event.status === "completed" &&
-      event.kind === "assistant" &&
-      event.status !== "completed")
-  );
-}
-
-export function projectPlayContextUsage(
-  next: V1PlayCallChainView,
-): PlayContextUsageProjection {
-  return {
-    worldId: next.worldId,
-    chainId: next.chainId,
-    ...(next.contextWindowTokens === undefined
-      ? {}
-      : { contextWindowTokens: next.contextWindowTokens }),
-    ...(next.latestCompletedResponse === undefined
-      ? {}
-      : { latestCompletedResponse: next.latestCompletedResponse }),
-  };
-}
-
 function mergePlayTimelinePage(
   current: V1PlayTimelinePage | null,
   page: V1PlayTimelinePage,
 ): V1PlayTimelinePage {
-  if (current?.generation !== page.generation) return page;
+  if (
+    current?.worldId !== page.worldId ||
+    current.generation !== page.generation
+  )
+    return page;
   const key = (item: V1PlayTimelineItem): string =>
     item.kind === "genesis"
       ? `genesis:${item.messageId}`
@@ -643,154 +560,6 @@ function mergePlayTimelinePage(
     items: [...items, ...incoming.values()],
     nextCursor: current.nextCursor,
   };
-}
-
-export function applyPlayTimelineFrame(
-  frame: V1PlayCallChainStreamFrame,
-  setTimeline: Dispatch<SetStateAction<V1PlayTimelinePage | null>>,
-): void {
-  if (frame.kind === "snapshot") {
-    setTimeline((current) => {
-      if (current === null) return current;
-      const chain = frame.value;
-      const previousActiveChainId = current.activeChainId;
-      const items = current.items
-        .filter(
-          (item) =>
-            item.kind !== "event" ||
-            item.chainId !== chain.chainId ||
-            !chain.supersededEventIds?.includes(item.event.id),
-        )
-        .map((item) => {
-          if (item.kind === "genesis") return item;
-          if (item.kind === "context_boundary")
-            return item.chainId === chain.chainId
-              ? {
-                  ...item,
-                  playPreset: structuredClone(chain.playPreset),
-                  changedDocuments: structuredClone(chain.changedDocuments),
-                  current: true,
-                }
-              : { ...item, current: false };
-          return { ...item, current: item.chainId === chain.chainId };
-        });
-      if (
-        previousActiveChainId !== chain.chainId &&
-        !items.some(
-          (item) =>
-            item.kind === "context_boundary" && item.chainId === chain.chainId,
-        )
-      )
-        items.push({
-          kind: "context_boundary",
-          chainId: chain.chainId,
-          playPreset: structuredClone(chain.playPreset),
-          changedDocuments: structuredClone(chain.changedDocuments),
-          current: true,
-        });
-      const loadedIds = items.flatMap((item) =>
-        item.kind === "event" && item.chainId === chain.chainId
-          ? [item.event.id]
-          : [],
-      );
-      const earliestLoadedId =
-        loadedIds.length === 0 ? 0 : Math.min(...loadedIds);
-      for (const event of chain.events) {
-        if (event.id < earliestLoadedId) continue;
-        const summary = summarizeTimelineEvent(event);
-        const index = items.findIndex(
-          (item) =>
-            item.kind === "event" &&
-            item.chainId === chain.chainId &&
-            item.event.id === event.id,
-        );
-        const next: V1PlayTimelineItem = {
-          kind: "event",
-          chainId: chain.chainId,
-          current: true,
-          event: summary,
-          ...(chain.requiresFreshContext ? { requiresFreshContext: true } : {}),
-          ...(chain.requiresFreshContext && chain.freshContextReason
-            ? { freshContextReason: chain.freshContextReason }
-            : {}),
-        };
-        if (index < 0) items.push(next);
-        else {
-          const existing = items[index]!;
-          if (
-            existing.kind === "event" &&
-            existing.event.kind === "assistant" &&
-            summary.kind === "assistant"
-          ) {
-            summary.hasReasoning ||= existing.event.hasReasoning;
-            summary.hasToolFragment ||= existing.event.hasToolFragment;
-            summary.hasUsage ||= existing.event.hasUsage;
-            summary.detailsAvailable ||= existing.event.detailsAvailable;
-          }
-          items[index] = next;
-        }
-      }
-      const { activePendingReplay: _priorReplay, ...rest } = current;
-      void _priorReplay;
-      return {
-        ...rest,
-        activeChainId: chain.chainId,
-        activeStatus: chain.status,
-        activeParentHead: chain.parentHead,
-        activeModelProtocol: chain.modelProtocol,
-        activeRetryUsesSavedConnection: chain.retryUsesSavedConnection,
-        activeInvocationExchangeId: chain.activeInvocation?.exchangeId ?? null,
-        activeCanRetry: chain.canRetry,
-        ...(chain.pendingReplay ? { activePendingReplay: true as const } : {}),
-        activeCanContinuePartial: chain.canContinuePartial ?? false,
-        activeAcceptablePartialEventId: chain.acceptablePartialEventId,
-        activeFreshContextReason: chain.freshContextReason,
-        activeLastFailure: chain.lastFailure,
-        activeLastFailureKind: chain.lastFailureKind,
-        items,
-      };
-    });
-    return;
-  }
-  if (frame.kind !== "assistant_delta") return;
-  setTimeline((current) => {
-    if (current?.activeChainId == null) return current;
-    const activeChainId = current.activeChainId;
-    return {
-      ...current,
-      items: current.items.map((item) => {
-        if (
-          item.kind !== "event" ||
-          item.chainId !== activeChainId ||
-          item.event.kind !== "assistant" ||
-          item.event.id !== frame.eventId
-        )
-          return item;
-        if (frame.deltaKind === "text")
-          return {
-            ...item,
-            event: { ...item.event, text: item.event.text + frame.text },
-          };
-        if (frame.deltaKind === "reasoning")
-          return {
-            ...item,
-            event: {
-              ...item.event,
-              hasReasoning: true,
-              detailsAvailable: true,
-            },
-          };
-        return {
-          ...item,
-          event: {
-            ...item.event,
-            hasToolFragment: true,
-            detailsAvailable: true,
-          },
-        };
-      }),
-    };
-  });
 }
 
 function summarizeTimelineEvent(
@@ -843,86 +612,6 @@ function summarizeTimelineEvent(
       ? {}
       : { usage: structuredClone(event.usage) }),
     detailsAvailable: true,
-  };
-}
-
-export function legacyTimelinePage(world: WorldReadView): V1PlayTimelinePage {
-  const chain = world.playCallChain;
-  if (chain === null)
-    return {
-      worldId: world.worldId,
-      generation: `legacy:${world.worldId}`,
-      activeChainId: null,
-      activeStatus: null,
-      activeCanRetry: false,
-      activeLastFailure: null,
-      items: [],
-      nextCursor: null,
-    };
-  const contexts = [...chain.previousContexts, chain];
-  const firstPlayerHead = contexts[0]?.events.find(
-    (
-      event,
-    ): event is Extract<V1PlayCallChainEvent, { kind: "player" }> & {
-      committedHead: string;
-    } => event.kind === "player" && event.committedHead !== undefined,
-  )?.committedHead;
-  const inferredBaseline =
-    firstPlayerHead === undefined
-      ? 0
-      : world.committedMessages.findIndex(
-          ({ head }) => head === firstPlayerHead,
-        );
-  const baselineHistoryLength =
-    contexts[0]?.baselineHistoryLength ?? Math.max(0, inferredBaseline);
-  const baseline: V1PlayTimelineItem[] = world.committedMessages
-    .slice(0, baselineHistoryLength)
-    .map((message, index) => ({
-      kind: "genesis",
-      messageId: message.messageId ?? `legacy-message-${index + 1}`,
-      role: message.role,
-      exactText: message.exactText,
-    }));
-  return {
-    worldId: world.worldId,
-    generation: `legacy:${world.worldId}:${chain.chainId}`,
-    activeChainId: chain.chainId,
-    activeStatus: chain.status,
-    activeParentHead: chain.parentHead,
-    activeModelProtocol: chain.modelProtocol,
-    activeRetryUsesSavedConnection: chain.retryUsesSavedConnection,
-    activeCanRetry: chain.canRetry,
-    ...(chain.pendingReplay ? { activePendingReplay: true as const } : {}),
-    activeCanContinuePartial: chain.canContinuePartial ?? false,
-    activeAcceptablePartialEventId: chain.acceptablePartialEventId,
-    activeFreshContextReason: chain.freshContextReason,
-    activeLastFailure: chain.lastFailure,
-    activeLastFailureKind: chain.lastFailureKind,
-    items: [
-      ...baseline,
-      ...contexts.flatMap((context) => [
-        {
-          kind: "context_boundary" as const,
-          chainId: context.chainId,
-          playPreset: structuredClone(context.playPreset),
-          changedDocuments: structuredClone(context.changedDocuments),
-          current: context.chainId === chain.chainId,
-        },
-        ...context.events.map((event): V1PlayTimelineItem => ({
-          kind: "event",
-          chainId: context.chainId,
-          current: context.chainId === chain.chainId,
-          event: summarizeTimelineEvent(event),
-          ...(context.requiresFreshContext
-            ? { requiresFreshContext: true }
-            : {}),
-          ...(context.requiresFreshContext && context.freshContextReason
-            ? { freshContextReason: context.freshContextReason }
-            : {}),
-        })),
-      ]),
-    ],
-    nextCursor: null,
   };
 }
 

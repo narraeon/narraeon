@@ -1,3 +1,4 @@
+import type { WorkspaceStamp } from "./playWorkspace.ts";
 export interface ObjectTarget {
   kind: "package" | "world";
   id: string;
@@ -44,6 +45,7 @@ export interface ObjectPromptChoice {
 }
 
 export interface ObjectPreferencesView {
+  viewStamp?: Pick<WorkspaceStamp, "instance" | "version">;
   preset: EffectiveObjectChoice & { revision: string | null; disabled?: true };
   connection: EffectiveObjectChoice & { available: boolean };
   prompts: Record<ObjectPromptSurface, ObjectPromptChoice[]>;

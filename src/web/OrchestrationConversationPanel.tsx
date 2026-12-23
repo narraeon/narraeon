@@ -12,9 +12,19 @@ import type {
   V1OrchestrationStatus,
   V1OrchestrationView,
 } from "../protocol/orchestrationSession.ts";
+import type {
+  ConversationState,
+  ConversationTarget,
+} from "../protocol/conversationObservation.ts";
+import { useWorkspaceConfigurationRecovery } from "./useWorkspaceConfigurationRecovery.ts";
 import type { PlayRequestContext } from "../protocol/playRequestContext.ts";
+import {
+  workspacePublicationPending,
+  type WorkspacePublication,
+} from "../protocol/playWorkspace.ts";
 import type {
   V1AuthoringRequestPreview,
+  V1AuthoringObservationStamp,
   V1Request,
   V1SettingConversationTurn,
 } from "../protocol/v1.ts";
@@ -62,12 +72,16 @@ interface Projection {
   selectedId: string | undefined;
   overview: V1OrchestrationOverview;
   selected: V1OrchestrationView | null;
+  stamp?: V1AuthoringObservationStamp;
+  configured?: boolean;
+  compatible?: boolean;
 }
 
 interface OrchestrationConversationPanelProps {
   client: {
     request<T>(request: V1Request): Promise<T>;
     observeConversation?: ObserveConversation;
+    readConversation?(target: ConversationTarget): Promise<ConversationState>;
   };
   presetId: string;
   presetName: string;
@@ -78,6 +92,9 @@ interface OrchestrationConversationPanelProps {
   message: string;
   editMessage: (message: string) => void;
   modelConfigured: boolean;
+  configurationPublication?: WorkspacePublication | undefined;
+  configurationPending?: boolean | undefined;
+  onRecoverWorkspace?: (() => Promise<unknown>) | undefined;
   configureModel?: (() => void) | undefined;
   localDirty: boolean;
   menuBusy: boolean;
@@ -94,6 +111,35 @@ function acknowledged(
   return view?.confirmedRequestIds?.includes(id) === true;
 }
 
+function workspaceProjection(
+  status: V1OrchestrationStatus,
+  presetId: string,
+  selectedId: string | undefined,
+): Projection {
+  const workspace = status.workspace!;
+  return {
+    selectedId,
+    ...(workspace.stamp === undefined ? {} : { stamp: workspace.stamp }),
+    ...(workspace.configured === undefined
+      ? {}
+      : { configured: workspace.configured }),
+    ...(workspace.compatible === undefined
+      ? {}
+      : { compatible: workspace.compatible }),
+    selected: workspace.selectedView,
+    overview: {
+      presetId,
+      revision: status.draftRevision,
+      currentRevision: status.currentRevision,
+      history: workspace.history,
+      latest:
+        workspace.latestSessionId === workspace.selectedView?.sessionId
+          ? workspace.selectedView
+          : null,
+    },
+  };
+}
+
 export function OrchestrationConversationPanel({
   client,
   presetId,
@@ -104,7 +150,10 @@ export function OrchestrationConversationPanel({
   focusedEntryName,
   message,
   editMessage,
-  modelConfigured,
+  modelConfigured: configuredPreference,
+  configurationPublication,
+  configurationPending: configurationSaving = false,
+  onRecoverWorkspace,
   configureModel,
   localDirty,
   menuBusy,
@@ -119,7 +168,7 @@ export function OrchestrationConversationPanel({
       return { kind: "session", id: restored.sessionId };
     if (restored?.continuation.kind === "continue_context")
       return { kind: "session", id: restored.continuation.sessionId };
-    return { kind: "latest" };
+    return { kind: restored === null ? "latest" : "new" };
   });
   const [projection, setProjection] = useState<Projection | null>(null);
   const [observed, setObserved] = useState<V1OrchestrationStatus | null>(null);
@@ -151,25 +200,35 @@ export function OrchestrationConversationPanel({
 
   const selectedId = choice.kind === "session" ? choice.id : undefined;
   const readProjection = useCallback(async (): Promise<Projection> => {
-    const [overview, selected] = await Promise.all([
-      client.request<V1OrchestrationOverview>({
-        type: "orchestration.overview",
-        presetId,
-      }),
-      selectedId === undefined
-        ? undefined
-        : client.request<V1OrchestrationView>({
-            type: "orchestration.session.read",
-            presetId,
-            sessionId: selectedId,
-          }),
-    ]);
-    return { selectedId, overview, selected: selected ?? overview.latest };
+    if (client.readConversation === undefined)
+      throw new Error(uiText("无法刷新编排对话。"));
+    const observation = await client.readConversation({
+      kind: "orchestration",
+      id: presetId,
+      ...(selectedId === undefined ? {} : { sessionId: selectedId }),
+    });
+    if (
+      observation.kind !== "orchestration" ||
+      observation.value.workspace === undefined
+    )
+      throw new Error(uiText("无法刷新编排对话。"));
+    return workspaceProjection(observation.value, presetId, selectedId);
   }, [client, presetId, selectedId]);
   const reconcileProjection = useRef<((value: Projection) => void) | null>(
     null,
   );
+  const acceptedProjection = useRef<Projection | null>(null);
   const applyProjection = useCallback((value: Projection) => {
+    const previous = acceptedProjection.current;
+    if (
+      previous?.selectedId === value.selectedId &&
+      previous?.stamp?.instance === value.stamp?.instance &&
+      previous?.stamp !== undefined &&
+      value.stamp !== undefined &&
+      previous.stamp.coreRevision >= value.stamp.coreRevision
+    )
+      return;
+    acceptedProjection.current = value;
     setProjection(value);
     reconcileProjection.current?.(value);
   }, []);
@@ -188,28 +247,82 @@ export function OrchestrationConversationPanel({
         : null
       : choice.kind === "latest"
         ? (projection?.overview.latest ?? null)
-        : inFlight !== null &&
-            acknowledged(projection?.overview.latest, inFlight.requestId)
+        : (inFlight ?? uncertain) !== null &&
+            acknowledged(
+              projection?.overview.latest,
+              (inFlight ?? uncertain)!.requestId,
+            )
           ? projection!.overview.latest
           : null;
+  useWorkspaceConfigurationRecovery(
+    configurationPublication,
+    projection?.stamp,
+    onRecoverWorkspace,
+  );
+  const configurationPending =
+    configurationSaving ||
+    workspacePublicationPending(configurationPublication, projection?.stamp);
+  const modelConfigured = projection?.configured ?? configuredPreference;
+  const modelMismatch =
+    !configurationPending &&
+    visibleSession !== null &&
+    projection?.compatible === false;
+  const mismatchCleared =
+    protocolMismatch &&
+    !configurationPending &&
+    projection?.compatible === true;
+  const showProtocolMismatch =
+    modelMismatch || (protocolMismatch && !mismatchCleared);
   const activeProgress =
-    visibleSession?.sessionId === progress?.sessionId ? progress : undefined;
+    visibleSession?.sessionId === progress?.sessionId &&
+    visibleSession?.runStatus === "running"
+      ? progress
+      : undefined;
   const workspaceRunning =
     projection?.overview.history.some(
       ({ runStatus }) => runStatus === "running",
     ) === true;
   const running =
     (activeProgress?.runStatus ?? visibleSession?.runStatus) === "running";
-  const reportProjection = useEffectEvent(
-    async (status: V1OrchestrationStatus, durable: boolean) => {
-      setObserved(status);
-      if (!durable) return;
-      const received = await target.recover();
-      if (received === null) throw new Error(uiText("无法刷新编排对话。"));
-      if (received.overview.revision !== effectiveRevision)
-        await refreshPreset();
-    },
-  );
+  const refreshingRevision = useRef<string | null>(null);
+  const refreshObservedPreset = useEffectEvent((revision: string) => {
+    if (
+      revision === effectiveRevision ||
+      refreshingRevision.current === revision
+    )
+      return;
+    refreshingRevision.current = revision;
+    void refreshPreset()
+      .catch(() => undefined)
+      .finally(() => {
+        if (refreshingRevision.current === revision)
+          refreshingRevision.current = null;
+      });
+  });
+  const reportProjection = useEffectEvent((status: V1OrchestrationStatus) => {
+    const previous = acceptedProjection.current;
+    const stamp = status.workspace?.stamp;
+    if (
+      previous?.selectedId === selectedId &&
+      previous?.stamp?.instance === stamp?.instance &&
+      previous?.stamp !== undefined &&
+      stamp !== undefined &&
+      previous.stamp.coreRevision > stamp.coreRevision
+    )
+      return;
+    setObserved(status);
+    if (status.workspace === undefined) return;
+    const next = workspaceProjection(status, presetId, selectedId);
+    if (
+      previous?.selectedId !== selectedId ||
+      previous?.stamp?.instance !== stamp?.instance ||
+      previous?.stamp?.coreRevision !== stamp?.coreRevision
+    ) {
+      target.accept();
+      applyProjection(next);
+    }
+    refreshObservedPreset(status.draftRevision);
+  });
   useEffect(
     () =>
       client.observeConversation?.(
@@ -218,9 +331,9 @@ export function OrchestrationConversationPanel({
           id: presetId,
           ...(selectedId === undefined ? {} : { sessionId: selectedId }),
         },
-        async (state, durable, isCurrent) => {
+        (state, _durable, isCurrent) => {
           if (state.kind === "orchestration" && isCurrent?.() !== false)
-            await reportProjection(state.value, durable);
+            reportProjection(state.value);
         },
         (state, detail) =>
           setConnectionNotice(conversationConnectionText(state, detail)),
@@ -317,6 +430,9 @@ export function OrchestrationConversationPanel({
   const canSend =
     projection !== null &&
     projection.selectedId === selectedId &&
+    projection.overview.revision === effectiveRevision &&
+    !configurationPending &&
+    !modelMismatch &&
     (choice.kind !== "session" || visibleSession !== null) &&
     modelConfigured &&
     !localDirty &&
@@ -383,7 +499,12 @@ export function OrchestrationConversationPanel({
     visibleSession?.sessionId ??
     (choice.kind === "new" ? undefined : progress?.sessionId);
   function resume(recovery?: "continue_partial"): void {
-    if (visibleSession === null) return;
+    if (
+      visibleSession === null ||
+      configurationPending ||
+      (modelMismatch && visibleSession.retryUsesSavedConnection !== true)
+    )
+      return;
     void dispatch({
       type: "orchestration.resume",
       presetId,
@@ -544,7 +665,7 @@ export function OrchestrationConversationPanel({
             />
           )}
         <div className="orchestration-composer">
-          {protocolMismatch ? (
+          {showProtocolMismatch ? (
             <div role="alert">
               <p>
                 {uiText(
@@ -565,7 +686,7 @@ export function OrchestrationConversationPanel({
               </button>
             </div>
           ) : (
-            failure && <p role="alert">{failure}</p>
+            failure && !mismatchCleared && <p role="alert">{failure}</p>
           )}
           {localDirty && (
             <div className="orchestration-local-draft" role="status">
@@ -588,7 +709,10 @@ export function OrchestrationConversationPanel({
               </button>
             </div>
           )}
-          {!modelConfigured && (
+          {configurationPending && (
+            <p role="status">{uiText("正在同步模型配置…")}</p>
+          )}
+          {!configurationPending && !modelConfigured && (
             <button
               type="button"
               disabled={localDirty || menuBusy}
@@ -617,7 +741,12 @@ export function OrchestrationConversationPanel({
               {visibleSession.runStatus === "paused" && (
                 <button
                   type="button"
-                  disabled={recoveryDisabled}
+                  disabled={
+                    recoveryDisabled ||
+                    configurationPending ||
+                    (modelMismatch &&
+                      visibleSession.retryUsesSavedConnection !== true)
+                  }
                   onClick={() => resume()}
                 >
                   {uiText("继续本次编辑")}
@@ -626,7 +755,12 @@ export function OrchestrationConversationPanel({
               {visibleSession.canContinuePartial && (
                 <button
                   type="button"
-                  disabled={recoveryDisabled}
+                  disabled={
+                    recoveryDisabled ||
+                    configurationPending ||
+                    (modelMismatch &&
+                      visibleSession.retryUsesSavedConnection !== true)
+                  }
                   onClick={() => resume("continue_partial")}
                 >
                   {uiText("续写")}
@@ -636,7 +770,9 @@ export function OrchestrationConversationPanel({
                 visibleSession.canRetry && (
                   <button
                     type="button"
-                    disabled={recoveryDisabled}
+                    disabled={
+                      recoveryDisabled || configurationPending || modelMismatch
+                    }
                     onClick={() => resume()}
                   >
                     {uiText("重试")}

@@ -158,6 +158,17 @@ describe("世界继承内容包玩法身份", () => {
       );
     }
 
+    // Bind the deliberately invalid candidate to the current base so this
+    // exercises the gameplay check at apply, not the missing-base rejection.
+    const editor = await store.readControlEditor(worldId);
+    if (editor.candidate === null) throw new Error("Missing candidate fixture");
+    await writeFile(
+      join(dirname(draft), "control-draft-base.json"),
+      JSON.stringify({
+        baseFingerprint: editor.baseFingerprint,
+        fingerprint: editor.candidate.fingerprint,
+      }),
+    );
     await expect(
       store.applyControlDraft(worldId, request.prompt),
     ).rejects.toMatchObject({ code: "candidate_validation_failed" });

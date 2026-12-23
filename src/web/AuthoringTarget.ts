@@ -1,6 +1,10 @@
 import type { PlayRequestContext } from "../protocol/playRequestContext.ts";
 import type { Gameplay } from "../protocol/gameplay.ts";
 import type {
+  ConversationState,
+  ConversationTarget,
+} from "../protocol/conversationObservation.ts";
+import type {
   ContentTreeFile,
   V1Request,
   V1AuthoringRequestPreview,
@@ -34,8 +38,14 @@ export function confirmsAuthoringRequest(
   );
 }
 
+export type AuthoringObservation = Extract<
+  ConversationState,
+  { kind: "setting" | "revision" }
+>;
+
 export interface AuthoringClient {
   request(request: V1Request): Promise<unknown>;
+  readConversation?(target: ConversationTarget): Promise<ConversationState>;
 }
 export interface AuthoringPackageDetail {
   localId: string;
@@ -68,7 +78,9 @@ export interface AuthoringTargetSnapshot extends Omit<
   latest: AuthoringConversationView | null;
   files: ContentTreeFile[];
   packageDetail?: AuthoringPackageDetail;
-  observationRevision?: string;
+  /** Which core tree revision the confirmed files describe. */
+  fileRevision?: string;
+  latestSessionId?: string | null;
   revision?: V1WorldRevisionOverview;
 }
 export interface AuthoringTargetMessages {
@@ -96,8 +108,11 @@ export interface AuthoringTarget {
   messages: AuthoringTargetMessages;
   kind: "setting" | "revision";
   id: string;
-  read(): Promise<AuthoringTargetSnapshot>;
-  readSession(sessionId: string): Promise<AuthoringConversationView>;
+  readCore(sessionId?: string): Promise<AuthoringObservation>;
+  readFiles(observation: AuthoringObservation): Promise<{
+    files: ContentTreeFile[];
+    packageDetail?: AuthoringPackageDetail;
+  }>;
   send(
     message: string,
     sessionId: string | null,
@@ -187,38 +202,36 @@ export function contentPackageTarget(
   client: AuthoringClient,
   id: string,
 ): AuthoringTarget {
-  const read = async (): Promise<AuthoringTargetSnapshot> => {
-    const { conversationRevision, ...overview } =
-      await request<V1SettingImprovementOverview>(client, {
-        type: "setting-improvement.overview",
-        packageId: id,
-      });
-    const detail = await request<AuthoringPackageDetail>(client, {
-      type: "content.read",
-      packageId: id,
-    });
-    return {
-      ...overview,
-      files: detail.files,
-      packageDetail: detail,
-      ...(conversationRevision === undefined
-        ? {}
-        : {
-            observationRevision: `${conversationRevision}:${detail.treeRevision}`,
-          }),
-    };
-  };
   return {
     kind: "setting",
     messages: contentPackageMessages,
     id,
-    read,
-    readSession: (sessionId) =>
-      request(client, {
-        type: "setting-improvement.session.read",
+    readCore: async (sessionId?: string) => {
+      if (client.readConversation === undefined)
+        throw new Error("No workspace observation client");
+      const observation = await client.readConversation({
+        kind: "setting",
+        id,
+        ...(sessionId === undefined ? {} : { sessionId }),
+      });
+      if (
+        observation.kind !== "setting" ||
+        observation.value.workspace === undefined
+      )
+        throw new Error("The setting workspace observation is unavailable");
+      return observation;
+    },
+    readFiles: async (observation: AuthoringObservation) => {
+      if (observation.kind !== "setting")
+        throw new Error("Wrong authoring target");
+      const detail = await request<AuthoringPackageDetail>(client, {
+        type: "content.read",
         packageId: id,
-        sessionId,
-      }),
+      });
+      if (detail.treeRevision !== observation.value.workspace?.treeRevision)
+        throw new Error("The setting file tree has changed");
+      return { files: detail.files, packageDetail: detail };
+    },
     send: (message, sessionId, requestId) =>
       request(client, {
         type: "setting-improvement.message",
@@ -322,7 +335,12 @@ export function contentPackageTarget(
           packageDetail: current,
         });
       }
-      return { ...snapshot, files: detail.files, packageDetail: detail };
+      return {
+        ...snapshot,
+        files: detail.files,
+        packageDetail: detail,
+        fileRevision: detail.treeRevision,
+      };
     },
     rollback: (sessionId, changeSetId, path) =>
       request(client, {
@@ -374,6 +392,11 @@ export function worldRevisionTarget(
       latest: overview.latest,
       history: overview.history,
       revision: overview,
+      ...(overview.epoch?.locked
+        ? {
+            fileRevision: `epoch:${overview.epoch.epochId}:${overview.epoch.revision}`,
+          }
+        : {}),
     };
   };
   const activeEpoch = (current: AuthoringTargetSnapshot) => {
@@ -386,16 +409,50 @@ export function worldRevisionTarget(
     kind: "revision",
     messages: worldRevisionMessages,
     id,
-    read: async () =>
-      snapshot(
-        await request(client, { type: "world.revision.overview", worldId: id }),
-      ),
-    readSession: async (sessionId) =>
-      request(client, {
-        type: "world.revision.session.read",
-        worldId: id,
-        sessionId,
-      }),
+    readCore: async (sessionId?: string) => {
+      if (client.readConversation === undefined)
+        throw new Error("No workspace observation client");
+      const observation = await client.readConversation({
+        kind: "revision",
+        id,
+        ...(sessionId === undefined ? {} : { sessionId }),
+      });
+      if (
+        observation.kind !== "revision" ||
+        observation.value.workspace === undefined
+      )
+        throw new Error("The revision workspace observation is unavailable");
+      return observation;
+    },
+    readFiles: async (observation: AuthoringObservation) => {
+      if (
+        observation.kind !== "revision" ||
+        observation.value.workspace === undefined
+      )
+        throw new Error("Wrong authoring target");
+      const { epoch, worldHead } = observation.value.workspace;
+      if (epoch?.locked) {
+        const current = await request<V1WorldRevisionOverview>(client, {
+          type: "world.revision.overview",
+          worldId: id,
+        });
+        if (
+          !current.epoch?.locked ||
+          current.epoch.epochId !== epoch.epochId ||
+          current.epoch.revision !== epoch.revision
+        )
+          throw new Error("The revision file tree has changed");
+        return { files: current.epoch.files };
+      }
+      return {
+        files: await request<ContentTreeFile[]>(client, {
+          type: "world.surface.read",
+          worldId: id,
+          surface: "revision",
+          head: worldHead,
+        }),
+      };
+    },
     send: async (message, sessionId, requestId) =>
       request(client, {
         type: "world.revision.message",

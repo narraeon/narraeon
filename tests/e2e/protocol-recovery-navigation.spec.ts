@@ -136,6 +136,15 @@ for (const surface of surfaces) {
     ).toBeVisible();
     await expect(viewOrchestration(page)).toHaveCount(0);
     expect(providerCalls).toEqual(["/v1/chat/completions"]);
+    if (surface !== "play") {
+      await expect(input(page, surface)).toHaveValue(attempt);
+      await input(page, surface).fill(`${attempt} Draft edit.`);
+      await expect(
+        page.getByRole("button", { name: "发送", exact: true }),
+      ).toBeDisabled();
+      await input(page, surface).press("Enter");
+      expect(providerCalls).toEqual(["/v1/chat/completions"]);
+    }
 
     await selectConnection(page, original);
     const continuation = await send(

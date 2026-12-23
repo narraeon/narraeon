@@ -13,6 +13,10 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { sampleStoryDescription } from "../../src/shared/sample-packages/catalog.ts";
 import type { V1Request } from "../../src/protocol/v1.ts";
+import type {
+  ConversationState,
+  ConversationTarget,
+} from "../../src/protocol/conversationObservation.ts";
 import { App } from "../../src/web/App.tsx";
 import { HomeScreen } from "../../src/web/HomeScreen.tsx";
 import { setWebLocale } from "../../src/web/i18n.ts";
@@ -591,7 +595,55 @@ describe("世界工作区主页", () => {
       if (resolvedInput.type === "artifacts.debug") return [];
       throw new Error(`unexpected request: ${resolvedInput.type}`);
     });
-    const client = { request } as unknown as RuntimeClient;
+    const readConversation = vi.fn(
+      (target: ConversationTarget): Promise<ConversationState> => {
+        if (target.kind !== "play")
+          return Promise.reject(new Error("unexpected observation target"));
+        return Promise.resolve({
+          kind: "play",
+          value: null,
+          workspace: {
+            stamp: { instance: "rename-fixture", version: 1, coreRevision: 1 },
+            core: {
+              worldId: target.id,
+              head: "genesis",
+              playerViews: { views: [], diagnostics: [] },
+              extensionControls: { revision: 0, items: [] },
+              suppressedPlayerViewIds: [],
+              worldRevision: null,
+              archiveNeedsFreshContext: false,
+              playTimeline: {
+                worldId: target.id,
+                generation: "genesis",
+                activeChainId: null,
+                activeStatus: null,
+                activeCanRetry: false,
+                activeLastFailure: null,
+                items: [],
+                nextCursor: null,
+              },
+              usage: null,
+              actions: {
+                start: false,
+                append: false,
+                continueStory: false,
+                retry: false,
+                continuePartial: false,
+                acceptPartial: false,
+                abandonReplay: false,
+                cancel: false,
+              },
+              model: {
+                configured: false,
+                protocolMismatch: false,
+                usingChatGptPlan: false,
+              },
+            },
+          },
+        });
+      },
+    );
+    const client = { request, readConversation } as unknown as RuntimeClient;
     render(createElement(App, { client }));
 
     await screen.findByRole("button", { name: "打开世界：雾港第一夜" });

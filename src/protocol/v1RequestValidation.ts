@@ -283,6 +283,7 @@ const requiredFields = {
   "world.control-draft.save": { worldId: text, files: array },
   "world.control-draft.preview": { worldId: text },
   "world.control-draft.apply": { worldId: text },
+  "world.control-draft.discard": { worldId: text, expectedFingerprint: text },
   "world.revision.open": { worldId: text },
   "world.revision.overview": { worldId: text },
   "world.revision.preview": { worldId: text },
@@ -824,8 +825,21 @@ const controlDraftFingerprint = field("expectedFingerprint", {
 
 const worldChecks: Partial<Record<Command, readonly Check[]>> = {
   "world.create": [field("model", object)],
+  "world.control-draft.save": [
+    field("baseFingerprint", {
+      type: "string",
+      pattern: "^sha256:[0-9a-f]{64}$",
+    }),
+  ],
   "world.control-draft.preview": [controlDraftFingerprint],
-  "world.control-draft.apply": [controlDraftFingerprint],
+  "world.control-draft.apply": [
+    controlDraftFingerprint,
+    field("expectedPreviewFingerprint", {
+      type: "string",
+      pattern: "^sha256:[0-9a-f]{64}$",
+    }),
+  ],
+  "world.control-draft.discard": [controlDraftFingerprint],
   "world.story.export": [
     field(
       "format",
@@ -893,6 +907,7 @@ const afterTurnNote: Partial<Record<Command, readonly Check[]>> = {
     }),
   ],
   "world.surface.read": [
+    field("controlDraft", boolean),
     field("surface", {
       enum: ["state", "control", "history", "runtime", "revision"],
     }),

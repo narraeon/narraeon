@@ -1,3 +1,4 @@
+import { installObservationProbe } from "./observationProbe.ts";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -231,21 +232,7 @@ test("暗骰实时与历史均只在调用详情可查，重写正文保留原�
     name: "旅店留守的暗骰",
     gameplay: { mode: "tabletop", scheme: "d100" },
   });
-  await page.addInitScript(() => {
-    const snapshots: string[] = [];
-    Object.assign(window, { tabletopSnapshots: snapshots });
-    const NativeEventSource = window.EventSource;
-    window.EventSource = class extends NativeEventSource {
-      constructor(url: string | URL, options?: EventSourceInit) {
-        super(url, options);
-        if (this.url.includes("kind=play"))
-          this.addEventListener("observation", (event) => {
-            const { data } = event as MessageEvent<string>;
-            if (data.includes('"hiddenResolution":true')) snapshots.push(data);
-          });
-      }
-    };
-  });
+  await page.addInitScript(installObservationProbe, { captureTabletop: true });
   const hiddenGoal = "幕后委托人赶在证人之前取走铜牌";
   const publicGoal = "请求船夫载我过河";
   const narrative = "你留在旅店，窗上积着薄雾。";

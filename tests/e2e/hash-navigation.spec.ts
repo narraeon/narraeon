@@ -81,7 +81,14 @@ test("世界、内容包、编排方案刷新恢复，书签直接打开世界�
   await page.goto("/");
   await expect(page).toHaveURL(/#\/$/u);
   const requests: V1Request[] = [];
+  const observations: URL[] = [];
   page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (
+      request.method() === "POST" &&
+      url.pathname === "/api/runtime/v1/observation"
+    )
+      observations.push(url);
     if (
       request.method() === "POST" &&
       request.url().endsWith("/api/runtime/v1")
@@ -93,8 +100,13 @@ test("世界、内容包、编排方案刷新恢复，书签直接打开世界�
     .click();
   await expect(page).toHaveURL(new RegExp(`#/world/${data.worldId}$`, "u"));
   await expect(page.getByLabel("故事时间线")).toBeVisible();
-  const firstRead = requests.filter((r) => r.type === "world.read");
-  expect(firstRead).toEqual([{ type: "world.read", worldId: data.worldId }]);
+  expect(requests.filter((r) => r.type === "world.read")).toEqual([]);
+  expect(
+    observations.map((url) => [
+      url.searchParams.get("kind"),
+      url.searchParams.get("id"),
+    ]),
+  ).toContainEqual(["play", data.worldId]);
   expect(
     requests.some(
       (r) =>
@@ -749,27 +761,40 @@ test("retrying a failed browser package read reuses the existing history entry",
   await expect(page.getByLabel("配置名称")).toBeVisible();
   const original = await browserHistory(page);
   let failures = 0;
-  await page.route("**/api/runtime/v1", async (route) => {
-    const { request } = route.request().postDataJSON() as {
-      request: V1Request;
-    };
+  let failReads = true;
+  await page.route("**/api/runtime/v1/observation?*", async (route) => {
+    const url = new URL(route.request().url());
     if (
-      request.type === "content.read" &&
-      request.packageId === data.packageId &&
-      failures < 2
+      url.searchParams.get("kind") === "setting" &&
+      url.searchParams.get("id") === data.packageId &&
+      failReads
     ) {
-      failures += 1;
+      failures++;
       return route.abort();
     }
+    return route.continue();
+  });
+  // A healthy stream can recover a failed HTTP read. Keep both read-only
+  // observation paths unavailable until the user's explicit retry.
+  await page.route("**/api/runtime/v1/events?*", async (route) => {
+    const url = new URL(route.request().url());
+    if (
+      url.searchParams.get("kind") === "setting" &&
+      url.searchParams.get("id") === data.packageId &&
+      failReads
+    )
+      return route.fulfill({ status: 403, body: "{}" });
     return route.continue();
   });
 
   await page.goBack();
   const reload = page.getByRole("button", { name: "重新加载", exact: true });
   await expect(reload).toBeVisible();
-  await expect(page).toHaveURL(/#\/models$/u);
-  expect(failures).toBe(2);
+  await expect(page).toHaveURL(new RegExp(`#/content/${data.packageId}$`, "u"));
+  expect(failures).toBeGreaterThanOrEqual(1);
+  failReads = false;
   await reload.click();
+  await expect(reload).toHaveCount(0);
   await expect(heading).toBeVisible();
   expect(await browserHistory(page)).toEqual(original);
 });

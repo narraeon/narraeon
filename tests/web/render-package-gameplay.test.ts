@@ -13,7 +13,11 @@ import { createElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Gameplay } from "../../src/protocol/gameplay.ts";
-import type { V1Request } from "../../src/protocol/v1.ts";
+import type { ConversationState } from "../../src/protocol/conversationObservation.ts";
+import type {
+  V1Request,
+  V1SettingImprovementView,
+} from "../../src/protocol/v1.ts";
 import { emptyAggregatedModelUsage } from "../../src/protocol/modelUsage.ts";
 import { PackageScriptPermissionControl } from "../../src/web/PackageScriptPermissionControl.tsx";
 import { App } from "../../src/web/App.tsx";
@@ -85,7 +89,7 @@ test("内容包页面可修改历史消息并选择撤回文件改动", async ()
   const view = {
     sessionId: "session-1",
     packageId: "package-tabletop",
-    runStatus: "ready",
+    runStatus: "ready" as const,
     messages: [user],
     turns: [{ id: "turn-1", user, exchanges: [] }],
     legacyDraft: null,
@@ -134,7 +138,12 @@ test("内容包页面可修改历史消息并选择撤回文件改动", async ()
     throw new Error(`unexpected request: ${input.type}`);
   });
   render(
-    createElement(App, { client: { request } as unknown as RuntimeClient }),
+    createElement(App, {
+      client: {
+        request,
+        readConversation: packageObservation(() => gameplay, view),
+      } as unknown as RuntimeClient,
+    }),
   );
   await screen.findByRole("heading", { name: "世界工作区" });
   fireEvent.click(screen.getByRole("button", { name: "打开内容包：跑团包" }));
@@ -285,7 +294,10 @@ describe("内容包 Gameplay 区块", () => {
       }
       throw new Error(`unexpected request: ${input.type}`);
     });
-    const client = { request } as unknown as RuntimeClient;
+    const client = {
+      request,
+      readConversation: packageObservation(() => gameplay),
+    } as unknown as RuntimeClient;
     render(createElement(App, { client }));
 
     await screen.findByRole("heading", { name: "世界工作区" });
@@ -345,7 +357,12 @@ describe("内容包 Gameplay 区块", () => {
         return { entries: [], enabled: false };
       throw new Error(`unexpected request: ${input.type}`);
     });
-    const client = { request } as unknown as RuntimeClient;
+    const client = {
+      request,
+      readConversation: packageObservation(() => ({
+        mode: "interactive-fiction",
+      })),
+    } as unknown as RuntimeClient;
     render(createElement(App, { client }));
 
     await screen.findByRole("heading", { name: "世界工作区" });
@@ -361,6 +378,48 @@ describe("内容包 Gameplay 区块", () => {
     ).toBe(false);
   });
 });
+
+function packageObservation(
+  getGameplay: () => Gameplay,
+  view: V1SettingImprovementView | null = null,
+) {
+  let version = 0;
+  let prior = "";
+  return async (): Promise<ConversationState> => {
+    await Promise.resolve();
+    const gameplay = getGameplay();
+    const treeRevision = JSON.stringify(gameplay);
+    if (treeRevision !== prior) {
+      prior = treeRevision;
+      version++;
+    }
+    return {
+      kind: "setting",
+      value: {
+        revision: String(version),
+        selected:
+          view === null
+            ? null
+            : {
+                sessionId: view.sessionId,
+                runStatus: view.runStatus,
+                progress: view.progress,
+              },
+        workspace: {
+          stamp: { instance: "fixture", version, coreRevision: version },
+          selectedView: view,
+          latestSessionId: view?.sessionId ?? null,
+          history: [],
+          title: "跑团包",
+          gameplay,
+          status: "usable",
+          treeRevision,
+          configured: view !== null,
+        },
+      },
+    };
+  };
+}
 
 function packageSummary(gameplay: Gameplay) {
   return {
@@ -391,7 +450,12 @@ function packageDetail(gameplay: Gameplay) {
         ]
       : []),
   ];
-  return { ...packageSummary(gameplay), files, issues: [] };
+  return {
+    ...packageSummary(gameplay),
+    files,
+    issues: [],
+    treeRevision: JSON.stringify(gameplay),
+  };
 }
 
 describe("判定方案保存期间的文件草稿", () => {
@@ -428,7 +492,10 @@ describe("判定方案保存期间的文件草稿", () => {
         });
       throw new Error(`unexpected request: ${input.type}`);
     });
-    const client = { request } as unknown as RuntimeClient;
+    const client = {
+      request,
+      readConversation: packageObservation(() => gameplay),
+    } as unknown as RuntimeClient;
     render(createElement(App, { client }));
 
     await screen.findByRole("heading", { name: "世界工作区" });
@@ -437,7 +504,7 @@ describe("判定方案保存期间的文件草稿", () => {
     const section = await screen.findByRole("region", { name: "玩法" });
     const tools = screen.getByRole("navigation", { name: "设定完善工具" });
     const editTool = within(tools).getByRole("button", { name: "编辑" });
-    expect(editTool.matches(":disabled")).toBe(false);
+    await waitFor(() => expect(editTool.matches(":disabled")).toBe(false));
     fireEvent.click(editTool);
     const editor = await screen.findByLabelText("编辑 opening.md");
     expect(editor.closest("fieldset")?.matches(":disabled")).toBe(false);

@@ -1,3 +1,4 @@
+import type { WorkspaceStamp } from "./playWorkspace.ts";
 import { chatGptPlanBaseUrl } from "./chatGptAuth.ts";
 
 export function isSameModelServiceOrigin(left: string, right: string): boolean {
@@ -454,6 +455,8 @@ export interface ModelConnectionView
 }
 
 export interface ModelConnectionLibraryView {
+  /** Runtime process-local configuration publication. */
+  viewStamp?: Pick<WorkspaceStamp, "instance" | "version">;
   configured: boolean;
   chatGptAvailable?: boolean;
   activeConnectionId: string | null;

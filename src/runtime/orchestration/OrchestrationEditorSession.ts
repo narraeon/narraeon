@@ -19,10 +19,14 @@ import {
   finishInterruptedAuthoringRun,
   resumeAuthoringRequest,
 } from "../authoring/AuthoringSessionBase.ts";
-import { authoringConversationTurns } from "../authoring/AuthoringCallDetails.ts";
+import {
+  authoringConversationTurns,
+  authoringCoreCall,
+} from "../authoring/AuthoringCallDetails.ts";
 import { authoringActiveBinding } from "../authoring/AuthoringRequestSnapshot.ts";
 import {
   assertCompatibleAuthoring,
+  compatibleAuthoringSelection,
   authoringRecovery,
   checkpointNextAuthoringDispatch,
   recoverAuthoringDispatch,
@@ -326,7 +330,11 @@ export class OrchestrationEditorSession {
     });
   }
 
-  status(presetId: string, sessionId?: string): Promise<V1OrchestrationStatus> {
+  status(
+    presetId: string,
+    sessionId?: string,
+    configuration?: { configured: boolean; host?: ModelHost },
+  ): Promise<V1OrchestrationStatus> {
     return this.#authoring.mutate(async () => {
       const { target, sessions } = await this.#load(presetId);
       const selected =
@@ -348,12 +356,30 @@ export class OrchestrationEditorSession {
           ]),
         )
         .digest("hex");
+      const compatible = compatibleAuthoringSelection(
+        selected,
+        configuration?.host,
+      );
       return {
         revision,
         draftRevision: target.revision,
         currentRevision: target.currentRevision,
         selected:
           selected === undefined ? null : this.#authoring.progress(selected),
+        ...(configuration !== undefined
+          ? {
+              workspace: {
+                configured: configuration.configured,
+                ...(compatible === undefined ? {} : { compatible }),
+                selectedView:
+                  selected === undefined
+                    ? null
+                    : this.#view(selected, target, false),
+                latestSessionId: sessions[0]?.sessionId ?? null,
+                history: this.#history(sessions),
+              },
+            }
+          : {}),
       };
     });
   }
@@ -788,16 +814,22 @@ export class OrchestrationEditorSession {
   #view(
     session: EditorSessionState,
     target: OrchestrationDraftTarget,
+    includeLive = true,
   ): V1OrchestrationView {
+    const view = this.#authoring.view(session);
+    const streaming = includeLive
+      ? view.progress.streaming
+      : authoringCoreCall(view.progress.streaming);
+    if (!includeLive) view.progress.streaming = null;
     return {
-      ...this.#authoring.view(session),
+      ...view,
       ...authoringRecovery({ ...session, authorization: null }),
       presetId: session.presetId,
       revision: target.revision,
       currentRevision: target.currentRevision,
       turns: authoringConversationTurns(
         session,
-        this.#authoring.conversation.streaming(session.sessionId),
+        streaming,
         (result) =>
           session.changes.find((change) =>
             change.toolCallIds.includes(result.toolCallId),
@@ -820,24 +852,26 @@ export class OrchestrationEditorSession {
       currentRevision: target.currentRevision,
       latest:
         sessions[0] === undefined ? null : this.#view(sessions[0], target),
-      history: sessions.map((session): V1SettingImprovementHistoryItem => ({
-        sessionId: session.sessionId,
-        runStatus: session.runStatus,
-        createdAt: session.createdAt,
-        updatedAt: session.updatedAt,
-        excerpt:
-          session.messages
-            .find(({ role }) => role === "user")
-            ?.text.slice(0, 140) ?? "",
-        turnCount: session.messages.filter(({ role }) => role === "user")
-          .length,
-        exchangeCount: session.exchange,
-        toolCallCount: session.toolCalls,
-        changedFileCount: session.changes.filter(
-          ({ receipt }) => !receipt.undone,
-        ).length,
-      })),
+      history: this.#history(sessions),
     };
+  }
+
+  #history(sessions: EditorSessionState[]): V1SettingImprovementHistoryItem[] {
+    return sessions.map((session): V1SettingImprovementHistoryItem => ({
+      sessionId: session.sessionId,
+      runStatus: session.runStatus,
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+      excerpt:
+        session.messages
+          .find(({ role }) => role === "user")
+          ?.text.slice(0, 140) ?? "",
+      turnCount: session.messages.filter(({ role }) => role === "user").length,
+      exchangeCount: session.exchange,
+      toolCallCount: session.toolCalls,
+      changedFileCount: session.changes.filter(({ receipt }) => !receipt.undone)
+        .length,
+    }));
   }
 }
 

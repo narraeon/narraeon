@@ -264,6 +264,7 @@ export function PromptPreviewScreen({
   );
   const issues = objectPreferenceIssues(selection);
   const ready =
+    !preferences.pending &&
     selectedPackage?.status === "usable" &&
     (playPresetTarget === undefined
       ? selection?.preset.revision != null

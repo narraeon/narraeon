@@ -203,7 +203,8 @@ test("Android Node 入口重新启动后只接受本次启动的调用方凭据"
   const abort = new AbortController();
   try {
     const response = await fetch(`${api}/events?kind=play&id=fixture`, {
-      headers: { cookie },
+      method: "POST",
+      headers: { cookie, origin: `http://127.0.0.1:${first.port}` },
       signal: abort.signal,
     });
     expect(response.status).toBe(200);

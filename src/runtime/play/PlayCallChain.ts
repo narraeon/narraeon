@@ -393,7 +393,7 @@ export interface PlayCallChainObserver {
  * response shape whose non-empty text can become committed narrative.
  */
 export class PlayCallChain {
-  readonly changed: (worldId: string) => void;
+  readonly changed: (worldId: string, durable?: boolean) => void;
   readonly #worlds: FileNativeWorldStore;
   readonly #compiler: FileNativePromptCompiler;
   readonly #artifacts: ArtifactStore | undefined;
@@ -419,7 +419,7 @@ export class PlayCallChain {
     compiler: FileNativePromptCompiler = new FileNativePromptCompiler(),
     artifacts?: ArtifactStore,
     failureLog?: AiFailureRecorder,
-    changed: (worldId: string) => void = () => {
+    changed: (worldId: string, durable?: boolean) => void = () => {
       /* No observers attached. */
     },
     generationActivity?: GenerationActivity,
@@ -962,6 +962,51 @@ export class PlayCallChain {
     await this.#persist(session);
   }
 
+  /** A real invocation may be preparing before it has persisted its first context. */
+  worldInvocation(worldId: string): V1PlayRunProgress | null {
+    for (const active of this.#activeInvocations.values()) {
+      if (active.worldId !== worldId) continue;
+      const {
+        controller: _controller,
+        worldId: _worldId,
+        abortable: _abortable,
+        ...progress
+      } = active;
+      void _controller;
+      void _worldId;
+      void _abortable;
+      return structuredClone(progress);
+    }
+    return null;
+  }
+
+  async compatibleContinuation(
+    worldId: string,
+    binding: ModelHostBinding,
+  ): Promise<boolean> {
+    const session = await this.#worldSession(worldId);
+    return (
+      session?.modelBinding === undefined ||
+      compatibleModelHostContinuation(session.modelBinding, binding)
+    );
+  }
+
+  async frozenRecoveryRoute(
+    worldId: string,
+  ): Promise<FrozenConnectionRoute | undefined> {
+    const session = await this.#worldSession(worldId);
+    return session?.lastRequest?.modelConfig?.route;
+  }
+
+  worldInvocationCancellable(worldId: string): boolean {
+    return [...this.#activeInvocations.values()].some(
+      (active) =>
+        active.worldId === worldId &&
+        active.abortable &&
+        !active.controller.signal.aborted,
+    );
+  }
+
   /** A settled resident is finished even before its invocation map entry is removed. */
   currentInvocationExchangeId(
     worldId: string,
@@ -1093,7 +1138,7 @@ export class PlayCallChain {
     active.toolChars += increments.toolChars ?? 0;
     active.toolCalls += increments.toolCalls ?? 0;
     active.dispatches += increments.dispatches ?? 0;
-    this.changed(active.worldId);
+    this.changed(active.worldId, false);
   }
 
   #setInvocationAbortable(chainId: string, abortable: boolean): void {
@@ -1238,7 +1283,7 @@ export class PlayCallChain {
     worldId: string,
     token: symbol,
   ): Promise<PlayCallChainSession | null> {
-    await this.#recoverPlayerRevision(worldId);
+    await this.#recoverPlayerRevision(worldId, true);
     const persisted = await this.#readPersisted(worldId);
     if (persisted === null) return null;
     const advance = await this.#worlds.playAdvances.readCurrent(
@@ -2294,7 +2339,18 @@ export class PlayCallChain {
   }
 
   /** Complete an interrupted revision recorded by a previous process. */
-  async #recoverPlayerRevision(worldId: string): Promise<void> {
+  async #recoverPlayerRevision(
+    worldId: string,
+    reading = false,
+  ): Promise<void> {
+    // Loading a play view is allowed while an authoring revision owns the
+    // world. Acquire the mutation lock only for real recovery work; explicit
+    // play commands retain their existing mutation precondition.
+    if (
+      reading &&
+      (await this.#worlds.readPlayerRevisionIntent(worldId)) === null
+    )
+      return;
     await this.#worlds.operations.withExclusiveWorldStateMutation(
       worldId,
       async () => {
@@ -3686,7 +3742,7 @@ export class PlayCallChain {
             else if (delta.kind === "tool")
               event.toolFragment = `${event.toolFragment ?? ""}${delta.text}`;
             touch(session);
-            this.changed(session.worldId);
+            this.changed(session.worldId, false);
             notifyAssistantDelta(observer, {
               eventId: event.id,
               kind: delta.kind,

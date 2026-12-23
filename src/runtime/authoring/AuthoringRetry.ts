@@ -147,6 +147,26 @@ export function authoringRecovery(
   );
 }
 
+export function compatibleAuthoringSelection(
+  session:
+    | {
+        modelBinding: ModelHostBinding;
+        modelItems: readonly ModelHostAppendItem[];
+      }
+    | null
+    | undefined,
+  host: ModelHost | undefined,
+): boolean | undefined {
+  if (host === undefined || session === null || session === undefined)
+    return undefined;
+  try {
+    assertCompatibleAuthoring(session.modelBinding, session.modelItems, host);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function assertCompatibleAuthoring(
   binding: ModelHostBinding,
   items: readonly ModelHostAppendItem[],

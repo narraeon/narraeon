@@ -30,7 +30,6 @@ import {
 import type { V1SettingImprovementOverview } from "../protocol/v1.ts";
 import { RuntimeRequestError, type RuntimeClient } from "./runtimeClient.ts";
 import { createClientId } from "./ClientId.ts";
-import { ReadTarget } from "./ReadTarget.ts";
 import { useReadTarget } from "./useReadTarget.ts";
 import { SyncNotice } from "./SyncNotice.tsx";
 import { hasUnconfirmedOutcome, readAfterCommit } from "./RequestOutcome.ts";
@@ -128,13 +127,18 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   const workspaceHasInstances = useRef(false);
   const currentWorkspace = useEffectEvent(() => workspace);
 
-  const [screen, setScreen] = useState<Screen>("home");
-  const locationRef = useRef<WorkspaceLocation>({ screen: "home" });
+  const [location, setLocation] = useState<WorkspaceLocation>({
+    screen: "home",
+  });
+  const { screen } = location;
+  const worldId = location.screen === "world" ? location.worldId : "";
+  const selectedPresetId =
+    location.screen === "plays" ? (location.presetId ?? "") : "";
+  const locationRef = useRef<WorkspaceLocation>(location);
   const browserEntry = useRef<BrowserWorkspaceEntry | null>(null);
   const leaveIntent = useRef<LeaveIntent | null>(null);
   const [leaveConfirmation, setLeaveConfirmation] =
     useState<ConfirmationRequest<null> | null>(null);
-  const [selectedPresetId, setSelectedPresetId] = useState("");
   const [promptOrderNavigation, setPromptOrderNavigation] = useState<{
     id: string;
     surface: OrchestrationSurface;
@@ -149,7 +153,9 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   }, [orchestrationAiEditing]);
   const [presetPageVersion, setPresetPageVersion] = useState(0);
   const presetPageInstanceRef = useRef(0);
-  const [selected, setSelected] = useState<string>("");
+  const [creationPackageId, setCreationPackageId] = useState("");
+  const selected =
+    location.screen === "content" ? location.packageId : creationPackageId;
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const modelSettingsVisit = useRef<ModelSettingsVisit | null>(null);
   const [confirmedModelVisit, setConfirmedModelVisit] =
@@ -217,7 +223,6 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   const filesDirty = screen === "content" && authoring.dirty;
   const files = authoring.files;
   const packageDetail = authoring.target?.packageDetail ?? null;
-  const [worldId, setWorldId] = useState("");
   const [playReader, setPlayReader] = useState<HTMLElement | null>(null);
   const [workspaceRoot, setWorkspaceRoot] = useState<HTMLDivElement | null>(
     null,
@@ -228,15 +233,12 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   } | null>(null);
   const clearNewProtagonist = useCallback(() => setNewProtagonist(null), []);
   const [notice, setNotice] = useState(uiText("正在读取工作区…"));
+  const [modelNotice, setModelNotice] = useState("");
   const [localeSaving, setLocaleSaving] = useState(false);
   const [localeRejection, setLocaleRejection] = useState<string | null>(null);
   const filesDirtyRef = useRef(filesDirty);
   filesDirtyRef.current = filesDirty;
   const packageOpenRequest = useRef(0);
-  const packageReadTarget = useRef<ReadTarget<unknown> | null>(null);
-  const packageRetryEntry = useRef<BrowserWorkspaceEntry | null>(null);
-  const [packageSyncFailed, setPackageSyncFailed] = useState(false);
-  const [packageSyncError, setPackageSyncError] = useState<unknown>();
   const navigationProtection = useRef(idleWorkspaceNavigation);
   const navigationDirty =
     filesDirty ||
@@ -282,12 +284,10 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     )
       modelSettingsVisit.current = null;
     packageOpenRequest.current += 1;
-    packageReadTarget.current?.dispose();
-    packageRetryEntry.current = null;
-    setPackageSyncFailed(false);
     if (previous.screen !== next.screen) presetPageInstanceRef.current += 1;
     if (next.screen !== "plays") setPromptOrderNavigation(null);
     if (workspaceHash(previous) !== hash) {
+      setNotice("");
       setRestoredWorldDraft(
         next.screen === "world" &&
           modelVisit?.worldDraft?.worldId === next.worldId &&
@@ -299,18 +299,16 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       authoringWorkspace.close();
     }
     locationRef.current = next;
-    if (next.screen === "content") setSelected(next.packageId);
+    if (next.screen === "content") setCreationPackageId(next.packageId);
     const creationSelection =
       next.screen === "create"
         ? (creation ?? { packageId: selected, templateId: "" })
         : undefined;
     if (creationSelection !== undefined) {
-      setSelected(creationSelection.packageId);
+      setCreationPackageId(creationSelection.packageId);
       setSelectedTemplateId(creationSelection.templateId);
     }
-    if (next.screen === "world") setWorldId(next.worldId);
-    if (next.screen === "plays") setSelectedPresetId(next.presetId ?? "");
-    setScreen(next.screen);
+    setLocation(next);
     const replace = mode === "replace" || previous.screen === next.screen;
     const position = entry.position ?? browserEntry.current?.position ?? 0;
     browserEntry.current = writeBrowserWorkspaceEntry(
@@ -476,7 +474,6 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     },
   );
 
-  useEffect(() => () => packageReadTarget.current?.dispose(), []);
   useEffect(() => {
     let lastPop: BrowserWorkspaceEntry | null = null;
     const onPopState = (event: PopStateEvent) => {
@@ -556,9 +553,8 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       }
       workspaceHasInstances.current = true;
       setWorkspace(next);
-      setSelected((current) => {
+      setCreationPackageId((current) => {
         const location = locationRef.current;
-        if (location.screen === "content") return location.packageId;
         if (location.screen === "create") return current;
         return next.contentPackages.some(({ localId }) => localId === current)
           ? current
@@ -720,7 +716,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       !workspace.playPresets.presets.some(({ id }) => id === location.presetId);
     if (!missingPackage && !missingWorld && !missingPreset) return;
     switchLocation({ screen: "home" }, "replace");
-    setSelected(workspace.contentPackages[0]?.localId ?? "");
+    setCreationPackageId(workspace.contentPackages[0]?.localId ?? "");
     setNotice(
       uiText(
         missingPackage
@@ -765,64 +761,23 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     }
   }
 
-  async function openPackage(
+  function openPackage(
     packageId: string,
     mode?: "replace",
     entry?: BrowserWorkspaceEntry,
-  ): Promise<void> {
-    const requestVersion = packageOpenRequest.current + 1;
-    packageOpenRequest.current = requestVersion;
-    packageReadTarget.current?.dispose();
-    packageRetryEntry.current = null;
-    setPackageSyncFailed(false);
-    const target = new ReadTarget<unknown>({
-      load: () => client.request({ type: "content.read", packageId }),
-      apply: () => {
-        if (packageOpenRequest.current !== requestVersion) return;
-        if (entry !== undefined) {
-          if (
-            !sameBrowserWorkspaceEntry(entry, readBrowserWorkspaceEntry()) ||
-            blockBrowserNavigation(entry)
-          )
-            return;
-        } else if (
-          navigationProtection.current.busy ||
-          creatingWorldRef.current
-        )
-          return;
-        const accept = () =>
-          switchLocation({ screen: "content", packageId }, mode);
-        if (entry === undefined && navigationProtection.current.dirty)
-          askToLeave({ kind: "program", navigate: accept });
-        else accept();
-      },
-      onSyncFailure: (failed, error) => {
-        if (packageOpenRequest.current !== requestVersion) return;
-        setPackageSyncFailed(failed);
-        setPackageSyncError(failed ? error : undefined);
-        if (failed && mode === "replace") {
-          if (entry !== undefined) {
-            packageRetryEntry.current = entry;
-            cancelBrowserNavigation(entry);
-          } else
-            browserEntry.current = writeBrowserWorkspaceEntry(
-              workspaceHash(locationRef.current),
-              "replace",
-              readBrowserWorkspaceEntry().position ?? 0,
-            );
-        }
-      },
-    });
-    packageReadTarget.current = target;
-    await target.read();
-  }
-
-  function retryPackageRead(): Promise<unknown> | undefined {
-    const retryEntry = packageRetryEntry.current;
-    const current = readBrowserWorkspaceEntry();
-    if (retryEntry !== null && !sameBrowserWorkspaceEntry(retryEntry, current))
-      returnToBrowserWorkspaceEntry(retryEntry, current);
-    else return packageReadTarget.current?.recover();
+  ): void {
+    if (entry !== undefined) {
+      if (
+        !sameBrowserWorkspaceEntry(entry, readBrowserWorkspaceEntry()) ||
+        blockBrowserNavigation(entry)
+      )
+        return;
+    } else if (navigationProtection.current.busy || creatingWorldRef.current)
+      return;
+    const accept = () => switchLocation({ screen: "content", packageId }, mode);
+    if (entry === undefined && navigationProtection.current.dirty)
+      askToLeave({ kind: "program", navigate: accept });
+    else accept();
   }
 
   function openPackageDialog(opener?: HTMLElement): void {
@@ -862,7 +817,8 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           scheme,
         });
       });
-      setNotice(uiText("判定方案已保存；已有世界保持原方案。"));
+      if (location === locationRef.current)
+        setNotice(uiText("判定方案已保存；已有世界保持原方案。"));
     } catch (error: unknown) {
       report(error);
     }
@@ -938,7 +894,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             (item) => item.localId !== packageId,
           ),
         }));
-        setSelected((id) =>
+        setCreationPackageId((id) =>
           id === packageId
             ? (workspace?.contentPackages.find(
                 (item) => item.localId !== packageId,
@@ -1000,7 +956,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       };
       if (inEditor) await authoringWorkspace.holdDraftsWhile(rename);
       else await rename();
-      setNotice(uiText("内容包已重命名。"));
+      if (origin === locationRef.current) setNotice(uiText("内容包已重命名。"));
       return true;
     } catch (error: unknown) {
       const recovered = await recoverWorkspace();
@@ -1010,16 +966,18 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           (item) => item.localId === packageId && item.title === title,
         )
       ) {
-        setNotice(uiText("内容包已重命名。"));
+        if (origin === locationRef.current)
+          setNotice(uiText("内容包已重命名。"));
         return true;
       }
       if (
         expectedTitle !== undefined &&
         error instanceof RuntimeRequestError &&
         error.protocolCode === "operation_conflict"
-      )
-        setNotice(uiText("内容包书名已在别处更改。"));
-      else report(error);
+      ) {
+        if (origin === locationRef.current)
+          setNotice(uiText("内容包书名已在别处更改。"));
+      } else report(error);
       return false;
     } finally {
       renamingPackageRef.current = false;
@@ -1089,7 +1047,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     if (locationRef.current.screen !== "create" || entry.hash !== "#/create")
       return;
     if (selection.packageId !== selected) worldCreation.clear();
-    setSelected(selection.packageId);
+    setCreationPackageId(selection.packageId);
     setSelectedTemplateId(selection.templateId);
     browserEntry.current = writeBrowserWorkspaceEntry(
       entry.hash,
@@ -1263,7 +1221,8 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       }),
     );
     acceptWorld(renamed);
-    setNotice(uiText("世界已重命名为“{name}”。", { name: renamed.title }));
+    if (location === locationRef.current)
+      setNotice(uiText("世界已重命名为“{name}”。", { name: renamed.title }));
   }
 
   async function deleteWorld(world: HomeWorld): Promise<void> {
@@ -1273,7 +1232,8 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         ...current,
         worlds: current.worlds.filter((item) => item.worldId !== world.worldId),
       }));
-      setNotice(uiText("世界已从本机删除。"));
+      if (location === locationRef.current)
+        setNotice(uiText("世界已从本机删除。"));
     } catch (error: unknown) {
       await recoverWorkspace();
       report(error);
@@ -1281,6 +1241,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   }
 
   function report(error: unknown): void {
+    if (location !== locationRef.current) return;
     setNotice(error instanceof Error ? error.message : uiText("操作失败"));
   }
 
@@ -1327,13 +1288,32 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     ({ id }) => id === workspace.model.activeConnectionId,
   );
   const objectChoice = objectPreferences.view;
+  // Effective object settings and the model-library receipt share Runtime's
+  // configuration publication watermark. A later global change supersedes
+  // an earlier object read; a freshly read object belongs to the new Runtime.
+  const objectStamp = objectChoice?.viewStamp;
+  const modelStamp = workspace.model.viewStamp;
+  const configurationPublication =
+    objectStamp !== undefined &&
+    (objectStamp.instance !== modelStamp?.instance ||
+      objectStamp.version >= modelStamp.version)
+      ? objectStamp
+      : modelStamp;
   const objectModel = workspace.model.connections.find(
     ({ id }) => id === objectChoice?.connection.id,
   );
-  const objectIssue =
-    objectPreferenceIssues(objectChoice).join(" ") || undefined;
-  const objectConfigurationKey = JSON.stringify([objectChoice, objectModel]);
+  const objectIssue = objectPreferences.pending
+    ? objectPreferences.syncFailed
+      ? uiText("暂时无法同步有效模型配置，请重新加载。")
+      : uiText("正在同步有效模型配置，请稍候。")
+    : objectPreferenceIssues(objectChoice).join(" ") || undefined;
+  const objectConfigurationKey = JSON.stringify([
+    objectPreferences.revision,
+    objectChoice,
+    objectModel,
+  ]);
   const objectModelConfigured =
+    !objectPreferences.pending &&
     objectChoice?.connection.available === true &&
     objectChoice.preset.revision !== null;
   const objectSettings = (
@@ -1515,13 +1495,15 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         worldId={worldId}
         worldTitle={selectedWorld?.title ?? uiText("未命名世界")}
         modelConfigured={objectModelConfigured}
-        activeModelProtocol={objectModel?.provider}
-        usingChatGptPlan={
-          objectModelConfigured && objectModel?.chatGptAccountId !== undefined
-        }
         objectSettings={objectSettings}
         objectConfigurationIssue={objectIssue}
         configurationKey={objectConfigurationKey}
+        {...(configurationPublication === undefined
+          ? {}
+          : { configurationPublication })}
+        configurationPending={
+          objectPreferences.pending || pendingModelAction !== null
+        }
         onBack={() => navigate("home")}
         onConfigureModel={() => navigate("model")}
         onViewPromptOrder={openPromptOrder}
@@ -1574,6 +1556,13 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         objectSettings={objectSettings}
         objectConfigurationIssue={objectIssue}
         configurationKey={objectConfigurationKey}
+        {...(configurationPublication === undefined
+          ? {}
+          : { configurationPublication })}
+        configurationPending={
+          objectPreferences.pending || pendingModelAction !== null
+        }
+        onRecoverWorkspace={() => recoverWorkspace()}
         {...(selectedGameplay === undefined
           ? {}
           : {
@@ -1679,20 +1668,24 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         <SyncNotice
           failed={
             syncFailed ||
-            packageSyncFailed ||
+            objectPreferences.syncFailed ||
             creationOverviewFailed ||
             creationSyncFailed
           }
           reason={
             (creationSyncFailed ? creationSyncError : undefined) ??
             (creationOverviewFailed ? creationOverviewError : undefined) ??
-            (packageSyncFailed ? packageSyncError : undefined) ??
+            (objectPreferences.syncFailed
+              ? objectPreferences.syncError
+              : undefined) ??
             workspaceSyncError
           }
           onRead={() =>
             Promise.all([
               syncFailed ? recoverWorkspace() : undefined,
-              packageSyncFailed ? retryPackageRead() : undefined,
+              objectPreferences.syncFailed
+                ? objectPreferences.reload()
+                : undefined,
               creationOverviewFailed
                 ? creationOverviewTarget.recover()
                 : undefined,
@@ -1709,13 +1702,27 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         )}
         {worldContent}
         {authoringContent}
+        {screen === "content" && modelNotice && (
+          <div className="workspace-feedback">
+            <DismissibleNotice
+              text={modelNotice}
+              onDismiss={() => setModelNotice("")}
+            />
+          </div>
+        )}
         {screen !== "content" &&
-          (notice || workspace.storageNotices.length > 0) && (
+          (notice || modelNotice || workspace.storageNotices.length > 0) && (
             <div className="workspace-feedback">
               {notice && (
                 <DismissibleNotice
                   text={notice}
                   onDismiss={() => setNotice("")}
+                />
+              )}
+              {modelNotice && (
+                <DismissibleNotice
+                  text={modelNotice}
+                  onDismiss={() => setModelNotice("")}
                 />
               )}
               {workspace.storageNotices.map((item) => (
@@ -1809,6 +1816,11 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             client={client}
             initialLibrary={workspace.playPresets}
             modelConnection={activeModel}
+            {...(modelStamp === undefined
+              ? {}
+              : { configurationPublication: modelStamp })}
+            configurationPending={pendingModelAction !== null}
+            onRecoverWorkspace={() => recoverWorkspace()}
             onEditModelConnection={() => navigate("model")}
             aiEditing={orchestrationAiEditing}
             onAiEditingChange={setOrchestrationAiEditing}
@@ -1884,7 +1896,15 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
               )
                 setConfirmedModelVisit(modelVisit);
             }}
-            onNotice={setNotice}
+            onNotice={(text, global) => {
+              if (global === true) {
+                setNotice("");
+                setModelNotice(text);
+              } else if (location === locationRef.current) {
+                setModelNotice("");
+                setNotice(text);
+              }
+            }}
             onDirtyChange={setModelDraftDirty}
             pendingState={[pendingModelAction, setPendingModelAction]}
           />
@@ -1920,7 +1940,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             initialPackageId={selected}
             playPresets={workspace.playPresets}
             model={workspace.model}
-            onPackageSelect={setSelected}
+            onPackageSelect={setCreationPackageId}
             {...(promptPreviewPlayPreset === null
               ? {}
               : { playPresetTarget: promptPreviewPlayPreset })}

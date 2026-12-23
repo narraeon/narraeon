@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { v1Protocol, type V1PlayCallChainView } from "../../src/protocol/v1.ts";
 import {
   conversationUpdate,
@@ -8,59 +8,115 @@ import {
 } from "../../src/protocol/conversationObservation.ts";
 import { RuntimeClient } from "../../src/web/runtimeClient.ts";
 
-class Source extends EventTarget {
-  static CLOSED = 2;
-  static instances: Source[] = [];
-  readyState = 1;
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
+class Source {
   readonly url: string;
-  constructor(url: string) {
-    super();
+  readonly signal: AbortSignal;
+  private controller!: ReadableStreamDefaultController<Uint8Array>;
+  readonly response: Response;
+  constructor(url: string, signal: AbortSignal) {
     this.url = url;
-    Source.instances.push(this);
-  }
-  close() {
-    this.readyState = 2;
-  }
-  update(id: string, update: ConversationUpdate) {
-    this.dispatchEvent(
-      new MessageEvent("observation", {
-        lastEventId: id,
-        data: JSON.stringify({ protocol: v1Protocol, update }),
+    this.signal = signal;
+    this.response = new Response(
+      new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          this.controller = controller;
+          signal.addEventListener(
+            "abort",
+            () => {
+              try {
+                controller.error(new Error("aborted"));
+              } catch {
+                // Already closed by a terminal frame or network disconnect.
+              }
+            },
+            { once: true },
+          );
+        },
       }),
+      { headers: { "content-type": "text/event-stream" } },
     );
   }
+  text(frame: string): void {
+    if (!this.signal.aborted)
+      this.controller.enqueue(new TextEncoder().encode(frame));
+  }
+  update(id: string, update: ConversationUpdate): void {
+    this.text(
+      `id: ${id}\nevent: observation\ndata: ${JSON.stringify({ protocol: v1Protocol, update })}\n\n`,
+    );
+  }
+  end(): void {
+    this.controller.close();
+  }
 }
+
+const sources: Source[] = [];
+const fetchMock = vi.fn<typeof fetch>();
+const closeAll: (() => void)[] = [];
+beforeEach(() => {
+  fetchMock.mockReset().mockImplementation((input, init) => {
+    expect(init?.method).toBe("POST");
+    expect(new Headers(init?.headers).get("accept")).toBe("text/event-stream");
+    const source = new Source(
+      input instanceof Request ? input.url : input.toString(),
+      init!.signal!,
+    );
+    sources.push(source);
+    return Promise.resolve(source.response);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+});
 afterEach(() => {
+  for (const close of closeAll.splice(0)) close();
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  Source.instances = [];
+  vi.restoreAllMocks();
+  sources.length = 0;
 });
-const flush = async () => {
-  await Promise.resolve();
-  await Promise.resolve();
-};
-
-test("SSE snapshots and append-only deltas reconstruct live text without repeated history", async () => {
-  vi.stubGlobal("EventSource", Source);
-  const receive = vi.fn();
+async function flush(): Promise<void> {
+  // A fetch response, reader.read and the delivery promise consume microtasks.
+  for (let turn = 0; turn < 12; turn++) await Promise.resolve();
+}
+function observe(
+  receive: Parameters<RuntimeClient["observeConversation"]>[1],
+  connection?: Parameters<RuntimeClient["observeConversation"]>[2],
+  target: Parameters<RuntimeClient["observeConversation"]>[0] = {
+    kind: "play",
+    id: "world-one",
+  },
+): () => void {
   const close = new RuntimeClient().observeConversation(
-    { kind: "play", id: "world-one" },
+    target,
     receive,
+    connection,
   );
-  const source = Source.instances[0]!;
-  const first: ConversationState = {
-    kind: "play",
-    value: chainView("running", ""),
-  };
-  const next: ConversationState = {
-    kind: "play",
-    value: chainView("running", "Alex推开门。"),
-  };
-  source.update("first:1", { kind: "snapshot", value: first });
+  closeAll.push(close);
+  return close;
+}
+const first: ConversationState = {
+  kind: "play",
+  value: chainView("running", ""),
+};
+const next: ConversationState = {
+  kind: "play",
+  value: chainView("running", "片段"),
+};
+const snapshot = (value: ConversationState): ConversationUpdate => ({
+  kind: "snapshot",
+  value,
+});
+const delta = conversationUpdate(first, next);
+
+test("POST SSE reconstructs append-only deltas, rejects duplicates, and tolerates split frames", async () => {
+  const receive = vi.fn();
+  const close = observe(receive);
+  const source = sources[0]!;
+  const frame = `id: first:1\nevent: observation\ndata: ${JSON.stringify({ protocol: v1Protocol, update: snapshot(first) })}\n\n`;
+  source.text(frame.slice(0, 31));
   await flush();
-  const delta = conversationUpdate(first, next);
+  expect(receive).not.toHaveBeenCalled();
+  source.text(frame.slice(31));
+  await flush();
   expect(delta.kind).toBe("play_delta");
   expect(JSON.stringify(delta)).not.toContain("I signal Alex");
   source.update("first:2", delta);
@@ -68,305 +124,187 @@ test("SSE snapshots and append-only deltas reconstruct live text without repeate
   await flush();
   expect(receive).toHaveBeenCalledTimes(2);
   expect(receive.mock.calls.at(-1)?.[0]).toEqual(next);
-  const final: ConversationState = {
-    kind: "play",
-    value: chainView("ready", "Alex推开门。"),
-  };
-  source.update("reconnect:1", { kind: "snapshot", value: final });
-  await flush();
-  expect(receive.mock.calls.at(-1)?.[0]).toEqual(final);
   close();
-  source.update("reconnect:2", { kind: "snapshot", value: first });
-  expect(receive).toHaveBeenCalledTimes(3);
-  expect(source.readyState).toBe(Source.CLOSED);
+  expect(source.signal.aborted).toBe(true);
 });
 
-test("missing deltas reopen observation only after a delay that resets on a snapshot", async () => {
+test("a delta without its expected snapshot closes the stream and backs off until a full snapshot", async () => {
   vi.useFakeTimers();
-  vi.stubGlobal("EventSource", Source);
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
   const receive = vi.fn();
-  const close = new RuntimeClient().observeConversation(
-    { kind: "play", id: "world-one" },
-    receive,
-  );
-  const first: ConversationState = {
-    kind: "play",
-    value: chainView("running", ""),
-  };
-  const next: ConversationState = {
-    kind: "play",
-    value: chainView("running", "片段"),
-  };
-  const source = Source.instances[0]!;
-  source.update("epoch:1", { kind: "snapshot", value: first });
+  observe(receive);
+  sources[0]!.update("epoch:1", snapshot(first));
   await flush();
-  const delta = conversationUpdate(first, next);
-  source.update("epoch:3", delta);
-  expect(source.readyState).toBe(Source.CLOSED);
-  expect(Source.instances).toHaveLength(1);
-  expect(vi.getTimerCount()).toBe(1);
-  vi.advanceTimersByTime(199);
-  expect(Source.instances).toHaveLength(1);
-  vi.advanceTimersByTime(1);
-
-  const second = Source.instances[1]!;
-  second.update("new:2", delta);
-  vi.advanceTimersByTime(399);
-  expect(Source.instances).toHaveLength(2);
-  vi.advanceTimersByTime(1);
-
-  const third = Source.instances[2]!;
-  third.update("recovered:1", { kind: "snapshot", value: next });
+  sources[0]!.update("epoch:3", delta);
+  await flush();
+  expect(sources[0]!.signal.aborted).toBe(true);
+  expect(sources).toHaveLength(1);
+  for (const delay of [200, 400, 800, 1600, 3200, 5000]) {
+    const count = sources.length;
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(sources).toHaveLength(count);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sources).toHaveLength(count + 1);
+    sources.at(-1)!.update("new:2", delta);
+    await flush();
+  }
+  await vi.advanceTimersByTimeAsync(5000);
+  sources.at(-1)!.update("recovered:1", snapshot(next));
   await flush();
   expect(receive.mock.calls.at(-1)?.[0]).toEqual(next);
-  third.update("another-epoch:2", delta);
-  vi.advanceTimersByTime(199);
-  expect(Source.instances).toHaveLength(3);
-  vi.advanceTimersByTime(1);
-  expect(Source.instances).toHaveLength(4);
-  expect(fetch).not.toHaveBeenCalled();
-  close();
+  sources.at(-1)!.update("recovered:3", delta);
+  await flush();
+  const count = sources.length;
+  await vi.advanceTimersByTimeAsync(200);
+  expect(sources).toHaveLength(count + 1);
 });
 
-test("consecutive connections missing their snapshot back off exponentially and cap at five seconds", () => {
+test("idle EOF reconnects and visibility restores an apparently healthy but silent stream", async () => {
   vi.useFakeTimers();
-  vi.stubGlobal("EventSource", Source);
+  const status = vi.fn();
   const receive = vi.fn();
-  const close = new RuntimeClient().observeConversation(
-    { kind: "play", id: "world-one" },
-    receive,
-  );
-  const delta = conversationUpdate(
-    { kind: "play", value: chainView("running", "") },
-    { kind: "play", value: chainView("running", "片段") },
-  );
-  expect(delta.kind).toBe("play_delta");
-
-  // Replay the gap on the newest source, including queued events on a closed one.
-  for (let gap = 0; gap < 8; gap++)
-    Source.instances.at(-1)!.update("sample:2", delta);
-  expect(Source.instances).toHaveLength(1);
-  expect(vi.getTimerCount()).toBe(1);
-
-  for (const [index, delay] of [
-    200, 400, 800, 1600, 3200, 5000, 5000,
-  ].entries()) {
-    const source = Source.instances.at(-1)!;
-    expect(source.readyState).toBe(Source.CLOSED);
-    vi.advanceTimersByTime(delay - 1);
-    expect(Source.instances).toHaveLength(index + 1);
-    vi.advanceTimersByTime(1);
-    expect(Source.instances).toHaveLength(index + 2);
-    expect(vi.getTimerCount()).toBe(0);
-    source.update("sample:2", delta);
-    expect(vi.getTimerCount()).toBe(0);
-    // An open EventSource without a valid snapshot does not reset the backoff.
-    const next = Source.instances.at(-1)!;
-    next.onopen!();
-    next.update("sample:2", delta);
-    expect(vi.getTimerCount()).toBe(1);
-  }
-  expect(receive).not.toHaveBeenCalled();
-  close();
+  observe(receive, status);
+  sources[0]!.update("epoch:1", snapshot(first));
+  await flush();
+  sources[0]!.end();
+  await flush();
+  expect(status).toHaveBeenLastCalledWith("reconnecting");
+  await vi.advanceTimersByTimeAsync(200);
+  sources[1]!.update("second:1", snapshot(first));
+  await flush();
+  expect(status).toHaveBeenLastCalledWith("connected");
+  const visibility = vi.spyOn(document, "visibilityState", "get");
+  visibility.mockReturnValue("hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(sources).toHaveLength(2);
+  visibility.mockReturnValue("visible");
+  document.dispatchEvent(new Event("visibilitychange"));
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(sources[1]!.signal.aborted).toBe(true);
+  expect(sources).toHaveLength(3);
+  sources[2]!.update("resume:1", snapshot(next));
+  await flush();
+  expect(receive.mock.calls.at(-1)?.[0]).toEqual(next);
 });
 
-test.each(["close", "switch"] as const)(
-  "%s during backoff cancels the timer and ignores old events and deliveries",
-  async (action) => {
-    vi.useFakeTimers();
-    vi.stubGlobal("EventSource", Source);
-    let fail!: (error: unknown) => void;
-    let current!: () => boolean;
-    const receive = vi.fn(
-      (_state: ConversationState, _changed: boolean, valid?: () => boolean) => {
-        current = valid!;
-        return new Promise<void>((_resolve, reject) => {
-          fail = reject;
-        });
-      },
-    );
-    const connection = vi.fn();
-    const client = new RuntimeClient();
-    const close = client.observeConversation(
-      { kind: "play", id: "world-one" },
-      receive,
-      connection,
-    );
-    const first: ConversationState = {
-      kind: "play",
-      value: chainView("running", ""),
-    };
-    const snapshot = { kind: "snapshot", value: first } as const;
-    const source = Source.instances[0]!;
-    source.update("epoch:1", snapshot);
-    expect(current()).toBe(true);
-    source.update("epoch:2", snapshot);
-    source.update(
-      "epoch:4",
-      conversationUpdate(first, {
-        kind: "play",
-        value: chainView("running", "片段"),
-      }),
-    );
-    expect(current()).toBe(false);
-    expect(vi.getTimerCount()).toBe(1);
-    close();
-    expect(vi.getTimerCount()).toBe(0);
+test("named heartbeats keep a silent model observable without driving business updates", async () => {
+  vi.useFakeTimers();
+  const receive = vi.fn();
+  observe(receive);
+  sources[0]!.update("epoch:1", snapshot(first));
+  await flush();
+  for (let i = 0; i < 6; i++) {
+    await vi.advanceTimersByTimeAsync(15_000);
+    sources[0]!.text("event: heartbeat\ndata: {}\n\n");
+    await flush();
+  }
+  expect(receive).toHaveBeenCalledTimes(1);
+  expect(sources).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(45_000 + 200);
+  expect(sources).toHaveLength(2);
+});
 
-    const receiveNext = vi.fn();
-    let closeNext: (() => void) | undefined;
-    if (action === "switch") {
-      closeNext = client.observeConversation(
-        { kind: "play", id: "world-two" },
-        receiveNext,
-      );
-      const next = Source.instances[1]!;
-      expect(next.url).toContain("id=world-two");
-      next.update("next:1", {
-        kind: "snapshot",
-        value: { kind: "play", value: null },
-      });
-    }
-    source.onopen!();
-    source.onerror!();
-    source.update("late:1", snapshot);
-    fail(new Error("old projection"));
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(Source.instances).toHaveLength(action === "switch" ? 2 : 1);
-    expect(receive).toHaveBeenCalledTimes(1);
-    expect(receiveNext).toHaveBeenCalledTimes(action === "switch" ? 1 : 0);
-    expect(connection).not.toHaveBeenCalled();
-    closeNext?.();
-  },
-);
-
-test("status updates arriving during hydration are coalesced and delivered afterwards", async () => {
-  vi.stubGlobal("EventSource", Source);
-  let release!: () => void;
-  const received: string[] = [];
-  const close = new RuntimeClient().observeConversation(
-    { kind: "setting", id: "package-one", sessionId: "session-old" },
-    async (state) => {
-      if (state.kind !== "setting") throw new Error("wrong target");
-      received.push(state.value.revision);
-      if (received.length === 1)
-        await new Promise<void>((resolve) => {
-          release = resolve;
+test("async projection callbacks no longer block newer progress and old failures are ignored", async () => {
+  let reject!: (error: Error) => void;
+  let earlierCurrent!: () => boolean;
+  const connection = vi.fn();
+  const receive = vi.fn(
+    (_state: ConversationState, _changed: boolean, current?: () => boolean) => {
+      if (!reject) {
+        earlierCurrent = current!;
+        return new Promise<void>((_resolve, fail) => {
+          reject = fail;
         });
+      }
+      return Promise.resolve();
     },
   );
-  const source = Source.instances[0]!;
-  expect(source.url).toContain("sessionId=session-old");
-  for (const sequence of [1, 2, 3])
-    source.update(`epoch:${sequence}`, {
-      kind: "snapshot",
-      value: {
-        kind: "setting",
-        value: { revision: `${sequence}`, selected: null },
-      },
-    });
-  expect(received).toEqual(["1"]);
-  release();
+  observe(receive, connection);
+  sources[0]!.update("epoch:1", snapshot(first));
   await flush();
-  expect(received).toEqual(["1", "3"]);
-  close();
+  expect(earlierCurrent()).toBe(true);
+  sources[0]!.update("epoch:2", delta);
+  await flush();
+  expect(receive).toHaveBeenCalledTimes(2);
+  expect(receive.mock.calls.at(-1)?.[0]).toEqual(next);
+  expect(earlierCurrent()).toBe(false);
+  reject(new Error("old projection"));
+  await flush();
+  expect(connection.mock.calls).toEqual([["connected"]]);
 });
 
-test("failed hydration retries the same revision and clears the warning on the same connection", async () => {
-  vi.stubGlobal("EventSource", Source);
-  let first = true;
-  const changes: boolean[] = [];
+test("a failed synchronous projection is reported, and a later valid frame clears it", async () => {
   const connection = vi.fn();
-  const close = new RuntimeClient().observeConversation(
-    { kind: "revision", id: "world-one" },
+  const changes: boolean[] = [];
+  observe(
     (_state, changed) => {
       changes.push(changed);
-      if (first) {
-        first = false;
-        throw new Error("temporary read failure");
-      }
+      if (changes.length === 1) throw new Error("temporary read failure");
     },
     connection,
+    { kind: "revision", id: "world-one" },
   );
-  const source = Source.instances[0]!;
-  const update: ConversationUpdate = {
-    kind: "snapshot",
-    value: { kind: "revision", value: { revision: "same", selected: null } },
-  };
-  source.update("first:1", update);
+  const value = snapshot({
+    kind: "revision",
+    value: { revision: "same", selected: null },
+  });
+  sources[0]!.update("epoch:1", value);
   await flush();
-  source.update("first:2", update);
+  sources[0]!.update("epoch:2", value);
   await flush();
   expect(changes).toEqual([true, true]);
   expect(connection.mock.calls).toEqual([
+    ["connected"],
     ["projection_failed", "temporary read failure"],
     ["synchronized"],
   ]);
-  close();
 });
 
-test("disconnect invalidates an in-flight projection and its late failure", async () => {
+test("4xx and explicit terminal errors never reconnect blindly", async () => {
   vi.useFakeTimers();
-  vi.stubGlobal("EventSource", Source);
-  let fail!: (error: unknown) => void;
-  let current!: () => boolean;
-  const status = vi.fn();
-  const close = new RuntimeClient().observeConversation(
-    { kind: "play", id: "world-one" },
-    (_state, _changed, valid) => {
-      current = valid!;
-      return new Promise<void>((_resolve, reject) => {
-        fail = reject;
-      });
-    },
-    status,
+  fetchMock.mockResolvedValueOnce(
+    Response.json({ error: "Untrusted Runtime origin" }, { status: 403 }),
   );
-  const source = Source.instances[0]!;
-  source.update("epoch:1", {
-    kind: "snapshot",
-    value: { kind: "play", value: chainView("running", "") },
-  });
-  expect(current()).toBe(true);
-  source.onerror!();
-  expect(current()).toBe(false);
-  fail(new Error("old projection"));
+  const connection = vi.fn();
+  const close = observe(vi.fn(), connection);
   await flush();
-  expect(status.mock.calls).toEqual([["reconnecting"]]);
-  vi.advanceTimersByTime(5_000);
-  expect(Source.instances).toHaveLength(1);
-  source.onopen!();
-  expect(status.mock.calls).toEqual([["reconnecting"], ["connected"]]);
+  expect(connection.mock.calls.at(-1)?.[0]).toBe("failed");
+  await vi.advanceTimersByTimeAsync(50_000);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
   close();
+  observe(vi.fn(), connection);
+  sources[0]!.text(
+    'event: failure\ndata: {"message":"World does not exist"}\n\n',
+  );
+  await flush();
+  expect(connection.mock.calls.at(-1)?.[0]).toBe("failed");
+  await vi.advanceTimersByTimeAsync(50_000);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
-test.each(["observation", "failure"] as const)(
-  "a terminal %s error closes the source without scheduling a retry",
-  (event) => {
-    vi.useFakeTimers();
-    vi.stubGlobal("EventSource", Source);
-    const connection = vi.fn();
-    const close = new RuntimeClient().observeConversation(
-      { kind: "play", id: "world-one" },
-      vi.fn(),
-      connection,
-    );
-    const source = Source.instances[0]!;
-    source.dispatchEvent(new MessageEvent(event, { data: "{}" }));
-    expect(connection.mock.calls).toEqual([
-      [
-        "failed",
-        event === "observation"
-          ? "Incompatible conversation observation"
-          : undefined,
-      ],
-    ]);
-    expect(source.readyState).toBe(Source.CLOSED);
-    expect(vi.getTimerCount()).toBe(0);
-    close();
-  },
-);
+test("switching targets cancels pending backoff and ignores old delivery", async () => {
+  vi.useFakeTimers();
+  const receive = vi.fn();
+  const close = observe(receive);
+  sources[0]!.update("epoch:2", delta);
+  await flush();
+  close();
+  const receiveNext = vi.fn();
+  observe(receiveNext, undefined, {
+    kind: "setting",
+    id: "package-one",
+    sessionId: "old-session",
+  });
+  expect(sources[1]!.url).toContain("sessionId=old-session");
+  sources[1]!.update(
+    "new:1",
+    snapshot({ kind: "setting", value: { revision: "new", selected: null } }),
+  );
+  await flush();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(sources).toHaveLength(2);
+  expect(receive).not.toHaveBeenCalled();
+  expect(receiveNext).toHaveBeenCalledTimes(1);
+});
 
 function chainView(
   status: V1PlayCallChainView["status"],

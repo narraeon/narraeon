@@ -38,7 +38,7 @@ Narraeon 是一个本地优先的开放式角色扮演工作区，核心定位�
 - 世界页默认**故事模式**（保留正文、玩家视图、玩法产物、待定输出与待处理错误，隐藏调用详情与机制说明），经本机持久化开关即时切入**详细模式**；首屏以「故事可读」为边界，仅拉取当前端点、玩家视图与最近 40 项时间线摘要。
 - **V1 非目标**：不提供多用户协同、内置 Web 认证或跨进程共享同一数据目录（[ADR-0004](adr/0004-v1-is-local-first-and-single-user.md)、[ADR-0044](adr/0044-runtime-is-single-process-and-recovers-by-retry.md)）；不支持直接把另一份内容包合并进运行中世界；不提供自定义世界 schema、字段权限系统或 Runtime 自动摘要／截断历史。
 
-路由、草稿保护、SSE 观察与前端同步细则见 [`docs/specs/web-workspace-and-observation.md`](specs/web-workspace-and-observation.md)。
+Runtime 是当前端点、配置、会话、可用操作与已提交历史的唯一业务权威。前端按工作区统一接收读取／观察投影，独立保存用户输入及通信状态；连接异常不等于世界变化。路由、草稿保护、SSE 观察与前端同步细则见 [`docs/specs/web-workspace-and-observation.md`](specs/web-workspace-and-observation.md)。
 
 ---
 
@@ -133,7 +133,7 @@ Runtime 是唯一提交者（[ADR-0001](adr/0001-runtime-is-the-sole-committer.m
 | **时间线修订（从这里重推／修改玩家消息）** | 核心历史操作（[ADR-0044](adr/0044-runtime-is-single-process-and-recovers-by-retry.md)） | 当前世界追加 `rewind` 轮回到推演起点或玩家消息前，删目标及后续变化、轨迹与产物，执行一次原样重推或替代行动（续原或新开上下文）；不保留被替换分支 |
 | **创建分叉** | 唯一新建独立世界的历史操作 | 复制目标端点所需文件至 staging、用前像恢复所选轮、裁剪产物并重分配身份后原子 `rename` 发布；与来源完全独立 |
 | **世界修订（`world.revision.*`）** | **世界外修改主路径与演进目标**（[ADR-0038](adr/0038-world-revision-uses-one-locked-worktree.md)） | 首次编辑／发消息建跨重启持久独占 epoch，手动+AI 共享 `state/*`+`control/*` 工作树，支持单文件回滚与只读历史导航；`apply` 以同一轮 `revision_apply` 提交，`discard` 不改世界 |
-| **控制编辑（`world.control-draft.*`）** | **保留的高级人工修改入口**（「世界控制 · 高级编辑」） | 手动整批编辑并预览 `control/*` 后应用为 `control_apply` 轮（不可改 `gameplay.json`）；仅单次调用串行，草稿留盘但无跨重启互斥锁 |
+| **控制编辑（`world.control-draft.*`）** | **保留的高级人工修改入口**（「世界控制 · 高级编辑」） | 手动整批编辑并预览 `control/*` 后应用为 `control_apply` 轮（不可改 `gameplay.json`）；保存与应用核对控制基准，单页面与世界修订互斥活跃编辑；候选留盘但无跨重启互斥锁 |
 | **世界归档（`.narraeon-world.zip`）** | 便携完整备份与迁移（[ADR-0042](adr/0042-world-archives-reuse-fork-closures-through-a-quarantine.md)） | 空闲且无活动修订时分叉打包导出；经隔离区校验以分叉发布，清脚本授权并禁旧 Provider 续传 |
 
 旧 `correction.*` 命令已退役，V1 Runtime 对其返回 `invalid_request`。已存在的 `correction` 轮及冻结记录继续按历史格式读取。

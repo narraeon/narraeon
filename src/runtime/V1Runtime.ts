@@ -1,4 +1,6 @@
+import { PlayWorkspaceProjection } from "./play/PlayWorkspaceProjection.ts";
 import type { BackgroundRequest } from "../protocol/backgrounds.ts";
+import { ConversationReadPending } from "./ConversationReadPending.ts";
 import type { FrozenConnectionRoute } from "./model/ModelHost.ts";
 import type { ObjectTarget } from "../protocol/objectPreferences.ts";
 import { ObjectConfiguration } from "./config/ObjectConfiguration.ts";
@@ -99,6 +101,7 @@ export class V1Runtime {
   readonly #authoringCommands: AuthoringCommands;
   readonly #worldCommands: WorldCommands;
   readonly #playCommands: PlayCommands;
+  readonly #playWorkspace: PlayWorkspaceProjection;
   readonly #compiler = new FileNativePromptCompiler();
   #locale: AppLocale = defaultAppLocale;
 
@@ -142,7 +145,7 @@ export class V1Runtime {
       this.#compiler,
       this.#artifacts,
       this.#failureLog,
-      (id) => this.#conversationChanges.publish(`play:${id}`),
+      (id, durable) => this.#conversationChanges.publish(`play:${id}`, durable),
       input.generationActivity,
     );
     this.worldArchives = new WorldArchives({
@@ -307,6 +310,14 @@ export class V1Runtime {
       artifacts: this.#artifacts,
       locale: () => this.#locale,
     });
+    this.#playWorkspace = new PlayWorkspaceProjection({
+      changes: this.#conversationChanges,
+      worlds: this.#worlds,
+      worldCommands: this.#worldCommands,
+      objectConfiguration: this.#objectConfiguration,
+      models: this.#models,
+      chains: this.#playCallChains,
+    });
     this.#playCommands = new PlayCommands({
       objectConfiguration: this.#objectConfiguration,
       orchestrationSessions: this.#orchestration,
@@ -353,10 +364,40 @@ export class V1Runtime {
     playCallChainObserver?: PlayCallChainObserver,
   ): Promise<V1Response> {
     assertV1RequestType(request.type);
+    const configurationReadStamp =
+      this.#conversationChanges.configurationStamp();
+    let response: V1Response | undefined;
+    const observedCommand =
+      request.type === "play.chain.start" ||
+      request.type === "play.chain.append"
+        ? { worldId: request.worldId, id: request.exchangeId }
+        : request.type === "play.chain.replay-generation"
+          ? { worldId: request.worldId, id: request.operationId }
+          : undefined;
+    if (
+      "worldId" in request &&
+      request.type.startsWith("play.chain.") &&
+      mayChangeUserState(request.type) &&
+      request.type !== "play.chain.cancel"
+    )
+      this.#playWorkspace.commandStarted(request.worldId);
     try {
       const result = await this.#dispatch(request, playCallChainObserver);
+      if (observedCommand !== undefined) {
+        const chain = (
+          request.type === "play.chain.replay-generation"
+            ? (result as { playCallChain: V1PlayCallChainView }).playCallChain
+            : result
+        ) as V1PlayCallChainView;
+        this.#playWorkspace.commandCompleted(
+          observedCommand.worldId,
+          observedCommand.id,
+          chain,
+        );
+      }
       await this.#recordPlayInterruption(request, result);
-      return { protocol: v1Protocol, result };
+      response = { protocol: v1Protocol, result };
+      return response;
     } catch (error) {
       if (error instanceof ChatGptAuthError)
         throw new V1ProtocolError(
@@ -373,6 +414,43 @@ export class V1Runtime {
     } finally {
       // Explicit commands may partially settle before failing. Readers recover
       // through the same Runtime projection, never infer success from this signal.
+      const configChanged =
+        request.type === "object-preferences.set" ||
+        request.type === "model.chatgpt.sign-in-status" ||
+        (mayChangeUserState(request.type) &&
+          (request.type.startsWith("model.") ||
+            request.type === "preferences.save" ||
+            ("presetId" in request &&
+              (request.type.startsWith("play.") ||
+                request.type.startsWith("orchestration.")))));
+      if (configChanged) this.#conversationChanges.publishKnown();
+      if (response !== undefined) {
+        const viewStamp = configChanged
+          ? this.#conversationChanges.configurationStamp()
+          : configurationReadStamp;
+        if (
+          request.type === "object-preferences.read" ||
+          request.type === "object-preferences.set" ||
+          request.type === "model.read" ||
+          request.type === "model.save" ||
+          request.type === "model.select" ||
+          request.type === "model.delete"
+        ) {
+          response.result = { ...(response.result as object), viewStamp };
+        } else if (request.type === "model.copy") {
+          const result = response.result as { library: object };
+          response.result = {
+            ...result,
+            library: { ...result.library, viewStamp },
+          };
+        } else if (request.type === "workspace.read") {
+          const result = response.result as { model: object };
+          response.result = {
+            ...result,
+            model: { ...result.model, viewStamp },
+          };
+        }
+      }
       if (mayChangeUserState(request.type)) {
         if ("packageId" in request)
           this.#conversationChanges.publish(`setting:${request.packageId}`);
@@ -455,56 +533,175 @@ export class V1Runtime {
     );
   }
 
-  async readConversation(
+  readConversation(
+    target: ConversationTarget,
+    previous?: ConversationState,
+    chatGptAccess = false,
+  ): Promise<ConversationState> {
+    return this.#chatGptAccess.run(chatGptAccess, () =>
+      this.#readConversation(target, previous),
+    );
+  }
+
+  async #readConversation(
     target: ConversationTarget,
     previous?: ConversationState,
   ): Promise<ConversationState> {
     switch (target.kind) {
-      case "play":
+      case "play": {
+        const workspace = await this.#playWorkspace.read(
+          target.id,
+          this.#chatGptAccess.getStore() === true,
+        );
+        const value = await this.#playCallChains.observeWorld(target.id);
+        const current =
+          workspace !== null &&
+          this.#conversationChanges.stamp(`play:${target.id}`).coreRevision ===
+            workspace.stamp.coreRevision;
         return {
           kind: "play",
-          value: await this.#playCallChains.observeWorld(target.id),
-          extensionsRevision: await this.#worlds.extensionControlsRevision(
-            target.id,
-          ),
-        };
-      case "setting": {
-        if (previous?.kind === "setting")
-          return {
-            kind: "setting",
-            value: this.#settingImprovements.observeProgress(previous.value),
-          };
-        const status = await this.#settingImprovements.status(
-          target.id,
-          target.sessionId,
-        );
-        const content = await this.#content.readCurrentTreeContentPackage(
-          target.id,
-        );
-        return {
-          kind: "setting",
-          value: {
-            ...status,
-            revision: `${status.revision}:${content.treeRevision}`,
-          },
+          value,
+          workspace: current ? workspace : null,
+          ...(!current ? { synchronizing: true as const } : {}),
+          extensionsRevision:
+            workspace?.core.extensionControls.revision ??
+            (await this.#worlds.extensionControlsRevision(target.id)),
         };
       }
+      case "setting":
       case "orchestration":
-        return {
-          kind: "orchestration",
-          value:
-            previous?.kind === "orchestration"
-              ? this.#orchestration.observeProgress(previous.value)
-              : await this.#orchestration.status(target.id, target.sessionId),
-        };
       case "revision":
+        return this.#readAuthoringWorkspace(target, previous);
+    }
+  }
+
+  async #readAuthoringWorkspace(
+    target: Extract<
+      ConversationTarget,
+      { kind: "setting" | "revision" | "orchestration" }
+    >,
+    previous?: ConversationState,
+  ): Promise<ConversationState> {
+    const scope = `${target.kind}:${target.id}`;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const start = this.#conversationChanges.stamp(scope);
+      const sameCore = (
+        stamp: { instance: string; coreRevision: number } | undefined,
+      ) =>
+        stamp?.instance === start.instance &&
+        stamp.coreRevision === start.coreRevision;
+      let state: ConversationState;
+      switch (target.kind) {
+        case "setting":
+          state = {
+            kind: "setting",
+            value:
+              previous?.kind === "setting" &&
+              sameCore(previous.value.workspace?.stamp)
+                ? this.#settingImprovements.observeProgress(previous.value)
+                : await this.#settingImprovements.workspaceStatus(
+                    target.id,
+                    target.sessionId,
+                    await this.#authoringConfiguration({
+                      kind: "package",
+                      id: target.id,
+                    }),
+                  ),
+          };
+          break;
+        case "revision":
+          state = {
+            kind: "revision",
+            value:
+              previous?.kind === "revision" &&
+              sameCore(previous.value.workspace?.stamp)
+                ? this.#worldRevisions.observeProgress(previous.value)
+                : await this.#worldRevisions.workspaceStatus(
+                    target.id,
+                    await this.#worlds.currentHead(target.id),
+                    target.sessionId,
+                    await this.#authoringConfiguration({
+                      kind: "world",
+                      id: target.id,
+                    }),
+                  ),
+          };
+          break;
+        case "orchestration":
+          state = {
+            kind: "orchestration",
+            value:
+              previous?.kind === "orchestration" &&
+              sameCore(previous.value.workspace?.stamp)
+                ? this.#orchestration.observeProgress(previous.value)
+                : await this.#orchestration.status(
+                    target.id,
+                    target.sessionId,
+                    await this.#authoringConfiguration(),
+                  ),
+          };
+          break;
+      }
+      const stamp = this.#conversationChanges.stamp(scope);
+      if (start.coreRevision !== stamp.coreRevision) continue;
+      // Core is unchanged during pure token updates. Refresh only the transient progress.
+      if (state.kind === "setting" && state.value.workspace) {
+        return {
+          kind: "setting",
+          value: this.#settingImprovements.observeProgress({
+            ...state.value,
+            workspace: { ...state.value.workspace, stamp },
+          }),
+        };
+      }
+      if (state.kind === "revision" && state.value.workspace) {
         return {
           kind: "revision",
-          value:
-            previous?.kind === "revision"
-              ? this.#worldRevisions.observeProgress(previous.value)
-              : await this.#worldRevisions.status(target.id, target.sessionId),
+          value: this.#worldRevisions.observeProgress({
+            ...state.value,
+            workspace: { ...state.value.workspace, stamp },
+          }),
         };
+      }
+      if (state.kind === "orchestration" && state.value.workspace) {
+        return {
+          kind: "orchestration",
+          value: this.#orchestration.observeProgress({
+            ...state.value,
+            workspace: { ...state.value.workspace, stamp },
+          }),
+        };
+      }
+      return state;
+    }
+    throw new ConversationReadPending();
+  }
+
+  async #authoringConfiguration(
+    target?: ObjectTarget,
+  ): Promise<{ configured: boolean; host?: FileNativeModelHost }> {
+    const selection =
+      target === undefined
+        ? null
+        : await this.#objectConfiguration.view(target);
+    const configured =
+      selection === null
+        ? (await this.#models.view()).configured
+        : selection.connection.available && selection.preset.revision !== null;
+    if (!configured) return { configured };
+    try {
+      const host = await this.#modelHost(
+        selection?.connection.id ?? undefined,
+        target !== undefined,
+      );
+      return { configured, host };
+    } catch (error) {
+      if (
+        error instanceof ModelConnectionUnavailableError ||
+        error instanceof ChatGptAuthError
+      )
+        return { configured: false };
+      throw error;
     }
   }
 

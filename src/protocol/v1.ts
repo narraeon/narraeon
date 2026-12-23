@@ -29,6 +29,7 @@ import type { SampleContentPackageId } from "./sampleContentPackages.ts";
 import type { ImageRequest } from "./imageConnections.ts";
 import type { ModelUsage } from "./modelUsage.ts";
 import type { FreshContextReason, PlayFailureKind } from "./playFailure.ts";
+import type { WorkspaceStamp } from "./playWorkspace.ts";
 import { isV1RequestType, validateV1Request } from "./v1RequestValidation.ts";
 import { v1Protocol } from "./v1Version.ts";
 
@@ -324,6 +325,7 @@ export type V1Request =
       type: "world.control-draft.save";
       worldId: string;
       files: ContentTreeFile[];
+      baseFingerprint?: string;
     }
   | {
       type: "world.control-draft.preview";
@@ -334,6 +336,12 @@ export type V1Request =
       type: "world.control-draft.apply";
       worldId: string;
       expectedFingerprint?: string;
+      expectedPreviewFingerprint?: string;
+    }
+  | {
+      type: "world.control-draft.discard";
+      worldId: string;
+      expectedFingerprint: string;
     }
   | { type: "world.revision.open"; worldId: string }
   | { type: "world.revision.overview"; worldId: string }
@@ -491,6 +499,7 @@ export type V1Request =
       worldId: string;
       surface: "state" | "control" | "history" | "runtime" | "revision";
       head?: string;
+      controlDraft?: boolean;
     }
   | { type: "world.extensions.read"; worldId: string }
   | {
@@ -569,7 +578,28 @@ export interface V1SettingImprovementOverview {
   history: V1SettingImprovementHistoryItem[];
 }
 
+/** Saved conversation data, independent of the currently streaming progress. */
+export interface V1AuthoringConversationCore<
+  View,
+  History = V1SettingImprovementHistoryItem,
+> {
+  selectedView: View | null;
+  latestSessionId: string | null;
+  history: History[];
+  /** Same publication as the selected conversation and recovery capability. */
+  configured?: boolean;
+  compatible?: boolean;
+}
+export type V1AuthoringObservationStamp = WorkspaceStamp;
+
 export interface V1SettingImprovementStatus {
+  workspace?: V1AuthoringConversationCore<V1SettingImprovementView> & {
+    stamp?: V1AuthoringObservationStamp;
+    treeRevision: string;
+    title: string;
+    gameplay: Gameplay;
+    status: "usable" | "needs_repair";
+  };
   /** Changes only when durable conversation/history state changes. */
   revision: string;
   selected: null | {
@@ -834,6 +864,16 @@ export interface V1WorldRevisionOverview {
 }
 
 export interface V1WorldRevisionStatus {
+  workspace?: V1AuthoringConversationCore<
+    V1WorldRevisionView,
+    V1WorldRevisionHistoryItem
+  > & {
+    stamp?: V1AuthoringObservationStamp;
+    epoch: Omit<V1WorldRevisionEpochView, "files"> | null;
+    sealedEpochs: V1WorldRevisionSealedEpochView[];
+    treeRevision: string;
+    worldHead: string;
+  };
   /** Changes only when durable epoch or conversation history changes. */
   revision: string;
   selected: null | {
@@ -1224,4 +1264,15 @@ export function assertV1RequestType(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Advanced control editor reads the actual tree and its content-based base together. */
+export interface V1ControlDraftView {
+  files: ContentTreeFile[];
+  baseFingerprint: string;
+  candidate: {
+    files: ContentTreeFile[];
+    fingerprint: string;
+    baseFingerprint: string | null;
+  } | null;
 }

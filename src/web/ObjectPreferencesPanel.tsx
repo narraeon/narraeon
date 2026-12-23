@@ -50,7 +50,7 @@ export function ObjectPreferencesPanel({
           <p role="status">{uiText("正在加载…")}</p>
         )
       ) : (
-        <fieldset disabled={saving}>
+        <fieldset disabled={saving || preferences.pending}>
           <legend className="visually-hidden">
             {uiText("编排与模型偏好")}
           </legend>

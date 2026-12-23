@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { devices } from "@playwright/test";
 
 import { viewport } from "./browser.mjs";
+import { probeObservationFetch } from "./fetch-observation-probe.mjs";
 import { normalizeStory } from "./reading-fixture.mjs";
 
 const observerPath = "/api/runtime/v1/events?kind=play&";
@@ -9,10 +10,14 @@ const narrative = ".call-chain-assistant.is-narrative > article";
 export const readingPageOptions = (mobile) =>
   mobile ? devices["Pixel 7"] : { viewport, locale: "en-US" };
 
-function installReadingProbe(normalize, observerPath, narrative) {
+function installReadingProbe(
+  normalize,
+  observerPath,
+  narrative,
+  probeObservationFetch,
+) {
   const {
     document,
-    EventSource,
     MutationObserver,
     NodeFilter,
     PerformanceObserver,
@@ -26,23 +31,18 @@ function installReadingProbe(normalize, observerPath, narrative) {
   const faults = [];
   let connections = 0;
   let startAt;
-  globalThis.EventSource = class extends EventSource {
-    constructor(url, options) {
-      super(url, options);
-      if (!this.url.includes(observerPath)) return;
-      this.addEventListener("open", () => connections++);
-      for (const type of ["error", "failure"]) {
-        this.addEventListener(type, () => faults.push({ type, at: now() }));
-      }
-      this.addEventListener("observation", (event) => {
-        (startAt === undefined ? setup : events).push({
-          at: now(),
-          id: event.lastEventId,
-          data: event.data,
-        });
+  probeObservationFetch(
+    observerPath,
+    () => connections++,
+    (event) => {
+      (startAt === undefined ? setup : events).push({
+        at: now(),
+        id: event.lastEventId,
+        data: event.data,
       });
-    }
-  };
+    },
+    (type) => faults.push({ type, at: now() }),
+  );
 
   const body = (article) =>
     article
@@ -348,7 +348,7 @@ export async function prepareReadingPage(
   page.setDefaultTimeout(15_000);
   try {
     await page.addInitScript({
-      content: `(${installReadingProbe})(${normalizeStory}, ${JSON.stringify(observerPath)}, ${JSON.stringify(narrative)});`,
+      content: `(${installReadingProbe})(${normalizeStory}, ${JSON.stringify(observerPath)}, ${JSON.stringify(narrative)}, ${probeObservationFetch});`,
     });
     await page.goto(`${url}/#/world/${worldId}`);
     if (playerText !== undefined) {

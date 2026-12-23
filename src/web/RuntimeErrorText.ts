@@ -57,6 +57,14 @@ const runtimeErrorTexts: readonly [RegExp, string][] = [
     "玩家输入不能为空。",
   ],
   [
+    /^World-control base changed/u,
+    "控制文件基准已变化。你的修改仍在，请核对当前控制后重新编辑。",
+  ],
+  [
+    /^World-control preview inputs changed/u,
+    "预览所用的内容已变化，请重新预览。",
+  ],
+  [
     /^World-control draft was replaced or removed$/u,
     "这份控制草稿已被其他操作替换或移除。你的修改仍在，请重新预览。",
   ],

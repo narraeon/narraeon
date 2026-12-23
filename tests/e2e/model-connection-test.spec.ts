@@ -173,10 +173,16 @@ test("keeps saved credentials on their origin and the active connection unchange
       },
     });
     await runtime(page, { type: "model.select", connectionId: savedId });
-    await runtime(page, {
+    const restored = await runtime<ModelConnectionLibraryView>(page, {
       type: "model.select",
       connectionId: second.activeConnectionId!,
     });
+    // Selecting A then B advances the publication even though the final
+    // library data is back at B. A disposable connection test must not do so.
+    expect(restored).toEqual({ ...second, viewStamp: restored.viewStamp });
+    expect(restored.viewStamp!.version).toBeGreaterThan(
+      second.viewStamp!.version,
+    );
 
     await page.goto("/#/models");
     await page
@@ -207,7 +213,7 @@ test("keeps saved credentials on their origin and the active connection unchange
     await expect(page.locator(".model-active-summary strong")).toHaveText(
       activeName,
     );
-    expect(await modelLibrary(page)).toEqual(second);
+    expect(await modelLibrary(page)).toEqual(restored);
 
     await base.fill(other.baseUrl);
     await expect(send).toBeDisabled();
@@ -233,7 +239,7 @@ test("keeps saved credentials on their origin and the active connection unchange
     expect(other.requests[0]!.headers.authorization).toBe(
       "Bearer new-key-for-other-origin",
     );
-    expect(await modelLibrary(page)).toEqual(second);
+    expect(await modelLibrary(page)).toEqual(restored);
   } finally {
     await runtime(page, {
       type: "model.delete",

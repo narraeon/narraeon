@@ -329,7 +329,7 @@ test("control draft receipts identify bytes rather than their decoded replacemen
     message: "World-control draft was replaced or removed",
   });
   await expect(store.applyControlDraft(worldId, prompt)).rejects.toThrow(
-    /read-only/u,
+    /World-control base changed/u,
   );
   expect(await store.currentHead(worldId)).toBe("genesis");
   expect(await readFile(join(worldRoot, "control", resourcePath))).toEqual(
@@ -684,3 +684,90 @@ async function world(resource?: Buffer) {
 function initialSituation() {
   return `$document:\n  id: situation.current\n  ref: current-situation\n  title: 当前情境\n  summary: 当前局面。\n  aliases: []\n情况: 安静\n`;
 }
+
+test("an unapplied candidate cannot erase a later world revision (#549)", async () => {
+  const fixture = await world();
+  const { store, worldId } = fixture;
+  const base = await store.readControlEditor(worldId);
+  const edits = base.files.map((file) =>
+    file.path === "blocks/world.md"
+      ? { ...file, contents: file.contents + "\nDraft A\n" }
+      : file,
+  );
+  const { fingerprint } = await store.saveControlDraft(
+    worldId,
+    edits,
+    base.baseFingerprint,
+  );
+  await store.previewControlDraft(worldId, prompt, fingerprint);
+  await applyRevision(fixture);
+  const revised = await store.readControlEditor(worldId);
+  expect(revised.baseFingerprint).not.toBe(base.baseFingerprint);
+  expect(revised.candidate?.baseFingerprint).toBe(base.baseFingerprint);
+  await expect(
+    store.saveControlDraft(worldId, edits, base.baseFingerprint),
+  ).rejects.toThrow("World-control base changed");
+  await expect(
+    store.previewControlDraft(worldId, prompt, fingerprint),
+  ).rejects.toThrow("World-control base changed");
+  await expect(
+    store.applyControlDraft(worldId, prompt, fingerprint),
+  ).rejects.toThrow("World-control base changed");
+  expect(await store.readSurface(worldId, "control")).toEqual(revised.files);
+  expect((await store.readControlEditor(worldId)).candidate?.files).toEqual(
+    edits,
+  );
+  await store.discardControlDraft(worldId, fingerprint);
+  expect((await store.readControlEditor(worldId)).candidate).toBeNull();
+});
+
+test("ordinary story advancement leaves the control base valid (#549)", async () => {
+  const fixture = await world();
+  const { store, worldId } = fixture;
+  const base = await store.readControlEditor(worldId);
+  const draft = base.files.map((file) =>
+    file.path === "blocks/world.md"
+      ? { ...file, contents: file.contents + "\nDraft A\n" }
+      : file,
+  );
+  const { fingerprint } = await store.saveControlDraft(
+    worldId,
+    draft,
+    base.baseFingerprint,
+  );
+  await commitPlay(fixture, "genesis", "new turn");
+  expect((await store.readControlEditor(worldId)).baseFingerprint).toBe(
+    base.baseFingerprint,
+  );
+  const preview = await store.previewControlDraft(worldId, prompt, fingerprint);
+  await store.applyControlDraft(
+    worldId,
+    prompt,
+    fingerprint,
+    preview.previewFingerprint,
+  );
+  expect(await store.readSurface(worldId, "control")).toEqual(draft);
+});
+
+test("legacy candidate without a recorded base is visible but not applicable (#549)", async () => {
+  const fixture = await world();
+  const { store, worldId, worldRoot } = fixture;
+  const base = await store.readControlEditor(worldId);
+  const { fingerprint } = await store.saveControlDraft(
+    worldId,
+    base.files,
+    base.baseFingerprint,
+  );
+  await rm(join(worldRoot, "runtime/control-draft-base.json"));
+  expect((await store.readControlEditor(worldId)).candidate).toMatchObject({
+    fingerprint,
+    baseFingerprint: null,
+  });
+  await expect(
+    store.previewControlDraft(worldId, prompt, fingerprint),
+  ).rejects.toThrow("World-control base changed");
+  await expect(
+    store.applyControlDraft(worldId, prompt, fingerprint),
+  ).rejects.toThrow("World-control base changed");
+  expect(await store.currentHead(worldId)).toBe("genesis");
+});

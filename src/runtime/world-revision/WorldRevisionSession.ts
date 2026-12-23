@@ -12,13 +12,17 @@ import {
 } from "../authoring/AuthoringSessionBase.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import type { GenerationActivity } from "../GenerationActivity.ts";
-import { authoringConversationTurns } from "../authoring/AuthoringCallDetails.ts";
+import {
+  authoringConversationTurns,
+  authoringCoreCall,
+} from "../authoring/AuthoringCallDetails.ts";
 import {
   planAuthoringEdit,
   revertAuthoringChanges,
 } from "../authoring/AuthoringEditPlan.ts";
 import {
   assertCompatibleAuthoring,
+  compatibleAuthoringSelection,
   authoringRecovery,
   checkpointNextAuthoringDispatch,
   recoverAuthoringDispatch,
@@ -290,6 +294,59 @@ export class WorldRevisionSession {
       return {
         revision: statusFingerprint(epoch, sessions),
         selected: selected === null ? null : this.#statusView(selected),
+      };
+    });
+  }
+
+  async workspaceStatus(
+    worldId: string,
+    worldHead: string,
+    sessionId?: string,
+    configuration?: { configured: boolean; host?: ModelHost },
+  ): Promise<V1WorldRevisionStatus> {
+    return this.#authoring.mutate(async () => {
+      const sessions = await this.#recoverWorldSessions(worldId);
+      const [active, sealedEpochs] = await Promise.all([
+        this.#workspace.active(worldId),
+        this.#workspace.sealed(worldId),
+      ]);
+      const latest = sessions.find((session) => !session.damagedContinuation);
+      const selected =
+        sessionId === undefined
+          ? latest
+          : sessions.find((session) => session.sessionId === sessionId);
+      const epoch = active ?? (await this.#workspace.latest(worldId));
+      const epochView =
+        epoch === null
+          ? null
+          : this.#workspace.view(epoch, active?.epochId === epoch.epochId);
+      const epochMetadata =
+        epochView === null ? null : withoutEpochFiles(epochView);
+      const compatible = compatibleAuthoringSelection(
+        selected,
+        configuration?.host,
+      );
+      return {
+        revision: statusFingerprint(epoch, sessions),
+        selected:
+          selected === undefined ? null : this.#authoring.progress(selected),
+        workspace: {
+          ...(configuration === undefined
+            ? {}
+            : { configured: configuration.configured }),
+          ...(compatible === undefined ? {} : { compatible }),
+          selectedView:
+            selected === undefined ? null : this.#view(selected, active, false),
+          latestSessionId: latest?.sessionId ?? null,
+          history: sessions.map(historyItem),
+          epoch: epochMetadata,
+          sealedEpochs,
+          treeRevision:
+            active === null
+              ? `head:${worldHead}`
+              : `epoch:${active.epochId}:${active.revision}`,
+          worldHead,
+        },
       };
     });
   }
@@ -1194,13 +1251,18 @@ export class WorldRevisionSession {
   #view(
     session: StoredWorldRevisionSession,
     epoch?: Pick<StoredWorldRevisionEpoch, "epochId" | "revision"> | null,
+    includeLive = true,
   ): V1WorldRevisionView {
     const view = this.#authoring.view(session);
+    const streaming = includeLive
+      ? view.progress.streaming
+      : authoringCoreCall(view.progress.streaming);
+    if (!includeLive) view.progress.streaming = null;
     return {
       ...view,
       worldId: session.worldId,
       epochId: session.epochId,
-      turns: conversationTurns(session, view.progress.streaming),
+      turns: conversationTurns(session, streaming),
       ...authoringRecovery(
         session,
         epoch !== undefined && epoch?.epochId !== session.epochId,
@@ -1406,4 +1468,12 @@ function assertWorld(
     throw new WorldRevisionWorkspaceError(
       "World-revision conversation belongs to another world",
     );
+}
+
+function withoutEpochFiles({
+  files: _files,
+  ...metadata
+}: V1WorldRevisionEpochView): Omit<V1WorldRevisionEpochView, "files"> {
+  void _files;
+  return metadata;
 }

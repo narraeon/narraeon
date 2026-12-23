@@ -30,9 +30,10 @@ async function setup(root: string) {
   return { app, port };
 }
 
-test("优雅退出关闭刚变为空闲的连接，并继续等待其他响应", async () => {
+test("优雅退出关闭未发请求及刚变为空闲的连接，并继续等待其他响应", async () => {
   const root = await mkdtemp(join(tmpdir(), "narraeon-shutdown-test-"));
   const agent = new Agent({ keepAlive: true });
+  const preconnect = new Socket();
   const hold = (name: string) => ({
     name,
     started: Promise.withResolvers<void>(),
@@ -72,9 +73,17 @@ test("优雅退出关闭刚变为空闲的连接，并继续等待其他响应",
     const first = start(firstGate.name);
     const second = start(secondGate.name);
     await Promise.all(gates.map(({ started }) => started.promise));
+    // Browsers may preconnect without ever sending an HTTP request. Node 24
+    // does not consistently classify that socket as idle at shutdown.
+    const accepted = once(app.server, "connection");
+    preconnect.connect(port, "127.0.0.1");
+    await Promise.all([once(preconnect, "connect"), accepted]);
 
     closing = app.close();
     await vi.waitFor(() => expect(app.server.listening).toBe(false));
+    await vi.waitFor(() => expect(preconnect.destroyed).toBe(true));
+    expect(first.connection.closed).toBe(false);
+    expect(second.connection.closed).toBe(false);
     firstGate.release.resolve();
     expect(await first.complete).toBe("first");
     await vi.waitFor(() => expect(first.connection.closed).toBe(true));
@@ -87,6 +96,7 @@ test("优雅退出关闭刚变为空闲的连接，并继续等待其他响应",
   } finally {
     for (const gate of gates) gate.release.resolve();
     agent.destroy();
+    preconnect.destroy();
     await Promise.allSettled(responses);
     await (closing ?? server?.close());
     await rm(root, { recursive: true, force: true });

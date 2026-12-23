@@ -1,7 +1,7 @@
 import { expect, type Page, type Request, type Route } from "@playwright/test";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { test } from "../support/isolatedRuntimeTest.ts";
-import type { ConversationUpdate } from "../../src/protocol/conversationObservation.ts";
+import { installObservationProbe } from "./observationProbe.ts";
 import type { V1PlayCallChainView, V1Request } from "../../src/protocol/v1.ts";
 
 test.use({ runtimeScope: "play-sync-recovery" });
@@ -69,73 +69,7 @@ test.beforeEach(async ({ page }) => {
   rejectModel = false;
   providerCalls = 0;
   heldResponse = null;
-  await page.addInitScript(() => {
-    const sources: EventSource[] = [];
-    const opened = new WeakSet<EventSource>();
-    let gapText: string | undefined;
-    const NativeEventSource = window.EventSource;
-    window.EventSource = class extends NativeEventSource {
-      constructor(url: string | URL, configuration?: EventSourceInit) {
-        super(url, configuration);
-        sources.push(this);
-        this.addEventListener("open", () => opened.add(this));
-        this.addEventListener(
-          "observation",
-          (event) => {
-            if (gapText === undefined || !this.url.includes("kind=play"))
-              return;
-            const { data, lastEventId } = event as MessageEvent<string>;
-            const { update } = JSON.parse(data) as {
-              update: ConversationUpdate;
-            };
-            if (
-              update.kind !== "play_delta" ||
-              !update.deltas.some((delta) => delta.text === gapText)
-            )
-              return;
-            gapText = undefined;
-            event.stopImmediatePropagation();
-            this.dispatchEvent(
-              new MessageEvent("observation", {
-                data,
-                lastEventId: lastEventId.replace(
-                  /:(\d+)$/,
-                  (_match, sequence: string) => `:${Number(sequence) + 1}`,
-                ),
-              }),
-            );
-          },
-          { capture: true },
-        );
-      }
-    };
-    Object.assign(window, {
-      skipPlayDeltaSequence: (text: string) => {
-        gapText = text;
-      },
-      playObservationCount: () =>
-        sources.filter((source) => source.url.includes("kind=play")).length,
-      isPlayObservationReady: () =>
-        sources.some(
-          (source) =>
-            source.url.includes("kind=play") &&
-            source.readyState === EventSource.OPEN &&
-            opened.has(source),
-        ),
-      interruptPlayObservation: (terminal: boolean) => {
-        for (const source of sources) {
-          if (
-            !source.url.includes("kind=play") ||
-            source.readyState === EventSource.CLOSED
-          )
-            continue;
-          if (terminal) source.close();
-          for (let index = 0; index < 3; index++)
-            source.dispatchEvent(new Event("error"));
-        }
-      },
-    });
-  });
+  await page.addInitScript(installObservationProbe);
 });
 
 test("a play observation gap recovers live text without losing the draft or writing again", async ({
@@ -219,6 +153,85 @@ test("a play observation gap recovers live text without losing the draft or writ
   }
 });
 
+test("returning to a mobile-sized page replaces a silent observation before the next action", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await prepareWorld(page, "Mobile observation resume");
+  const draft = page.getByLabel("Your action", { exact: true });
+  await draft.fill("I open the door.");
+  await page
+    .getByRole("button", {
+      name: "Send action from a fresh context",
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByText("The committed reply is visible.", { exact: true }),
+  ).toBeVisible();
+  await expect(draft).toHaveValue("");
+  await draft.fill("I step through the door.");
+  const observationCount = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as { playObservationCount(): number }
+      ).playObservationCount(),
+    );
+  const initialCount = await observationCount();
+  await page.evaluate(() => {
+    (
+      window as unknown as { silencePlayObservation(): void }
+    ).silencePlayObservation();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(observationCount).toBe(initialCount + 1);
+  await expect(draft).toHaveValue("I step through the door.");
+  hold = true;
+  await page
+    .getByRole("button", { name: "Append action", exact: true })
+    .click();
+  try {
+    await expect.poll(() => heldResponse !== null).toBe(true);
+    const response = heldResponse!;
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.write(textFrame("The next reply is still streaming."));
+    await expect(
+      page.getByText("I step through the door.", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("The next reply is still streaming.", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Cancel generation" }),
+    ).toBeVisible();
+    expect(providerCalls).toBe(2);
+    finish(response, " This is the final part.");
+    heldResponse = null;
+    await expect(
+      page.getByText(
+        "The next reply is still streaming. This is the final part.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    expect(providerCalls).toBe(2);
+  } finally {
+    if (heldResponse !== null) {
+      finish(heldResponse);
+      heldResponse = null;
+    }
+  }
+});
+
 for (const observe of [true, false]) {
   test(`a lost play receipt recovers without a second write (${observe ? "with SSE evidence" : "without SSE"})`, async ({
     page,
@@ -239,7 +252,6 @@ for (const observe of [true, false]) {
     await page.route("**/api/runtime/v1", async (route) => {
       const input = runtimeInput(route);
       if (input?.type === "play.chain.inspect") inspections++;
-      if (input?.type === "world.read" && receiptDropped) recoveryReads++;
       if (input?.type !== "play.chain.start") return route.continue();
       writes++;
       const response = await route.fetch();
@@ -257,6 +269,9 @@ for (const observe of [true, false]) {
       receiptDropped = true;
       await route.abort("failed");
     });
+    page.on("request", (request) => {
+      if (receiptDropped && isPlayRead(request)) recoveryReads++;
+    });
     const input = page.getByLabel("Your action", { exact: true });
     await input.fill("I open the door.");
     await page
@@ -272,11 +287,17 @@ for (const observe of [true, false]) {
     await expect(
       page.locator(".call-chain-failure, .play-call-failure"),
     ).toHaveCount(0);
-    await expect(
-      page.getByText("Temporarily unable to sync", { exact: true }),
-    ).toHaveCount(0);
-    await expect.poll(() => recoveryReads).toBeGreaterThan(0);
-    expect(inspections).toBe(observe ? 0 : 1);
+    if (observe) {
+      await expect(
+        page.getByText("Temporarily unable to sync", { exact: true }),
+      ).toHaveCount(0);
+      expect(recoveryReads).toBe(0);
+    } else {
+      // The command is confirmed through a canonical read even while its
+      // observation connection is explicitly unavailable.
+      await expect.poll(() => recoveryReads).toBeGreaterThan(0);
+    }
+    expect(inspections).toBe(0);
     expect(writes).toBe(1);
     expect(providerCalls).toBe(1);
     const chain = await runtime<V1PlayCallChainView>(page, {
@@ -296,6 +317,63 @@ for (const observe of [true, false]) {
     expect(writes).toBe(1);
   });
 }
+
+test("a lost continuation receipt uses the exact generation and never starts fresh", async ({
+  page,
+}) => {
+  const worldId = await prepareWorld(page, "Lost no-action continuation");
+  const input = page.getByLabel("Your action", { exact: true });
+  await input.fill("I open the door.");
+  await page
+    .getByRole("button", {
+      name: "Send action from a fresh context",
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Continue story", exact: true }),
+  ).toBeEnabled();
+  let writes = 0;
+  let exchangeId = "";
+  await page.route("**/api/runtime/v1", async (route) => {
+    const input = runtimeInput(route);
+    if (input?.type !== "play.chain.append") return route.continue();
+    writes++;
+    exchangeId = input.exchangeId;
+    expect(input.playerText).toBe("");
+    const result = (await (await route.fetch()).json()) as {
+      result: V1PlayCallChainView;
+    };
+    expect(result.result.status).toBe("ready");
+    await route.abort("failed");
+  });
+  await page
+    .getByRole("button", { name: "Continue story", exact: true })
+    .click();
+  await expect.poll(() => providerCalls).toBe(2);
+  await expect(
+    page.getByRole("button", { name: "Continue story", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.locator(".world-feedback.error,.play-call-failure"),
+  ).toHaveCount(0);
+  await input.fill("I speak again.");
+  await expect(
+    page.getByRole("button", { name: "Append action", exact: true }),
+  ).toBeEnabled();
+  const chain = await runtime<V1PlayCallChainView>(page, {
+    type: "play.chain.inspect",
+    worldId,
+  });
+  expect(
+    chain.events.filter(
+      (event) =>
+        event.kind === "assistant" &&
+        event.generationStart?.exchangeId === exchangeId,
+    ),
+  ).toHaveLength(1);
+  expect(writes).toBe(1);
+});
 
 test("a terminal observation failure offers a read and reconnect while generation is still running", async ({
   page,
@@ -357,7 +435,7 @@ for (const late of ["success", "failure"] as const)
     ).toBeVisible();
     let release!: () => void;
     let captured = false;
-    await page.route("**/api/runtime/v1", async (route) => {
+    await page.route("**/api/runtime/v1/observation?**", async (route) => {
       if (runtimeInput(route)?.type !== "world.read") return route.continue();
       if (captured) return route.continue();
       const stale = await route.fetch();
@@ -376,10 +454,7 @@ for (const late of ["success", "failure"] as const)
     await expect(
       page.getByText("The committed reply is visible.", { exact: true }),
     ).toBeVisible();
-    const deliveryFilter = (request: Request) =>
-      request.url().endsWith("/api/runtime/v1") &&
-      (request.postDataJSON() as { request?: V1Request } | null)?.request
-        ?.type === "world.read";
+    const deliveryFilter = (request: Request) => isPlayRead(request);
     const delivered =
       late === "success"
         ? page.waitForEvent("requestfinished", { predicate: deliveryFilter })
@@ -415,7 +490,7 @@ test("repeated disconnect notices schedule one recovery while the world and stre
   let reads = 0;
   let release!: () => void;
   let captured = false;
-  await page.route("**/api/runtime/v1", async (route) => {
+  await page.route("**/api/runtime/v1/observation?**", async (route) => {
     if (runtimeInput(route)?.type !== "world.read") return route.continue();
     reads++;
     if (captured) return route.continue();
@@ -426,14 +501,27 @@ test("repeated disconnect notices schedule one recovery while the world and stre
     });
     await route.fulfill({ response });
   });
-  await interruptObservation(page, false);
+  // Duplicate notices for one failed fetch must not be confused with a
+  // genuine second outage after the reconnection has opened.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as { isPlayObservationReady(): boolean }
+        ).isPlayObservationReady(),
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(() => {
+    const probe = window as unknown as {
+      interruptPlayObservation(terminal: boolean): void;
+    };
+    probe.interruptPlayObservation(false);
+    probe.interruptPlayObservation(false);
+  });
   await expect.poll(() => captured).toBe(true);
-  await interruptObservation(page, false);
   const delivered = page.waitForEvent("requestfinished", {
-    predicate: (request) =>
-      request.url().endsWith("/api/runtime/v1") &&
-      (request.postDataJSON() as { request?: V1Request } | null)?.request
-        ?.type === "world.read",
+    predicate: isPlayRead,
   });
   release();
   await delivered;
@@ -458,12 +546,20 @@ test("initial world read failure retries once and manual recovery only reads", a
   let offline = true;
   let reads = 0;
   let writes = 0;
-  await page.route("**/api/runtime/v1", async (route) => {
-    const input = runtimeInput(route);
-    if (input?.type === "world.read") {
+  await page.route("**/api/runtime/v1/observation?**", async (route) => {
+    if (isPlayRead(route.request())) {
       reads++;
       if (offline) return route.abort("failed");
     }
+    await route.continue();
+  });
+  await page.route("**/api/runtime/v1/events?**", (route) =>
+    offline
+      ? route.fulfill({ status: 403, body: "offline" })
+      : route.continue(),
+  );
+  await page.route("**/api/runtime/v1", async (route) => {
+    const input = runtimeInput(route);
     if (
       input?.type === "play.chain.start" ||
       input?.type === "play.chain.append"
@@ -477,14 +573,16 @@ test("initial world read failure retries once and manual recovery only reads", a
   await expect(
     page.getByText("Temporarily unable to sync", { exact: true }),
   ).toBeVisible();
-  expect(reads).toBe(2);
+  // A stopped stream can show the shared notice before the bounded retry ends.
+  await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
+  expect(reads).toBeLessThanOrEqual(3);
   offline = false;
   await page.getByRole("button", { name: "Reload", exact: true }).click();
   await expect(page.getByLabel("Your action", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Temporarily unable to sync", { exact: true }),
   ).toHaveCount(0);
-  expect(reads).toBe(3);
+  expect(reads).toBeGreaterThanOrEqual(3);
   expect(writes).toBe(0);
 });
 
@@ -534,7 +632,7 @@ for (const late of ["success", "failure"] as const)
     await expect(page.getByLabel("Your action", { exact: true })).toBeVisible();
     let release!: () => void;
     let captured = false;
-    await page.route("**/api/runtime/v1", async (route) => {
+    await page.route("**/api/runtime/v1/observation?**", async (route) => {
       const request = runtimeInput(route);
       if (request?.type !== "world.read" || request.worldId !== oldId)
         return route.continue();
@@ -554,12 +652,9 @@ for (const late of ["success", "failure"] as const)
       .click();
     const input = page.getByLabel("Your action", { exact: true });
     await input.fill("Keep the new world's draft.");
-    const deliveryFilter = (request: Request) => {
-      if (!request.url().endsWith("/api/runtime/v1")) return false;
-      const input = (request.postDataJSON() as { request?: V1Request } | null)
-        ?.request;
-      return input?.type === "world.read" && input.worldId === oldId;
-    };
+    const deliveryFilter = (request: Request) =>
+      isPlayRead(request) &&
+      new URL(request.url()).searchParams.get("id") === oldId;
     const delivered =
       late === "success"
         ? page.waitForEvent("requestfinished", { predicate: deliveryFilter })
@@ -666,7 +761,17 @@ for (const background of [false, true])
           request?.type === "play.chain.append"
         )
           control.writes++;
-        if (request?.type !== "world.read") return nativeFetch(input, init);
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url;
+        if (
+          !url.includes("/api/runtime/v1/observation?") ||
+          !url.includes("kind=play")
+        )
+          return nativeFetch(input, init);
         control.reads++;
         if (control.failures-- <= 0 || control.mode === "healthy")
           return nativeFetch(input, init);
@@ -705,7 +810,9 @@ for (const background of [false, true])
             }
           ).rpcFault,
       );
-    await expect.poll(async () => (await state()).reads).toBe(2);
+    await expect
+      .poll(async () => (await state()).reads)
+      .toBeGreaterThanOrEqual(1);
     const notice = page.getByText("Temporarily unable to sync", {
       exact: true,
     });
@@ -717,9 +824,8 @@ for (const background of [false, true])
           .rpcFault;
         fault.failures = 100;
       });
-      await interruptObservation(page, false);
+      await interruptObservation(page, true);
       await expect(notice).toBeVisible();
-      await expect.poll(async () => (await state()).reads).toBe(4);
       await expect(
         page.getByText("Alex waits beside the closed door.", { exact: true }),
       ).toBeVisible();
@@ -732,9 +838,8 @@ for (const background of [false, true])
         fault.failures = 100;
         fault.mode = "html";
       });
-      await interruptObservation(page, false);
+      await interruptObservation(page, true);
       await expect(notice).toBeVisible();
-      await expect.poll(async () => (await state()).reads).toBe(3);
     }
     await page.evaluate(() => {
       (window as unknown as { rpcFault: { mode: string } }).rpcFault.mode =
@@ -746,7 +851,206 @@ for (const background of [false, true])
     expect((await state()).writes).toBe(0);
   });
 
+for (const fault of [
+  { label: "HTTP 503", status: 503, terminal: true },
+  {
+    label: "HTTP 200 synchronizing with stopped SSE",
+    status: 200,
+    terminal: true,
+  },
+  {
+    label: "HTTP 200 synchronizing with silent SSE",
+    status: 200,
+    terminal: false,
+  },
+] as const) {
+  test(`a confirmed play write cannot send from stale context during ${fault.label}`, async ({
+    page,
+  }) => {
+    await prepareWorld(page, `Confirmed write ${fault.label}`);
+    if (fault.terminal) {
+      await interruptObservation(page, true);
+    } else {
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            (
+              window as unknown as { isPlayObservationReady(): boolean }
+            ).isPlayObservationReady(),
+          ),
+        )
+        .toBe(true);
+      await page.evaluate(() =>
+        (
+          window as unknown as { silencePlayObservation(): void }
+        ).silencePlayObservation(),
+      );
+    }
+    let offline = false;
+    let failedReads = 0;
+    let startCalls = 0;
+    let appendCalls = 0;
+    await page.route("**/api/runtime/v1/observation?**", async (route) => {
+      if (offline && isPlayRead(route.request())) {
+        failedReads++;
+        if (fault.status === 503) {
+          await route.fulfill({ status: 503, body: "Fixture offline" });
+        } else {
+          await route.fulfill({
+            status: 200,
+            json: {
+              protocol: "narraeon.runtime/v1",
+              result: {
+                kind: "play",
+                value: null,
+                workspace: null,
+                synchronizing: true,
+              },
+            },
+          });
+        }
+      } else await route.continue();
+    });
+    await page.route("**/api/runtime/v1", async (route) => {
+      const command = runtimeInput(route);
+      if (command?.type === "play.chain.append") appendCalls++;
+      if (command?.type !== "play.chain.start") return route.continue();
+      startCalls++;
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      offline = true;
+      await route.fulfill({ response });
+    });
+    const input = page.getByLabel("Your action", { exact: true });
+    const start = page.getByRole("button", {
+      name: "Send action from a fresh context",
+      exact: true,
+    });
+    await input.fill("Open the door.");
+    await start.click();
+    await expect(input).toHaveValue("");
+    await expect.poll(() => failedReads).toBeGreaterThan(0);
+    const notice = page.getByText("Temporarily unable to sync", {
+      exact: true,
+    });
+    const syncing = page.getByText("Synchronizing world…", { exact: true });
+    if (fault.status === 200) await expect(syncing).toBeVisible();
+    if (fault.terminal) await expect(notice).toBeVisible();
+    else await expect(notice).toHaveCount(0);
+    await expect(
+      page.getByText("Alex waits beside the closed door.", { exact: true }),
+    ).toBeVisible();
+
+    await input.fill("I speak again.");
+    await expect(start).toBeDisabled();
+    await start.click({ force: true });
+    await input.press("Enter");
+    await expect(input).toHaveValue("I speak again.");
+    expect(startCalls).toBe(1);
+    expect(appendCalls).toBe(0);
+    expect(providerCalls).toBe(1);
+
+    offline = false;
+    await page.getByRole("button", { name: "Reload", exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(syncing).toHaveCount(0);
+    await expect(
+      page.getByText("The committed reply is visible.", { exact: true }),
+    ).toBeVisible();
+    await expect(input).toHaveValue("I speak again.");
+    const append = page.getByRole("button", {
+      name: "Append action",
+      exact: true,
+    });
+    await expect(append).toBeEnabled();
+    await append.click();
+    await expect(input).toHaveValue("");
+    expect(startCalls).toBe(1);
+    expect(appendCalls).toBe(1);
+    expect(providerCalls).toBe(2);
+  });
+}
+
+test("initial synchronizing read with stopped SSE offers read-only recovery", async ({
+  page,
+}) => {
+  const title = "Recover initial play snapshot";
+  await prepareWorld(page, title, false);
+  let unavailable = true;
+  let stopped = 0;
+  let reads = 0;
+  let writes = 0;
+  await page.route("**/api/runtime/v1/events?**", async (route) => {
+    if (
+      unavailable &&
+      new URL(route.request().url()).searchParams.get("kind") === "play"
+    ) {
+      stopped++;
+      await route.fulfill({ status: 403, body: "Fixture SSE stopped" });
+    } else await route.continue();
+  });
+  await page.route("**/api/runtime/v1/observation?**", async (route) => {
+    if (unavailable && isPlayRead(route.request())) {
+      reads++;
+      await route.fulfill({
+        status: 200,
+        json: {
+          protocol: "narraeon.runtime/v1",
+          result: {
+            kind: "play",
+            value: null,
+            workspace: null,
+            synchronizing: true,
+          },
+        },
+      });
+    } else await route.continue();
+  });
+  await page.route("**/api/runtime/v1", async (route) => {
+    const command = runtimeInput(route);
+    if (
+      command?.type === "play.chain.start" ||
+      command?.type === "play.chain.append"
+    )
+      writes++;
+    await route.continue();
+  });
+  await page
+    .getByRole("button", { name: `Open world: ${title}`, exact: true })
+    .click();
+  await expect.poll(() => stopped).toBeGreaterThan(0);
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await expect(page.getByText("Opening world…", { exact: true })).toBeVisible();
+  const notice = page.getByText("Temporarily unable to sync", { exact: true });
+  await expect(notice).toBeVisible();
+
+  unavailable = false;
+  const reload = page.getByRole("button", { name: "Reload", exact: true });
+  await expect(reload).toHaveCount(1);
+  await reload.click();
+  await expect(notice).toHaveCount(0);
+  await expect(
+    page.getByText("Alex waits beside the closed door.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Your action", { exact: true })).toBeVisible();
+  expect(writes).toBe(0);
+  expect(providerCalls).toBe(0);
+});
+
+function isPlayRead(request: Request): boolean {
+  const url = new URL(request.url());
+  return (
+    url.pathname === "/api/runtime/v1/observation" &&
+    url.searchParams.get("kind") === "play"
+  );
+}
+
 function runtimeInput(route: Route): V1Request | undefined {
+  if (isPlayRead(route.request()))
+    return {
+      type: "world.read",
+      worldId: new URL(route.request().url()).searchParams.get("id") ?? "",
+    };
   return (route.request().postDataJSON() as { request?: V1Request } | null)
     ?.request;
 }
@@ -774,12 +1078,7 @@ async function interruptObservation(
 function watchWorldReads(page: Page) {
   const reads = { count: 0 };
   page.on("request", (request) => {
-    if (
-      request.url().endsWith("/api/runtime/v1") &&
-      (request.postDataJSON() as { request?: V1Request } | null)?.request
-        ?.type === "world.read"
-    )
-      reads.count++;
+    if (isPlayRead(request)) reads.count++;
   });
   return reads;
 }

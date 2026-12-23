@@ -13,13 +13,17 @@ import {
 } from "../authoring/AuthoringSessionBase.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import type { GenerationActivity } from "../GenerationActivity.ts";
-import { authoringConversationTurns } from "../authoring/AuthoringCallDetails.ts";
+import {
+  authoringConversationTurns,
+  authoringCoreCall,
+} from "../authoring/AuthoringCallDetails.ts";
 import {
   planAuthoringEdit,
   revertAuthoringChanges,
 } from "../authoring/AuthoringEditPlan.ts";
 import {
   assertCompatibleAuthoring,
+  compatibleAuthoringSelection,
   authoringRecovery,
   checkpointNextAuthoringDispatch,
   recoverAuthoringDispatch,
@@ -285,6 +289,62 @@ export class SettingImprovementSession {
       return {
         revision: status.revision,
         selected: selected === null ? null : this.#statusView(selected),
+      };
+    });
+  }
+
+  async workspaceStatus(
+    packageId: string,
+    sessionId?: string,
+    configuration?: { configured: boolean; host?: ModelHost },
+  ): Promise<V1SettingImprovementStatus> {
+    return this.#authoring.mutate(async () => {
+      const summary = await this.#store.summariesSnapshotByPackage(packageId);
+      const selectedSummary =
+        sessionId === undefined
+          ? summary.summaries.find((item) => !item.damagedContinuation)
+          : summary.summaries.find((item) => item.sessionId === sessionId);
+      const selected =
+        selectedSummary === undefined
+          ? null
+          : await this.#recoverIfNeeded(
+              await this.#store.read(selectedSummary.sessionId),
+            );
+      const summaries = summary.summaries
+        .map((item) =>
+          selected?.sessionId === item.sessionId
+            ? summarizeStoredSettingImprovementSession(selected)
+            : item,
+        )
+        .sort(compareStoredSummaries);
+      const content =
+        await this.#content.readCurrentTreeContentPackage(packageId);
+      const selectedView =
+        selected === null
+          ? null
+          : this.#view(selected, contentTreeFingerprint(content.files), false);
+      const compatible = compatibleAuthoringSelection(
+        selected,
+        configuration?.host,
+      );
+      return {
+        revision: `${summary.revision}:${content.treeRevision}`,
+        selected: selected === null ? null : this.#authoring.progress(selected),
+        workspace: {
+          ...(configuration === undefined
+            ? {}
+            : { configured: configuration.configured }),
+          ...(compatible === undefined ? {} : { compatible }),
+          selectedView,
+          latestSessionId:
+            summaries.find((item) => !item.damagedContinuation)?.sessionId ??
+            null,
+          history: summaries.map(settingImprovementHistoryItem),
+          treeRevision: content.treeRevision,
+          title: content.title,
+          gameplay: content.gameplay,
+          status: content.status,
+        },
       };
     });
   }
@@ -1145,9 +1205,14 @@ export class SettingImprovementSession {
   #view(
     session: StoredSettingImprovementSession,
     currentRevision?: string,
+    includeLive = true,
   ): SettingImprovementView {
     const view = this.#authoring.view(session);
-    const turns = settingConversationTurns(session, view.progress.streaming);
+    const streaming = includeLive
+      ? view.progress.streaming
+      : authoringCoreCall(view.progress.streaming);
+    if (!includeLive) view.progress.streaming = null;
+    const turns = settingConversationTurns(session, streaming);
     const suggestedTitle = latestSuggestedTitle(turns);
     return {
       ...view,
