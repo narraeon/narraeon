@@ -940,6 +940,8 @@ export type V1PlayCallChainEvent =
        * only for timelines written before this classification was persisted.
        */
       responseKind?: V1AssistantResponseKind;
+      /** Provider explicitly rejected the output; it cannot be adopted as prose. */
+      providerRefused?: true;
       generationStart?: V1PlayGenerationStart;
       /** The player committed these received words locally after the stream ended. */
       acceptedPartial?: true;

@@ -17781,6 +17781,278 @@ test.each(["server_error", "content_filter"])(
   },
 );
 
+test.each(["content_filter", "refusal"] as const)(
+  "明确的 %s 草稿只能供完整新回复参考，反复拒绝不结算或累计原稿",
+  async (reason) => {
+    const { prefillHost } = await import("./support/prefill-host.ts");
+    const first = "未被采用的草稿甲。";
+    const second = "未被采用的草稿乙。";
+    const accepted = "新的完整正文。";
+    const rejected = (text: string) =>
+      reason === "content_filter"
+        ? { text, finish: "content_filter" as const }
+        : { text, extra: { refusal: "Provider declined" } };
+    const { host, sent } = prefillHost([
+      {
+        text: "",
+        finish: "tool_calls",
+        extra: {
+          tool_calls: [
+            {
+              index: 0,
+              id: "settled-write",
+              type: "function",
+              function: {
+                name: "world_patch",
+                arguments: JSON.stringify({
+                  target: "@current-situation",
+                  edits: [
+                    { op: "set", path: ["marker"], value: "already settled" },
+                  ],
+                }),
+              },
+            },
+          ],
+        },
+      },
+      rejected(first),
+      rejected(second),
+      { text: accepted, finish: "stop" },
+    ]);
+    const { worlds, worldId, root } = await createWorld(
+      "rejected-draft-recovery",
+      undefined,
+      host.binding(),
+    );
+    let chain = new PlayCallChain(worlds);
+    const initial = await chain.start({
+      worldId,
+      chainId: "recover-refused",
+      exchangeId: "first",
+      playerText: "仔细听。",
+      hostBinding: hostBinding(),
+      playPreset: playPreset(),
+      modelBinding: host.binding(),
+      modelHost: host,
+    });
+    expect(initial).toMatchObject({
+      status: "interrupted",
+      canRetry: true,
+      canContinuePartial: true,
+    });
+    expect(initial.acceptablePartialEventId).toBeUndefined();
+    expect(
+      initial.events.find(
+        (event) =>
+          event.kind === "tool_result" && event.callId === "settled-write",
+      ),
+    ).toMatchObject({ ok: true });
+    const before = await worlds.readAuthorityHistory(worldId);
+    const rejectedEvent = initial.events.findLast(
+      (event) => event.kind === "assistant",
+    )!;
+    expect(rejectedEvent).toMatchObject({
+      text: first,
+      responseKind: "empty",
+      providerRefused: true,
+    });
+    await expect(
+      chain.acceptPartial({
+        worldId,
+        chainId: initial.chainId,
+        expectedHead: initial.parentHead,
+        eventId: rejectedEvent.id,
+      }),
+    ).rejects.toThrow();
+    expect(sent).toHaveLength(2);
+    // The refusal evidence and the recovery availability survive reload.
+    chain = new PlayCallChain(new FileNativeWorldStore(root));
+    expect(await chain.inspectWorld(worldId)).toMatchObject({
+      canContinuePartial: true,
+    });
+    const stillRejected = await chain.append({
+      worldId,
+      chainId: initial.chainId,
+      exchangeId: "manual-one",
+      playerText: "",
+      recovery: "continue_partial",
+      modelHost: host,
+    });
+    expect(stillRejected).toMatchObject({
+      canContinuePartial: true,
+      status: "interrupted",
+      parentHead: initial.parentHead,
+    });
+    expect(stillRejected.acceptablePartialEventId).toBeUndefined();
+    expect(sent).toHaveLength(3);
+    expect((await worlds.readAuthorityHistory(worldId)).commits).toEqual(
+      before.commits,
+    );
+    const firstReference = (
+      sent[2]?.messages as { role: string; content?: string }[]
+    ).at(-1);
+    expect(firstReference).toMatchObject({ role: "user" });
+    expect(firstReference?.content).toContain(first);
+    const done = await chain.append({
+      worldId,
+      chainId: initial.chainId,
+      exchangeId: "manual-two",
+      playerText: "",
+      recovery: "continue_partial",
+      modelHost: host,
+    });
+    expect(done).toMatchObject({ status: "ready" });
+    expect(sent).toHaveLength(4);
+    const messages = sent[3]?.messages as { role: string; content?: string }[];
+    expect(messages.at(-1)).toMatchObject({ role: "user" });
+    expect(messages.at(-1)?.content).toContain(second);
+    expect(JSON.stringify(messages)).not.toContain(first);
+    expect(JSON.stringify(messages)).toContain("settled-write");
+    expect(
+      done.events.filter(
+        (event) =>
+          event.kind === "tool_result" && event.callId === "settled-write",
+      ),
+    ).toHaveLength(1);
+    const after = await worlds.readAuthorityHistory(worldId);
+    expect(after.commits.slice(0, -1)).toEqual(before.commits);
+    expect(after.commits.at(-1)?.historyAppend[0]?.exactText).toBe(accepted);
+    const saved = (await worlds.recoverEndpoint(worldId)).history.map(
+      (entry) => entry.exactText,
+    );
+    expect(saved).not.toContain(first);
+    expect(saved).not.toContain(second);
+    expect(saved).toContain(accepted);
+    expect(saved.filter((text) => text === "仔细听。")).toHaveLength(1);
+  },
+);
+
+test("无玩家行动的续写被拒绝后重新生成，原稿仅属于本次请求", async () => {
+  const { prefillHost } = await import("./support/prefill-host.ts");
+  const draft = "未被接受的续写草稿。";
+  const { host, sent } = prefillHost([
+    { text: "开场后正文。", finish: "stop" },
+    { text: draft, finish: "content_filter" },
+    { text: "合格的完整续写。", finish: "stop" },
+    { text: "下一幕。", finish: "stop" },
+  ]);
+  const { worlds, worldId, root } = await createWorld(
+    "refused-continuation",
+    undefined,
+    host.binding(),
+  );
+  const chain = new PlayCallChain(worlds);
+  const first = await chain.start({
+    worldId,
+    chainId: "refused-continuation",
+    exchangeId: "begin",
+    playerText: "看看。",
+    hostBinding: hostBinding(),
+    playPreset: playPreset(),
+    modelBinding: host.binding(),
+    modelHost: host,
+  });
+  expect(first.status).toBe("ready");
+  const interrupted = await chain.append({
+    worldId,
+    chainId: first.chainId,
+    exchangeId: "continue",
+    playerText: "",
+    modelHost: host,
+  });
+  expect(interrupted).toMatchObject({
+    status: "interrupted",
+    canContinuePartial: true,
+  });
+  const regenerated = await chain.append({
+    worldId,
+    chainId: first.chainId,
+    exchangeId: "manual",
+    playerText: "",
+    recovery: "continue_partial",
+    modelHost: host,
+  });
+  expect(regenerated.status).toBe("ready");
+  expect(JSON.stringify(sent[2]?.messages)).toContain(draft);
+  const saved = (await worlds.playTimeline.readContext(worldId, first.chainId))
+    ?.value;
+  expect(JSON.stringify(saved?.transcript)).not.toContain(draft);
+  expect(
+    (await worlds.recoverEndpoint(worldId)).history.map(
+      ({ exactText }) => exactText,
+    ),
+  ).not.toContain(draft);
+  const reopened = new PlayCallChain(new FileNativeWorldStore(root));
+  await reopened.append({
+    worldId,
+    chainId: first.chainId,
+    exchangeId: "next",
+    playerText: "然后呢？",
+    modelHost: host,
+  });
+  expect(sent).toHaveLength(4);
+  expect(JSON.stringify(sent[3]?.messages)).not.toContain(draft);
+  expect(JSON.stringify(sent[3]?.messages)).toContain("合格的完整续写。");
+});
+
+test.each(["no prose", "partial tool"] as const)(
+  "明确拒绝且 %s 时仍不能参考草稿重新生成",
+  async (variant) => {
+    const { prefillHost } = await import("./support/prefill-host.ts");
+    const { host, sent } = prefillHost([
+      {
+        text: variant === "no prose" ? "" : "尚未结算的草稿。",
+        finish: "content_filter",
+        ...(variant === "partial tool"
+          ? {
+              extra: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "unfinished",
+                    function: { name: "world_patch", arguments: "{" },
+                  },
+                ],
+              },
+            }
+          : {}),
+      },
+    ]);
+    const { worlds, worldId } = await createWorld(
+      "refused-ineligible",
+      undefined,
+      host.binding(),
+    );
+    const chain = new PlayCallChain(worlds);
+    const failed = await chain.start({
+      worldId,
+      chainId: "refused-ineligible",
+      exchangeId: "first",
+      playerText: "开始",
+      hostBinding: hostBinding(),
+      playPreset: playPreset(),
+      modelBinding: host.binding(),
+      modelHost: host,
+    });
+    expect(failed).toMatchObject({
+      status: "interrupted",
+      canContinuePartial: false,
+    });
+    expect(failed.acceptablePartialEventId).toBeUndefined();
+    await expect(
+      chain.append({
+        worldId,
+        chainId: failed.chainId,
+        exchangeId: "manual",
+        playerText: "",
+        recovery: "continue_partial",
+        modelHost: host,
+      }),
+    ).rejects.toThrow();
+    expect(sent).toHaveLength(1);
+  },
+);
+
 test.each(["continue", "insert", "fresh"] as const)(
   "recorded generation replay preserves A/B, drops C/D before first dispatch: %s",
   async (variant) => {

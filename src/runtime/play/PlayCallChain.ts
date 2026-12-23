@@ -12,7 +12,7 @@ import {
 } from "../model/ModelResponseCorrection.ts";
 import {
   acceptablePlayPartial,
-  playAssistantPrefill,
+  playAssistantRecovery,
   continuePartialRequest,
   retargetRequestForRetry,
 } from "../model/AssistantPrefill.ts";
@@ -122,6 +122,7 @@ import {
 import {
   playFreshContextReason,
   providerRejectedPlayProse,
+  explicitlyRejectedPlayProse,
 } from "./PlayFailure.ts";
 import { validAuthoringNativeContinuation } from "../model/FileNativeModelAdapters.ts";
 import { validGoogleInteractionsContinuation } from "../model/ProviderExchangeState.ts";
@@ -674,7 +675,7 @@ export class PlayCallChain {
       if (session.status === "interrupted") {
         const partial =
           input.recovery === "continue_partial"
-            ? playAssistantPrefill(session)
+            ? playAssistantRecovery(session)
             : null;
         if (input.recovery === "continue_partial" && partial === null)
           throw new PlayCallChainError(
@@ -688,11 +689,18 @@ export class PlayCallChain {
             "The current model context cannot continue; use a fresh context.",
           );
         const request =
-          partial !== null
-            ? continuePartialRequest(session.lastRequest, partial.text, host)
-            : retryRoute === undefined
-              ? retargetRequestForRetry(session.lastRequest, host)
-              : structuredClone(session.lastRequest);
+          partial?.kind === "regenerate"
+            ? regenerateRejectedDraftRequest(
+                session.lastRequest,
+                session.transcript,
+                partial.text,
+                host,
+              )
+            : partial !== null
+              ? continuePartialRequest(session.lastRequest, partial.text, host)
+              : retryRoute === undefined
+                ? retargetRequestForRetry(session.lastRequest, host)
+                : structuredClone(session.lastRequest);
         return this.#dispatch(
           session,
           host,
@@ -3804,7 +3812,16 @@ export class PlayCallChain {
         if (response.diagnostics !== undefined)
           await this.#failureLog?.recordExchangeIfActive(response.diagnostics);
       } catch (error: unknown) {
-        if (providerRejectedPlayProse(error)) event.responseKind = "empty";
+        if (providerRejectedPlayProse(error)) {
+          event.responseKind = "empty";
+          if (
+            !chatgptPlan &&
+            !signal.aborted &&
+            request.modelConfig?.provider === "chat_completions" &&
+            explicitlyRejectedPlayProse(error)
+          )
+            event.providerRefused = true;
+        }
         if (error instanceof ModelResponseFormatError) {
           event.responseKind = "empty";
           if (!chatgptPlan && !correcting && !signal.aborted) {
@@ -4573,18 +4590,78 @@ function createRequestWithMaxOutputTokens(
   };
 }
 
+const rejectedDraftReference = {
+  en: "Runtime: The previous draft was rejected by the provider and has not been accepted into the story. Review the following draft as reference only. Return a complete new response to the outstanding request that meets your requirements; revise or omit unsuitable material. If you cannot do so, decline.",
+  "zh-CN":
+    "Runtime：上一段草稿已被模型服务拒绝，尚未被采用为故事正文。下方草稿仅供参考，请针对原请求返回符合要求的完整新回复，可以修改或省略不合适的内容。如果无法提供，请拒绝。",
+};
+
+function regenerateRejectedDraftRequest(
+  original: ModelHostExchange,
+  transcript: ModelHostAppendItem[],
+  text: string,
+  host: ModelHost,
+): ModelHostExchange {
+  if (
+    original.modelConfig?.provider !== "chat_completions" ||
+    host.binding().provider !== "chat_completions" ||
+    host.binding().chatgptPlanAccountFingerprint !== undefined
+  )
+    throw new PlayCallChainError(
+      "The connection cannot regenerate this draft.",
+    );
+  const request =
+    original.modelConfig.route === undefined
+      ? retargetRequestForRetry(original, host)
+      : structuredClone(original);
+  delete request.assistantPrefill;
+  const boundary = playRequestSuffix(request, transcript);
+  if (boundary === null)
+    throw new PlayCallChainError("The saved request boundary is unavailable.");
+  // Do not turn repeatedly refused drafts into an ever-growing prompt suffix.
+  const suffix = boundary.suffix.filter(
+    (item) => !isRejectedDraftReference(item),
+  );
+  request.appended = [
+    ...transcript,
+    ...suffix,
+    {
+      kind: "runtime_notice",
+      notice: "response_correction",
+      text:
+        rejectedDraftReference[request.bootstrap.locale ?? "en"] +
+        "\n\n" +
+        text,
+    },
+  ];
+  return request;
+}
+
+function isRejectedDraftReference(item: ModelHostAppendItem): boolean {
+  return (
+    item.kind === "runtime_notice" &&
+    item.notice === "response_correction" &&
+    Object.values(rejectedDraftReference).some((instruction) =>
+      item.text.startsWith(instruction + "\n\n"),
+    )
+  );
+}
+
 /**
  * The items a frozen request contributes to the transcript: everything it
- * appended except the request-level turn-guide suffix, which is re-attached to
- * every dispatch and never stored.
+ * appended except the request-level rejected draft reference and turn guide.
+ * Neither should ever enter the settled transcript.
  */
 function transcriptAppendOf(
   request: Pick<ModelHostExchange, "appended">,
 ): readonly ModelHostAppendItem[] {
-  const last = request.appended.at(-1);
+  const appended = request.appended.filter(
+    (item) => !isRejectedDraftReference(item),
+  );
+  const last = appended.at(-1);
   return last?.kind === "runtime_notice" && last.notice === "turn_guide"
-    ? request.appended.slice(0, -1)
-    : request.appended;
+    ? appended.slice(0, -1)
+    : appended;
 }
 
 type DurableModelHostResponse = Omit<ModelHostResponse, "diagnostics">;
@@ -4899,7 +4976,7 @@ function projectContext(
       ? { acceptablePartialEventId: acceptablePartial.id }
       : {}),
     canContinuePartial:
-      !freshContextReason && playAssistantPrefill(context) !== null,
+      !freshContextReason && playAssistantRecovery(context) !== null,
     ...(freshContextReason === undefined ? {} : { freshContextReason }),
     supersededEventIds,
     events: context.events

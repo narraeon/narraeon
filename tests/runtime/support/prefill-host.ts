@@ -4,7 +4,7 @@ import { FileNativeModelHost } from "../../../src/runtime/model/FileNativeModelA
 export function prefillHost(
   steps: {
     text: string;
-    finish?: "stop" | "length";
+    finish?: "stop" | "length" | "content_filter" | "tool_calls";
     extra?: Record<string, unknown>;
     json?: boolean;
   }[],

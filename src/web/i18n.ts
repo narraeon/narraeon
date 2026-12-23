@@ -3320,6 +3320,8 @@ Object.assign(englishMessages, {
   续写: "Continue response",
   用新上下文: "Use new context",
   "可以从已保存的部分回复接着生成。": "Continue from the saved partial reply.",
+  "如果上游拒绝了原稿，续写将重新生成完整回复，可能修改原稿。":
+    "If the provider rejected the draft, continuing requests a complete new reply that may revise it.",
   "游玩工具已升级，已提交的世界进度会保留。下一次行动将开启全新上下文。":
     "The play tools have changed. Your saved progress is preserved. Your next action will start a fresh context.",
   "已提交的玩家行动和工具变更会保留。未完成的回复不会重发或续写。":
