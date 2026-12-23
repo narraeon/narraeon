@@ -2078,6 +2078,8 @@ export function WorldPage({
         objectSettings={objectSettings}
         objectConfigurationIssue={objectConfigurationIssue}
         configurationKey={configurationKey}
+        configurationPublication={configurationPublication}
+        configurationPending={configurationPending}
         {...(protagonistCustomization === null
           ? {}
           : { backLabel: uiText("返回主角确认") })}
