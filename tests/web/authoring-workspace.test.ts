@@ -603,7 +603,7 @@ test.each(["setting", "revision"] as const)(
       return original(input);
     });
     try {
-      await expect(f.workspace.send("Open the door")).resolves.toBeUndefined();
+      await expect(f.workspace.send("Open the door")).resolves.toBe(true);
       expect(f.workspace.getSnapshot().requestFailure).toBeNull();
       expect(f.workspace.getSnapshot().syncFailed).toBe(true);
       failRead = false;
@@ -655,7 +655,7 @@ test.each(["setting", "revision"] as const)(
       await f.publish();
       expect(f.workspace.getSnapshot().requestFailure).toBeNull();
       accepted = true;
-      await expect(f.workspace.send("Identical text")).resolves.toBeUndefined();
+      await expect(f.workspace.send("Identical text")).resolves.toBe(true);
       expect(f.workspace.getSnapshot()).toMatchObject({
         requestFailure: null,
         view: stored,

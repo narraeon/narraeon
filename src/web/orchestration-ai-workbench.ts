@@ -1,8 +1,8 @@
 import type { OrchestrationSessionRequest } from "../protocol/orchestrationSession.ts";
+import { restoreLegacyOrchestrationInput } from "./useLocalInputDraft.ts";
 
 export interface OrchestrationAiWorkbenchDraft {
   presetId: string;
-  message: string;
 }
 
 export type OrchestrationPendingRequest = Extract<
@@ -13,12 +13,12 @@ export type OrchestrationPendingRequest = Extract<
 const workbenchKey = "narraeon:orchestration-editor";
 
 export function readOrchestrationAiWorkbench(): OrchestrationAiWorkbenchDraft | null {
-  const value = read(
-    workbenchKey,
-  ) as Partial<OrchestrationAiWorkbenchDraft> | null;
-  if (typeof value?.presetId !== "string" || typeof value.message !== "string")
-    return null;
-  return { presetId: value.presetId, message: value.message };
+  const value = read(workbenchKey) as
+    (Partial<OrchestrationAiWorkbenchDraft> & { message?: unknown }) | null;
+  if (typeof value?.presetId !== "string") return null;
+  if (typeof value.message === "string")
+    restoreLegacyOrchestrationInput(value.presetId, value.message);
+  return { presetId: value.presetId };
 }
 
 export function saveOrchestrationAiWorkbench(

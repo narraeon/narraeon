@@ -65,7 +65,7 @@ import {
   authoringConversationActions,
   useAuthoringWorkspace,
 } from "./useAuthoringWorkspace.ts";
-import { WorldPage, type WorldComposerDraft } from "./WorldPage.tsx";
+import { WorldPage } from "./WorldPage.tsx";
 import {
   readOrchestrationAiWorkbench,
   saveOrchestrationAiWorkbench,
@@ -116,7 +116,7 @@ type LeaveIntent =
 interface ModelSettingsVisit {
   origin: BrowserWorkspaceEntry;
   settings: BrowserWorkspaceEntry;
-  worldDraft?: WorldComposerDraft;
+  world?: true;
   orchestration?: true;
 }
 
@@ -160,12 +160,6 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   const modelSettingsVisit = useRef<ModelSettingsVisit | null>(null);
   const [confirmedModelVisit, setConfirmedModelVisit] =
     useState<ModelSettingsVisit | null>(null);
-  const worldComposerDraft = useRef<WorldComposerDraft | null>(null);
-  const [restoredWorldDraft, setRestoredWorldDraft] =
-    useState<WorldComposerDraft | null>(null);
-  const rememberWorldDraft = useCallback((draft: WorldComposerDraft) => {
-    worldComposerDraft.current = draft;
-  }, []);
   const [creatingWorld, setCreatingWorld] = useState(false);
   const creatingWorldRef = useRef(false);
   const [deletingPackage, setDeletingPackage] = useState(false);
@@ -288,13 +282,6 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     if (next.screen !== "plays") setPromptOrderNavigation(null);
     if (workspaceHash(previous) !== hash) {
       setNotice("");
-      setRestoredWorldDraft(
-        next.screen === "world" &&
-          modelVisit?.worldDraft?.worldId === next.worldId &&
-          sameBrowserWorkspaceEntry(modelVisit.origin, entry)
-          ? modelVisit.worldDraft
-          : null,
-      );
       worldCreation.clear();
       authoringWorkspace.close();
     }
@@ -1071,13 +1058,10 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     const origin = readBrowserWorkspaceEntry();
     const current = locationRef.current;
     if (origin.hash !== workspaceHash(current)) return;
-    const draft = worldComposerDraft.current;
     switchLocation({ screen: "model" }, undefined, {
       modelSetup: {
         origin,
-        ...(current.screen === "world" && draft?.worldId === current.worldId
-          ? { worldDraft: draft }
-          : {}),
+        ...(current.screen === "world" ? { world: true } : {}),
         ...(fromOrchestration && current.screen === "plays"
           ? { orchestration: true }
           : {}),
@@ -1508,10 +1492,6 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         onConfigureModel={() => navigate("model")}
         onViewPromptOrder={openPromptOrder}
         onProtagonistCustomizationFinished={clearNewProtagonist}
-        initialComposerDraft={
-          restoredWorldDraft?.worldId === worldId ? restoredWorldDraft : null
-        }
-        onComposerDraftChange={rememberWorldDraft}
         onNavigationProtectionChange={setChildNavigation}
         onRenameWorld={(name) => renameWorld(worldId, name)}
         onRecoverWorkspace={() => recoverWorkspace()}
@@ -1537,6 +1517,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       <SettingImprovementPanel
         showWorkspaceBack={false}
         key={selected}
+        draftOwnerId={selected}
         packageName={selectedPackageName}
         playBackgrounds={
           <PackageBackgrounds
@@ -1868,7 +1849,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             {...(modelVisit === null
               ? { onOpenImages: () => navigate("images") }
               : {})}
-            {...(modelVisit?.worldDraft === undefined
+            {...(modelVisit?.world === undefined
               ? {}
               : {
                   onReturnToWorld: () =>

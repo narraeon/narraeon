@@ -34,6 +34,7 @@ import {
 } from "./ModelSendRecovery.ts";
 import { useWorkspaceConfigurationRecovery } from "./useWorkspaceConfigurationRecovery.ts";
 import { useConversationComposer } from "./useConversationComposer.ts";
+import { useLocalInputDraft } from "./useLocalInputDraft.ts";
 import { useAutosizeTextarea } from "./useAutosizeTextarea.ts";
 import {
   useCallback,
@@ -93,6 +94,7 @@ type AuthoringConfirmation =
 
 interface SettingImprovementPanelProps {
   target?: "content-package" | "world-revision";
+  draftOwnerId: string;
   packageName: string;
   playBackgrounds?: React.ReactNode;
   modelConfigured: boolean;
@@ -137,7 +139,7 @@ interface SettingImprovementPanelProps {
       sessionId: string,
       requestId: string,
     ) => Promise<V1AuthoringRequestPreview | null>;
-    onSend: (message: string, requestId: string) => Promise<void>;
+    onSend: (message: string, requestId: string) => Promise<boolean>;
     onEditMessage?: (
       messageId: string,
       message: string,
@@ -226,6 +228,7 @@ function rememberTitleOffer({ key, baseTitle, handled }: TitleOffer): void {
 
 export function SettingImprovementPanel({
   target = "content-package",
+  draftOwnerId,
   packageName,
   playBackgrounds,
   modelConfigured: configuredPreference,
@@ -278,7 +281,10 @@ export function SettingImprovementPanel({
   draftsLocked = false,
   revisionActions,
 }: SettingImprovementPanelProps): React.JSX.Element {
-  const [message, setMessage] = useState("");
+  const [message, setMessage, clearSubmittedMessage] = useLocalInputDraft(
+    target,
+    draftOwnerId,
+  );
   const { ref: attachMessageTextarea, textareaRef: messageTextareaRef } =
     useAutosizeTextarea(message);
   const [editing, setEditing] = useState<{
@@ -590,25 +596,25 @@ export function SettingImprovementPanel({
     }
   }
 
-  const [unconfirmedDraft, setUnconfirmedDraft] = useState<{
+  const unconfirmedDraft = useRef<{
     text: string;
     requestId: string;
     sessionId: string | null;
   } | null>(null);
-  if (
-    unconfirmedDraft !== null &&
-    (unconfirmedDraft.sessionId === null ||
-      view?.sessionId === unconfirmedDraft.sessionId) &&
-    confirmsAuthoringRequest(view, unconfirmedDraft.requestId)
-  ) {
-    setUnconfirmedDraft(null);
-    if (message === unconfirmedDraft.text) setMessage("");
-  }
-  function openFreshComposer(options?: { keepMessage: true }): void {
+  useLayoutEffect(() => {
+    const pending = unconfirmedDraft.current;
+    if (
+      pending !== null &&
+      (pending.sessionId === null || view?.sessionId === pending.sessionId) &&
+      confirmsAuthoringRequest(view, pending.requestId)
+    ) {
+      unconfirmedDraft.current = null;
+      clearSubmittedMessage(pending.text);
+    }
+  });
+  function openFreshComposer(): void {
     if (titleDirty || savingTitleRef.current) return;
-    if (!options?.keepMessage && unconfirmedDraft?.text === message)
-      setMessage("");
-    setUnconfirmedDraft(null);
+    unconfirmedDraft.current = null;
     setLeftRailOpen(false);
     onFreshContext();
     messageTextareaRef.current?.focus();
@@ -618,25 +624,25 @@ export function SettingImprovementPanel({
       if (disabled || submittingRef.current || text.trim().length === 0) return;
       submittingRef.current = true;
       setSubmitting(true);
-      setMessage("");
       setRightRailOpen(false);
       const requestId =
-        unconfirmedDraft?.text === text
-          ? unconfirmedDraft.requestId
+        unconfirmedDraft.current?.text === text
+          ? unconfirmedDraft.current.requestId
           : createClientId("authoring-message");
       const sessionId = view?.sessionId ?? null;
       try {
-        await onSend(text, requestId);
-        setUnconfirmedDraft(null);
+        if (await onSend(text, requestId)) {
+          clearSubmittedMessage(text);
+          unconfirmedDraft.current = null;
+        }
       } catch {
-        setUnconfirmedDraft({ text, requestId, sessionId });
-        setMessage((current) => (current.length === 0 ? text : current));
+        unconfirmedDraft.current = { text, requestId, sessionId };
       } finally {
         submittingRef.current = false;
         setSubmitting(false);
       }
     },
-    [disabled, onSend, unconfirmedDraft, view?.sessionId],
+    [clearSubmittedMessage, disabled, onSend, view?.sessionId],
   );
 
   const resume = async (recovery?: "continue_partial"): Promise<void> => {
@@ -1021,7 +1027,7 @@ export function SettingImprovementPanel({
               type="button"
               disabled={interactionLocked || loading || titleDirty}
               onClick={() => {
-                setUnconfirmedDraft(null);
+                unconfirmedDraft.current = null;
                 onFreshContext();
               }}
             >
@@ -1429,7 +1435,7 @@ export function SettingImprovementPanel({
                       <button
                         type="button"
                         disabled={loading || interactionLocked || titleDirty}
-                        onClick={() => openFreshComposer({ keepMessage: true })}
+                        onClick={openFreshComposer}
                       >
                         {uiText("选择新对话（保留已保存的创作工作）")}
                       </button>
@@ -1672,7 +1678,7 @@ export function SettingImprovementPanel({
               loading={historyLocked}
               deletingSessionId={deletingSessionId}
               onSelectSession={async (sessionId) => {
-                setUnconfirmedDraft(null);
+                unconfirmedDraft.current = null;
                 await onSelectSession(sessionId);
                 setLeftRailOpen(false);
               }}

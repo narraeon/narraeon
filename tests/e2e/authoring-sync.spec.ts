@@ -103,6 +103,33 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const kind of ["setting", "revision"] as const) {
+  test(`${kind} unsent message persists on switching object and refreshing, then clears on acceptance`, async ({
+    page,
+  }) => {
+    const first = await prepare(page, kind);
+    await composer(page).fill("Draft for first object");
+    const second = await prepare(page, kind);
+    expect(second.id).not.toBe(first.id);
+    await expect(composer(page)).toHaveValue("");
+    await composer(page).fill("Other draft");
+    await first.open();
+    await expect(composer(page)).toHaveValue("Draft for first object");
+    await page.reload();
+    // World revision is a panel rather than a standalone route.
+    await first.open();
+    await expect(composer(page)).toHaveValue("Draft for first object");
+    expect(providerCalls).toBe(0);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await expect(composer(page)).toHaveValue("");
+    await expect(composer(page)).toBeEnabled();
+    await page.reload();
+    await first.open();
+    await expect(composer(page)).toHaveValue("");
+    await second.open();
+    await expect(composer(page)).toHaveValue("Other draft");
+    expect(providerCalls).toBe(1);
+  });
+
   test(`${kind} draws live text while an updated file slice is held`, async ({
     page,
   }) => {

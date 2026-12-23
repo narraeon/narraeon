@@ -63,6 +63,7 @@ import {
   usePlayerViewFoldController,
 } from "./PlayerViewFoldState.ts";
 import { useConversationComposer } from "./useConversationComposer.ts";
+import { useLocalInputDraft } from "./useLocalInputDraft.ts";
 import { useAutosizeTextarea } from "./useAutosizeTextarea.ts";
 import {
   authoringConversationActions,
@@ -181,13 +182,6 @@ interface Feedback {
   submission?: string;
 }
 
-export interface WorldComposerDraft {
-  worldId: string;
-  playerText: string;
-  turnNote: string;
-  turnNoteOpen: boolean;
-}
-
 interface ControlPreviewAttempt {
   files: ContentTreeFile[];
   fingerprint?: string;
@@ -208,8 +202,6 @@ export function WorldPage({
   showWorkspaceBack = true,
   onConfigureModel,
   onViewPromptOrder,
-  initialComposerDraft,
-  onComposerDraftChange,
   onRenameWorld,
   onOpenWorld,
   onRecoverWorkspace,
@@ -238,8 +230,6 @@ export function WorldPage({
   onViewPromptOrder?:
     | ((surface: OrchestrationSurface, target?: PromptRoleOrderTarget) => void)
     | undefined;
-  initialComposerDraft?: WorldComposerDraft | null;
-  onComposerDraftChange?: (draft: WorldComposerDraft) => void;
   onRenameWorld: (name: string) => Promise<void>;
   onOpenWorld: (worldId: string) => Promise<void>;
   onRecoverWorkspace?: () => Promise<unknown>;
@@ -332,12 +322,13 @@ export function WorldPage({
   );
   const [readingPreferencesSaving, setReadingPreferencesSaving] =
     useState(false);
-  const [playerText, setPlayerText] = useState(
-    initialComposerDraft?.playerText ?? "",
-  );
+  const [playerText, setPlayerText, clearSubmittedPlayerText] =
+    useLocalInputDraft("play", worldId);
   // One-turn request: cleared once a dispatch settles ready, kept on interrupt or cancel.
-  const [turnNote, setTurnNote] = useState(
-    initialComposerDraft?.turnNote ?? "",
+  const [turnNote, setTurnNote, clearSubmittedTurnNote] = useLocalInputDraft(
+    "play",
+    worldId,
+    "turn-note",
   );
   const [pendingAction, setPending] = useState<PendingAction | null>(null);
   const forkAttempt = useRef<{
@@ -466,12 +457,7 @@ export function WorldPage({
   const { ref: composerTextareaAttach, textareaRef: composerTextareaRef } =
     useAutosizeTextarea(playerText);
   const turnNoteInputRef = useRef<HTMLInputElement>(null);
-  const [turnNoteOpen, setTurnNoteOpen] = useState(
-    initialComposerDraft?.turnNoteOpen ?? false,
-  );
-  useLayoutEffect(() => {
-    onComposerDraftChange?.({ worldId, playerText, turnNote, turnNoteOpen });
-  }, [onComposerDraftChange, worldId, playerText, turnNote, turnNoteOpen]);
+  const [turnNoteOpen, setTurnNoteOpen] = useState(() => turnNote !== "");
   const [composerHeight, setComposerHeight] = useState(72);
   useEffect(() => {
     if (turnNoteOpen) turnNoteInputRef.current?.focus();
@@ -493,25 +479,30 @@ export function WorldPage({
     return () => onNavigationProtectionChange?.(idleWorkspaceNavigation);
   }, [onNavigationProtectionChange, navigationDirty, navigationBusy]);
 
-  const onWorldRead = useCallback((next: WorldReadView) => {
-    const submission = unconfirmedSubmission.current;
-    if (
-      submission?.worldId === next.worldId &&
-      recordedPlaySubmission(submission, next.playCallChain, next.playTimeline)
-    ) {
-      unconfirmedSubmission.current = null;
-      setPlayerText((current) =>
-        current === submission.playerText ? "" : current,
-      );
-      setFeedback((current) =>
-        current?.submission === submission.exchangeId ? null : current,
-      );
-    }
-    if (next.state.length > 0)
-      setSelectedDocument((current) =>
-        selectedStateDocument(next.state, current),
-      );
-  }, []);
+  const onWorldRead = useCallback(
+    (next: WorldReadView) => {
+      const submission = unconfirmedSubmission.current;
+      if (
+        submission?.worldId === next.worldId &&
+        recordedPlaySubmission(
+          submission,
+          next.playCallChain,
+          next.playTimeline,
+        )
+      ) {
+        unconfirmedSubmission.current = null;
+        clearSubmittedPlayerText(submission.playerText);
+        setFeedback((current) =>
+          current?.submission === submission.exchangeId ? null : current,
+        );
+      }
+      if (next.state.length > 0)
+        setSelectedDocument((current) =>
+          selectedStateDocument(next.state, current),
+        );
+    },
+    [clearSubmittedPlayerText],
+  );
   const onCancellationObserved = useCallback(() => {
     if (cancelledExchangeRef.current !== null)
       setFeedback({ kind: "status", text: uiText("模型生成已取消。") });
@@ -1122,12 +1113,10 @@ export function WorldPage({
       }
       if (hasSubmittedText && playerAccepted) {
         unconfirmedSubmission.current = null;
-        setPlayerText((current) => (current === submittedText ? "" : current));
+        clearSubmittedPlayerText(submittedText);
       }
-      if (outcome.kind === "ready") {
-        setTurnNote("");
+      if (outcome.kind === "ready" && clearSubmittedTurnNote(turnNote))
         setTurnNoteOpen(false);
-      }
       if (outcome.kind === "running") {
         setPlayProgress((current) =>
           progressFromCallChain(
@@ -1891,10 +1880,8 @@ export function WorldPage({
       }
 
       const continued = revised.playCallChain;
-      if (continued.status === "ready") {
-        setTurnNote("");
+      if (continued.status === "ready" && clearSubmittedTurnNote(turnNote))
         setTurnNoteOpen(false);
-      }
       await refreshRevisedTimeline();
       const openedNewConversation =
         continuation === "auto" && revised.continuation === "fresh_context";
@@ -2086,6 +2073,7 @@ export function WorldPage({
         onNavigationProtectionChange={setAuthoringNavigation}
         key={worldId}
         target="world-revision"
+        draftOwnerId={worldId}
         objectSettings={objectSettings}
         objectConfigurationIssue={objectConfigurationIssue}
         configurationKey={configurationKey}
