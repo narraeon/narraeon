@@ -2356,6 +2356,7 @@ const worldPageEnglishMessages: Record<string, string> = {
     "Cannot synchronize the effective model configuration. Reload to try again.",
   "正在同步有效模型配置，请稍候。":
     "Synchronizing the effective model configuration. Please wait.",
+  "正在同步世界…": "Synchronizing the world…",
   "请先应用或放弃高级控制修改，再进入世界修订。":
     "Apply or discard the advanced control edits before opening world revision.",
   "有一份未应用的控制候选。恢复后需重新预览。":
