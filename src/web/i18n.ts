@@ -2352,6 +2352,8 @@ const worldPageEnglishMessages: Record<string, string> = {
     "The model continued from the existing context without appending a player instruction.",
   "调用链已返回；模型完成的叙事和世界变化已经分别提交。":
     "The call chain returned. Completed narrative and world changes were committed separately.",
+  "暂时无法同步有效模型配置，请重新加载。":
+    "Cannot synchronize the effective model configuration. Reload to try again.",
   "正在同步有效模型配置，请稍候。":
     "Synchronizing the effective model configuration. Please wait.",
   "请先应用或放弃高级控制修改，再进入世界修订。":

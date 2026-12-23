@@ -754,7 +754,7 @@ test("retrying a failed browser package read reuses the existing history entry",
       request: V1Request;
     };
     if (
-      request.type === "content.read" &&
+      request.type === "setting-improvement.overview" &&
       request.packageId === data.packageId &&
       failures < 2
     ) {
@@ -767,9 +767,10 @@ test("retrying a failed browser package read reuses the existing history entry",
   await page.goBack();
   const reload = page.getByRole("button", { name: "重新加载", exact: true });
   await expect(reload).toBeVisible();
-  await expect(page).toHaveURL(/#\/models$/u);
+  await expect(page).toHaveURL(new RegExp(`#/content/${data.packageId}$`, "u"));
   expect(failures).toBe(2);
   await reload.click();
+  await expect(reload).toHaveCount(0);
   await expect(heading).toBeVisible();
   expect(await browserHistory(page)).toEqual(original);
 });
