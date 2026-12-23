@@ -1189,13 +1189,17 @@ export function SettingImprovementPanel({
                       <AcceptedChanges
                         changes={changeSet.changes}
                         heading={uiText("这次修改的完整差异")}
-                        rollback={{
-                          changeSetId: changeSet.changeSetId,
-                          filesByPath,
-                          disabled: rollbackDisabled,
-                          rollingBackFile,
-                          onRollbackFile: rollbackFile,
-                        }}
+                        rollback={
+                          loadingTarget
+                            ? undefined
+                            : {
+                                changeSetId: changeSet.changeSetId,
+                                filesByPath,
+                                disabled: rollbackDisabled,
+                                rollingBackFile,
+                                onRollbackFile: rollbackFile,
+                              }
+                        }
                       />
                     </section>
                   ))}
@@ -1288,6 +1292,7 @@ export function SettingImprovementPanel({
                       Promise.resolve({ status: "unavailable", messages: [] })
                     }
                     filesByPath={filesByPath}
+                    filesCurrent={!loadingTarget}
                     rollbackDisabled={rollbackDisabled}
                     rollbackableChangeSetIds={rollbackableChangeSetIds}
                     sealedChangeSetIds={sealedChangeSetIds}
@@ -1861,6 +1866,7 @@ function SettingConversationTurnView({
   loadContext,
   revisingWorld,
   filesByPath,
+  filesCurrent,
   rollbackDisabled,
   rollbackableChangeSetIds,
   sealedChangeSetIds,
@@ -1880,6 +1886,7 @@ function SettingConversationTurnView({
   loadContext: (callId: string) => Promise<PlayRequestContext>;
   revisingWorld: boolean;
   filesByPath: ReadonlyMap<string, ContentTreeFile>;
+  filesCurrent: boolean;
   rollbackDisabled: boolean;
   rollbackableChangeSetIds: ReadonlySet<string> | undefined;
   sealedChangeSetIds: ReadonlySet<string>;
@@ -1912,7 +1919,9 @@ function SettingConversationTurnView({
     ),
   );
   const rollbackFor = (id: string | null): ChangeRollback | undefined =>
-    id === null || (revisingWorld && !rollbackableChangeSetIds?.has(id))
+    !filesCurrent ||
+    id === null ||
+    (revisingWorld && !rollbackableChangeSetIds?.has(id))
       ? undefined
       : {
           changeSetId: id,

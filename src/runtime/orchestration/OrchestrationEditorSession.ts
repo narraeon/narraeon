@@ -19,7 +19,10 @@ import {
   finishInterruptedAuthoringRun,
   resumeAuthoringRequest,
 } from "../authoring/AuthoringSessionBase.ts";
-import { authoringConversationTurns } from "../authoring/AuthoringCallDetails.ts";
+import {
+  authoringConversationTurns,
+  authoringCoreCall,
+} from "../authoring/AuthoringCallDetails.ts";
 import { authoringActiveBinding } from "../authoring/AuthoringRequestSnapshot.ts";
 import {
   assertCompatibleAuthoring,
@@ -814,6 +817,9 @@ export class OrchestrationEditorSession {
     includeLive = true,
   ): V1OrchestrationView {
     const view = this.#authoring.view(session);
+    const streaming = includeLive
+      ? view.progress.streaming
+      : authoringCoreCall(view.progress.streaming);
     if (!includeLive) view.progress.streaming = null;
     return {
       ...view,
@@ -823,7 +829,7 @@ export class OrchestrationEditorSession {
       currentRevision: target.currentRevision,
       turns: authoringConversationTurns(
         session,
-        view.progress.streaming,
+        streaming,
         (result) =>
           session.changes.find((change) =>
             change.toolCallIds.includes(result.toolCallId),

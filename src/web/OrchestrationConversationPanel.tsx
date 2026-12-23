@@ -760,7 +760,9 @@ export function OrchestrationConversationPanel({
                 visibleSession.canRetry && (
                   <button
                     type="button"
-                    disabled={recoveryDisabled}
+                    disabled={
+                      recoveryDisabled || configurationPending || modelMismatch
+                    }
                     onClick={() => resume()}
                   >
                     {uiText("重试")}

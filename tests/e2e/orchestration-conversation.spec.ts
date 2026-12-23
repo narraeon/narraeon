@@ -518,12 +518,12 @@ test("an incompatible retry waits for an explicit fresh orchestration conversati
       .click();
     await expect(switcher).toHaveAttribute("aria-expanded", "false");
 
-    await retry.click();
     await expect(
       panel
         .getByRole("alert")
         .filter({ hasText: /compatible connection|model protocol/u }),
     ).toBeVisible();
+    await expect(retry).toBeDisabled();
     expect(originalCalls).toBe(2);
     expect(replacementCalls).toBe(0);
     const fresh = panel.getByRole("button", {

@@ -28,6 +28,21 @@ type AuthoringHistory = ModelToolConversationState & {
   modelItems: (Exclude<ModelHostAppendItem, { kind: "tool" }> | ToolItem)[];
 };
 
+/** A core keeps the identity of the real active attempt, not its live text. */
+export function authoringCoreCall(
+  stream: ModelToolConversationStreaming | null,
+): ModelToolConversationStreaming | null {
+  if (stream?.callId === undefined) return null;
+  return {
+    callId: stream.callId,
+    reasoningChars: 0,
+    textChars: 0,
+    toolChars: 0,
+    tail: "",
+    receivedAt: 0,
+  };
+}
+
 /** Projects only call results and small receipts for conversation views. */
 export function authoringConversationTurns<T extends AuthoringHistory>(
   session: T,

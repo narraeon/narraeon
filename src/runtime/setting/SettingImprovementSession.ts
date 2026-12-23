@@ -13,7 +13,10 @@ import {
 } from "../authoring/AuthoringSessionBase.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import type { GenerationActivity } from "../GenerationActivity.ts";
-import { authoringConversationTurns } from "../authoring/AuthoringCallDetails.ts";
+import {
+  authoringConversationTurns,
+  authoringCoreCall,
+} from "../authoring/AuthoringCallDetails.ts";
 import {
   planAuthoringEdit,
   revertAuthoringChanges,
@@ -1205,8 +1208,11 @@ export class SettingImprovementSession {
     includeLive = true,
   ): SettingImprovementView {
     const view = this.#authoring.view(session);
+    const streaming = includeLive
+      ? view.progress.streaming
+      : authoringCoreCall(view.progress.streaming);
     if (!includeLive) view.progress.streaming = null;
-    const turns = settingConversationTurns(session, view.progress.streaming);
+    const turns = settingConversationTurns(session, streaming);
     const suggestedTitle = latestSuggestedTitle(turns);
     return {
       ...view,

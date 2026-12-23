@@ -941,6 +941,11 @@ export class AuthoringWorkspace {
       if (!valid()) return;
       this.reader.accept({ complete: false });
       this.acceptSavedFiles(next, submitted);
+      if (
+        next.fileRevision !==
+        this.canonicalObservation?.value.workspace?.treeRevision
+      )
+        this.observeSelection();
       void this.refreshAfterCommit(valid);
     } catch (error: unknown) {
       if (!valid()) return;
@@ -975,6 +980,13 @@ export class AuthoringWorkspace {
       ? cloneFiles(baseline)
       : draft;
     const core = this.state.target;
+    if (
+      snapshot.fileRevision !== undefined &&
+      this.canonicalTreeRevision !== snapshot.fileRevision
+    ) {
+      this.canonicalTreeRevision = snapshot.fileRevision;
+      this.fileReader.retarget();
+    }
     this.update({
       target:
         core === null

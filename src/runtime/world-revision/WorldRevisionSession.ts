@@ -12,7 +12,10 @@ import {
 } from "../authoring/AuthoringSessionBase.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import type { GenerationActivity } from "../GenerationActivity.ts";
-import { authoringConversationTurns } from "../authoring/AuthoringCallDetails.ts";
+import {
+  authoringConversationTurns,
+  authoringCoreCall,
+} from "../authoring/AuthoringCallDetails.ts";
 import {
   planAuthoringEdit,
   revertAuthoringChanges,
@@ -1251,12 +1254,15 @@ export class WorldRevisionSession {
     includeLive = true,
   ): V1WorldRevisionView {
     const view = this.#authoring.view(session);
+    const streaming = includeLive
+      ? view.progress.streaming
+      : authoringCoreCall(view.progress.streaming);
     if (!includeLive) view.progress.streaming = null;
     return {
       ...view,
       worldId: session.worldId,
       epochId: session.epochId,
-      turns: conversationTurns(session, view.progress.streaming),
+      turns: conversationTurns(session, streaming),
       ...authoringRecovery(
         session,
         epoch !== undefined && epoch?.epochId !== session.epochId,
