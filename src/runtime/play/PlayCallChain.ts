@@ -1283,7 +1283,7 @@ export class PlayCallChain {
     worldId: string,
     token: symbol,
   ): Promise<PlayCallChainSession | null> {
-    await this.#recoverPlayerRevision(worldId);
+    await this.#recoverPlayerRevision(worldId, true);
     const persisted = await this.#readPersisted(worldId);
     if (persisted === null) return null;
     const advance = await this.#worlds.playAdvances.readCurrent(
@@ -2339,7 +2339,18 @@ export class PlayCallChain {
   }
 
   /** Complete an interrupted revision recorded by a previous process. */
-  async #recoverPlayerRevision(worldId: string): Promise<void> {
+  async #recoverPlayerRevision(
+    worldId: string,
+    reading = false,
+  ): Promise<void> {
+    // Loading a play view is allowed while an authoring revision owns the
+    // world. Acquire the mutation lock only for real recovery work; explicit
+    // play commands retain their existing mutation precondition.
+    if (
+      reading &&
+      (await this.#worlds.readPlayerRevisionIntent(worldId)) === null
+    )
+      return;
     await this.#worlds.operations.withExclusiveWorldStateMutation(
       worldId,
       async () => {

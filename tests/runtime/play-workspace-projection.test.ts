@@ -154,3 +154,44 @@ test("play snapshot materializes core once for ten live fragments and retains ex
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a cold play observation displays an open world revision without attempting a play mutation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "narraeon-workspace-revision-"));
+  const options = {
+    dataRoot: join(root, "data"),
+    configRoot: join(root, "config"),
+  };
+  const runtime = new V1Runtime(options);
+  let reopened: V1Runtime | undefined;
+  try {
+    await runtime.initialize();
+    const rpc = async <T>(request: V1Request) =>
+      (await runtime.handle(request)).result as T;
+    const { localId: packageId } = await rpc<{ localId: string }>({
+      type: "content.create-sample",
+      locale: "en",
+    });
+    const {
+      world: { worldId },
+    } = await rpc<{ world: { worldId: string } }>({
+      type: "world.create",
+      operationId: "revision-world",
+      packageId,
+    });
+    await rpc({ type: "world.revision.open", worldId });
+    reopened = new V1Runtime(options);
+    await reopened.initialize();
+    const observation = await reopened.readConversation({
+      kind: "play",
+      id: worldId,
+    });
+    expect(observation.kind).toBe("play");
+    if (observation.kind !== "play") throw Error("Expected play observation");
+    expect(observation.workspace?.core.worldRevision?.locked).toBe(true);
+    expect(observation.workspace?.core.playTimeline.activeChainId).toBeNull();
+  } finally {
+    await reopened?.images.close();
+    await runtime.images.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
