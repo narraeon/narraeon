@@ -2094,7 +2094,9 @@ export function WorldPage({
         onConfigureModel={onConfigureModel}
         onBack={() => {
           if (protagonistCustomization !== null) {
-            const latestSessionId = revisionOverview?.latest?.sessionId;
+            const latestSessionId =
+              authoring.target?.latestSessionId ??
+              revisionOverview?.latest?.sessionId;
             if (
               latestSessionId !== undefined &&
               latestSessionId !== authoring.view?.sessionId
