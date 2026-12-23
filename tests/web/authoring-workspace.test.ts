@@ -33,10 +33,36 @@ test("world revision target keeps its native identity without package fields", a
     lastFailure: null,
   };
   const target = worldRevisionTarget(
-    { request: () => Promise.resolve(view) },
+    {
+      request: () => Promise.resolve(view),
+      readConversation: async () => {
+        await Promise.resolve();
+        return {
+          kind: "revision",
+          value: {
+            revision: "revision",
+            selected: {
+              sessionId: view.sessionId,
+              runStatus: view.runStatus,
+              progress: view.progress,
+            },
+            workspace: {
+              selectedView: view,
+              latestSessionId: view.sessionId,
+              history: [],
+              worldHead: "head",
+              treeRevision: "head:head",
+              epoch: null,
+              sealedEpochs: [],
+            },
+          },
+        };
+      },
+    },
     "world",
   );
-  const result = await target.readSession("revision-session");
+  const result = (await target.readCore("revision-session")).value.workspace
+    ?.selectedView;
   expect(result).toEqual(view);
   expect(result).not.toHaveProperty("packageId");
   expect(result).not.toHaveProperty("legacyDraft");
@@ -710,24 +736,45 @@ test.each(["same", "new files", "new history"] as const)(
   },
 );
 
-test("content package overview resolves before reading the file tree", async () => {
-  const gate = deferred<unknown>();
+test("content package core resolves independently before reading the identified file tree", async () => {
+  const gate = deferred<ConversationState>();
   const calls: string[] = [];
   const target = contentPackageTarget(
     {
+      readConversation: () => {
+        calls.push("core");
+        return gate.promise;
+      },
       request: async (input) => {
+        await Promise.resolve();
         calls.push(input.type);
-        if (input.type === "setting-improvement.overview") return gate.promise;
         return { files: [], treeRevision: "after-recovery" };
       },
     },
     "target",
   );
-  const reading = target.read();
-  expect(calls).toEqual(["setting-improvement.overview"]);
-  gate.resolve({ latest: null, history: [] });
-  await reading;
-  expect(calls).toEqual(["setting-improvement.overview", "content.read"]);
+  const reading = target.readCore();
+  expect(calls).toEqual(["core"]);
+  gate.resolve({
+    kind: "setting",
+    value: {
+      revision: "revision",
+      selected: null,
+      workspace: {
+        selectedView: null,
+        latestSessionId: null,
+        history: [],
+        treeRevision: "after-recovery",
+        title: "target",
+        gameplay: { mode: "interactive-fiction" },
+        status: "usable",
+      },
+    },
+  });
+  const core = await reading;
+  expect(calls).toEqual(["core"]);
+  await target.readFiles(core);
+  expect(calls).toEqual(["core", "content.read"]);
 });
 
 test.each([
@@ -1381,6 +1428,42 @@ test.each(["setting", "revision"] as const)(
           input.type === "content.replace" ||
           input.type === "world.revision.files.replace",
       ),
+    ).toHaveLength(1);
+    f.workspace.close();
+  },
+);
+
+test.each(["setting", "revision"] as const)(
+  "%s lost fresh request does not attach the previous conversation; only matching new receipt binds",
+  async (kind) => {
+    const f = fixture(kind);
+    await f.workspace.open();
+    f.workspace.startFresh();
+    const original = f.request.getMockImplementation()!;
+    f.request.mockImplementation((input) =>
+      input.type.endsWith(".message")
+        ? Promise.reject(
+            new RuntimeRequestError("lost reply", { kind: "connection" }),
+          )
+        : original(input),
+    );
+    await expect(
+      f.workspace.send("new conversation", "fresh-request"),
+    ).rejects.toThrow("lost reply");
+    expect(f.workspace.getSnapshot().view).toBeNull();
+    await f.publish();
+    expect(f.workspace.getSnapshot().view).toBeNull();
+    f.setLatest({
+      ...f.view("created"),
+      requestPreviews: [preview("fresh-request")],
+    });
+    await f.publish();
+    expect(f.workspace.getSnapshot()).toMatchObject({
+      view: { sessionId: "created" },
+      requestFailure: null,
+    });
+    expect(
+      f.request.mock.calls.filter(([input]) => input.type.endsWith(".message")),
     ).toHaveLength(1);
     f.workspace.close();
   },

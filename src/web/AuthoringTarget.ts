@@ -78,7 +78,6 @@ export interface AuthoringTargetSnapshot extends Omit<
   latest: AuthoringConversationView | null;
   files: ContentTreeFile[];
   packageDetail?: AuthoringPackageDetail;
-  observationRevision?: string;
   /** Which core tree revision the confirmed files describe. */
   fileRevision?: string;
   latestSessionId?: string | null;
@@ -109,13 +108,11 @@ export interface AuthoringTarget {
   messages: AuthoringTargetMessages;
   kind: "setting" | "revision";
   id: string;
-  read(): Promise<AuthoringTargetSnapshot>;
   readCore(sessionId?: string): Promise<AuthoringObservation>;
   readFiles(observation: AuthoringObservation): Promise<{
     files: ContentTreeFile[];
     packageDetail?: AuthoringPackageDetail;
   }>;
-  readSession(sessionId: string): Promise<AuthoringConversationView>;
   send(
     message: string,
     sessionId: string | null,
@@ -205,32 +202,10 @@ export function contentPackageTarget(
   client: AuthoringClient,
   id: string,
 ): AuthoringTarget {
-  const read = async (): Promise<AuthoringTargetSnapshot> => {
-    const { conversationRevision, ...overview } =
-      await request<V1SettingImprovementOverview>(client, {
-        type: "setting-improvement.overview",
-        packageId: id,
-      });
-    const detail = await request<AuthoringPackageDetail>(client, {
-      type: "content.read",
-      packageId: id,
-    });
-    return {
-      ...overview,
-      files: detail.files,
-      packageDetail: detail,
-      ...(conversationRevision === undefined
-        ? {}
-        : {
-            observationRevision: `${conversationRevision}:${detail.treeRevision}`,
-          }),
-    };
-  };
   return {
     kind: "setting",
     messages: contentPackageMessages,
     id,
-    read,
     readCore: async (sessionId?: string) => {
       if (client.readConversation === undefined)
         throw new Error("No workspace observation client");
@@ -257,12 +232,6 @@ export function contentPackageTarget(
         throw new Error("The setting file tree has changed");
       return { files: detail.files, packageDetail: detail };
     },
-    readSession: (sessionId) =>
-      request(client, {
-        type: "setting-improvement.session.read",
-        packageId: id,
-        sessionId,
-      }),
     send: (message, sessionId, requestId) =>
       request(client, {
         type: "setting-improvement.message",
@@ -440,10 +409,6 @@ export function worldRevisionTarget(
     kind: "revision",
     messages: worldRevisionMessages,
     id,
-    read: async () =>
-      snapshot(
-        await request(client, { type: "world.revision.overview", worldId: id }),
-      ),
     readCore: async (sessionId?: string) => {
       if (client.readConversation === undefined)
         throw new Error("No workspace observation client");
@@ -488,12 +453,6 @@ export function worldRevisionTarget(
         }),
       };
     },
-    readSession: async (sessionId) =>
-      request(client, {
-        type: "world.revision.session.read",
-        worldId: id,
-        sessionId,
-      }),
     send: async (message, sessionId, requestId) =>
       request(client, {
         type: "world.revision.message",

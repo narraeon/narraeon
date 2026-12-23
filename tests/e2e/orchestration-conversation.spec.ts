@@ -10,6 +10,88 @@ import type { SillyTavernSource } from "../../src/shared/sillytavern-source.ts";
 
 test.use({ runtimeScope: "orchestration-conversation" });
 
+test("orchestration draws live text while the changed preset read is held", async ({
+  page,
+}) => {
+  await runtime(page, { type: "preferences.save", locale: "en" });
+  const initial = await library(page);
+  const preset = initial.presets.find(
+    ({ id }) => id === initial.currentPresetId,
+  )!;
+  let calls = 0;
+  const model = Promise.withResolvers<void>();
+  const read = Promise.withResolvers<void>();
+  const captured = Promise.withResolvers<void>();
+  const provider = await fixtureProvider(
+    () => {
+      calls++;
+      return calls === 1
+        ? toolCall("edit-1", "orchestration_edit", {
+            surface: "playPrompts",
+            expectedRevision: preset.revision,
+            operations: [
+              {
+                operationId: "create-1",
+                op: "create",
+                entryId: "held-preset-fixture",
+                kind: "user",
+                name: "Held preset fixture",
+                body: "Committed edit.",
+                enabled: true,
+                messageRole: "system",
+              },
+            ],
+          })
+        : { content: "Live text before the preset read." };
+    },
+    () => (calls === 2 ? model.promise : Promise.resolve()),
+  );
+  try {
+    await configure(page, provider.url);
+    await page.goto(`/#/orchestrations/${preset.id}`);
+    await page.getByRole("button", { name: "AI editing", exact: true }).click();
+    const panel = page.getByRole("region", {
+      name: "AI orchestration editing",
+      exact: true,
+    });
+    const send = panel.getByRole("button", {
+      name: "Send to the orchestration assistant",
+    });
+    const message = panel.getByRole("textbox", {
+      name: "Message to the orchestration assistant",
+    });
+    await message.fill("Commit an edit and continue.");
+    await expect(send).toBeEnabled();
+    let held = false;
+    await page.route("**/api/runtime/v1", async (route) => {
+      const body = route.request().postDataJSON() as { request: V1Request };
+      if (body.request.type !== "play.read" || held) return route.continue();
+      held = true;
+      const response = await route.fetch();
+      captured.resolve();
+      await read.promise;
+      await route.fulfill({ response });
+    });
+    await send.click();
+    await captured.promise;
+    await expect(
+      panel.getByText("Live text before the preset read.", { exact: true }),
+    ).toBeVisible();
+    expect(calls).toBe(2);
+    read.resolve();
+    model.resolve();
+    await expect(
+      panel.getByText("Live text before the preset read.", { exact: true }),
+    ).toBeVisible();
+    await expect(message).toHaveValue("");
+    expect(calls).toBe(2);
+  } finally {
+    read.resolve();
+    model.resolve();
+    await provider.close();
+  }
+});
+
 test("orchestration chat retains concurrent local edits and restores durable batches across reload", async ({
   page,
 }) => {
@@ -691,6 +773,7 @@ function toolCall(id: string, name: string, args: object) {
 
 async function fixtureProvider(
   reply: (wire: Wire, raw: string) => object | Promise<object>,
+  afterChunk?: () => Promise<void>,
 ) {
   const server = createServer((request, response) => {
     void (async () => {
@@ -710,9 +793,11 @@ async function fixtureProvider(
         return;
       }
       response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(
-        `data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\ndata: [DONE]\n\n`,
+      response.write(
+        `data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`,
       );
+      await afterChunk?.();
+      response.end("data: [DONE]\n\n");
     })().catch(() => {
       response.writeHead(500);
       response.end("Fixture provider failed");
