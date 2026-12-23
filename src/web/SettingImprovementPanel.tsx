@@ -32,6 +32,7 @@ import {
   promptRoleOrderRule,
   type ModelSendRecovery,
 } from "./ModelSendRecovery.ts";
+import { useWorkspaceConfigurationRecovery } from "./useWorkspaceConfigurationRecovery.ts";
 import { useConversationComposer } from "./useConversationComposer.ts";
 import { useAutosizeTextarea } from "./useAutosizeTextarea.ts";
 import {
@@ -97,6 +98,7 @@ interface SettingImprovementPanelProps {
   modelConfigured: boolean;
   configurationPublication?: WorkspacePublication | undefined;
   configurationPending?: boolean | undefined;
+  onRecoverWorkspace?: () => Promise<unknown>;
   objectSettings?: React.ReactNode;
   objectConfigurationIssue?: string | undefined;
   configurationKey?: string | undefined;
@@ -229,6 +231,7 @@ export function SettingImprovementPanel({
   modelConfigured: configuredPreference,
   configurationPublication,
   configurationPending: configurationSaving = false,
+  onRecoverWorkspace,
   objectSettings,
   objectConfigurationIssue,
   configurationKey,
@@ -338,6 +341,11 @@ export function SettingImprovementPanel({
     return () => observer.disconnect();
   }, []);
   const loading = loadingTarget || contentEditor.saving === true;
+  useWorkspaceConfigurationRecovery(
+    configurationPublication,
+    configuration?.stamp,
+    onRecoverWorkspace,
+  );
   const configurationPending =
     configurationSaving ||
     workspacePublicationPending(configurationPublication, configuration?.stamp);

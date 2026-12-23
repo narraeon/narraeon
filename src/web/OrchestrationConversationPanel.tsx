@@ -16,6 +16,7 @@ import type {
   ConversationState,
   ConversationTarget,
 } from "../protocol/conversationObservation.ts";
+import { useWorkspaceConfigurationRecovery } from "./useWorkspaceConfigurationRecovery.ts";
 import type { PlayRequestContext } from "../protocol/playRequestContext.ts";
 import {
   workspacePublicationPending,
@@ -93,6 +94,7 @@ interface OrchestrationConversationPanelProps {
   modelConfigured: boolean;
   configurationPublication?: WorkspacePublication | undefined;
   configurationPending?: boolean | undefined;
+  onRecoverWorkspace?: (() => Promise<unknown>) | undefined;
   configureModel?: (() => void) | undefined;
   localDirty: boolean;
   menuBusy: boolean;
@@ -151,6 +153,7 @@ export function OrchestrationConversationPanel({
   modelConfigured: configuredPreference,
   configurationPublication,
   configurationPending: configurationSaving = false,
+  onRecoverWorkspace,
   configureModel,
   localDirty,
   menuBusy,
@@ -251,6 +254,11 @@ export function OrchestrationConversationPanel({
             )
           ? projection!.overview.latest
           : null;
+  useWorkspaceConfigurationRecovery(
+    configurationPublication,
+    projection?.stamp,
+    onRecoverWorkspace,
+  );
   const configurationPending =
     configurationSaving ||
     workspacePublicationPending(configurationPublication, projection?.stamp);

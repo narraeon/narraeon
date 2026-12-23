@@ -1562,6 +1562,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         configurationPending={
           objectPreferences.pending || pendingModelAction !== null
         }
+        onRecoverWorkspace={() => recoverWorkspace()}
         {...(selectedGameplay === undefined
           ? {}
           : {
@@ -1819,6 +1820,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
               ? {}
               : { configurationPublication: modelStamp })}
             configurationPending={pendingModelAction !== null}
+            onRecoverWorkspace={() => recoverWorkspace()}
             onEditModelConnection={() => navigate("model")}
             aiEditing={orchestrationAiEditing}
             onAiEditingChange={setOrchestrationAiEditing}

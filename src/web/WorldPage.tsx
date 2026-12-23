@@ -106,6 +106,7 @@ import {
   workspacePublicationPending,
   type WorkspacePublication,
 } from "../protocol/playWorkspace.ts";
+import { useWorkspaceConfigurationRecovery } from "./useWorkspaceConfigurationRecovery.ts";
 import type { RenderedPlayerView } from "../protocol/playerViews.ts";
 import { createClientId } from "./ClientId.ts";
 import {
@@ -558,20 +559,13 @@ export function WorldPage({
   const modelConfigured =
     workspace?.core.model.configured ?? parentModelConfigured;
   const usingChatGptPlan = workspace?.core.model.usingChatGptPlan ?? false;
-  const workspaceInstance = workspace?.stamp.instance;
   const publicationInstance = configurationPublication?.instance;
   const publicationVersion = configurationPublication?.version;
-  const refreshAppConfiguration = useEffectEvent(() => {
-    void onRecoverWorkspace?.().catch(() => undefined);
-  });
-  useEffect(() => {
-    if (
-      workspaceInstance !== undefined &&
-      publicationInstance !== undefined &&
-      workspaceInstance !== publicationInstance
-    )
-      refreshAppConfiguration();
-  }, [workspaceInstance, publicationInstance]);
+  useWorkspaceConfigurationRecovery(
+    configurationPublication,
+    workspace?.stamp,
+    onRecoverWorkspace,
+  );
   const awaitingPublication = workspacePublicationPending(
     configurationPublication,
     workspace?.stamp,
