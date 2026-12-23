@@ -1006,7 +1006,7 @@ for (const kind of ["setting", "revision"] as const) {
     ).toBeVisible();
   });
 
-  test(`${kind} lost file-save receipt from the conversation rereads without replay and retains the draft`, async ({
+  test(`${kind} lost file-save receipt confirms saved content without replay`, async ({
     page,
   }) => {
     const target = await prepare(page, kind);
@@ -1038,11 +1038,9 @@ for (const kind of ["setting", "revision"] as const) {
       exact: true,
     });
     await closeFiles.click();
-    const { save, discard } = fileDraftActions(page, kind);
+    const { save } = fileDraftActions(page, kind);
     await save.click();
-    await expect(page.getByRole("alert")).toContainText("无法连接");
-    await expect(composer(page)).toBeDisabled();
-    await expect(save).toBeEnabled();
+    await expect(composer(page)).toBeEnabled();
     await openEditor(page, kind);
     await expect(editor).toHaveValue(
       "Saved authoring file with a lost receipt.\n",
@@ -1052,12 +1050,7 @@ for (const kind of ["setting", "revision"] as const) {
       saved.find((file) => file.path === "control/blocks/world.md")?.contents,
     ).toBe("Saved authoring file with a lost receipt.\n");
     await closeFiles.click();
-    await discard.click();
     await expect(composer(page)).toBeEnabled();
-    await openEditor(page, kind);
-    await expect(editor).toHaveValue(
-      "Saved authoring file with a lost receipt.\n",
-    );
     expect(writes).toBe(1);
     expect(providerCalls).toBe(0);
   });

@@ -1230,3 +1230,41 @@ test("an accepted command remains confirmed after another window replaces its fa
   expect(confirmsAuthoringRequest(view, "new-retry")).toBe(true);
   expect(confirmsAuthoringRequest(view, "not-accepted")).toBe(false);
 });
+
+test.each(["setting", "revision"] as const)(
+  "%s losing a successful save receipt confirms saved content and preserves an edit back to the old baseline",
+  async (kind) => {
+    const f = fixture(kind);
+    await f.workspace.open();
+    const lost = deferred<unknown>();
+    const original = f.request.getMockImplementation()!;
+    f.request.mockImplementation((input) =>
+      input.type === "content.replace" ||
+      input.type === "world.revision.files.replace"
+        ? lost.promise
+        : original(input),
+    );
+    f.workspace.editFiles([
+      { path: "control/frame.yaml", contents: "submitted" },
+    ]);
+    const saving = f.workspace.saveFiles();
+    f.workspace.editFiles([{ path: "control/frame.yaml", contents: "saved" }]);
+    f.setFiles("submitted");
+    lost.reject(new RuntimeRequestError("offline", { kind: "connection" }));
+    await saving;
+    expect(f.workspace.getSnapshot()).toMatchObject({
+      dirty: true,
+      files: [{ contents: "saved" }],
+      baseline: [{ contents: "submitted" }],
+      requestFailure: null,
+    });
+    expect(
+      f.request.mock.calls.filter(
+        ([input]) =>
+          input.type === "content.replace" ||
+          input.type === "world.revision.files.replace",
+      ),
+    ).toHaveLength(1);
+    f.workspace.close();
+  },
+);

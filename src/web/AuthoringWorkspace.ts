@@ -95,6 +95,7 @@ export class AuthoringWorkspace {
     sessionId: string | null;
     warning: string;
   } | null = null;
+  private pendingFileSave: ContentTreeFile[] | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
   constructor(target: AuthoringTarget, observe?: ObserveConversation) {
     this.target = target;
@@ -137,10 +138,16 @@ export class AuthoringWorkspace {
   private accept(snapshot: AuthoringTargetSnapshot, receipt = true): void {
     if (receipt) this.reader.accept({ complete: false });
     const files = cloneFiles(snapshot.files);
+    const submitted = this.pendingFileSave;
+    if (submitted !== null && sameAuthoringFiles(submitted, files)) {
+      this.pendingFileSave = null;
+      this.acceptSavedFiles(snapshot, submitted);
+      return;
+    }
     this.update({
       target: snapshot,
       serverFiles: files,
-      ...(!this.state.dirty && this.saving === null
+      ...(!this.state.dirty && this.saving === null && submitted === null
         ? {
             files: cloneFiles(files),
             baseline: cloneFiles(files),
@@ -223,15 +230,11 @@ export class AuthoringWorkspace {
           this.selection = view?.sessionId ?? null;
           this.update({ view });
         } else if (selection.requestId !== undefined) {
-          // Render the record actually read, but claim a fresh conversation only
-          // when its durable request receipt identifies this submission.
-          if (
-            this.unconfirmedRequest !== null ||
-            confirmsAuthoringRequest(view, selection.requestId)
-          )
+          // A fresh conversation is not the previous latest conversation.
+          if (confirmsAuthoringRequest(view, selection.requestId)) {
             this.update({ view });
-          if (confirmsAuthoringRequest(view, selection.requestId))
             this.selection = view!.sessionId;
+          }
         }
         this.update({ loading: false });
         if (selection !== this.selection && this.unsubscribe !== undefined)
@@ -377,6 +380,7 @@ export class AuthoringWorkspace {
     this.observationVersion += 1;
     this.editOpening = null;
     this.saving = null;
+    this.pendingFileSave = null;
     this.unsubscribe?.();
     this.unsubscribe = undefined;
     this.stopClock();
@@ -732,6 +736,7 @@ export class AuthoringWorkspace {
     this.ensureEditing();
     if (this.editOpening !== null) await this.editOpening;
     if (!valid() || this.state.target === null) return;
+    this.pendingFileSave = null;
     this.update({ loading: true, requestFailure: null });
     try {
       const next = await this.target.save(
@@ -743,30 +748,52 @@ export class AuthoringWorkspace {
         this.state.target,
       );
       if (!valid()) return;
-      const draft = cloneFiles(this.state.files);
-      const unchanged = sameAuthoringFiles(submitted, draft);
-      this.accept(next);
-      const baseline = cloneFiles(next.files);
-      this.update({
-        baseline,
-        baselineRevision: revisionOf(next),
-        conflict: false,
-        ...(unchanged
-          ? { files: cloneFiles(baseline), dirty: false }
-          : { files: draft, dirty: !sameAuthoringFiles(baseline, draft) }),
-        notice: uiText(this.target.messages.saved),
-      });
+      this.reader.accept({ complete: false });
+      this.acceptSavedFiles(next, submitted);
       this.observeSelection();
     } catch (error: unknown) {
       if (!valid()) return;
       if (error instanceof AuthoringConflictError) {
         this.accept(error.latest);
         this.update({ conflict: true, requestFailure: null });
-      } else this.update({ requestFailure: errorMessage(error) });
+      } else {
+        if (error instanceof RuntimeRequestError && error.kind !== "runtime")
+          this.pendingFileSave = submitted;
+        this.update({ requestFailure: errorMessage(error) });
+        if (
+          this.pendingFileSave !== null &&
+          this.state.target !== null &&
+          sameAuthoringFiles(submitted, this.state.target.files)
+        ) {
+          this.pendingFileSave = null;
+          this.acceptSavedFiles(this.state.target, submitted);
+        }
+      }
       await this.recoverCommand(valid);
     } finally {
       if (valid()) this.update({ loading: false });
     }
+  }
+  private acceptSavedFiles(
+    snapshot: AuthoringTargetSnapshot,
+    submitted: ContentTreeFile[],
+  ): void {
+    const draft = cloneFiles(this.state.files);
+    const baseline = cloneFiles(snapshot.files);
+    const edited = sameAuthoringFiles(submitted, draft)
+      ? cloneFiles(baseline)
+      : draft;
+    this.update({
+      target: snapshot,
+      serverFiles: baseline,
+      baseline,
+      baselineRevision: revisionOf(snapshot),
+      files: edited,
+      dirty: !sameAuthoringFiles(baseline, edited),
+      conflict: false,
+      requestFailure: null,
+      notice: uiText(this.target.messages.saved),
+    });
   }
   /** Discards the draft after a rejected save and adopts the saved tree Runtime reported. */
   loadLatest(): void {
@@ -777,6 +804,7 @@ export class AuthoringWorkspace {
       !this.state.conflict
     )
       return;
+    this.pendingFileSave = null;
     this.update({
       files: cloneFiles(this.state.serverFiles),
       baseline: cloneFiles(this.state.serverFiles),
@@ -789,6 +817,7 @@ export class AuthoringWorkspace {
   }
   resetFiles(): void {
     if (!this.active || this.state.applying || this.saving !== null) return;
+    this.pendingFileSave = null;
     this.update({
       files: cloneFiles(this.state.serverFiles),
       baseline: cloneFiles(this.state.serverFiles),
