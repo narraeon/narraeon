@@ -29,9 +29,12 @@ export function useObjectPreferences(
   gameplayKey?: string,
 ) {
   const key = id === "" ? "" : `${kind}:${id}`;
+  const modelInstance = model?.viewStamp?.instance;
+  const modelVersion = model?.viewStamp?.version;
   const source = useMemo(
     () =>
       JSON.stringify([
+        model?.viewStamp,
         model?.activeConnectionId,
         model?.configured,
         model?.chatGptAvailable,
@@ -59,19 +62,45 @@ export function useObjectPreferences(
   const revision = useRef(0);
   const [saving, setSaving] = useState<object | null>(null);
   const apply = useCallback(
-    (view: ObjectPreferencesView) =>
-      setResult({ key, source, view, revision: ++revision.current }),
+    (view: ObjectPreferencesView) => {
+      const next = { key, source, view, revision: ++revision.current };
+      setResult((current) => {
+        const previous = current?.view.viewStamp;
+        const received = view.viewStamp;
+        if (
+          current?.key === key &&
+          previous !== undefined &&
+          received !== undefined &&
+          previous.instance === received.instance &&
+          received.version < previous.version
+        )
+          return current;
+        return next;
+      });
+    },
     [key, source],
   );
   const { target, syncFailed, syncError } = useReadTarget(
-    useCallback(
-      () =>
-        client.request<ObjectPreferencesView>({
-          type: "object-preferences.read",
-          target: { kind, id },
-        }),
-      [client, kind, id],
-    ),
+    useCallback(async () => {
+      const view = await client.request<ObjectPreferencesView>({
+        type: "object-preferences.read",
+        target: { kind, id },
+      });
+      // A response that began before a confirmed global config mutation can
+      // complete late. It cannot make an older effective choice current.
+      const received = view.viewStamp;
+      if (
+        modelInstance !== undefined &&
+        modelVersion !== undefined &&
+        received !== undefined &&
+        received.instance === modelInstance &&
+        received.version < modelVersion
+      )
+        throw new Error(
+          "The effective model configuration is still synchronizing",
+        );
+      return view;
+    }, [client, kind, id, modelInstance, modelVersion]),
     apply,
   );
   const currentTarget = useRef(target);

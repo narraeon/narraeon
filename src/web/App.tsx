@@ -233,6 +233,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   } | null>(null);
   const clearNewProtagonist = useCallback(() => setNewProtagonist(null), []);
   const [notice, setNotice] = useState(uiText("正在读取工作区…"));
+  const [modelNotice, setModelNotice] = useState("");
   const [localeSaving, setLocaleSaving] = useState(false);
   const [localeRejection, setLocaleRejection] = useState<string | null>(null);
   const filesDirtyRef = useRef(filesDirty);
@@ -1287,6 +1288,18 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     ({ id }) => id === workspace.model.activeConnectionId,
   );
   const objectChoice = objectPreferences.view;
+  // Effective object settings and the model-library receipt share Runtime's
+  // configuration publication watermark. A later global change supersedes
+  // an earlier object read; a freshly read object belongs to the new Runtime.
+  const objectStamp = objectChoice?.viewStamp;
+  const modelStamp = workspace.model.viewStamp;
+  const configurationPublication =
+    objectStamp !== undefined &&
+    (modelStamp === undefined ||
+      objectStamp.instance !== modelStamp.instance ||
+      objectStamp.version >= modelStamp.version)
+      ? objectStamp
+      : modelStamp;
   const objectModel = workspace.model.connections.find(
     ({ id }) => id === objectChoice?.connection.id,
   );
@@ -1490,6 +1503,9 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         objectSettings={objectSettings}
         objectConfigurationIssue={objectIssue}
         configurationKey={objectConfigurationKey}
+        {...(configurationPublication === undefined
+          ? {}
+          : { configurationPublication })}
         configurationPending={
           objectPreferences.pending || pendingModelAction !== null
         }
@@ -1545,6 +1561,12 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         objectSettings={objectSettings}
         objectConfigurationIssue={objectIssue}
         configurationKey={objectConfigurationKey}
+        {...(configurationPublication === undefined
+          ? {}
+          : { configurationPublication })}
+        configurationPending={
+          objectPreferences.pending || pendingModelAction !== null
+        }
         {...(selectedGameplay === undefined
           ? {}
           : {
@@ -1684,13 +1706,27 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         )}
         {worldContent}
         {authoringContent}
+        {screen === "content" && modelNotice && (
+          <div className="workspace-feedback">
+            <DismissibleNotice
+              text={modelNotice}
+              onDismiss={() => setModelNotice("")}
+            />
+          </div>
+        )}
         {screen !== "content" &&
-          (notice || workspace.storageNotices.length > 0) && (
+          (notice || modelNotice || workspace.storageNotices.length > 0) && (
             <div className="workspace-feedback">
               {notice && (
                 <DismissibleNotice
                   text={notice}
                   onDismiss={() => setNotice("")}
+                />
+              )}
+              {modelNotice && (
+                <DismissibleNotice
+                  text={modelNotice}
+                  onDismiss={() => setModelNotice("")}
                 />
               )}
               {workspace.storageNotices.map((item) => (
@@ -1784,6 +1820,10 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             client={client}
             initialLibrary={workspace.playPresets}
             modelConnection={activeModel}
+            {...(modelStamp === undefined
+              ? {}
+              : { configurationPublication: modelStamp })}
+            configurationPending={pendingModelAction !== null}
             onEditModelConnection={() => navigate("model")}
             aiEditing={orchestrationAiEditing}
             onAiEditingChange={setOrchestrationAiEditing}
@@ -1859,7 +1899,15 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
               )
                 setConfirmedModelVisit(modelVisit);
             }}
-            onNotice={setNotice}
+            onNotice={(text, global) => {
+              if (global === true) {
+                setNotice("");
+                setModelNotice(text);
+              } else if (location === locationRef.current) {
+                setModelNotice("");
+                setNotice(text);
+              }
+            }}
             onDirtyChange={setModelDraftDirty}
             pendingState={[pendingModelAction, setPendingModelAction]}
           />

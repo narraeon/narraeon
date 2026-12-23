@@ -12,6 +12,10 @@ import { createElement } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { AppLocale } from "../../src/protocol/appPreferences.ts";
 import type { V1Request } from "../../src/protocol/v1.ts";
+import type {
+  ConversationState,
+  ConversationTarget,
+} from "../../src/protocol/conversationObservation.ts";
 import type { RuntimeClient } from "../../src/web/runtimeClient.ts";
 import type { ObserveConversation } from "../../src/web/ConversationObserver.ts";
 import { App } from "../../src/web/App.tsx";
@@ -316,7 +320,7 @@ test("创建结果核对连续失败后只重读原操作，不按列表同名�
   expect(outcomeReads).toBe(3);
 });
 
-test("内容包导航预读取失败保留原位置，手动重读成功后才进入请求的身份", async () => {
+test("内容包文件切片读取失败仍保持请求的页面身份，手动重读恢复文件", async () => {
   window.history.replaceState(null, "", "#/");
   const { client, request } = fixture();
   const original = request.getMockImplementation()!;
@@ -336,9 +340,11 @@ test("内容包导航预读取失败保留原位置，手动重读成功后才�
   );
   await screen.findByText("暂时无法同步");
   expect(reads).toBe(2);
-  expect(window.location.hash).toBe("#/");
+  expect(window.location.hash).toBe("#/content/chosen");
   fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
   await screen.findByRole("heading", { name: "当前创作 · AI 设定完善" });
+  await waitFor(() => expect(screen.queryByText("暂时无法同步")).toBeNull());
+  expect(reads).toBe(3);
   expect(window.location.hash).toBe("#/content/chosen");
   expect(
     request.mock.calls.some(([input]) => input.type === "world.create"),
@@ -505,7 +511,12 @@ test("较晚的内容读取不能覆盖更新的浏览器地址", async () => {
   fireEvent(window, new PopStateEvent("popstate"));
   await screen.findByLabelText("配置名称");
   await act(async () => {
-    finish({ localId: "chosen", files: [], issues: [] });
+    finish({
+      localId: "chosen",
+      treeRevision: "tree:chosen",
+      files: [],
+      issues: [],
+    });
     await Promise.resolve();
   });
   expect(window.location.hash).toBe("#/models");
@@ -749,12 +760,30 @@ function fixture(locale: AppLocale = "zh-CN") {
     if (input.type === "content.read") {
       return {
         ...packages.find((p) => p.localId === input.packageId),
+        treeRevision: `tree:${input.packageId}`,
         files: [{ path: "opening.md", contents: "已保存开场" }],
         issues: [],
       };
     }
     if (input.type === "setting-improvement.overview") {
       return { latest: null, history: [] };
+    }
+    if (input.type === "object-preferences.read") {
+      return {
+        preset: {
+          id: "fixture",
+          source: "workspace",
+          name: "Fixture",
+          revision: "1",
+        },
+        connection: {
+          id: "model",
+          source: "workspace",
+          name: "本地主持",
+          available: true,
+        },
+        prompts: { play: [], author: [] },
+      };
     }
     if (input.type === "content.scripts.read") {
       return { entries: [], enabled: false };
@@ -764,21 +793,35 @@ function fixture(locale: AppLocale = "zh-CN") {
     }
     throw new Error(`Unexpected request: ${input.type}`);
   });
-  const observeConversation: ObserveConversation = (_target, receive) => {
-    let active = true;
-    queueMicrotask(() => {
-      if (active)
-        void receive(
-          { kind: "setting", value: { revision: "1", selected: null } },
-          true,
-        );
-    });
-    return () => {
-      active = false;
-    };
-  };
+  const readConversation = vi.fn(
+    async (target: ConversationTarget): Promise<ConversationState> => {
+      if (target.kind !== "setting")
+        throw new Error("Unexpected observation kind");
+      const detail = packages.find((p) => p.localId === target.id);
+      if (detail === undefined) throw new Error("Package not found");
+      return {
+        kind: "setting",
+        value: {
+          revision: "1",
+          selected: null,
+          workspace: {
+            stamp: { instance: "fixture-runtime", version: 1, coreRevision: 1 },
+            selectedView: null,
+            latestSessionId: null,
+            history: [],
+            treeRevision: `tree:${target.id}`,
+            title: detail.title,
+            gameplay: detail.gameplay,
+            status: detail.status,
+          },
+        },
+      };
+    },
+  );
+  const observeConversation: ObserveConversation = () => () => undefined;
   const client = {
     request,
+    readConversation,
     observeConversation,
   } as unknown as RuntimeClient;
   return { client, request };
@@ -837,7 +880,7 @@ test("文件草稿阻止全局导航与快捷创建，放弃草稿后恢复", as
       { name: "编辑" },
     ),
   );
-  fireEvent.change(screen.getByLabelText("编辑 opening.md"), {
+  fireEvent.change(await screen.findByLabelText("编辑 opening.md"), {
     target: { value: "尚未保存" },
   });
   expect(
@@ -927,40 +970,30 @@ test("切换创建来源时迟到的开场读取不能替换当前预览", async
   ).toBe(true);
 });
 
-test("迟到的内容包读取不会卸载刚产生模型草稿的页面", async () => {
+test("迟到的工作区导航读取不会卸载刚产生模型草稿的页面", async () => {
   const { client, request } = fixture();
-  let finish: (value: unknown) => void = () => undefined;
   const original = request.getMockImplementation()!;
-  request.mockImplementation((input) =>
-    input.type === "content.read"
-      ? new Promise((resolve) => {
-          finish = resolve;
-        })
-      : original(input),
-  );
   render(createElement(App, { client }));
   await screen.findByRole("heading", { name: "世界工作区" });
   fireEvent.click(screen.getByRole("button", { name: "模型设置" }));
+  await screen.findByLabelText("配置名称");
+  const navRead = Promise.withResolvers<void>();
+  let waiting = false;
+  request.mockImplementation(async (input) => {
+    if (input.type === "workspace.read") {
+      waiting = true;
+      await navRead.promise;
+    }
+    return original(input);
+  });
   window.history.replaceState(null, "", "#/content/first");
   fireEvent(window, new PopStateEvent("popstate"));
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith({
-      type: "content.read",
-      packageId: "first",
-    }),
-  );
+  await waitFor(() => expect(waiting).toBe(true));
   fireEvent.change(screen.getByLabelText("配置名称"), {
     target: { value: "新的未保存名称" },
   });
   await act(async () => {
-    finish({
-      localId: "first",
-      title: "第一份内容",
-      status: "usable",
-      gameplay: { mode: "interactive-fiction" as const },
-      files: [],
-      issues: [],
-    });
+    navRead.resolve();
     await Promise.resolve();
   });
   expect(screen.getByLabelText<HTMLInputElement>("配置名称").value).toBe(
@@ -969,6 +1002,14 @@ test("迟到的内容包读取不会卸载刚产生模型草稿的页面", async
   expect(
     screen.queryByRole("heading", { name: "第一份内容 · AI 设定完善" }),
   ).toBeNull();
+  // Confirming or cancelling the delayed navigation is still the user's decision.
+  const confirm = await screen.findByRole("dialog", {
+    name: "此页有未保存的修改。要放弃修改并离开吗？",
+  });
+  fireEvent.click(within(confirm).getByRole("button", { name: "取消" }));
+  expect(screen.getByLabelText<HTMLInputElement>("配置名称").value).toBe(
+    "新的未保存名称",
+  );
 });
 
 test.each(["zh-CN", "en"] as const)(

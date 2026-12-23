@@ -170,7 +170,7 @@ export function ModelConnectionScreen({
   onOpenImages?: () => void;
   onReturnToWorld?: () => void;
   onReturnToOrchestration?: () => void;
-  onNotice: (notice: string) => void;
+  onNotice: (notice: string, global?: boolean) => void;
   onDirtyChange: (dirty: boolean) => void;
   pendingState?: [string | null, (next: string | null) => void];
 }): React.JSX.Element {
@@ -528,7 +528,7 @@ export function ModelConnectionScreen({
         ({ id }) => id === next.activeConnectionId,
       );
       if (saved !== undefined) edit(saved);
-      onNotice(uiText("模型连接已保存并启用；后续请求只使用当前配置。"));
+      onNotice(uiText("模型连接已保存并启用；后续请求只使用当前配置。"), true);
       if (next.configured && saved !== undefined) onConnectionActivated?.();
     } catch (error: unknown) {
       const options = advancedOptions.current;
@@ -565,7 +565,10 @@ export function ModelConnectionScreen({
         }),
       );
       acceptLibrary(next);
-      onNotice(uiText("已切换当前模型配置（出错时不会自动切换到其他模型）。"));
+      onNotice(
+        uiText("已切换当前模型配置（出错时不会自动切换到其他模型）。"),
+        true,
+      );
       if (
         !dirty &&
         next.configured &&
@@ -668,7 +671,7 @@ export function ModelConnectionScreen({
       acceptLibrary(next);
       if (form.connectionId === connectionId) startNew();
       if (next.connections.length === 0) showFormFromSavedConfigurations();
-      onNotice(uiText("模型配置已从本机删除。"));
+      onNotice(uiText("模型配置已从本机删除。"), true);
     } catch (error: unknown) {
       onNotice(errorMessage(error));
     } finally {
