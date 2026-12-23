@@ -1,5 +1,6 @@
 import Fastify from "fastify";
 import { afterEach, expect, test, vi } from "vitest";
+import { closeConnectionsAfterDrain } from "../../src/server/ServerConnectionDrain.ts";
 import { registerConversationStream } from "../../src/server/ConversationStream.ts";
 import { checkWebAccess } from "../../src/server/WebAccess.ts";
 import { ConversationChanges } from "../../src/runtime/ConversationChanges.ts";
@@ -36,6 +37,7 @@ for (const kind of ["play", "setting", "revision", "orchestration"] as const) {
       },
     );
     const server = Fastify();
+    closeConnectionsAfterDrain(server);
     registerConversationStream(server, {
       readConversation,
       subscribeConversation: (target, listener) =>
@@ -88,6 +90,7 @@ for (const kind of ["play", "setting", "revision", "orchestration"] as const) {
 
 test("an invalidation during an asynchronous initial read is delivered without polling", async () => {
   const server = Fastify();
+  closeConnectionsAfterDrain(server);
   const changes = new ConversationChanges();
   let first = true;
   const readConversation = vi.fn(async (): Promise<ConversationState> => {
@@ -136,6 +139,7 @@ test("an invalidation during an asynchronous initial read is delivered without p
 
 test("observation failures are recorded and sent to the page with their reason", async () => {
   const server = Fastify({ logger: false });
+  closeConnectionsAfterDrain(server);
   const recordConversationFailure = vi.fn(() => Promise.resolve());
   registerConversationStream(server, {
     readConversation: () => Promise.reject(new Error("World does not exist")),
@@ -160,6 +164,7 @@ test("observation failures are recorded and sent to the page with their reason",
 test("first-party POST stream and ordinary read propagate validated Origin access independently", async () => {
   const changes = new ConversationChanges();
   const server = Fastify();
+  closeConnectionsAfterDrain(server);
   let port = 0;
   server.addHook("onRequest", async (request, reply) => {
     await checkWebAccess(port, []).call(server, request, reply);
