@@ -318,7 +318,8 @@ for (const locale of ["zh-CN", "en"] as const)
       wire.messages.filter((message) => message.content?.includes(wrapUp)),
     ).toHaveLength(1);
     await reopenWorld();
-    await openTurnNote();
+    // The nonempty one-turn draft is restored and opens automatically.
+    await expect(note).toHaveValue(sentNote);
     await note.fill("This edited draft must not replace the frozen request.");
     const chainBefore = await runtime<V1PlayCallChainView>(page, {
       type: "play.chain.inspect",

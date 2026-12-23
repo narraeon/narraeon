@@ -961,12 +961,7 @@ for (const kind of ["setting", "revision"] as const) {
     page,
   }) => {
     await prepare(page, kind);
-    // A writable draft is not proof that the effective model configuration has loaded.
-    await composer(page).fill("Check model readiness before preview.");
-    await expect(
-      page.getByRole("button", { name: "发送", exact: true }),
-    ).toBeEnabled();
-    await composer(page).fill("");
+    await waitForPreviewModel(page);
     const preview = page.locator(".authoring-prompt-preview");
     await preview
       .getByRole("button", { name: "预览下一条请求", exact: true })
@@ -1019,6 +1014,7 @@ for (const kind of ["setting", "revision"] as const) {
     page,
   }) => {
     await prepare(page, kind);
+    await waitForPreviewModel(page);
     await page.route("**/api/runtime/v1", async (route) => {
       if (
         runtimeInput(route)?.type !==
@@ -1669,6 +1665,17 @@ async function expectPausedComposer(
   } finally {
     page.off("request", trackDispatch);
   }
+}
+
+async function waitForPreviewModel(page: Page) {
+  // A writable draft is not proof that the effective model configuration has loaded.
+  const input = composer(page);
+  const draft = await input.inputValue();
+  await input.fill("Check model readiness before preview.");
+  await expect(
+    page.getByRole("button", { name: "发送", exact: true }),
+  ).toBeEnabled();
+  await input.fill(draft);
 }
 
 function fileDraftActions(
