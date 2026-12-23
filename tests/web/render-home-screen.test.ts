@@ -623,6 +623,16 @@ describe("世界工作区主页", () => {
                 nextCursor: null,
               },
               usage: null,
+              actions: {
+                start: false,
+                append: false,
+                continueStory: false,
+                retry: false,
+                continuePartial: false,
+                acceptPartial: false,
+                abandonReplay: false,
+                cancel: false,
+              },
               model: {
                 configured: false,
                 protocolMismatch: false,
