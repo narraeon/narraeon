@@ -10,6 +10,7 @@ import type { V1Request } from "../../src/protocol/v1.ts";
 import type { FileNativePlayPresetLibrary } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { firstPartyGenericPanelsPresetFilesForLocale } from "../../src/shared/first-party-generic-panels.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
+import { openAdvancedPromptEditor } from "../support/openAdvancedPromptEditor.ts";
 
 test.use({ runtimeScope: "artifact-debugger-template" });
 
@@ -79,6 +80,7 @@ for (const locale of appLocales) {
         exact: true,
       })
       .click();
+    await openAdvancedPromptEditor(page);
     const choices = page.getByRole("checkbox", {
       name: label("启用 行动选项", "Enable Action choices"),
       exact: true,
@@ -163,21 +165,29 @@ for (const locale of appLocales) {
       )?.enabled,
     ).toBe(false);
 
+    const previousDefault = (await library()).currentPresetId;
     await page
       .getByRole("button", {
-        name: label("应用为当前编排方案", "Use as current orchestration"),
+        name: label("应用方案修改", "Apply orchestration changes"),
+        exact: true,
+      })
+      .click();
+    await expect.poll(async () => (await readPreset(id)).draft).toBeUndefined();
+    expect((await library()).currentPresetId).toEqual(previousDefault);
+    await page
+      .getByText(label("编排方案操作", "Orchestration actions"), {
+        exact: true,
+      })
+      .click();
+    await page
+      .getByRole("button", {
+        name: label("设为工作区默认", "Set as workspace default"),
         exact: true,
       })
       .click();
     await expect
       .poll(async () => (await library()).currentPresetId)
       .toEqual(id);
-
-    await page
-      .getByText(label("编排方案操作", "Orchestration actions"), {
-        exact: true,
-      })
-      .click();
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page
@@ -289,6 +299,11 @@ for (const locale of appLocales) {
         operationId: crypto.randomUUID(),
         packageId: content.localId,
         model,
+      });
+      await runtime(page, {
+        type: "object-preferences.set",
+        target: { kind: "world", id: world.worldId },
+        change: { kind: "preset", id: imported.id },
       });
       await page.goto(`/#/world/${world.worldId}`);
       const debuggerRegion = page.getByRole("region", {
