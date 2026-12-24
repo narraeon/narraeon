@@ -1,4 +1,7 @@
-import { objectPreferenceIssues } from "./objectPreferenceIssues.ts";
+import {
+  objectPreferenceIssues,
+  objectPreferenceSourceLabel,
+} from "./objectPreferenceIssues.ts";
 import { useId, useState } from "react";
 import type {
   ObjectPreferencesView,
@@ -260,15 +263,7 @@ function Choice({
       <span className="object-choice-source" id={id + "-source"}>
         {choice.name ?? (unavailable ? uiText("已删除") : uiText("未设置"))}
         {" · "}
-        {uiText(
-          choice.source === "local"
-            ? "本页指定"
-            : choice.source === "recommendation"
-              ? "内容包推荐"
-              : choice.source === "fallback"
-                ? "玩法默认"
-                : "工作区默认",
-        )}
+        {objectPreferenceSourceLabel(choice.source)}
       </span>
     </div>
   );

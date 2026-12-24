@@ -23,3 +23,18 @@ export function objectPreferenceIssues(
     );
   return issues;
 }
+
+/** Shared truthful labels for the effective orchestration/connection source. */
+export function objectPreferenceSourceLabel(
+  source: ObjectPreferencesView["preset"]["source"],
+): string {
+  return uiText(
+    source === "local"
+      ? "本页指定"
+      : source === "recommendation"
+        ? "内容包推荐"
+        : source === "fallback"
+          ? "玩法默认"
+          : "工作区默认",
+  );
+}

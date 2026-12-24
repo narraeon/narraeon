@@ -1,4 +1,7 @@
-import { objectPreferenceIssues } from "./objectPreferenceIssues.ts";
+import {
+  objectPreferenceIssues,
+  objectPreferenceSourceLabel,
+} from "./objectPreferenceIssues.ts";
 import { useObjectPreferences } from "./useObjectPreferences.ts";
 import { gameplayLabel, type Gameplay } from "../protocol/gameplay.ts";
 import { turnGuideWarnings } from "../shared/turn-guide.ts";
@@ -507,13 +510,20 @@ export function PromptPreviewScreen({
                     {currentPreset?.name ?? uiText("没有当前编排方案")}
                   </strong>
                   <span>
-                    {playPresetTarget === undefined &&
-                    selection?.preset.source !== "local"
-                      ? selection?.preset.source === "workspace"
-                        ? uiText("工作区默认")
-                        : uiText("内容包推荐编排")
-                      : uiText("本页指定")}
+                    {objectPreferenceSourceLabel(
+                      playPresetTarget === undefined
+                        ? (selection?.preset.source ?? "workspace")
+                        : "local",
+                    )}
                   </span>
+                  {playPresetTarget === undefined &&
+                    selection?.preset.unknownTemplateKey !== undefined && (
+                      <span>
+                        {uiText("未知模板 {name}", {
+                          name: selection.preset.unknownTemplateKey,
+                        })}
+                      </span>
+                    )}
                 </dd>
               </div>
               <div>

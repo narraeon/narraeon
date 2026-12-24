@@ -320,13 +320,13 @@ for (const surface of surfaces) {
           exact: true,
         }),
       ).toBeVisible();
-      expect(
-        (
-          await runtime<FileNativePlayPresetLibrary>(page, {
-            type: "play.read",
-          })
-        ).currentPresetId,
-      ).toBe(scheme.id);
+      const updated = await runtime<FileNativePlayPresetLibrary>(page, {
+        type: "play.read",
+      });
+      expect(updated.currentPresetId).toBe(decoy.id);
+      const applied = updated.presets.find(({ id }) => id === scheme.id)!;
+      expect(applied.revision).not.toBe(scheme.revision);
+      expect(applied.draft).toBeUndefined();
     }
     expect(providerCalls).toEqual([]);
   });
