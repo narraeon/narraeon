@@ -262,6 +262,13 @@ for (const width of [1440, 375]) {
       ).toBeFocused();
       await page.keyboard.press(tab);
       await expect(
+        settingsPanel.getByRole("combobox", {
+          name: "对话呈现",
+          exact: true,
+        }),
+      ).toBeFocused();
+      await page.keyboard.press(tab);
+      await expect(
         settingsPanel.getByRole("slider", { name: "字号" }),
       ).toBeFocused();
       const secondParagraph = story
