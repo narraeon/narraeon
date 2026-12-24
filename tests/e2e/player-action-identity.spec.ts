@@ -136,6 +136,10 @@ test("身份随草稿与实际派发冻结，首次空旁观、角色选择、�
     await expect(
       rolePicker.getByRole("button", { name: /雷斯垂德探长.*当前情境/u }),
     ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(390);
+    await page.screenshot({ path: info.outputPath("role-picker-390.png") });
     await rolePicker.getByRole("button", { name: /雷斯垂德探长/u }).click();
     await draft.fill("我查看桌上的金币。");
     await composer.getByRole("button", { name: "频道", exact: true }).click();
@@ -147,6 +151,15 @@ test("身份随草稿与实际派发冻结，首次空旁观、角色选择、�
     ).toBeVisible();
     await expect(draft).toHaveValue("我查看桌上的金币。");
     await expect(composer.getByLabel("频道名称")).toHaveValue("客厅 A");
+    await composer.getByRole("button", { name: "频道", exact: true }).click();
+    await expect(composer.getByLabel("频道名称")).toHaveCount(0);
+    await composer
+      .getByRole("button", { name: "频道：客厅 A", exact: true })
+      .click();
+    await expect(composer.getByLabel("频道名称")).toHaveValue("客厅 A");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(390);
     await page.screenshot({ path: info.outputPath("role-draft-390.png") });
     await composer
       .getByRole("button", { name: "追加行动", exact: true })
@@ -203,9 +216,12 @@ test("身份随草稿与实际派发冻结，首次空旁观、角色选择、�
     expect(calls[4]).toContain("扮演 哈德森太太（@hudson）");
     expect(calls[4]).toContain("演到喝完茶为止。");
 
-    const oldPlayer = page
+    const original = page
       .locator(".call-chain-player")
       .filter({ hasText: "我查看桌上的金币。" });
+    const target = await original.getAttribute("data-timeline-item");
+    expect(target).not.toBeNull();
+    const oldPlayer = page.locator(`[data-timeline-item="${target}"]`);
     await page.setViewportSize({ width: 1440, height: 950 });
     await oldPlayer.getByRole("button", { name: "玩家消息操作" }).click();
     await oldPlayer.getByRole("button", { name: "修改", exact: true }).click();
@@ -229,6 +245,48 @@ test("身份随草稿与实际派发冻结，首次空旁观、角色选择、�
     expect(calls[5]).toContain("我敲门汇报借书单。");
     expect(calls[5]).not.toContain("我把茶壶放在桌上。");
     await expect(identity).toHaveValue("observe");
+    // Replaying the new generation must use the frozen revised actor. The current
+    // composer selection is still observe, and must remain unrelated.
+    const lastNarrator = page
+      .locator(".call-chain-assistant")
+      .filter({ hasText: "主持回复 5。" });
+    await lastNarrator.getByRole("button", { name: "主持消息操作" }).click();
+    await page.getByRole("button", { name: "从这里重推", exact: true }).click();
+    const replay = page.getByRole("dialog", { name: "从这里重推" });
+    await expect(
+      replay.getByText("扮演：维金斯", { exact: true }),
+    ).toBeVisible();
+    await replay.getByRole("radio", { name: "修改原玩家行动" }).check();
+    await expect(replay.getByLabel("行动身份")).toHaveValue("roleplay");
+    await expect(
+      replay.getByRole("button", { name: "维金斯", exact: true }),
+    ).toBeVisible();
+    await replay.getByRole("radio", { name: "原样重推玩家行动" }).check();
+    await replay.getByRole("button", { name: "确认重推", exact: true }).click();
+    await expect(page.getByText("主持回复 6。", { exact: true })).toBeVisible();
+    expect(calls[6]).toContain("扮演 维金斯（@wiggins）");
+    await expect(identity).toHaveValue("observe");
+    // A normal empty continuation is not a new player action. Its narrative
+    // still permits explicit insertion of a different actor's action.
+    await identity.selectOption("roleplay");
+    await composer
+      .getByRole("button", { name: "继续故事", exact: true })
+      .click();
+    await expect(page.getByText("主持回复 7。", { exact: true })).toBeVisible();
+    const continued = page
+      .locator(".call-chain-assistant")
+      .filter({ hasText: "主持回复 7。" });
+    await continued.getByRole("button", { name: "主持消息操作" }).click();
+    await page.getByRole("button", { name: "从这里重推", exact: true }).click();
+    await replay.getByRole("radio", { name: "插入玩家行动" }).check();
+    await expect(replay.getByLabel("行动身份")).toHaveValue("observe");
+    await replay.getByLabel("行动身份").selectOption("director_event");
+    await replay.getByLabel("玩家行动", { exact: true }).fill("门外下起暴雨。");
+    await replay.getByRole("button", { name: "确认重推", exact: true }).click();
+    await expect(page.getByText("主持回复 8。", { exact: true })).toBeVisible();
+    expect(calls[8]).toContain("[行动身份：导演 / 世界事件]");
+    expect(calls[8]).toContain("门外下起暴雨。");
+    await expect(identity).toHaveValue("roleplay");
   } finally {
     provider.closeAllConnections();
     await new Promise<void>((resolve) => provider.close(() => resolve()));
