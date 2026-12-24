@@ -20,6 +20,12 @@ import {
   builtinStatusPanelId,
 } from "../shared/first-party-play-preset-templates.ts";
 import { getWebLocale, uiText } from "./i18n.ts";
+import { builtinPlayPrompts } from "../shared/ordered-play-prompts.ts";
+import { playPromptCombinations } from "../shared/play-prompt-combinations.ts";
+import {
+  playPromptModeConflicts,
+  promptModeFamilies,
+} from "./play-prompt-mode-data.ts";
 import type {
   PlayPresetStructuredEditor,
   PlayPresetFollowupDefinition,
@@ -44,10 +50,12 @@ export function PresetWorkbenchEditor({
   promptPreview,
   modelConnection,
   onEditModelConnection,
+  readOnly = false,
 }: {
   structure: PlayPresetStructuredEditor;
   files: Record<string, string>;
   authoring: boolean;
+  readOnly?: boolean;
   initialPromptId?: string | null | undefined;
   onChange: (
     update: (s: PlayPresetStructuredEditor) => PlayPresetStructuredEditor,
@@ -716,6 +724,10 @@ export function PresetWorkbenchEditor({
         )}
       </div>
     ) : undefined;
+  const families = promptModeFamilies(
+    builtinPlayPrompts(locale),
+    playPromptCombinations,
+  );
   return (
     <OrderedPlayPromptEditor
       mergeConsecutiveMessages={structure.mergeConsecutiveMessages ?? true}
@@ -726,6 +738,12 @@ export function PresetWorkbenchEditor({
         (authoring ? structure.authorPrompts : structure.playPrompts) ?? []
       }
       authoring={authoring}
+      readOnly={readOnly}
+      ordinaryModes={
+        authoring
+          ? undefined
+          : { families, conflicts: playPromptModeConflicts(families) }
+      }
       initialPromptId={initialPromptId}
       modelConnection={modelConnection}
       onEditModelConnection={onEditModelConnection}
@@ -739,7 +757,7 @@ export function PresetWorkbenchEditor({
       onSelectPrompt={() => setSelection(undefined)}
       onFocusPrompt={onFocusPrompt}
       entryDetails={entryDetails}
-      {...(!authoring ? { directory, detail } : {})}
+      {...(!authoring && !readOnly ? { directory, detail } : {})}
     />
   );
 }

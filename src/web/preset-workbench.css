@@ -1105,3 +1105,12 @@
 .play-prompt-modes details > summary {
   margin-bottom: 8px;
 }
+.play-preset-screen .play-preset-readonly-header {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.play-preset-screen .play-preset-readonly-header > p {
+  flex: 1 0 100%;
+  margin: 0;
+}

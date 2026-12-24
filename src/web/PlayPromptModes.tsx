@@ -30,12 +30,14 @@ export function PlayPromptModes({
   families,
   conflicts,
   onChange,
+  readOnly = false,
 }: {
   entries: OrderedPlayPrompt[];
   catalog: readonly BuiltinPlayPrompt[];
   families: readonly PromptModeChoiceFamily[];
   conflicts: readonly PromptModeConflict[];
   onChange: (entries: OrderedPlayPrompt[]) => void;
+  readOnly?: boolean;
 }) {
   const switches = effectiveBuiltinSwitches(entries);
   const hasCustom = entries.some(
@@ -57,6 +59,7 @@ export function PlayPromptModes({
           <label key={family.label}>
             {family.label}
             <select
+              disabled={readOnly}
               value={selection ?? ""}
               onChange={(event) =>
                 onChange(
@@ -85,7 +88,7 @@ export function PlayPromptModes({
   );
   return (
     <section className="play-prompt-modes" aria-label={uiText("常用玩法设置")}>
-      <p>{uiText("切换组合保留高级自定义内容与顺序。")}</p>
+      {!readOnly && <p>{uiText("切换组合保留高级自定义内容与顺序。")}</p>}
       {hasCustom && (
         <p role="status">{uiText("含自定义设置，以完整编排为准。")}</p>
       )}
@@ -107,6 +110,7 @@ export function PlayPromptModes({
             <span>{conflict.label}</span>
             <button
               type="button"
+              disabled={readOnly}
               onClick={() => {
                 const repair = conflict.repair;
                 if (repair) {
@@ -163,6 +167,7 @@ export function PlayPromptModes({
               <label key={entry.id}>
                 <input
                   type="checkbox"
+                  disabled={readOnly}
                   checked={entry.enabled}
                   onChange={(event) =>
                     onChange(

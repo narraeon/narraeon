@@ -25,6 +25,12 @@ const englishMessages: Record<string, string> = {
   推荐内置模板: "Recommended built-in template",
   使用玩法默认: "Use gameplay default",
   未知模板: "Unknown template",
+  跟随内容包推荐: "Follow package recommendation",
+  内容包推荐: "Package recommendation",
+  玩法默认: "Gameplay default",
+  "未知模板 {name}": "Unknown template {name}",
+  "指定的编排方案已删除。请选择其他方案，或使用默认方案。":
+    "The selected orchestration was deleted. Choose another orchestration or use the default.",
 
   常用玩法设置: "Common play settings",
   "角色扮演 · 散文": "Roleplay · Prose",

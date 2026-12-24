@@ -503,11 +503,14 @@ export function PlayPresetScreen({
     ({ id }) => id === library.currentPresetId,
   );
   const selectedIsCurrent = draft?.id === library.currentPresetId;
+  const readOnly = draft?.builtinKey !== undefined;
   const canSave =
+    !readOnly &&
     !pending &&
     !structuralConflict &&
     (dirty || draft?.structure?.migrationNotice !== undefined);
   const canApply =
+    !readOnly &&
     !pending &&
     !dirty &&
     draft?.enabled !== false &&
@@ -771,6 +774,7 @@ export function PlayPresetScreen({
   }
 
   function updateFileAtPath(path: string, contents: string): void {
+    if (readOnly) return;
     setDraft((current) =>
       current === null
         ? null
@@ -793,6 +797,7 @@ export function PlayPresetScreen({
       structure: PlayPresetStructuredEditor,
     ) => PlayPresetStructuredEditor,
   ): void {
+    if (readOnly) return;
     setDraft((current) =>
       current?.structure === undefined
         ? current
@@ -804,6 +809,7 @@ export function PlayPresetScreen({
   }
 
   function updateResources(action: PresetResourceEdit): void {
+    if (readOnly) return;
     setDraft((current) => {
       if (!current?.structure) return current;
       try {
@@ -1134,7 +1140,7 @@ export function PlayPresetScreen({
                 </section>
               </details>
             </aside>
-            {draft !== null && draft.builtinKey === undefined && (
+            {draft !== null && (
               <>
                 <nav
                   className="play-preset-workspace-nav"
@@ -1163,180 +1169,182 @@ export function PlayPresetScreen({
                       </button>
                     ))}
                 </nav>
-                <details className="play-preset-operations">
-                  <summary>{uiText("编排方案操作")}</summary>
-                  <div className="play-preset-operations-content">
-                    <label className="play-preset-name-field">
-                      {uiText("编排方案名称")}
-                      <input
-                        aria-label={uiText("编排方案名称")}
-                        maxLength={160}
-                        value={draft.name}
-                        onChange={(event) =>
-                          setDraft({
-                            ...draft,
-                            name: event.currentTarget.value,
-                          })
-                        }
-                      />
-                    </label>
+                {!readOnly && (
+                  <details className="play-preset-operations">
+                    <summary>{uiText("编排方案操作")}</summary>
+                    <div className="play-preset-operations-content">
+                      <label className="play-preset-name-field">
+                        {uiText("编排方案名称")}
+                        <input
+                          aria-label={uiText("编排方案名称")}
+                          maxLength={160}
+                          value={draft.name}
+                          onChange={(event) =>
+                            setDraft({
+                              ...draft,
+                              name: event.currentTarget.value,
+                            })
+                          }
+                        />
+                      </label>
 
-                    <div
-                      className="play-preset-management"
-                      aria-label={uiText("编排方案操作")}
-                    >
-                      <p>
+                      <div
+                        className="play-preset-management"
+                        aria-label={uiText("编排方案操作")}
+                      >
+                        <p>
+                          {uiText(
+                            "这些操作只管理这份本地编排方案；内容编辑和保存仍在页面底部完成。",
+                          )}
+                        </p>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          disabled={
+                            pending ||
+                            dirty ||
+                            selectedIsCurrent ||
+                            saved?.enabled === false ||
+                            saved?.validation.status !== "valid"
+                          }
+                          onClick={() =>
+                            void run(async () => {
+                              const receipt = await request<PlayPresetReceipt>({
+                                type: "play.select",
+                                presetId: draft.id,
+                              });
+                              acceptPreset(receipt);
+                            })
+                          }
+                        >
+                          {uiText("设为工作区默认")}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          disabled={pending || dirty}
+                          onClick={() =>
+                            void run(async () => {
+                              const receipt = await request<PlayPresetReceipt>({
+                                type: "play.enable",
+                                presetId: draft.id,
+                                enabled: draft.enabled === false,
+                              });
+                              acceptPreset(receipt);
+                              setFeedback({
+                                kind: "status",
+                                text: uiText("编排方案状态已更新。"),
+                              });
+                            })
+                          }
+                        >
+                          {draft.enabled === false
+                            ? uiText("启用编排方案")
+                            : uiText("停用编排方案")}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          disabled={pending || dirty}
+                          onClick={() =>
+                            void run(async () => {
+                              const receipt = await request<PlayPresetReceipt>({
+                                type: "play.scripts",
+                                presetId: draft.id,
+                                enabled: draft.scriptsEnabled !== true,
+                              });
+                              acceptPreset(receipt);
+                              setFeedback({
+                                kind: "status",
+                                text:
+                                  draft.scriptsEnabled === true
+                                    ? uiText(
+                                        "JavaScript 已关闭；文本、HTML 和样式仍可预览。",
+                                      )
+                                    : uiText(
+                                        "JavaScript 已显式启用（本地可信代码）。",
+                                      ),
+                              });
+                            })
+                          }
+                        >
+                          {draft.scriptsEnabled === true
+                            ? uiText("停用 JavaScript")
+                            : uiText("启用 JavaScript（本地可信代码）")}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          disabled={pending || dirty}
+                          onClick={() =>
+                            void run(async () => {
+                              const copied = await request<PlayPresetReceipt>({
+                                type: "play.copy",
+                                presetId: draft.id,
+                              });
+                              acceptPreset(copied);
+                              setFeedback({
+                                kind: "status",
+                                text: uiText("已复制为独立编排方案。"),
+                              });
+                            })
+                          }
+                        >
+                          {uiText(
+                            saved?.draft
+                              ? "从已保存草稿复制"
+                              : "复制为新编排方案",
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          disabled={pending || dirty}
+                          onClick={() => void exportPreset()}
+                        >
+                          {uiText(
+                            saved?.draft ? "导出已保存草稿" : "导出编排方案",
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="danger-button"
+                          disabled={pending || dirty}
+                          onClick={(event) =>
+                            requestDeletion(draft, event.currentTarget)
+                          }
+                        >
+                          {uiText("删除编排方案")}
+                        </button>
+                      </div>
+                      <p className="field-note">
                         {uiText(
-                          "这些操作只管理这份本地编排方案；内容编辑和保存仍在页面底部完成。",
+                          "导入的 JavaScript 默认停用；启用表示你信任这些本地文件，而不是获得安全沙箱保证。",
                         )}
                       </p>
                       <button
                         type="button"
-                        className="secondary-button"
-                        disabled={
-                          pending ||
-                          dirty ||
-                          selectedIsCurrent ||
-                          saved?.enabled === false ||
-                          saved?.validation.status !== "valid"
-                        }
-                        onClick={() =>
-                          void run(async () => {
-                            const receipt = await request<PlayPresetReceipt>({
-                              type: "play.select",
-                              presetId: draft.id,
-                            });
-                            acceptPreset(receipt);
-                          })
-                        }
-                      >
-                        {uiText("设为工作区默认")}
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        disabled={pending || dirty}
-                        onClick={() =>
-                          void run(async () => {
-                            const receipt = await request<PlayPresetReceipt>({
-                              type: "play.enable",
-                              presetId: draft.id,
-                              enabled: draft.enabled === false,
-                            });
-                            acceptPreset(receipt);
-                            setFeedback({
-                              kind: "status",
-                              text: uiText("编排方案状态已更新。"),
-                            });
-                          })
-                        }
-                      >
-                        {draft.enabled === false
-                          ? uiText("启用编排方案")
-                          : uiText("停用编排方案")}
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        disabled={pending || dirty}
-                        onClick={() =>
-                          void run(async () => {
-                            const receipt = await request<PlayPresetReceipt>({
-                              type: "play.scripts",
-                              presetId: draft.id,
-                              enabled: draft.scriptsEnabled !== true,
-                            });
-                            acceptPreset(receipt);
-                            setFeedback({
-                              kind: "status",
-                              text:
-                                draft.scriptsEnabled === true
-                                  ? uiText(
-                                      "JavaScript 已关闭；文本、HTML 和样式仍可预览。",
-                                    )
-                                  : uiText(
-                                      "JavaScript 已显式启用（本地可信代码）。",
-                                    ),
-                            });
-                          })
-                        }
-                      >
-                        {draft.scriptsEnabled === true
-                          ? uiText("停用 JavaScript")
-                          : uiText("启用 JavaScript（本地可信代码）")}
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        disabled={pending || dirty}
-                        onClick={() =>
-                          void run(async () => {
-                            const copied = await request<PlayPresetReceipt>({
-                              type: "play.copy",
-                              presetId: draft.id,
-                            });
-                            acceptPreset(copied);
-                            setFeedback({
-                              kind: "status",
-                              text: uiText("已复制为独立编排方案。"),
-                            });
-                          })
-                        }
+                        onClick={(event) => {
+                          const menu = event.currentTarget.closest("details");
+                          if (menu) menu.open = false;
+                          openFileWorkspace(
+                            retainedFilePaths.includes(filePath)
+                              ? filePath
+                              : (retainedFilePaths.find((path) =>
+                                  presetResourcePath.test(path),
+                                ) ?? retainedFilePaths[0]),
+                          );
+                        }}
                       >
                         {uiText(
-                          saved?.draft
-                            ? "从已保存草稿复制"
-                            : "复制为新编排方案",
+                          retainedFilePaths.length > 0
+                            ? "保留的资源"
+                            : "高级文件",
                         )}
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        disabled={pending || dirty}
-                        onClick={() => void exportPreset()}
-                      >
-                        {uiText(
-                          saved?.draft ? "导出已保存草稿" : "导出编排方案",
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className="danger-button"
-                        disabled={pending || dirty}
-                        onClick={(event) =>
-                          requestDeletion(draft, event.currentTarget)
-                        }
-                      >
-                        {uiText("删除编排方案")}
                       </button>
                     </div>
-                    <p className="field-note">
-                      {uiText(
-                        "导入的 JavaScript 默认停用；启用表示你信任这些本地文件，而不是获得安全沙箱保证。",
-                      )}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        const menu = event.currentTarget.closest("details");
-                        if (menu) menu.open = false;
-                        openFileWorkspace(
-                          retainedFilePaths.includes(filePath)
-                            ? filePath
-                            : (retainedFilePaths.find((path) =>
-                                presetResourcePath.test(path),
-                              ) ?? retainedFilePaths[0]),
-                        );
-                      }}
-                    >
-                      {uiText(
-                        retainedFilePaths.length > 0
-                          ? "保留的资源"
-                          : "高级文件",
-                      )}
-                    </button>
-                  </div>
-                </details>
+                  </details>
+                )}
               </>
             )}
           </div>
@@ -1345,95 +1353,100 @@ export function PlayPresetScreen({
             <section className="panel-card" role="status">
               {uiText("还没有编排方案。")}
             </section>
-          ) : draft.builtinKey !== undefined ? (
-            <section className="panel-card play-preset-editor">
-              <h2>{draft.name}</h2>
-              <p>
-                {uiText(
-                  "内置编排随应用更新。复制后可独立编辑，不影响内置模板。",
-                )}
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  void run(async () => {
-                    const copied = await request<PlayPresetReceipt>({
-                      type: "play.copy",
-                      presetId: draft.id,
-                    });
-                    acceptPreset(copied);
-                  })
-                }
-              >
-                {uiText("复制为新编排方案")}
-              </button>
-              <button
-                type="button"
-                disabled={selectedIsCurrent}
-                onClick={() =>
-                  void run(async () => {
-                    const receipt = await request<PlayPresetReceipt>({
-                      type: "play.select",
-                      presetId: draft.id,
-                    });
-                    acceptPreset(receipt);
-                  })
-                }
-              >
-                {uiText("设为工作区默认")}
-              </button>
-            </section>
           ) : (
             <section
               className="panel-card play-preset-editor"
               aria-label={uiText("编排方案编辑器")}
             >
-              <header className="play-preset-editor-header">
-                <div className="play-preset-editor-badges">
-                  <span
-                    className={`play-preset-draft-state${dirty ? " dirty" : ""}`}
-                  >
-                    {dirty
-                      ? uiText("未保存修改")
-                      : saved?.draft !== undefined
-                        ? uiText("已保存草稿")
-                        : uiText("已保存")}
-                  </span>
-                  <span
-                    className={`play-preset-badge${selectedIsCurrent ? " current" : ""}`}
-                  >
-                    {uiText(selectedIsCurrent ? "工作区默认" : "其他编排方案")}
-                  </span>
-                  {draft.enabled === false ? (
-                    <span className="play-preset-badge disabled">
-                      {uiText("已停用")}
-                    </span>
-                  ) : null}
-                  <span className="play-preset-badge">
-                    {draft.scriptsEnabled === true
-                      ? uiText("JavaScript 已启用")
-                      : uiText("JavaScript 已停用")}
-                  </span>
-                </div>
-                {onAiEditingChange !== undefined && (
+              {readOnly ? (
+                <header className="play-preset-editor-header play-preset-readonly-header">
+                  <p>
+                    {uiText(
+                      "内置编排随应用更新。复制后可独立编辑，不影响内置模板。",
+                    )}
+                  </p>
                   <button
                     type="button"
-                    aria-expanded={aiPanelOpen}
-                    onClick={() => {
-                      if (aiPanelOpen) {
-                        onAiEditingChange(null);
-                      } else {
-                        setAiPane("conversation");
-                        onAiEditingChange({ presetId: draft.id });
-                      }
-                    }}
+                    disabled={pending}
+                    className="primary-button"
+                    onClick={() =>
+                      void run(async () => {
+                        const copied = await request<PlayPresetReceipt>({
+                          type: "play.copy",
+                          presetId: draft.id,
+                        });
+                        acceptPreset(copied);
+                      })
+                    }
                   >
-                    {uiText(aiPanelOpen ? "关闭 AI 编辑" : "AI 编辑")}
+                    {uiText("复制为新编排方案")}
                   </button>
-                )}
-              </header>
+                  <button
+                    type="button"
+                    disabled={pending || selectedIsCurrent}
+                    onClick={() =>
+                      void run(async () => {
+                        const receipt = await request<PlayPresetReceipt>({
+                          type: "play.select",
+                          presetId: draft.id,
+                        });
+                        acceptPreset(receipt);
+                      })
+                    }
+                  >
+                    {uiText("设为工作区默认")}
+                  </button>
+                </header>
+              ) : (
+                <header className="play-preset-editor-header">
+                  <div className="play-preset-editor-badges">
+                    <span
+                      className={`play-preset-draft-state${dirty ? " dirty" : ""}`}
+                    >
+                      {dirty
+                        ? uiText("未保存修改")
+                        : saved?.draft !== undefined
+                          ? uiText("已保存草稿")
+                          : uiText("已保存")}
+                    </span>
+                    <span
+                      className={`play-preset-badge${selectedIsCurrent ? " current" : ""}`}
+                    >
+                      {uiText(
+                        selectedIsCurrent ? "工作区默认" : "其他编排方案",
+                      )}
+                    </span>
+                    {draft.enabled === false ? (
+                      <span className="play-preset-badge disabled">
+                        {uiText("已停用")}
+                      </span>
+                    ) : null}
+                    <span className="play-preset-badge">
+                      {draft.scriptsEnabled === true
+                        ? uiText("JavaScript 已启用")
+                        : uiText("JavaScript 已停用")}
+                    </span>
+                  </div>
+                  {onAiEditingChange !== undefined && (
+                    <button
+                      type="button"
+                      aria-expanded={aiPanelOpen}
+                      onClick={() => {
+                        if (aiPanelOpen) {
+                          onAiEditingChange(null);
+                        } else {
+                          setAiPane("conversation");
+                          onAiEditingChange({ presetId: draft.id });
+                        }
+                      }}
+                    >
+                      {uiText(aiPanelOpen ? "关闭 AI 编辑" : "AI 编辑")}
+                    </button>
+                  )}
+                </header>
+              )}
 
-              {aiPanelOpen && (
+              {!readOnly && aiPanelOpen && (
                 <nav
                   className="orchestration-mobile-views"
                   aria-label={uiText("编排编辑视图")}
@@ -1501,6 +1514,7 @@ export function PlayPresetScreen({
                         structure={draft.structure}
                         files={draft.files}
                         authoring={workspaceView === "setting_improvement"}
+                        readOnly={readOnly}
                         initialPromptId={diagnosedEntryId}
                         modelConnection={modelConnection}
                         onEditModelConnection={onEditModelConnection}
@@ -1606,7 +1620,7 @@ export function PlayPresetScreen({
                       />
                     </div>
                   ) : null}
-                  {workspaceView === "files" ? (
+                  {!readOnly && workspaceView === "files" ? (
                     <PresetFileWorkspace
                       files={draft.files}
                       retainedFilePaths={retainedFilePaths}
@@ -1676,7 +1690,7 @@ export function PlayPresetScreen({
                       </button>
                     </section>
                   ) : null}
-                  {showQuietStatus ? (
+                  {readOnly ? null : showQuietStatus ? (
                     <footer className="play-preset-editor-actions is-quiet">
                       <details>
                         <summary
@@ -1790,7 +1804,8 @@ export function PlayPresetScreen({
                     </footer>
                   )}
                 </div>
-                {aiPanelOpen &&
+                {!readOnly &&
+                  aiPanelOpen &&
                   aiEditing !== undefined &&
                   aiEditing !== null &&
                   effectiveRevision !== undefined && (

@@ -1,7 +1,8 @@
 import { objectPreferenceIssues } from "./objectPreferenceIssues.ts";
 import { useId, useState } from "react";
 import type {
-  EffectiveObjectChoice,
+  ObjectPreferencesView,
+  ObjectTarget,
   ObjectPromptSurface,
   ObjectPromptChoice,
 } from "../protocol/objectPreferences.ts";
@@ -19,10 +20,12 @@ export function ObjectPreferencesPanel({
   preferences,
   presets,
   model,
+  kind,
 }: {
   preferences: Preferences;
   presets: PlayPresetLibrary;
   model: ModelConnectionLibraryView;
+  kind: ObjectTarget["kind"];
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -65,6 +68,9 @@ export function ObjectPreferencesPanel({
             <Choice
               label={uiText("编排方案")}
               choice={view.preset}
+              presetResetLabel={uiText(
+                kind === "world" ? "使用玩法默认" : "跟随内容包推荐",
+              )}
               options={presets.presets.filter(
                 ({ enabled }) => enabled !== false,
               )}
@@ -206,13 +212,17 @@ function Choice({
   choice,
   options,
   onChange,
+  presetResetLabel,
 }: {
   label: string;
-  choice: EffectiveObjectChoice;
+  choice: ObjectPreferencesView["preset"] | ObjectPreferencesView["connection"];
+  presetResetLabel?: string;
   options: readonly { id: string; name: string }[];
   onChange: (value: string | null) => void;
 }) {
   const id = useId();
+  const unknown =
+    "unknownTemplateKey" in choice ? choice.unknownTemplateKey : undefined;
   const unavailable =
     choice.source === "local" && !options.some(({ id }) => id === choice.id);
   return (
@@ -221,10 +231,21 @@ function Choice({
       <select
         id={id}
         aria-describedby={id + "-source"}
-        value={choice.source === "local" ? (choice.id ?? "") : ""}
+        value={
+          unknown
+            ? "unknown-template"
+            : choice.source === "local"
+              ? (choice.id ?? "")
+              : ""
+        }
         onChange={(event) => onChange(event.currentTarget.value || null)}
       >
-        <option value="">{uiText("跟随工作区")}</option>
+        <option value="">{presetResetLabel ?? uiText("跟随工作区")}</option>
+        {unknown && (
+          <option value="unknown-template" disabled>
+            {uiText("未知模板 {name}", { name: unknown })}
+          </option>
+        )}
         {unavailable && (
           <option value={choice.id ?? ""} disabled>
             {choice.name ?? uiText("已删除")}
@@ -239,7 +260,15 @@ function Choice({
       <span className="object-choice-source" id={id + "-source"}>
         {choice.name ?? (unavailable ? uiText("已删除") : uiText("未设置"))}
         {" · "}
-        {choice.source === "local" ? uiText("本页指定") : uiText("工作区默认")}
+        {uiText(
+          choice.source === "local"
+            ? "本页指定"
+            : choice.source === "recommendation"
+              ? "内容包推荐"
+              : choice.source === "fallback"
+                ? "玩法默认"
+                : "工作区默认",
+        )}
       </span>
     </div>
   );

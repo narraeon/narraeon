@@ -66,7 +66,7 @@ function setup(preset = fixture()) {
       };
       return Promise.resolve({ currentPresetId: current.id, preset: current });
     }
-    if (request.type === "play.select") {
+    if (request.type === "play.apply") {
       const { draft, ...applied } = current;
       if (draft !== undefined) current = { ...applied, ...draft };
       return Promise.resolve({ currentPresetId: current.id, preset: current });
@@ -93,7 +93,14 @@ function setup(preset = fixture()) {
       onNavigationProtectionChange: vi.fn(),
     }),
   );
+  openAdvanced();
   return request;
+}
+function openAdvanced() {
+  const advanced = screen.queryByRole("button", {
+    name: /^(高级编排|Advanced arrangement)$/u,
+  });
+  if (advanced) fireEvent.click(advanced);
 }
 function addFollowup() {
   fireEvent.click(screen.getByRole("button", { name: "新增后置请求" }));
@@ -125,6 +132,7 @@ test("保存冲突读回最新编排方案并保留名称与正文草稿及拒�
   fireEvent.change(screen.getByLabelText("编排方案名称"), {
     target: { value: "我的名称草稿" },
   });
+  openAdvanced();
   fireEvent.click(screen.getByRole("button", { name: "新增提示词" }));
   fireEvent.change(screen.getByLabelText("提示词正文"), {
     target: { value: "我的正文草稿也必须保留" },
@@ -597,7 +605,7 @@ test.each(["zh-CN", "en"] as const)(
     });
     fireEvent.click(
       screen.getByRole("button", {
-        name: cn ? "应用为当前编排方案" : "Use as current orchestration",
+        name: cn ? "应用方案修改" : "Apply orchestration changes",
       }),
     );
     await screen.findByText(
@@ -607,7 +615,7 @@ test.each(["zh-CN", "en"] as const)(
     );
     expect(
       screen.queryByRole("button", {
-        name: cn ? "应用为当前编排方案" : "Use as current orchestration",
+        name: cn ? "应用方案修改" : "Apply orchestration changes",
       }),
     ).toBeNull();
   },

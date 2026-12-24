@@ -42,6 +42,7 @@ export function OrderedPlayPromptEditor({
   modelConnection,
   onEditModelConnection,
   ordinaryModes,
+  readOnly = false,
 }: {
   entries: OrderedPlayPrompt[];
   mergeConsecutiveMessages?: boolean;
@@ -60,6 +61,7 @@ export function OrderedPlayPromptEditor({
   modelConnection?:
     Pick<ModelConnectionView, "name" | "modelPrompt"> | undefined;
   onEditModelConnection?: (() => void) | undefined;
+  readOnly?: boolean;
   ordinaryModes?:
     | {
         families: readonly PromptModeChoiceFamily[];
@@ -127,6 +129,7 @@ export function OrderedPlayPromptEditor({
   const promptTagsId = useId();
   const index = entries.findIndex((entry) => entry.id === selected?.id);
   function move(id: string, to: number) {
+    if (readOnly) return;
     const from = entries.findIndex((entry) => entry.id === id);
     if (from < 0 || to < 0 || to >= entries.length || from === to) return;
     const next = [...entries];
@@ -139,6 +142,7 @@ export function OrderedPlayPromptEditor({
    * its siblings off, so the list never carries two persons or two agencies.
    */
   function update(entry: OrderedPlayPrompt) {
+    if (readOnly) return;
     const group =
       entry.kind === "builtin" && entry.enabled
         ? builtinOf(entry)?.group
@@ -167,6 +171,7 @@ export function OrderedPlayPromptEditor({
     return scope === undefined ? next : { ...next, gameplay: scope };
   }
   function insert(entry: OrderedPlayPrompt) {
+    if (readOnly) return;
     const next = [...entries];
     next.splice(index + 1, 0, entry);
     onChange(next);
@@ -286,14 +291,17 @@ export function OrderedPlayPromptEditor({
           families={ordinaryModes.families}
           conflicts={ordinaryModes.conflicts}
           onChange={onChange}
+          readOnly={readOnly}
         />
       )}
       <div className="ordered-play-editor" hidden={ordinary}>
         <aside>
-          <button type="button" onClick={() => add()}>
-            {uiText("新增提示词")}
-          </button>
-          {!authoring && (
+          {!readOnly && (
+            <button type="button" onClick={() => add()}>
+              {uiText("新增提示词")}
+            </button>
+          )}
+          {!readOnly && !authoring && (
             <button type="button" onClick={addTail}>
               {uiText("新增尾部行")}
             </button>
@@ -302,7 +310,7 @@ export function OrderedPlayPromptEditor({
             {entries.map((entry, position) => (
               <li
                 key={entry.id}
-                draggable
+                draggable={!readOnly}
                 onDragStart={() => setDragged(entry.id)}
                 onDragEnd={() => setDragged(undefined)}
                 onDragOver={(event) => event.preventDefault()}
@@ -361,7 +369,7 @@ export function OrderedPlayPromptEditor({
                     type="checkbox"
                     aria-label={`${uiText("启用")} ${name(entry)}`}
                     checked={entry.enabled}
-                    disabled={builtinOf(entry)?.required}
+                    disabled={readOnly || builtinOf(entry)?.required}
                     onChange={(event) =>
                       update({ ...entry, enabled: event.target.checked })
                     }
@@ -370,11 +378,13 @@ export function OrderedPlayPromptEditor({
               </li>
             ))}
           </ol>
-          <p>
-            {uiText(
-              "拖动或按 Alt + 方向键排序。启用选项组中的一项会关闭同组其他项。",
-            )}
-          </p>
+          {!readOnly && (
+            <p>
+              {uiText(
+                "拖动或按 Alt + 方向键排序。启用选项组中的一项会关闭同组其他项。",
+              )}
+            </p>
+          )}
           {directory}
         </aside>
         {detail ??
@@ -383,14 +393,14 @@ export function OrderedPlayPromptEditor({
               <div className="ordered-play-actions">
                 <button
                   type="button"
-                  disabled={index <= 0}
+                  disabled={readOnly || index <= 0}
                   onClick={() => move(selected.id, index - 1)}
                 >
                   {uiText("上移")}
                 </button>
                 <button
                   type="button"
-                  disabled={index >= entries.length - 1}
+                  disabled={readOnly || index >= entries.length - 1}
                   onClick={() => move(selected.id, index + 1)}
                 >
                   {uiText("下移")}
@@ -399,6 +409,7 @@ export function OrderedPlayPromptEditor({
                   <label>
                     <input
                       type="checkbox"
+                      disabled={readOnly}
                       checked={selected.gameplay === "tabletop"}
                       onChange={(event) =>
                         update(
@@ -417,7 +428,7 @@ export function OrderedPlayPromptEditor({
                     <input
                       type="checkbox"
                       checked={selected.enabled}
-                      disabled={builtin?.required}
+                      disabled={readOnly || builtin?.required}
                       onChange={(event) =>
                         update({ ...selected, enabled: event.target.checked })
                       }
@@ -425,7 +436,8 @@ export function OrderedPlayPromptEditor({
                     {uiText("orchestration.prompt.enabled")}
                   </label>
                 )}
-                {!isModelPrompt &&
+                {!readOnly &&
+                  !isModelPrompt &&
                   (selected.kind === "user" || selected.kind === "builtin") && (
                     <button
                       type="button"
@@ -444,19 +456,20 @@ export function OrderedPlayPromptEditor({
                       {uiText("克隆提示词")}
                     </button>
                   )}
-                {(selected.kind === "user" || selected.kind === "tail") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onChange(
-                        entries.filter((entry) => entry.id !== selected.id),
-                      );
-                      setSelectedId(undefined);
-                    }}
-                  >
-                    {uiText("删除提示词")}
-                  </button>
-                )}
+                {!readOnly &&
+                  (selected.kind === "user" || selected.kind === "tail") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChange(
+                          entries.filter((entry) => entry.id !== selected.id),
+                        );
+                        setSelectedId(undefined);
+                      }}
+                    >
+                      {uiText("删除提示词")}
+                    </button>
+                  )}
               </div>
               <div className="ordered-play-prompt-heading">
                 {selected.kind !== "tail" && (
@@ -465,7 +478,10 @@ export function OrderedPlayPromptEditor({
                     <select
                       aria-label={uiText("发送角色")}
                       value={selected.messageRole ?? "system"}
-                      disabled={selected.kind === "builtin" && !isModelPrompt}
+                      disabled={
+                        readOnly ||
+                        (selected.kind === "builtin" && !isModelPrompt)
+                      }
                       onChange={(event) => {
                         if (isPromptMessageRole(event.target.value))
                           update({
@@ -486,7 +502,7 @@ export function OrderedPlayPromptEditor({
                     <input
                       aria-label={uiText("提示词名称")}
                       value={name(selected)}
-                      readOnly={selected.kind === "builtin"}
+                      readOnly={readOnly || selected.kind === "builtin"}
                       onChange={(event) => {
                         if (
                           selected.kind === "user" ||
@@ -540,6 +556,7 @@ export function OrderedPlayPromptEditor({
                     <input
                       aria-label={uiText("尾部行")}
                       value={selected.body}
+                      readOnly={readOnly}
                       onChange={(event) =>
                         setTurnGuide(selected, event.target.value)
                       }
@@ -560,7 +577,7 @@ export function OrderedPlayPromptEditor({
                     <textarea
                       aria-label={uiText("提示词正文")}
                       rows={22}
-                      readOnly={selected.kind === "builtin"}
+                      readOnly={readOnly || selected.kind === "builtin"}
                       value={
                         selected.kind === "user" ? selected.body : builtin!.body
                       }
@@ -576,12 +593,14 @@ export function OrderedPlayPromptEditor({
                       <input
                         aria-label={uiText("本轮尾部提示")}
                         value={turnGuideValue(selected)}
+                        readOnly={readOnly}
                         placeholder={uiText("留空则本块不进入本轮提示")}
                         onChange={(event) =>
                           setTurnGuide(selected, event.target.value)
                         }
                       />
-                      {selected.kind === "builtin" &&
+                      {!readOnly &&
+                        selected.kind === "builtin" &&
                         selected.turnGuide !== undefined && (
                           <button
                             type="button"
@@ -606,6 +625,7 @@ export function OrderedPlayPromptEditor({
           <input
             type="checkbox"
             checked={mergeConsecutiveMessages}
+            disabled={readOnly}
             onChange={(event) =>
               onMergeConsecutiveMessagesChange(event.target.checked)
             }

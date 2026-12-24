@@ -1379,6 +1379,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       <ObjectPreferencesPanel
         key={screen === "world" ? worldId : selected}
         preferences={objectPreferences}
+        kind={screen === "world" ? "world" : "package"}
         presets={workspace.playPresets}
         model={workspace.model}
       />

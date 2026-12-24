@@ -126,7 +126,8 @@ interface PromptNavigationMetadata {
 const localNavigation: Readonly<Record<string, PromptNavigationMetadata>> = {
   "play.person-first": {},
   "play.person-second": {},
-  "play.person-third": {},
+  "play.person-third": { appliesTo: "roleplay" },
+  "play.person-ensemble": { appliesTo: "director" },
   "play.stop-beat": {},
   "play.stop-scene": {},
   "play.stop-ensemble": { appliesTo: "director" },
