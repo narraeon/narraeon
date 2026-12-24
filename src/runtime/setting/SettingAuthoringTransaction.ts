@@ -1,3 +1,4 @@
+import { packageOrchestrationPath } from "../../shared/package-orchestration.ts";
 import { PlayerViewRenderer } from "../../shared/PlayerViewRenderer.ts";
 import { createHash } from "node:crypto";
 import { localDisplayNameLimit } from "../DerivedDisplayName.ts";
@@ -3307,7 +3308,11 @@ function renderDirectory(
   if (includeSpecial)
     entries.unshift(
       ...snapshot.files
-        .filter(({ path }) => !path.startsWith(`${surface.root}/`))
+        .filter(
+          ({ path }) =>
+            path !== packageOrchestrationPath &&
+            !path.startsWith(`${surface.root}/`),
+        )
         .map(({ path, encoding }) =>
           encoding === undefined
             ? `- [special] ${path} · ${scope.special(path)}`

@@ -1,3 +1,8 @@
+import {
+  packageOrchestrationPath,
+  packageOrchestrationRecommendationFile,
+  readPackageOrchestrationRecommendation,
+} from "../../shared/package-orchestration.ts";
 import { preOneUpgradeRequired } from "../shared/preOneUpgradeRequired.ts";
 import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import {
@@ -433,6 +438,17 @@ export class CurrentTreeContentLibrary {
     return (await this.#readPackageSnapshot(localId, false)).gameplay;
   }
 
+  async readPreferencesOrchestration(localId: string) {
+    // The authoring call chain can hold a package lease while binding prompts.
+    // Read the published snapshot, just as gameplay preferences already do.
+    const detail = await this.#readPackageSnapshot(localId, false);
+    const recommended = readPackageOrchestrationRecommendation(detail.files);
+    return {
+      gameplay: detail.gameplay,
+      ...(recommended === undefined ? {} : { recommended }),
+    };
+  }
+
   updatePreferences(
     localId: string,
     update: (current: ObjectPreferences) => Promise<ObjectPreferences>,
@@ -616,6 +632,25 @@ export class CurrentTreeContentLibrary {
           ),
           options,
         );
+      } finally {
+        lease.release();
+      }
+    });
+  }
+
+  setOrchestrationRecommendation(
+    localId: string,
+    key: string | null,
+  ): Promise<EditableContentPackageDetail> {
+    return this.#mutate(async () => {
+      const lease = await this.acquireOperationLease(localId, { wait: true });
+      try {
+        const files = lease.package.files.filter(
+          ({ path }) => path.toLowerCase() !== packageOrchestrationPath,
+        );
+        if (key !== null)
+          files.push(packageOrchestrationRecommendationFile(key));
+        return await lease.replace(files, {});
       } finally {
         lease.release();
       }

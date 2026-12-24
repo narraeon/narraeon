@@ -332,6 +332,8 @@ export interface FileNativeWorldDerivationInput {
   targetWorldRoot?: string;
   identityPrefix?: "import";
   resetPackageScriptPermissions?: boolean;
+  /** Explicit portable binding, without machine-local model or preset IDs. */
+  importedPreferences?: ObjectPreferences;
   retainCompleteTimeline?: true;
   /** Additional idempotency identity for a higher-level branch request. */
   requestDiscriminator?: string;
@@ -1793,8 +1795,14 @@ export class FileNativeWorldStore {
             : await PackageScriptPermissions.read(sourceRoot),
         );
         await WorldExtensionControls.copy(sourceRoot, staging);
-        if (input.publish !== false && !input.resetPackageScriptPermissions) {
-          const preferences = await readObjectPreferences(sourceRoot);
+        if (
+          input.publish !== false &&
+          (input.importedPreferences !== undefined ||
+            !input.resetPackageScriptPermissions)
+        ) {
+          const preferences =
+            input.importedPreferences ??
+            (await readObjectPreferences(sourceRoot));
           if (Object.keys(preferences).length > 0)
             await writeObjectPreferences(staging, preferences);
         }

@@ -1,3 +1,7 @@
+import {
+  packageOrchestrationPath,
+  readPackageOrchestrationRecommendation,
+} from "../../shared/package-orchestration.ts";
 import type { ObjectConfiguration } from "../config/ObjectConfiguration.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { WorldExtensionsView } from "../../protocol/worldExtensions.ts";
@@ -56,6 +60,7 @@ export class WorldCommands {
 
   readWorld(worldId: string) {
     return readingCurrentEndpoint(async () => {
+      await this.#services.objectConfiguration.worldPreferences(worldId);
       const head = await this.#services.worlds.currentHead(worldId);
       const playerViews = await this.#services.worlds.renderPlayerViewsAtHead(
         worldId,
@@ -124,14 +129,24 @@ export class WorldCommands {
           request.enabled,
         );
       case "world.create": {
-        const [package_, packageScriptGrants, preferences] = await Promise.all([
+        const [package_, packageScriptGrants] = await Promise.all([
           this.#services.content.readCurrentTreeContentPackage(
             request.packageId,
             true,
           ),
           this.#services.content.readPackageScriptGrants(request.packageId),
-          this.#services.content.readPreferences(request.packageId),
         ]);
+        const recommended = readPackageOrchestrationRecommendation(
+          package_.files,
+        );
+        const { preferences, effective } =
+          await this.#services.objectConfiguration.newWorldPreferences(
+            request.packageId,
+            {
+              gameplay: package_.gameplay,
+              ...(recommended === undefined ? {} : { recommended }),
+            },
+          );
         const connection =
           request.model === undefined
             ? null
@@ -142,7 +157,7 @@ export class WorldCommands {
           connection === null
             ? undefined
             : await this.#services.objectConfiguration
-                .bindPreset(preferences)
+                .bindPreset(effective)
                 .catch((error: unknown) => {
                   if (!(error instanceof FileNativePlayPresetError))
                     throw error;
@@ -152,7 +167,9 @@ export class WorldCommands {
           sourcePackageId: request.packageId,
           sourcePackageTitle: package_.title,
           packageScriptGrants,
-          packageFiles: package_.files,
+          packageFiles: package_.files.filter(
+            ({ path }) => path !== packageOrchestrationPath,
+          ),
           preferences,
           ...(connection === null || preset === undefined
             ? {}
@@ -321,12 +338,15 @@ export class WorldCommands {
       }
       case "world.derive": {
         const locale = this.#services.locale();
-        const preset = await this.#services.playPresets.bindCurrent();
+        const preferences =
+          await this.#services.objectConfiguration.worldPreferences(
+            request.sourceWorldId,
+          );
         const result = await this.#services.playCallChains.deriveWorld({
           operationId: request.operationId,
           sourceWorldId: request.sourceWorldId,
           sourceHead: request.sourceHead,
-          hostPresetId: preset.id,
+          hostPresetId: preferences.presetId ?? "world-derive",
           locale,
         });
         await this.#reconcileResultArtifacts(result);

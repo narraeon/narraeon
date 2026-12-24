@@ -508,8 +508,10 @@ export function PromptPreviewScreen({
                   </strong>
                   <span>
                     {playPresetTarget === undefined &&
-                    selection?.preset.source === "workspace"
-                      ? uiText("工作区默认")
+                    selection?.preset.source !== "local"
+                      ? selection?.preset.source === "workspace"
+                        ? uiText("工作区默认")
+                        : uiText("内容包推荐编排")
                       : uiText("本页指定")}
                   </span>
                 </dd>

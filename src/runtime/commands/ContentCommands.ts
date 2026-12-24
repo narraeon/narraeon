@@ -1,3 +1,4 @@
+import { isBuiltinOrchestrationKey } from "../../shared/builtin-orchestration-templates.ts";
 import { V1ProtocolError } from "../../protocol/v1.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import {
@@ -20,6 +21,19 @@ export async function handleContentCommand(
   switch (request.type) {
     case "content.create":
       return content.createCurrentTreeContentPackage(request.gameplay);
+    case "content.orchestration.set":
+      if (
+        request.templateKey !== null &&
+        !isBuiltinOrchestrationKey(request.templateKey)
+      )
+        throw new V1ProtocolError(
+          "invalid_request",
+          "Unknown built-in orchestration template",
+        );
+      return content.setOrchestrationRecommendation(
+        request.packageId,
+        request.templateKey,
+      );
     case "content.gameplay.set":
       return content.setCurrentTreeContentGameplayScheme(
         request.packageId,

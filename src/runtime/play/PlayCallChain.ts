@@ -1446,6 +1446,7 @@ export class PlayCallChain {
     targetWorldRoot?: string;
     identityPrefix?: "import";
     resetPackageScriptPermissions?: boolean;
+    importedPreferences?: import("../../protocol/objectPreferences.ts").ObjectPreferences;
     retainCompleteTimeline?: true;
   }): Promise<{
     outcome: "derived";

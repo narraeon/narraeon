@@ -162,8 +162,19 @@ export class ContentWorkspace {
     return this.#currentTreeLibrary.listPackages();
   }
 
+  setOrchestrationRecommendation(localId: string, key: string | null) {
+    return this.#currentTreeLibrary.setOrchestrationRecommendation(
+      localId,
+      key,
+    );
+  }
+
   readPreferences(localId: string) {
     return this.#currentTreeLibrary.readPreferences(localId);
+  }
+
+  readPreferencesOrchestration(localId: string) {
+    return this.#currentTreeLibrary.readPreferencesOrchestration(localId);
   }
 
   readPreferencesGameplay(localId: string) {

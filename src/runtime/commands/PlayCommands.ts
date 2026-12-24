@@ -105,6 +105,8 @@ export class PlayCommands {
           request.presetId,
           request.enabled,
         );
+      case "play.apply":
+        return this.#services.playPresets.apply(request.presetId);
       case "play.select":
         return this.#services.playPresets.select(request.presetId);
       case "play.export":
@@ -210,7 +212,12 @@ export class PlayCommands {
       case "play.workbench.read": {
         const binding =
           request.presetId === undefined
-            ? await this.#services.playPresets.bindCurrent()
+            ? request.worldId === undefined
+              ? await this.#services.playPresets.bindCurrent()
+              : await this.#services.objectConfiguration.preset({
+                  kind: "world",
+                  id: request.worldId,
+                })
             : await this.#services.playPresets.bindRevision(
                 request.presetId,
                 request.revision,
@@ -442,7 +449,9 @@ export class PlayCommands {
         );
         const { modelHost, hostBinding, playPreset, modelBinding } =
           await this.#continuousBinding(
-            await this.#worldPreferences(request.worldId),
+            await this.#services.objectConfiguration.worldPreferences(
+              request.worldId,
+            ),
           );
         return this.#services.playCallChains.start({
           worldId: request.worldId,
@@ -465,7 +474,10 @@ export class PlayCommands {
         await this.#services.worlds.assertWorldRevisionUnlocked(
           request.worldId,
         );
-        const settings = await this.#worldPreferences(request.worldId);
+        const settings =
+          await this.#services.objectConfiguration.worldPreferences(
+            request.worldId,
+          );
         return this.#services.playCallChains.append({
           worldId: request.worldId,
           chainId: request.chainId,

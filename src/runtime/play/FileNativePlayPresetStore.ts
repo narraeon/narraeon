@@ -1,3 +1,9 @@
+import {
+  builtinOrchestrationKeys,
+  builtinOrchestrationId,
+  builtinOrchestrationKeyForId,
+  builtinOrchestrationTemplates,
+} from "../../shared/builtin-orchestration-templates.ts";
 import { preOneUpgradeRequired } from "../shared/preOneUpgradeRequired.ts";
 import type { PromptSwitch } from "../../protocol/objectPreferences.ts";
 import { isPromptSwitches } from "../config/ObjectPreferencesFile.ts";
@@ -500,6 +506,8 @@ export interface FileNativePlayPresetView {
   validation: PlayPresetValidation;
   enabled: boolean;
   scriptsEnabled: boolean;
+  /** A read-only application template; copy to customize. */
+  builtinKey?: string;
   /** Other locale releases of the same uncustomized application seed. */
   localeSeedAlternatives?: string[];
   sillyTavernSource?: true;
@@ -539,6 +547,7 @@ export class FileNativePlayPresetError extends RuntimeDomainError {
                 "play.enable",
                 "play.scripts",
                 "play.select",
+                "play.apply",
                 "play.export",
                 "play.import",
                 "play.orchestration.preview",
@@ -750,8 +759,10 @@ export class FileNativePlayPresetStore {
     await this.#change(async () => {
       const document = await this.#read();
       const changed = this.#synchronizeBuiltinDefault(document);
+      const templatesChanged = this.#synchronizeBuiltinTemplates(document);
       if (
         changed ||
+        templatesChanged ||
         document.presets.some(
           ({ revisions, draftRevision }) =>
             Object.keys(revisions).length >
@@ -771,8 +782,9 @@ export class FileNativePlayPresetStore {
   async syncBuiltinDefaultLocale(): Promise<void> {
     await this.#change(async () => {
       const document = await this.#read();
-      if (this.#synchronizeBuiltinDefault(document))
-        await this.#write(document);
+      const changed = this.#synchronizeBuiltinDefault(document);
+      const templatesChanged = this.#synchronizeBuiltinTemplates(document);
+      if (changed || templatesChanged) await this.#write(document);
     });
   }
 
@@ -864,6 +876,7 @@ export class FileNativePlayPresetStore {
     return this.#change(async () => {
       const document = await this.#read();
       const stored = findStored(document, input.presetId);
+      assertEditableTemplate(stored.id);
       if (input.expectedRevision !== undefined)
         assertExpectedDraft(stored, input.expectedRevision);
       const previousRevision = stored.draftRevision ?? stored.currentRevision;
@@ -936,6 +949,7 @@ export class FileNativePlayPresetStore {
     await this.#change(async () => {
       const document = await this.#read();
       const stored = findStored(document, input.presetId);
+      assertEditableTemplate(stored.id);
       if (stored.editorReceipt === input.receiptId) return;
       assertExpectedDraft(
         stored,
@@ -1008,6 +1022,7 @@ export class FileNativePlayPresetStore {
     return this.#change(async () => {
       const document = await this.#read();
       const stored = findStored(document, id);
+      assertEditableTemplate(stored.id);
       assertExpectedDraft(stored, expectedRevision);
       if (stored.draftRevision !== undefined) {
         if (
@@ -1085,12 +1100,13 @@ export class FileNativePlayPresetStore {
     return files;
   }
 
-  async select(
+  async apply(
     id: string,
   ): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
     return this.#change(async () => {
       const document = await this.#read();
       const stored = findStored(document, id);
+      assertEditableTemplate(stored.id);
       if (!stored.enabled)
         throw new FileNativePlayPresetError(
           "preset_disabled",
@@ -1119,9 +1135,35 @@ export class FileNativePlayPresetStore {
         stored.draftEpoch = randomUUID();
         delete stored.draftHead;
       }
+      await this.#write(document);
+      return {
+        currentPresetId: document.currentPresetId,
+        preset: this.#view(stored),
+      };
+    });
+  }
+
+  /** Select an already-applied scheme as workspace default, without applying drafts. */
+  async select(
+    id: string,
+  ): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
+    return this.#change(async () => {
+      const document = await this.#read();
+      const stored = findStored(document, id);
+      const preset = this.#view(stored);
+      if (!stored.enabled)
+        throw new FileNativePlayPresetError(
+          "preset_disabled",
+          "Choose an enabled orchestration",
+        );
+      if (preset.validation.status !== "valid")
+        throw new FileNativePlayPresetError(
+          "invalid_play_preset",
+          "Choose an enabled, valid applied orchestration",
+        );
       document.currentPresetId = id;
       await this.#write(document);
-      return { currentPresetId: id, preset: this.#view(stored) };
+      return { currentPresetId: id, preset };
     });
   }
 
@@ -1257,6 +1299,7 @@ export class FileNativePlayPresetStore {
     return this.#change(async () => {
       const document = await this.#read();
       const stored = findStored(document, id);
+      assertEditableTemplate(stored.id);
       delete stored.builtinDefault;
       stored.name = normalizeName(name);
       await this.#write(document);
@@ -1274,6 +1317,7 @@ export class FileNativePlayPresetStore {
     return this.#change(async () => {
       const document = await this.#read();
       const stored = findStored(document, id);
+      assertEditableTemplate(stored.id);
       stored.enabled = enabled;
       if (!enabled && document.currentPresetId === id) {
         const fallback = document.presets.find(
@@ -1302,6 +1346,7 @@ export class FileNativePlayPresetStore {
     return this.#change(async () => {
       const document = await this.#read();
       const stored = findStored(document, id);
+      assertEditableTemplate(stored.id);
       stored.scriptsEnabled = enabled;
       await this.#write(document);
       return {
@@ -1317,6 +1362,7 @@ export class FileNativePlayPresetStore {
     return this.#change(async () => {
       const document = await this.#read();
       findStored(document, id);
+      assertEditableTemplate(id);
       document.presets = document.presets.filter((preset) => preset.id !== id);
       // Deleting the last preset — or the last enabled one — rebuilds the
       // default rather than refusing. Nothing a user deletes should leave the
@@ -1867,11 +1913,38 @@ export class FileNativePlayPresetStore {
       defaultPlayPresetFilesForLocale(this.#locale()),
     );
     stored.builtinDefault = true;
-    return {
+    const document: StoredDocument = {
       schemaVersion: 1,
       currentPresetId: stored.id,
       presets: [stored],
     };
+    this.#synchronizeBuiltinTemplates(document);
+    return document;
+  }
+
+  #synchronizeBuiltinTemplates(document: StoredDocument): boolean {
+    let changed = false;
+    const locale = this.#locale();
+    for (const key of builtinOrchestrationKeys) {
+      const id = builtinOrchestrationId(key);
+      const template = builtinOrchestrationTemplates[key];
+      const files = template.files(locale);
+      const name = template.labels[locale];
+      const existing = document.presets.find((preset) => preset.id === id);
+      if (existing === undefined) {
+        document.presets.push(this.#stored(id, name, files));
+        changed = true;
+        continue;
+      }
+      const revision = revisionForFiles(files, this.#limits);
+      if (existing.name !== name || existing.currentRevision !== revision) {
+        existing.name = name;
+        existing.revisions[revision] = cloneFiles(files);
+        existing.currentRevision = revision;
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   #synchronizeBuiltinDefault(document: StoredDocument): boolean {
@@ -1917,6 +1990,7 @@ export class FileNativePlayPresetStore {
         "store_invalid",
         "The current orchestration revision does not exist",
       );
+    const builtinKey = builtinOrchestrationKeyForId(stored.id);
     const view: FileNativePlayPresetView = {
       id: stored.id,
       name: stored.name,
@@ -1925,6 +1999,7 @@ export class FileNativePlayPresetStore {
       ...editorProjection(files, this.#limits, this.#locale()),
       enabled: stored.enabled,
       scriptsEnabled: stored.scriptsEnabled,
+      ...(builtinKey === undefined ? {} : { builtinKey }),
       ...(stored.builtinDefault === true &&
       stored.draftRevision === undefined &&
       localeSeedRevisions.includes(stored.currentRevision)
@@ -4654,4 +4729,12 @@ function parseMessageMerging(value: unknown): boolean {
       "mergeConsecutiveMessages must be a boolean",
     );
   return value;
+}
+
+function assertEditableTemplate(id: string): void {
+  if (builtinOrchestrationKeyForId(id) !== undefined)
+    throw new FileNativePlayPresetError(
+      "invalid_play_preset",
+      "Copy this built-in template before editing it",
+    );
 }

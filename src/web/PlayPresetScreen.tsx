@@ -209,6 +209,7 @@ export interface PlayPresetStructuredEditor {
 }
 
 export interface PlayPresetScreenPreset {
+  builtinKey?: string;
   sillyTavernSource?: true;
   localeSeedAlternatives?: string[];
   id: string;
@@ -511,7 +512,7 @@ export function PlayPresetScreen({
     !dirty &&
     draft?.enabled !== false &&
     draft?.validation.status === "valid" &&
-    (!selectedIsCurrent || saved?.draft !== undefined);
+    saved?.draft !== undefined;
   const showQuietStatus =
     selectedIsCurrent &&
     !dirty &&
@@ -522,15 +523,11 @@ export function PlayPresetScreen({
     ? uiText("保存会更新草稿。应用后，修改在下一次正常发送时生效。")
     : draft?.enabled === false
       ? uiText("请在编排方案操作中启用此方案，再应用。")
-      : !selectedIsCurrent
-        ? uiText("应用为当前编排方案后，下一次正常发送才会使用它。")
-        : saved?.draft === undefined
-          ? uiText("下一次正常发送将使用此编排方案的已应用修订。")
-          : saved.draft.validation.status === "valid"
-            ? uiText(
-                "下一次正常发送仍使用已应用的修订。请应用已保存的草稿以使其生效。",
-              )
-            : uiText("下一次正常发送仍使用已应用的修订。请修复草稿后再应用。");
+      : saved?.draft === undefined
+        ? uiText("选择此方案的世界或内容包将在下次正常发送使用已应用修改。")
+        : saved.draft.validation.status === "valid"
+          ? uiText("请应用已保存的草稿以使其在选择此方案的对象中生效。")
+          : uiText("请修复草稿后再应用；已应用方案不变。");
   const applyRead = useRef<
     ((next: PlayPresetScreenLibrary) => void) | undefined
   >(undefined);
@@ -1137,7 +1134,7 @@ export function PlayPresetScreen({
                 </section>
               </details>
             </aside>
-            {draft !== null && (
+            {draft !== null && draft.builtinKey === undefined && (
               <>
                 <nav
                   className="play-preset-workspace-nav"
@@ -1193,6 +1190,28 @@ export function PlayPresetScreen({
                           "这些操作只管理这份本地编排方案；内容编辑和保存仍在页面底部完成。",
                         )}
                       </p>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={
+                          pending ||
+                          dirty ||
+                          selectedIsCurrent ||
+                          saved?.enabled === false ||
+                          saved?.validation.status !== "valid"
+                        }
+                        onClick={() =>
+                          void run(async () => {
+                            const receipt = await request<PlayPresetReceipt>({
+                              type: "play.select",
+                              presetId: draft.id,
+                            });
+                            acceptPreset(receipt);
+                          })
+                        }
+                      >
+                        {uiText("设为工作区默认")}
+                      </button>
                       <button
                         type="button"
                         className="secondary-button"
@@ -1326,6 +1345,44 @@ export function PlayPresetScreen({
             <section className="panel-card" role="status">
               {uiText("还没有编排方案。")}
             </section>
+          ) : draft.builtinKey !== undefined ? (
+            <section className="panel-card play-preset-editor">
+              <h2>{draft.name}</h2>
+              <p>
+                {uiText(
+                  "内置编排随应用更新。复制后可独立编辑，不影响内置模板。",
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  void run(async () => {
+                    const copied = await request<PlayPresetReceipt>({
+                      type: "play.copy",
+                      presetId: draft.id,
+                    });
+                    acceptPreset(copied);
+                  })
+                }
+              >
+                {uiText("复制为新编排方案")}
+              </button>
+              <button
+                type="button"
+                disabled={selectedIsCurrent}
+                onClick={() =>
+                  void run(async () => {
+                    const receipt = await request<PlayPresetReceipt>({
+                      type: "play.select",
+                      presetId: draft.id,
+                    });
+                    acceptPreset(receipt);
+                  })
+                }
+              >
+                {uiText("设为工作区默认")}
+              </button>
+            </section>
           ) : (
             <section
               className="panel-card play-preset-editor"
@@ -1345,7 +1402,7 @@ export function PlayPresetScreen({
                   <span
                     className={`play-preset-badge${selectedIsCurrent ? " current" : ""}`}
                   >
-                    {uiText(selectedIsCurrent ? "当前编排方案" : "非当前方案")}
+                    {uiText(selectedIsCurrent ? "工作区默认" : "其他编排方案")}
                   </span>
                   {draft.enabled === false ? (
                     <span className="play-preset-badge disabled">
@@ -1713,7 +1770,7 @@ export function PlayPresetScreen({
                             const moveFocus = event.detail === 0;
                             void run(async () => {
                               const receipt = await request<PlayPresetReceipt>({
-                                type: "play.select",
+                                type: "play.apply",
                                 presetId: draft.id,
                               });
                               focusAppliedStatus.current = moveFocus;
@@ -1727,7 +1784,7 @@ export function PlayPresetScreen({
                             });
                           }}
                         >
-                          {uiText("应用为当前编排方案")}
+                          {uiText("应用方案修改")}
                         </button>
                       </div>
                     </footer>

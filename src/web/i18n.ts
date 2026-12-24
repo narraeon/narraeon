@@ -7,6 +7,25 @@ import {
 let activeLocale: AppLocale = defaultAppLocale;
 
 const englishMessages: Record<string, string> = {
+  其他编排方案: "Other orchestration",
+  "选择此方案的世界或内容包将在下次正常发送使用已应用修改。":
+    "Worlds and content packages using this orchestration will use its applied changes on their next normal send.",
+  "请应用已保存的草稿以使其在选择此方案的对象中生效。":
+    "Apply the saved draft to use it in objects that select this orchestration.",
+  "请修复草稿后再应用；已应用方案不变。":
+    "Repair the draft before applying it. The applied orchestration is unchanged.",
+
+  "内置编排随应用更新。复制后可独立编辑，不影响内置模板。":
+    "Built-in orchestration follows app updates. Copy it to customize independently.",
+  设为工作区默认: "Set as workspace default",
+  应用方案修改: "Apply orchestration changes",
+  内容包推荐编排: "Content package recommendation",
+  "随内容包分享；仅影响设定完善和新建世界，不改变已有世界。":
+    "Shared with the package, used for setting improvement and new worlds. Existing worlds are unaffected.",
+  推荐内置模板: "Recommended built-in template",
+  使用玩法默认: "Use gameplay default",
+  未知模板: "Unknown template",
+
   生图连接: "Image connections",
   返回文本模型连接: "Back to text model connections",
   "正在读取生图连接…": "Loading image connections…",

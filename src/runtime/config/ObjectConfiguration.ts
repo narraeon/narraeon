@@ -1,3 +1,9 @@
+import {
+  builtinOrchestrationId,
+  builtinOrchestrationKeyForId,
+  defaultOrchestrationKey,
+  isBuiltinOrchestrationKey,
+} from "../../shared/builtin-orchestration-templates.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { Gameplay } from "../../protocol/gameplay.ts";
 import type {
@@ -42,10 +48,106 @@ export class ObjectConfiguration {
     this.#locale = locale;
   }
 
-  preferences({ kind, id }: ObjectTarget): Promise<ObjectPreferences> {
+  private rawPreferences({
+    kind,
+    id,
+  }: ObjectTarget): Promise<ObjectPreferences> {
     return (kind === "package" ? this.#content : this.#worlds).readPreferences(
       id,
     );
+  }
+
+  private async targetMetadata(
+    target: ObjectTarget,
+  ): Promise<{ gameplay: Gameplay; recommended?: string }> {
+    if (target.kind === "world")
+      return { gameplay: await this.#worlds.gameplay(target.id) };
+    return this.#content.readPreferencesOrchestration(target.id);
+  }
+
+  private async choose(
+    target: ObjectTarget,
+    preferences: ObjectPreferences,
+    metadata?: { gameplay: Gameplay; recommended?: string },
+  ) {
+    const { gameplay, recommended } =
+      metadata ?? (await this.targetMetadata(target));
+    const fallback = builtinOrchestrationId(defaultOrchestrationKey(gameplay));
+    if (preferences.presetId !== undefined) {
+      const key = builtinOrchestrationKeyForId(preferences.presetId);
+      if (key !== undefined && !isBuiltinOrchestrationKey(key))
+        return {
+          source: "fallback" as const,
+          id: fallback,
+          unknownTemplateKey: key,
+          bindingId: preferences.presetId,
+        };
+      return {
+        source: "local" as const,
+        id: preferences.presetId,
+        bindingId: preferences.presetId,
+      };
+    }
+    if (target.kind === "world") {
+      const { currentPresetId } = await this.#presets.list();
+      return {
+        source: "workspace" as const,
+        id: currentPresetId,
+        bindingId: currentPresetId,
+      };
+    }
+    if (recommended !== undefined) {
+      const bindingId = builtinOrchestrationId(recommended);
+      if (isBuiltinOrchestrationKey(recommended))
+        return { source: "recommendation" as const, id: bindingId, bindingId };
+      return {
+        source: "fallback" as const,
+        id: fallback,
+        unknownTemplateKey: recommended,
+        bindingId,
+      };
+    }
+    return { source: "fallback" as const, id: fallback, bindingId: fallback };
+  }
+
+  async preferences(target: ObjectTarget): Promise<ObjectPreferences> {
+    const raw = await this.rawPreferences(target);
+    const choice = await this.choose(target, raw);
+    return { ...raw, presetId: choice.id };
+  }
+
+  /** Bind only at creation or normal world entry/send; reads and previews do not write. */
+  async worldPreferences(id: string): Promise<ObjectPreferences> {
+    const target = { kind: "world" as const, id };
+    const raw = await this.rawPreferences(target);
+    if (raw.presetId === undefined) {
+      const choice = await this.choose(target, raw);
+      await this.#worlds.updatePreferences(id, async (current) =>
+        current.presetId === undefined
+          ? { ...current, presetId: choice.bindingId }
+          : current,
+      );
+    }
+    return this.preferences(target);
+  }
+
+  async newWorldPreferences(
+    packageId: string,
+    metadata: { gameplay: Gameplay; recommended?: string },
+  ): Promise<{ preferences: ObjectPreferences; effective: ObjectPreferences }> {
+    const target = { kind: "package" as const, id: packageId };
+    const raw = await this.rawPreferences(target);
+    const choice = await this.choose(target, raw, metadata);
+    // Copy only switches belonging to the actual starting solution.
+    const prompts = raw.prompts?.filter(
+      ({ presetId }) => presetId === choice.id,
+    );
+    const preferences = {
+      ...raw,
+      presetId: choice.bindingId,
+      ...(prompts === undefined ? {} : { prompts }),
+    };
+    return { preferences, effective: { ...preferences, presetId: choice.id } };
   }
 
   async bindPreset(
@@ -66,7 +168,7 @@ export class ObjectConfiguration {
       )
         throw new FileNativePlayPresetError(
           "not_found",
-          `The specified orchestration (${presetId}) is missing. Choose an existing orchestration or follow the workspace default.`,
+          `The specified orchestration (${presetId}) is missing. Choose an existing orchestration in object settings.`,
         );
       throw error;
     });
@@ -81,15 +183,15 @@ export class ObjectConfiguration {
   }
 
   async view(target: ObjectTarget): Promise<ObjectPreferencesView> {
-    const [preferences, presets, models, gameplay] = await Promise.all([
-      this.preferences(target),
+    const [preferences, presets, models, metadata] = await Promise.all([
+      this.rawPreferences(target),
       this.#presets.list(),
       this.#models.view(),
-      target.kind === "world"
-        ? this.#worlds.gameplay(target.id)
-        : this.#content.readPreferencesGameplay(target.id),
+      this.targetMetadata(target),
     ]);
-    const presetId = preferences.presetId ?? presets.currentPresetId;
+    const choice = await this.choose(target, preferences, metadata);
+    const presetId = choice.id;
+    const { gameplay } = metadata;
     const connectionId = preferences.connectionId ?? models.activeConnectionId;
     const preset = presets.presets.find(({ id }) => id === presetId);
     const connection = models.connections.find(({ id }) => id === connectionId);
@@ -102,7 +204,10 @@ export class ObjectConfiguration {
         : undefined;
     return {
       preset: {
-        source: preferences.presetId === undefined ? "workspace" : "local",
+        source: choice.source,
+        ...("unknownTemplateKey" in choice
+          ? { unknownTemplateKey: choice.unknownTemplateKey }
+          : {}),
         id: presetId,
         name: preset?.name ?? null,
         revision: binding?.revision ?? null,
@@ -130,16 +235,23 @@ export class ObjectConfiguration {
     change: ObjectPreferenceChange,
   ): Promise<ObjectPreferencesView> {
     const store = target.kind === "package" ? this.#content : this.#worlds;
+    const metadata = await this.targetMetadata(target);
     await store.updatePreferences(target.id, async (current) => {
       if (change.kind === "preset" || change.kind === "connection") {
         const next = { ...current };
         const key = change.kind === "preset" ? "presetId" : "connectionId";
-        if (change.id === null) delete next[key];
-        else {
+        if (change.id === null) {
+          if (change.kind === "preset" && target.kind === "world")
+            next.presetId = builtinOrchestrationId(
+              defaultOrchestrationKey(metadata.gameplay),
+            );
+          else delete next[key];
+        } else {
           const available =
             change.kind === "preset"
               ? (await this.#presets.list()).presets.filter(
-                  ({ enabled }) => enabled,
+                  ({ enabled, validation }) =>
+                    enabled && validation.status === "valid",
                 )
               : (await this.#models.view()).connections;
           if (!available.some(({ id }) => id === change.id))
@@ -150,15 +262,16 @@ export class ObjectConfiguration {
         }
         return next;
       }
-      const binding = await this.bindPreset(current);
+      const choice = await this.choose(target, current, metadata);
+      const binding = await this.bindPreset({
+        ...current,
+        presetId: choice.id,
+      });
       if (binding.id !== change.presetId)
         throw new RuntimeRequestRejection(
           "The effective orchestration changed. Load its prompts before editing.",
         );
-      const gameplay =
-        target.kind === "world"
-          ? await this.#worlds.gameplay(target.id)
-          : await this.#content.readPreferencesGameplay(target.id);
+      const { gameplay } = metadata;
       const entries = this.entries(binding, target, gameplay)[change.surface];
       const selected = entries.find(
         ({ entry }) => promptArrangementKey(entry) === change.entry,
