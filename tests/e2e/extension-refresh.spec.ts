@@ -1,3 +1,4 @@
+import { openAdvancedPromptEditor } from "../support/openAdvancedPromptEditor.ts";
 import { openWorkspaceCreationTool } from "../support/workspaceNavigation.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -132,6 +133,7 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
     await runtime(page, { type: "play.select", presetId: preset.preset.id });
     await page.reload();
     await openWorkspaceCreationTool(page);
+    await openAdvancedPromptEditor(page);
     await page
       .getByRole("list", { name: "后置请求" })
       .getByRole("button", { name: /^first/u })
@@ -168,7 +170,7 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
         ?.validation,
     ).toEqual({ status: "valid" });
     await page
-      .getByRole("button", { name: "应用为当前编排方案", exact: true })
+      .getByRole("button", { name: "应用方案修改", exact: true })
       .click();
     const content = await runtime<{ localId: string }>(page, {
       type: "content.create",
@@ -201,6 +203,13 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
       },
     });
     const worldId = created.world.worldId;
+    // The workbench is selected above for editing; each world independently
+    // binds its own applied orchestration rather than relying on that default.
+    await runtime(page, {
+      type: "object-preferences.set",
+      target: { kind: "world", id: worldId },
+      change: { kind: "preset", id: preset.preset.id },
+    });
     const head = async () =>
       (await runtime<{ head: string }>(page, { type: "world.read", worldId }))
         .head;
@@ -408,6 +417,7 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
     );
     await page.goto(url);
     await openWorkspaceCreationTool(page);
+    await openAdvancedPromptEditor(page);
     await page.getByLabel("启用 Edited multi-output request").uncheck();
     await page.getByLabel("启用 second").uncheck();
     await page.getByRole("button", { name: "保存修改", exact: true }).click();
@@ -415,7 +425,7 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
       page.getByText("编排方案已保存。", { exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "应用为当前编排方案", exact: true })
+      .getByRole("button", { name: "应用方案修改", exact: true })
       .click();
     await open();
     await page
@@ -429,13 +439,14 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
     expect(pending).toHaveLength(0);
     await page.goto(url);
     await openWorkspaceCreationTool(page);
+    await openAdvancedPromptEditor(page);
     await page.getByLabel("启用 场景回顾（系统示例）").check();
     await page.getByRole("button", { name: "保存修改", exact: true }).click();
     await expect(
       page.getByText("编排方案已保存。", { exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "应用为当前编排方案", exact: true })
+      .getByRole("button", { name: "应用方案修改", exact: true })
       .click();
     await open();
     await page.getByLabel("你的行动").fill("Generate the system recap.");
@@ -452,13 +463,14 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
     const finalHead = await head();
     await page.goto(url);
     await openWorkspaceCreationTool(page);
+    await openAdvancedPromptEditor(page);
     await page.getByLabel("启用 场景回顾（系统示例）").uncheck();
     await page.getByRole("button", { name: "保存修改", exact: true }).click();
     await expect(
       page.getByText("编排方案已保存。", { exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "应用为当前编排方案", exact: true })
+      .getByRole("button", { name: "应用方案修改", exact: true })
       .click();
     await open();
     paginationMode = true;
