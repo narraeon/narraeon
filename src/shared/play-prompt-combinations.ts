@@ -30,6 +30,7 @@ export const playPromptCombinations = {
     groups: {
       ...roleplay,
       continue: "play.continue-advance",
+      agency: "play.agency-strict",
       stop: "play.stop-dialogue",
       format: "play.format-dialogue",
     },

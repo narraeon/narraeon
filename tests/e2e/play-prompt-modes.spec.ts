@@ -127,6 +127,20 @@ test("guided combination preserves the advanced draft and real compilation, buil
     name: "承接玩家输入",
     exact: true,
   });
+  const agency = modes.getByRole("combobox", {
+    name: "角色控制",
+    exact: true,
+  });
+  await expect(agency).toHaveValue("play.agency-strict");
+  await expect(continuation).toHaveValue("play.continue-advance");
+  for (const optional of ["play.agency-default", "play.agency-open"]) {
+    await agency.selectOption(optional);
+    await expect(agency).toHaveValue(optional);
+    await expect(continuation).toHaveValue("play.continue-advance");
+    await expect(duplicateHint).toHaveCount(0);
+  }
+  await agency.selectOption("play.agency-strict");
+  await expect(combo).toHaveValue("roleplay-dialogue");
   await continuation.selectOption("play.continue-stage");
   await expect(duplicateHint).toBeVisible();
   await modes
@@ -283,6 +297,10 @@ test("guided combination preserves the advanced draft and real compilation, buil
     );
     expect(calls.join("\n")).toContain("Keep custom turn guide 561.");
     expect(calls.join("\n")).toContain("严重违背人设缓冲");
+    expect(calls.join("\n")).toContain("是否重演玩家本轮动作由承接规则决定");
+    expect(calls.join("\n")).toContain(
+      "直接从玩家行动引发的真实结果或回应起笔",
+    );
     await page.setViewportSize({ width: 1440, height: 950 });
     await page
       .getByRole("button", { name: "世界管理", exact: true })

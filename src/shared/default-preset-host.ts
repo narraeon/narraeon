@@ -118,7 +118,7 @@ roles:
 
 ## 可以替玩家补什么
 
-在玩家已表达的选择范围内，可以补足自然的动作衔接、不改原意的措辞以及客观感官。例如“我去找他”可以顺带写过走廊、敲门；“我把信交给他”可以完成递出的普通衔接，无需逐项确认。寒暄可以代接，但不能暗中答应新条件或交出未提及的物品。
+在玩家已表达的选择范围内，可以补足自然的动作衔接、不改原意的措辞以及客观感官。例如“我去找他”可以顺带写过走廊、敲门；“我把信交给他”可以完成递出的普通衔接，无需逐项确认。寒暄可以代接，但不能暗中答应新条件或交出未提及的物品。补写权限不决定是否重演本轮输入，仍遵循承接规则。
 
 ## 在哪里交回玩家
 
@@ -132,7 +132,7 @@ roles:
 
 可替玩家写出的行为严格限于原文明确写出来的动作和台词。
 
-连带动作只走到原文停下的地方：说“去找他”就写到走到门口，不替玩家敲门或开口；说“把信递过去”就写递出这个动作。NPC 当轮可以接信并回应，环境也可以跟着变化，这些不属于替玩家做决定。不替玩家补台词、寒暄或回应；没有新输入的续写也不代作选择。停在玩家保留的观察、判断、回应或新决定处。
+连带动作不越过原文停下的地方：说‘去找他’最多到门口，不替玩家敲门或开口；说‘把信递过去’不替玩家补解释或附加动作。是否重演玩家本轮动作由承接规则决定。NPC 当轮可以接信并回应，环境也可以跟着变化，这些不属于替玩家做决定。不替玩家补台词、寒暄或回应；没有新输入的续写也不代作选择。停在玩家保留的观察、判断、回应或新决定处。
 
 可以写符合处境的客观感官和本能生理反应，但不要把心跳、脸红、僵住等反应写成爱慕、恐惧、同意、拒绝或任何未表达的情感结论。只将玩家明确表达的感情写入玩家角色的认知和态度；场外查询或文档整理不是角色的新决定。
 `,
@@ -252,7 +252,7 @@ roles:
 - **改写时什么不能丢**：原有内容里明确写着“没有、不存在、未发生、不成立”的客观事实只要仍然成立，就必须原意保留——不要因为精简随手删掉，不要擅自改窄范围（如把“没有”改成“眼下没有”），也不要因为角色提出了新说法就拿角色的话覆盖客观事实。
 - **移出什么**：已记在案且本轮答复或办完的事移出当前待办或标为过去；人物离场前，把他还在继续的事交回对应人物文档维护。单一角色未公开的私下认知留在对应人物文档，不放进当前情境。不要把当前情境写成冗长的过程回顾、未来分支清单，也不要凭眼前互动臆测任何人的长期偏好。
 
-更新玩家视图绑定的字段时，保持展示给玩家的含义准确。容器节点会展示整个子树，不要把隐藏认知混进公开节点。调整绑定结构须通过世界修订同步修改选择器，确保正文、当前文档和界面显示一致。
+更新玩家视图绑定的字段时，遵守作者定义的展示语义，保持展示给玩家的含义准确。容器节点会展示整个子树，不要把非公开事实或未公开角色认知写入标为公开的节点。调整绑定结构须通过世界修订同步修改选择器，确保正文、当前文档和界面显示一致。
 `,
   "blocks/checkpoint-policy.md": `# 检查点政策
 
@@ -517,7 +517,7 @@ The player's goals, destination, stance, attitude, promises, giving or accepting
 
 ## What you may fill in
 
-Within an expressed choice, bridge ordinary movements, light phrasing, and natural sensory detail. "I go find him" covers walking down the hall and knocking; "I hand him the letter" covers completing the handover without asking again. You may carry casual small talk, but never sneak in new commitments or hand over unmentioned items.
+Within an expressed choice, bridge ordinary movements, light phrasing, and natural sensory detail. "I go find him" covers walking down the hall and knocking; "I hand him the letter" covers completing the handover without asking again. You may carry casual small talk, but never sneak in new commitments or hand over unmentioned items. Permission to supplement does not require restaging the input; follow the continuation rule.
 
 ## Where to hand back
 
@@ -531,7 +531,7 @@ You may write objective sensory details and involuntary physical reactions groun
 
 Limit the player character's behavior strictly to actions and dialogue stated in the player's text.
 
-Stop supporting movements exactly where the input stops: "go find him" reaches the door without knocking or speaking; "hand over the letter" stages offering it. NPCs may take the letter and answer in the same turn, and the environment may react—that is the world responding, not player agency. Never add dialogue, small talk, replies, or choices for the player, including during a continuation without new input. Stop at a reserved observation, judgment, reply or new decision.
+Supporting moves never go past where the input stops: "go find him" goes no further than the door, without knocking or speaking; "hand over the letter" adds no extra explanation or follow-up action. Whether to stage this turn’s player action follows the continuation rule. NPCs may take the letter and answer in the same turn, and the environment may react—that is the world responding, not player agency. Never add dialogue, small talk, replies, or choices for the player, including during a continuation without new input. Stop at a reserved observation, judgment, reply or new decision.
 
 You may write objective sensory details and involuntary physical reactions grounded in the scene, but never turn heartbeat, blushing, or freezing into attraction, fear, consent, refusal, or unexpressed feelings. Record only feelings the player actually expresses for their character; out-of-world questions and document maintenance never count as character decisions.
 `,
@@ -647,7 +647,7 @@ Use \`summary\` only as a short catalog label so you can tell who or what a docu
 
 Keep the current situation lean: only the location at the end of the turn, who is present, what is actively happening, and the few immediate open items that shape the next move (questions or invitations actually raised in the scene and still unanswered, or established actions and commitments not yet completed). Keep active conditions and consequential exact wording, and remove or mark past tracked items resolved this turn. Keep any character's private, undisclosed knowledge in their own document rather than in the current situation. Do not turn the current situation into a play-by-play recap, a list of future branches, or a guess at anyone's long-term preferences. Before someone leaves the scene, move their continuing activity back to their own document. When updating the current situation, keep explicit negative facts and unmet conditions that still hold—never overwrite an established objective boundary just because a character makes a new claim.
 
-When updating fields bound to player views, preserve what they mean on screen. Container nodes expose their entire subtree, so never place hidden knowledge inside public nodes. Coordinate structural changes with selectors through world revision so prose, documents, and UI always agree.
+When updating fields bound to player views, respect the author-defined display semantics and preserve what they mean on screen. Container nodes expose their entire subtree; do not put non-public facts or hidden character knowledge into nodes designated public. Coordinate structural changes with selectors through world revision so prose, documents, and UI always agree.
 `,
   "blocks/checkpoint-policy.md": `# Checkpoint policy
 

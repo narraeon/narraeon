@@ -247,6 +247,25 @@ test("shared official combinations round-trip; perspective is independent and on
       .find(({ choices }) => choices.some((choice) => choice.id === id))!;
     return applyPromptCombination(entries, axis, id, catalog);
   };
+  expect(
+    effectiveBuiltinSwitches(dialogue)
+      .filter(
+        ({ builtin, enabled }) => builtin.startsWith("play.agency-") && enabled,
+      )
+      .map(({ builtin }) => builtin),
+  ).toEqual(["play.agency-strict"]);
+  const openDialogue = changeAxis(dialogue, "play.agency-open");
+  expect(effectiveBuiltinSwitches(openDialogue)).toEqual(
+    expect.arrayContaining([
+      { builtin: "play.agency-open", enabled: true },
+      { builtin: "play.agency-strict", enabled: false },
+      { builtin: "play.continue-advance", enabled: true },
+      { builtin: "play.stop-dialogue", enabled: true },
+    ]),
+  );
+  expect(
+    promptSoftConflicts(effectiveBuiltinSwitches(openDialogue), warnings),
+  ).toEqual([]);
   const stagedDialogue = changeAxis(dialogue, "play.continue-stage");
   const dialogueWarnings = promptSoftConflicts(
     effectiveBuiltinSwitches(stagedDialogue),
