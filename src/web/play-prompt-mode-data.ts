@@ -126,7 +126,7 @@ interface PromptNavigationMetadata {
 const localNavigation: Readonly<Record<string, PromptNavigationMetadata>> = {
   "play.person-first": {},
   "play.person-second": {},
-  "play.person-third": { appliesTo: "roleplay" },
+  "play.person-third": {},
   "play.person-ensemble": { appliesTo: "director" },
   "play.stop-beat": {},
   "play.stop-scene": {},
@@ -203,8 +203,12 @@ export function localPlayPromptNavigation(
   return {
     common,
     remaining,
-    conflicts: mixedHostConflicts
-      .filter(({ id }) => conflicts.some((match) => match.id === id))
-      .map(({ label }) => uiText(label)),
+    conflicts: [
+      ...new Set(
+        mixedHostConflicts
+          .filter(({ id }) => conflicts.some((match) => match.id === id))
+          .map(({ label }) => uiText(label)),
+      ),
+    ],
   };
 }

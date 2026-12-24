@@ -56,8 +56,8 @@ const englishMessages: Record<string, string> = {
   不指定: "Not specified",
   "切换组合保留高级自定义内容与顺序。":
     "Switching combinations preserves advanced custom content and order.",
-  "含自定义设置，以完整编排为准。":
-    "Contains custom settings; the full orchestration determines behavior.",
+  "保留自定义设置，实际效果以完整编排为准。":
+    "Custom settings are preserved; the full orchestration determines behavior.",
   更多玩法选项: "More play options",
   "文风（已选 {count} 项）": "Styles ({count} selected)",
   "自定义/混合": "Custom/mixed",

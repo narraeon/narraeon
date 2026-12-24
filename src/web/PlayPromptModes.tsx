@@ -88,9 +88,13 @@ export function PlayPromptModes({
   );
   return (
     <section className="play-prompt-modes" aria-label={uiText("常用玩法设置")}>
-      {!readOnly && <p>{uiText("切换组合保留高级自定义内容与顺序。")}</p>}
-      {hasCustom && (
-        <p role="status">{uiText("含自定义设置，以完整编排为准。")}</p>
+      {!readOnly && !hasCustom && (
+        <p>{uiText("切换组合保留高级自定义内容与顺序。")}</p>
+      )}
+      {!readOnly && hasCustom && (
+        <p role="status">
+          {uiText("保留自定义设置，实际效果以完整编排为准。")}
+        </p>
       )}
       {familyGrid(families.filter((family) => !family.secondary))}
       {families.some((family) => family.secondary) && (
