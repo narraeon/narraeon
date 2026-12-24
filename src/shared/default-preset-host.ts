@@ -48,7 +48,7 @@ roles:
 `,
   "blocks/format-dialogue.md": `# 正文形式：对话剧
 
-让言语和实际交流推进现场，按说话人清楚换行，必要时以“角色名：台词”标示身份。短动作、神态、停顿等可用括号或简短旁白表现，场景变化与重要实际结果仍要写清。尽量避免大段散文铺陈；不把无话可说的人物硬塞进对白，也不让任何人丢失其惯用语气或立场。
+让言语和实际交流推进现场。每条发言独占一行，以 “[角色名]：台词” 明确说话人（如 [阿·B]：（点头）好。或 [Dr. Lin]: Hello.）；可加已有世界时间 “[09:30] [角色名]：台词”。短动作可放在括号内，无台词时只写括号动作；无说话人时用短旁白。群聊、私信等频道在首次出现和切换时另起一行 “[频道：名称]”；可用 “[事件：内容]” 明示事件。冒号和括号可用全角或半角，不用 JSON 或代码围栏。场景变化与实际结果写清，少长段散文，不硬凑台词，保留角色语气与立场。
 `,
   "blocks/scene.md": `# 人物与场面
 
@@ -437,7 +437,7 @@ A direct reply or a routine movement transition can take just a few lines; when 
 `,
   "blocks/format-dialogue.md": `# Form: dialogue drama
 
-Let speech and real exchanges carry the scene. Separate speakers onto distinct lines, using “Character: speech” when identification is needed. Use parenthetical or brief stage directions for gestures, expressions, pauses, or other actions, while making scene changes and consequential outcomes clear. Keep long prose passages to a minimum. Do not give characters lines merely to include everyone, or erase their distinctive voices and stances.
+Let speech and real exchanges carry the scene. Put each utterance on its own line with “[Speaker]: speech” (e.g. [Dr. Lin]: (nods) Yes. or [阿·B]：（点头）好。); optionally prefix established world time, as “[09:30] [Speaker]: speech”. Use parentheses for brief actions, alone when no speech, and short unmarked narration without a speaker. On the first chat channel and whenever it changes, put “[Channel: name]” on its own line; “[Event: text]” marks an event when useful. Fullwidth and halfwidth colons/parentheses both work. No JSON or code fences. Make actual outcomes clear; keep prose concise and preserve distinctive voices without forcing everyone to speak.
 `,
   "blocks/scene.md": `# People and scenes
 

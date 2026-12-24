@@ -1,0 +1,138 @@
+.dialogue,
+.raw {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+.dialogue {
+  display: grid;
+  gap: 0.35em;
+}
+.raw,
+.narration {
+  font-family: Georgia, "Noto Serif SC", "Songti SC", serif;
+}
+.narration {
+  margin-inline: 0.2em;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.direction {
+  color: var(--muted);
+  font-size: 0.9em;
+  white-space: pre-wrap;
+}
+.utterance {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 0.55em;
+}
+.utteranceBody {
+  display: grid;
+  min-width: 0;
+  gap: 0.16em;
+}
+.stage {
+  padding: 0.15em 0.45em 0.15em 0.7em;
+  border-inline-start: 0.18em solid var(--speaker-accent, var(--border));
+}
+.speakerLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15em 0.65em;
+  font:
+    0.78em/1.35 system-ui,
+    sans-serif;
+  color: var(--muted);
+}
+.speakerLine strong {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.speechText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bubble .utteranceBody {
+  max-width: min(90%, 44em);
+  padding: 0.5em 0.72em;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 0.2em 0.8em 0.8em 0.8em;
+}
+.avatar {
+  display: grid;
+  flex: 0 0 2em;
+  width: 2em;
+  height: 2em;
+  overflow: hidden;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--speaker-accent, #5f665f);
+  color: white;
+  font:
+    700 0.9em/1 system-ui,
+    sans-serif;
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+[data-speaker-color="0"] {
+  --speaker-accent: #775a45;
+}
+[data-speaker-color="1"] {
+  --speaker-accent: #356e75;
+}
+[data-speaker-color="2"] {
+  --speaker-accent: #685694;
+}
+[data-speaker-color="3"] {
+  --speaker-accent: #8a4d62;
+}
+[data-speaker-color="4"] {
+  --speaker-accent: #427357;
+}
+[data-speaker-color="5"] {
+  --speaker-accent: #82672f;
+}
+[data-speaker-color="6"] {
+  --speaker-accent: #4a658d;
+}
+[data-speaker-color="7"] {
+  --speaker-accent: #5c636b;
+}
+.event {
+  text-align: center;
+  color: var(--muted);
+  padding: 0.2em 0.6em;
+  font:
+    0.85em/1.5 system-ui,
+    sans-serif;
+}
+.eventLabel {
+  font-weight: 650;
+}
+.playerInput {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+  min-width: 0;
+}
+.playerInstruction {
+  color: var(--muted);
+}
+.skinControl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: 0.5rem;
+}
+.skinControl select {
+  min-width: 0;
+  max-width: 100%;
+}

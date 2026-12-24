@@ -37,6 +37,12 @@ const englishMessages: Record<string, string> = {
   "当前编排可能侧重角色扮演；可在世界编排中调整主持方式。":
     "This orchestration may focus on roleplay. Adjust the world's host guidance if desired.",
   无效的草稿行动身份: "Invalid draft action identity",
+  对话呈现: "Dialogue display",
+  原文: "Original text",
+  轻剧场: "Stage",
+  聊天气泡: "Chat bubbles",
+  事件: "Event",
+  导演事件: "Director event",
   其他编排方案: "Other orchestration",
   "选择此方案的世界或内容包将在下次正常发送使用已应用修改。":
     "Worlds and content packages using this orchestration will use its applied changes on their next normal send.",
