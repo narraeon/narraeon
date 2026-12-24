@@ -454,11 +454,11 @@ ${historyUseGuidance(locale)}`,
       defaultEnabled: false,
       group: "format",
       authorSummary: zh
-        ? "对白用明确 “[角色名]：台词” 换行标记，括号动作或短旁白，实际结果写清；可加世界时间与独立频道／事件标记。"
-        : "Use “[Speaker]: speech” on separate lines, short parenthetical actions or narration, and clear outcomes; optional world time and channel/event markers.",
+        ? "对白用 “[角色名]：台词”，人物纯动作写 “[角色名]：（动作）”；无归属的动作或短旁白不标人，实际结果写清；可加世界时间与独立频道／事件标记。"
+        : "Use “[Speaker]: speech” or “[Speaker]: (action)” on separate lines; unowned actions or narration stay unmarked; clear outcomes and optional world time and channel/event markers.",
       turnGuide: zh
-        ? "对白逐行 “[角色名]：台词”，括号动作或短旁白；频道切换另行 “[频道：名称]”。实际变化写清。"
-        : "Use “[Speaker]: speech” lines, parenthetical actions or narration, “[Channel: name]” for changes; show outcomes.",
+        ? "对白逐行 “[角色名]：台词”，人物纯动作写 “[角色名]：（动作）”，无归属动作或短旁白不标人；频道切换另行 “[频道：名称]”。实际变化写清。"
+        : "“[Speaker]: speech” or “[Speaker]: (action)”; unowned action/narration is bare; [Channel: name] changes; show outcomes.",
     }),
     // Independent identity-neutral policies.
     block("scene", {

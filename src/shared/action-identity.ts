@@ -191,7 +191,7 @@ export function actionSourceGuide(action: V1PlayerActionIdentity): string {
         : "The input asks to observe an unfolding situation, not to act as a character. A stated stopping point is an upper bound, not a required outcome; stop at a natural boundary if it is not reached. Longer spans may be summarized, but persist resulting states, knowledge and progress.";
     case "director_event":
       return zh
-        ? "输入来源为导演／世界事件，不是角色的发言或行动。"
+        ? "输入来源为导演 / 世界事件，不是角色的发言或行动。"
         : "The input comes from the director or describes a world event; it is not a character's speech or action.";
     case "ooc":
       return zh

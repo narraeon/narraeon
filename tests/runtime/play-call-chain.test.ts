@@ -20082,6 +20082,19 @@ test("frozen action identities survive changed orchestration, locale, replays, f
       ({ exactText }) => exactText === "A thunderstorm begins.",
     ),
   ).toMatchObject({ action: { intent: "director_event" } });
+  const directorRequest = insertHost.requests[0]!;
+  const directorInput = directorRequest.appended.findLast(
+    (item) => item.kind === "player",
+  )!;
+  expect(
+    directorInput.kind === "player" && modelHostInputText(directorInput),
+  ).toContain("[行动身份：导演 / 世界事件]");
+  const directorGuide = directorRequest.appended.find(
+    (item) => item.kind === "runtime_notice" && item.notice === "turn_guide",
+  );
+  expect(
+    directorGuide?.kind === "runtime_notice" && directorGuide.text,
+  ).toContain("输入来源为导演 / 世界事件，不是角色的发言或行动。");
 });
 
 test("explicit empty observe is a new committed turn, frozen retry remains one dispatch and no hidden loops", async () => {
