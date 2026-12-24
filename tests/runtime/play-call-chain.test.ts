@@ -19811,7 +19811,19 @@ test("frozen action identities survive changed orchestration, locale, replays, f
   );
   const rebuild = new ScriptedModelHost({
     binding,
-    steps: [{ outcome: "response", text: "New context response" }],
+    steps: [
+      {
+        outcome: "response",
+        toolCalls: [
+          {
+            id: "read-identity-history",
+            name: "history_read",
+            arguments: { latest: 10 },
+          },
+        ],
+      },
+      { outcome: "response", text: "New context response" },
+    ],
   });
   const fresh = await cold.start({
     worldId,
@@ -19825,6 +19837,13 @@ test("frozen action identities survive changed orchestration, locale, replays, f
     modelBinding: binding,
   });
   expect(JSON.stringify(rebuild.requests[0]!.bootstrap)).toContain(
+    "[Action identity: Roleplay Alice (@alice) · Channel: Study]",
+  );
+  const historyTool = rebuild.requests[1]!.appended.find(
+    (item) =>
+      item.kind === "tool" && item.toolCallId === "read-identity-history",
+  );
+  expect(historyTool?.kind === "tool" && historyTool.markdown).toContain(
     "[Action identity: Roleplay Alice (@alice) · Channel: Study]",
   );
   const encodedOoc = rebuild.requests[0]!.appended.find(

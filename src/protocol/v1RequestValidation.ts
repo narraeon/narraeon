@@ -906,19 +906,13 @@ const turnNote = field("turnNote", string, "turnNote is invalid");
 const actionInput: Check = (request, command) => {
   if (request.action !== undefined && !isPlayerActionInput(request.action))
     return { message: command + ".action is invalid" };
-  const textField =
-    command === "play.chain.start" || command === "play.chain.append"
-      ? "playerText"
-      : "replacementText";
   if (
-    command !== "play.chain.append" &&
-    request[textField] === "" &&
+    command === "play.chain.start" &&
+    request.playerText === "" &&
     (!isPlayerActionInput(request.action) ||
-      request.action.intent !== "observe") &&
-    command !== "play.chain.revise-player" &&
-    command !== "play.chain.replay-generation"
+      request.action.intent !== "observe")
   )
-    return { message: command + "." + textField + " is invalid" };
+    return { message: command + ".playerText is invalid" };
 };
 const afterTurnNote: Partial<Record<Command, readonly Check[]>> = {
   "play.chain.start": [actionInput],
