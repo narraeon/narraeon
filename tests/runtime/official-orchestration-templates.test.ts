@@ -57,7 +57,7 @@ const expected = {
   ],
   "dialogue-roleplay": [
     "play.person-second",
-    "play.continue-stage",
+    "play.continue-advance",
     "play.agency-default",
     "play.stop-dialogue",
     "play.viewpoint-limited",
@@ -215,7 +215,11 @@ test.each(["en", "zh-CN"] as const)(
           const authorText = author.logicalMessages
             .map((m) => m.markdown)
             .join("\n");
-          for (const id of newIds) {
+          for (const id of [
+            ...newIds,
+            "play.continue-stage",
+            "play.continue-advance",
+          ]) {
             const block = catalog.find((e) => e.id === id)!;
             const enabled = blocks.some(
               (b) => b.source === "runtime:ordered/" + id,

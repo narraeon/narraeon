@@ -196,6 +196,20 @@ test("shared official combinations round-trip; perspective is independent and on
       promptSoftConflicts(effectiveBuiltinSwitches(prepared), warnings),
     ).toEqual([]);
   }
+  const dialogue = applyPromptCombination(
+    initial,
+    combo,
+    "roleplay-dialogue",
+    catalog,
+  );
+  expect(
+    effectiveBuiltinSwitches(dialogue)
+      .filter(
+        ({ builtin, enabled }) =>
+          builtin.startsWith("play.continue-") && enabled,
+      )
+      .map(({ builtin }) => builtin),
+  ).toEqual(["play.continue-advance"]);
   const changeAxis = (entries: OrderedPlayPrompt[], id: string) => {
     const axis = families
       .slice(1)

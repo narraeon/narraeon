@@ -94,7 +94,7 @@ Runtime 读取 `file-native-orchestrations.json`。若旁边仍有 v1.0.0 留下
 | --- | --- | --- | --- | --- | --- |
 | `interactive-fiction` | 第二人称 | 限知 | 角色扮演 | 场面一拍 | 散文 |
 | `director-sandbox` | 群像第三人称 | 全知 | 导演／临时扮演 | 群像推进 | 散文 |
-| `dialogue-roleplay` | 第二人称 | 限知 | 角色扮演 | 紧凑对白 | 对白 |
+| `dialogue-roleplay` | 第二人称 | 限知 | 直接推进／角色扮演 | 紧凑对白 | 对白 |
 | `director-dialogue` | 群像第三人称 | 全知 | 导演／临时扮演 | 紧凑对白 | 对白 |
 | `tabletop-host` | 第二人称 | 限知 | 角色扮演 | 场面一拍 | 散文 |
 
