@@ -1,6 +1,7 @@
-import type {
-  BuiltinPlayPrompt,
-  OrderedPlayPrompt,
+import {
+  defaultEnabledBuiltin,
+  type BuiltinPlayPrompt,
+  type OrderedPlayPrompt,
 } from "../shared/ordered-play-prompts.ts";
 import { uiText } from "./i18n.ts";
 import {
@@ -40,14 +41,35 @@ export function PlayPromptModes({
   readOnly?: boolean;
 }) {
   const switches = effectiveBuiltinSwitches(entries);
-  const hasCustom = entries.some(
-    (entry) =>
-      (entry.kind === "world" || entry.enabled) &&
-      ((entry.messageRole !== undefined && entry.messageRole !== "system") ||
-        entry.kind === "user" ||
-        entry.kind === "tail" ||
-        (entry.kind === "builtin" && entry.turnGuide !== undefined)),
+  const enabledOrder = entries.flatMap((entry) =>
+    entry.kind === "world"
+      ? ["world"]
+      : entry.kind === "builtin" && entry.enabled
+        ? [entry.builtin]
+        : [],
   );
+  const standardOrder = [...catalog.map(({ id }) => id), "world"].filter((id) =>
+    enabledOrder.includes(id),
+  );
+  const hasCustom =
+    enabledOrder.some((id, index) => standardOrder[index] !== id) ||
+    entries.some((entry) => {
+      if (entry.kind === "builtin") {
+        const item = catalog.find(({ id }) => id === entry.builtin);
+        if (
+          item?.category === "policy" &&
+          entry.enabled !== defaultEnabledBuiltin(item, catalog)
+        )
+          return true;
+      }
+      return (
+        (entry.kind === "world" || entry.enabled) &&
+        ((entry.messageRole !== undefined && entry.messageRole !== "system") ||
+          entry.kind === "user" ||
+          entry.kind === "tail" ||
+          (entry.kind === "builtin" && entry.turnGuide !== undefined))
+      );
+    });
   const conflictIds = new Set(
     promptSoftConflicts(switches, conflicts).map(({ id }) => id),
   );
