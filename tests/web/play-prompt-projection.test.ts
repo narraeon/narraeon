@@ -174,3 +174,59 @@ test("local navigation follows the effective controls, while every omitted item 
     "builtin:play.stop-ensemble",
   );
 });
+
+test("shared official combinations round-trip; perspective is independent and only known host mismatch warns", async () => {
+  const { builtinPlayPrompts, defaultOrderedPlayPrompts } =
+    await import("../../src/shared/ordered-play-prompts.ts");
+  const { playPromptCombinations } =
+    await import("../../src/shared/play-prompt-combinations.ts");
+  const { promptModeFamilies, playPromptModeConflicts } =
+    await import("../../src/web/play-prompt-mode-data.ts");
+  const catalog = builtinPlayPrompts("en");
+  const families = promptModeFamilies(catalog, playPromptCombinations);
+  const combo = families[0]!;
+  const initial = defaultOrderedPlayPrompts();
+  const warnings = playPromptModeConflicts(families);
+  for (const id of Object.keys(playPromptCombinations)) {
+    const prepared = applyPromptCombination(initial, combo, id, catalog);
+    expect(
+      classifyPromptCombination(effectiveBuiltinSwitches(prepared), combo),
+    ).toBe(id);
+    expect(
+      promptSoftConflicts(effectiveBuiltinSwitches(prepared), warnings),
+    ).toEqual([]);
+  }
+  const changeAxis = (entries: OrderedPlayPrompt[], id: string) => {
+    const axis = families
+      .slice(1)
+      .find(({ choices }) => choices.some((choice) => choice.id === id))!;
+    return applyPromptCombination(entries, axis, id, catalog);
+  };
+  const omniscient = changeAxis(
+    applyPromptCombination(initial, combo, "roleplay-prose", catalog),
+    "play.viewpoint-omniscient",
+  );
+  expect(
+    classifyPromptCombination(effectiveBuiltinSwitches(omniscient), combo),
+  ).toBeUndefined();
+  expect(
+    promptSoftConflicts(effectiveBuiltinSwitches(omniscient), warnings),
+  ).toEqual([]);
+  const mixed = changeAxis(omniscient, "play.agency-director");
+  const conflicts = promptSoftConflicts(
+    effectiveBuiltinSwitches(mixed),
+    warnings,
+  );
+  expect(conflicts).toHaveLength(1);
+  const repair = warnings.find(
+    (warning) => warning.id === conflicts[0]!.id,
+  )!.repair!;
+  expect(
+    promptSoftConflicts(
+      effectiveBuiltinSwitches(
+        applyPromptCombination(mixed, repair.family, repair.choiceId, catalog),
+      ),
+      warnings,
+    ),
+  ).toEqual([]);
+});

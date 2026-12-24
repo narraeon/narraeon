@@ -1,3 +1,4 @@
+import { openAdvancedPromptEditor } from "../support/openAdvancedPromptEditor.ts";
 import { openWorkspaceCreationTool } from "../support/workspaceNavigation.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { createServer } from "node:http";
@@ -22,6 +23,7 @@ test("orchestration reveals prompt status and highlights the available draft act
   });
   await runtime(page, { type: "play.select", presetId: preset.id });
   await page.goto(`/#/orchestrations/${preset.id}`);
+  await openAdvancedPromptEditor(page);
 
   const editor = page.getByRole("region", { name: "编排方案编辑器" });
   const prompt = page
@@ -31,7 +33,7 @@ test("orchestration reveals prompt status and highlights the available draft act
     })
     .first();
   const save = page.getByRole("button", { name: "保存修改", exact: true });
-  const apply = page.getByRole("button", { name: "应用为当前编排方案" });
+  const apply = page.getByRole("button", { name: "应用方案修改" });
   const quietFooter = editor.locator("footer.is-quiet");
   const primaryFill = "rgb(52, 56, 50)";
   const library = () =>
@@ -42,7 +44,7 @@ test("orchestration reveals prompt status and highlights the available draft act
 
   await expect(quietFooter).toBeVisible();
   expect((await quietFooter.boundingBox())!.height).toBeLessThan(40);
-  await expect(editor.getByText("当前编排方案", { exact: true })).toBeVisible();
+  await expect(editor.getByText("工作区默认", { exact: true })).toBeVisible();
   await expect(
     editor.getByText("JavaScript 已停用", { exact: true }),
   ).toBeVisible();
@@ -83,7 +85,7 @@ test("orchestration reveals prompt status and highlights the available draft act
       .locator(".play-preset-editor-badges")
       .getByText("已停用", { exact: true }),
   ).toBeVisible();
-  await expect(editor.getByText("非当前方案", { exact: true })).toBeVisible();
+  await expect(editor.getByText("其他编排方案", { exact: true })).toBeVisible();
   await expect(apply).toBeDisabled();
   await expect(apply).not.toHaveCSS("background-color", primaryFill);
 });
@@ -93,7 +95,12 @@ test("orchestration AI leaves usable editing width and closes from every view", 
 }) => {
   await page.goto("/");
   await runtime(page, { type: "preferences.save", locale: "zh-CN" });
-  await page.goto("/#/orchestrations");
+  const local = await runtime<{ preset: { id: string } }>(page, {
+    type: "play.create",
+    name: "AI layout fixture",
+  });
+  await page.goto(`/#/orchestrations/${local.preset.id}`);
+  await openAdvancedPromptEditor(page);
 
   const launch = page.getByRole("button", { name: "AI 编辑", exact: true });
   const close = page.getByRole("button", { name: "关闭 AI 编辑", exact: true });
@@ -315,6 +322,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
     await runtime(page, { type: "play.select", presetId: created.preset.id });
     await page.reload();
     await openWorkspaceCreationTool(page);
+    await openAdvancedPromptEditor(page);
     await page.getByRole("button", { name: "新增提示词", exact: true }).click();
     await page
       .getByLabel("提示词名称", { exact: true })
@@ -423,7 +431,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
       .click();
     await page.getByRole("button", { name: "保存修改", exact: true }).click();
     await page
-      .getByRole("button", { name: "应用为当前编排方案", exact: true })
+      .getByRole("button", { name: "应用方案修改", exact: true })
       .click();
     const library = await runtime<FileNativePlayPresetLibrary>(page, {
       type: "play.read",
@@ -449,6 +457,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
     );
     await page.reload();
     await openWorkspaceCreationTool(page);
+    await openAdvancedPromptEditor(page);
     await page
       .getByRole("list", { name: "后置请求" })
       .getByRole("button", { name: /A45 多产物/ })
@@ -514,7 +523,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
     await page.getByLabel("启用 A45 多产物 副本", { exact: true }).uncheck();
     await page.getByRole("button", { name: "保存修改", exact: true }).click();
     await page
-      .getByRole("button", { name: "应用为当前编排方案", exact: true })
+      .getByRole("button", { name: "应用方案修改", exact: true })
       .click();
     const clonedLibrary = await runtime<FileNativePlayPresetLibrary>(page, {
       type: "play.read",
@@ -577,6 +586,11 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
     });
     const content = await runtime<{ localId: string }>(page, {
       type: "content.create",
+    });
+    await runtime(page, {
+      type: "object-preferences.set",
+      target: { kind: "package", id: content.localId },
+      change: { kind: "preset", id: saved.id },
     });
     await runtime(page, {
       type: "content.replace",
@@ -834,6 +848,7 @@ async function openReviewOrchestration(page: Page, locale: "en" | "zh-CN") {
     })),
   });
   await page.goto(`/#/orchestrations/${preset.id}`);
+  await openAdvancedPromptEditor(page);
 }
 
 for (const locale of ["en", "zh-CN"] as const) {
@@ -979,6 +994,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await page
       .getByRole("tab", { name: cn ? "游玩" : "Play", exact: true })
       .click();
+    await openAdvancedPromptEditor(page);
     await button(cn ? "新增纯界面" : "Add interface panel").click();
     await checkDanger(button(cn ? "删除面板" : "Delete panel"));
     await button(cn ? "新增后置请求" : "Add follow-up request").click();

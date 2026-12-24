@@ -1,3 +1,4 @@
+import { openAdvancedPromptEditor } from "../support/openAdvancedPromptEditor.ts";
 import { expect, type Page } from "@playwright/test";
 import type { V1Request } from "../../src/protocol/v1.ts";
 import type { OrchestrationPreviewResult } from "../../src/protocol/orchestrationPreview.ts";
@@ -9,8 +10,14 @@ test("empty workspace previews unsaved and saved changes without accessing insta
   page,
 }) => {
   await request(page, { type: "preferences.save", locale: "zh-CN" });
+  const editable = await request<{ preset: { id: string } }>(page, {
+    type: "play.create",
+    name: "Preview editable fixture",
+  });
+  await request(page, { type: "play.select", presetId: editable.preset.id });
   const seen = observe(page);
   await page.goto("/#/orchestrations");
+  await openAdvancedPromptEditor(page);
   const drawer = page
     .locator("summary")
     .filter({ hasText: /^发送给 AI 的内容预览$/u });
@@ -274,7 +281,13 @@ test("an open preview queues latest conditions and coalesces typing without read
     await route.fulfill({ response });
   });
   try {
+    const editable = await request<{ preset: { id: string } }>(page, {
+      type: "play.create",
+      name: "Preview coalescing fixture",
+    });
+    await request(page, { type: "play.select", presetId: editable.preset.id });
     await page.goto("/#/orchestrations");
+    await openAdvancedPromptEditor(page);
     const drawer = page
       .locator("summary")
       .filter({ hasText: /^发送给 AI 的内容预览$/u });

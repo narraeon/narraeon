@@ -557,6 +557,7 @@ async function applyPromptOrder(
       [key]: ordered,
     },
   });
+  await runtime(page, { type: "play.apply", presetId: preset.id });
   await runtime(page, { type: "play.select", presetId: preset.id });
   const { presets } = await runtime<FileNativePlayPresetLibrary>(page, {
     type: "play.read",
@@ -579,6 +580,14 @@ async function openSurface(
   const { localId: packageId } = await runtime<{ localId: string }>(page, {
     type: "content.create-sample",
     locale: "zh-CN",
+  });
+  const { currentPresetId } = await runtime<FileNativePlayPresetLibrary>(page, {
+    type: "play.read",
+  });
+  await runtime(page, {
+    type: "object-preferences.set",
+    target: { kind: "package", id: packageId },
+    change: { kind: "preset", id: currentPresetId },
   });
   const {
     world: { worldId },
