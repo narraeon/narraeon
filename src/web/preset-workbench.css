@@ -1114,3 +1114,13 @@
   flex: 1 0 100%;
   margin: 0;
 }
+@container orchestration-editor (max-width: 640px) {
+  .play-prompt-view-nav {
+    padding: 2px 12px;
+    gap: 4px;
+  }
+  .play-prompt-view-nav button {
+    padding: 6px 10px;
+    min-height: 36px;
+  }
+}
