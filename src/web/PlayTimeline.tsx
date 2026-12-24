@@ -30,7 +30,21 @@ import {
 } from "./PlayFailureNotice.tsx";
 import { PlayTurnCallDetails } from "./PlayTurnCallDetails.tsx";
 import { ResolutionCard } from "./ResolutionCard.tsx";
-import { StoryMarkdown } from "./StoryMarkdown.tsx";
+import {
+  StoryDialogue,
+  PlayerStoryInput,
+  defaultStorySkin,
+  playerStoryArrangement,
+  playerStoryLabel,
+  type StorySkin,
+  type StoryAvatars,
+} from "./StoryDialogue.tsx";
+import { useStoryAvatars } from "./StoryAvatars.ts";
+import { dialogueTextFormat } from "../shared/dialogue-format.ts";
+import type {
+  V1NarrativeTextFormat,
+  V1PlayerActionIdentity,
+} from "../protocol/v1.ts";
 import { StorySourceCopy } from "./StorySourceCopy.tsx";
 import { SyncNotice } from "./SyncNotice.tsx";
 import { TimelineMessageMenu } from "./TimelineMessageMenu.tsx";
@@ -79,6 +93,7 @@ export function PlayTimeline({
   freshContextDisabled,
   hideRegeneration = false,
   showTechnicalInfo,
+  skin = defaultStorySkin,
   regenerationTriggerRef,
   onRestartFrom,
   onEditPlayer,
@@ -96,6 +111,7 @@ export function PlayTimeline({
   freshContextDisabled: boolean;
   hideRegeneration?: boolean;
   showTechnicalInfo: boolean;
+  skin?: StorySkin;
   regenerationTriggerRef?: RefObject<HTMLButtonElement | null> | undefined;
   onRestartFrom: (head: string) => void;
   readActorChoices?: ReadActorChoices | undefined;
@@ -113,6 +129,17 @@ export function PlayTimeline({
     opener: HTMLButtonElement | null,
   ) => void;
 }): React.JSX.Element {
+  const avatars = useStoryAvatars(
+    client,
+    worldId,
+    skin === "bubbles" &&
+      items.some(
+        (item) =>
+          item.kind === "event" &&
+          (item.event.kind === "assistant" || item.event.kind === "player") &&
+          item.event.textFormat === dialogueTextFormat,
+      ),
+  );
   const groups = groupPlayTimelineItems(items);
   const latestNarrativeIndex = items.findLastIndex(
     (item) =>
@@ -148,6 +175,8 @@ export function PlayTimeline({
                     worldId={worldId}
                     chainId={item.chainId}
                     event={item.event}
+                    skin={skin}
+                    avatars={avatars}
                     requiresFreshContext={item.requiresFreshContext}
                     toolProtocolChanged={
                       item.freshContextReason === "play_tool_protocol_changed"
@@ -223,6 +252,8 @@ export function PlayTimeline({
                             worldId={worldId}
                             chainId={item.chainId}
                             event={item.event}
+                            skin={skin}
+                            avatars={avatars}
                             restartDisabled={restartDisabled}
                             freshContextDisabled={freshContextDisabled}
                             showTechnicalInfo={showTechnicalInfo}
@@ -301,7 +332,7 @@ export function PlayTimeline({
                   ) : null}
                 </header>
                 {item.role === "narrator" ? (
-                  <StoryMarkdown text={item.exactText} />
+                  <StoryDialogue text={item.exactText} skin={skin} />
                 ) : (
                   <p>{item.exactText}</p>
                 )}
@@ -474,6 +505,8 @@ function TimelineEvent({
   worldId,
   chainId,
   event,
+  skin,
+  avatars,
   requiresFreshContext = false,
   toolProtocolChanged = false,
   restartDisabled,
@@ -490,6 +523,8 @@ function TimelineEvent({
   worldId: string;
   chainId: string;
   event: V1PlayTimelineEventSummary;
+  skin: StorySkin;
+  avatars: StoryAvatars;
   requiresFreshContext?: boolean | undefined;
   toolProtocolChanged?: boolean;
   failureRecovery?: PlayFailureRecovery | undefined;
@@ -549,10 +584,17 @@ function TimelineEvent({
 
   if (event.kind === "player")
     return (
-      <li className="call-chain-player" data-timeline-item={timelineItem}>
+      <li
+        className="call-chain-player"
+        data-timeline-item={timelineItem}
+        data-player-arrangement={playerStoryArrangement(
+          event.action,
+          event.textFormat,
+        )}
+      >
         <article>
           <header className={styles.playerHeading}>
-            <strong>{uiText("玩家")}</strong>
+            <strong>{playerStoryLabel(event.action)}</strong>
             {showTechnicalInfo ? (
               <span>
                 {event.context === "fresh"
@@ -594,7 +636,13 @@ function TimelineEvent({
             )}
           </header>
           {editedText === null ? (
-            <p>{event.text}</p>
+            <PlayerStoryInput
+              text={event.text}
+              action={event.action}
+              textFormat={event.textFormat}
+              skin={skin}
+              avatars={avatars}
+            />
           ) : (
             <div className="history-player-edit">
               <PlayerActionSelector
@@ -811,9 +859,13 @@ function TimelineEvent({
               <p>{event.text}</p>
             </details>
           ) : event.text.length > 0 ? (
-            <StoryMarkdown
+            <StoryDialogue
               text={event.text}
+              textFormat={event.textFormat}
+              skin={skin}
+              avatars={avatars}
               streaming={event.status === "streaming"}
+              incomplete={event.status === "interrupted"}
             />
           ) : (
             <p>
@@ -923,19 +975,40 @@ function TimelineEvent({
 
 export function Transcript({
   messages,
+  skin = defaultStorySkin,
+  client,
+  worldId,
   restartDisabled = false,
   onRestartFrom,
 }: {
-  messages: readonly (WorldMessage & { pending: boolean })[];
+  messages: readonly (WorldMessage & {
+    pending: boolean;
+    action?: V1PlayerActionIdentity | undefined;
+    textFormat?: V1NarrativeTextFormat | undefined;
+  })[];
+  skin?: StorySkin;
+  client?: WorldPageClient;
+  worldId?: string;
   restartDisabled?: boolean;
   onRestartFrom?: (head: string) => void;
 }): React.JSX.Element {
+  const avatars = useStoryAvatars(
+    client,
+    worldId,
+    skin === "bubbles" &&
+      messages.some((message) => message.textFormat === dialogueTextFormat),
+  );
   return (
     <ol className={`narrative-list ${styles.transcript}`}>
       {messages.map((message, index) => (
         <li
           key={message.messageId ?? `${index}-${message.role}`}
           className={`${message.role}-message ${message.pending ? "pending-message" : ""}`}
+          data-player-arrangement={
+            message.role === "player"
+              ? playerStoryArrangement(message.action, message.textFormat)
+              : undefined
+          }
         >
           <article>
             <header
@@ -944,7 +1017,9 @@ export function Transcript({
               }
             >
               <strong>
-                {message.role === "player" ? uiText("你") : uiText("主持")}
+                {message.role === "player"
+                  ? playerStoryLabel(message.action, uiText("你"))
+                  : uiText("主持")}
               </strong>
               {message.pending ? <span>{uiText("未结算")}</span> : null}
               {(message.role === "narrator" && !message.pending) ||
@@ -974,9 +1049,21 @@ export function Transcript({
               ) : null}
             </header>
             {message.role === "narrator" ? (
-              <StoryMarkdown text={message.exactText} />
+              <StoryDialogue
+                text={message.exactText}
+                textFormat={message.textFormat}
+                skin={skin}
+                avatars={avatars}
+                incomplete={message.pending}
+              />
             ) : (
-              <p>{message.exactText}</p>
+              <PlayerStoryInput
+                text={message.exactText}
+                action={message.action}
+                textFormat={message.textFormat}
+                skin={skin}
+                avatars={avatars}
+              />
             )}
           </article>
         </li>

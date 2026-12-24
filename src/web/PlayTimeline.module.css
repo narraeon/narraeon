@@ -818,3 +818,16 @@
 .column :global(.player-message) > article {
   background: var(--surface-muted);
 }
+
+/* Director/observer/OOC inputs are instructions rather than a spoken line.
+ * Retain the same menu/edit widget and actual submitted text. */
+.column [data-player-arrangement="instruction"] > article,
+.transcript [data-player-arrangement="instruction"] > article {
+  margin-inline: auto;
+  border: 0;
+  background: transparent;
+}
+
+.transcript [data-player-arrangement="instruction"] {
+  justify-content: center;
+}
