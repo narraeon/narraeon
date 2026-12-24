@@ -55,6 +55,7 @@ export function StorySkinControl({
     <label className={styles.skinControl}>
       <span>{uiText("对话呈现")}</span>
       <select
+        aria-label={uiText("对话呈现")}
         value={skin}
         onChange={(event) => {
           if (isStorySkin(event.target.value)) onChange(event.target.value);

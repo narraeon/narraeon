@@ -8,7 +8,7 @@ import type {
   V1StoryExport,
 } from "../../src/protocol/v1.ts";
 
-test.use({ runtimeScope: "dialogue-rendering-565" });
+test.use({ runtimeScope: "dialogue-rendering-565", actionTimeout: 10000 });
 
 const originalProse = "旧日天气：阴。**灯亮着。**";
 const initial =
@@ -238,9 +238,13 @@ test("dialogue skin is a reversible view of the frozen story, including streamed
     await expect(
       latest.locator('[data-dialogue-skin="bubbles"]'),
     ).toBeVisible();
-    await expect(
-      latest.locator('img[src^="data:image/png;base64,"]'),
-    ).toHaveCount(1);
+    const avatarImage = latest.locator('img[src^="data:image/png;base64,"]');
+    await expect(avatarImage).toHaveCount(1);
+    await expect
+      .poll(() =>
+        avatarImage.evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(0);
     await expect(
       latest
         .locator('[data-dialogue-kind="speech"]')
@@ -250,10 +254,10 @@ test("dialogue skin is a reversible view of the frozen story, including streamed
     await expect(old.locator("[data-dialogue-skin]")).toHaveCount(0);
     await capture(page, info, "bubbles");
     await changeSkin("raw");
-    await expect(latest.locator('[data-dialogue-skin="raw"]')).toHaveText(
-      rawReply,
-      { useInnerText: true },
-    );
+    await expect(latest.locator('[data-dialogue-skin="raw"]')).toBeVisible();
+    expect(
+      await latest.locator('[data-dialogue-skin="raw"]').textContent(),
+    ).toBe(rawReply);
     await capture(page, info, "raw");
     await changeSkin("bubbles");
     await page.reload();
