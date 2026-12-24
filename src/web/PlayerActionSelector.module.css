@@ -1,0 +1,85 @@
+.root {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+}
+
+.row select,
+.row button,
+.row input {
+  min-height: 2rem;
+  max-width: 100%;
+  min-width: 0;
+  font-size: inherit;
+}
+
+.mode,
+.actor,
+.channelInput {
+  min-width: 0;
+}
+
+.actor {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.channel {
+  flex: none;
+  color: var(--muted);
+}
+
+.channelInput {
+  flex: 1 1 6rem;
+}
+
+.picker {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  min-width: 0;
+}
+
+.choices {
+  display: grid;
+  max-height: min(11rem, 22dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.choices button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0.35rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+
+.choices small,
+.note {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.note {
+  margin: 0;
+}

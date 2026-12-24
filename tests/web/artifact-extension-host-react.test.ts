@@ -442,6 +442,52 @@ describe("ArtifactExtensionHost React lifetime", () => {
       );
     });
     expect(onSetComposerDraft).toHaveBeenCalledWith("draft from app");
+    const action = {
+      intent: "roleplay",
+      actorRef: "@aya",
+      actorName: "Aya",
+      channel: "Market A",
+    };
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: frame.contentWindow,
+          data: {
+            namespace: "narraeon.extension.v1",
+            command: "composer.set_draft",
+            instanceId,
+            nonce,
+            requestId: "role-card",
+            payload: { text: "A role card action", action },
+          },
+        }),
+      );
+    });
+    expect(onSetComposerDraft).toHaveBeenLastCalledWith(
+      "A role card action",
+      action,
+    );
+    expect(onSetComposerDraft).toHaveBeenCalledTimes(2);
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: frame.contentWindow,
+          data: {
+            namespace: "narraeon.extension.v1",
+            command: "composer.set_draft",
+            instanceId,
+            nonce,
+            requestId: "bad-role-card",
+            payload: {
+              text: "Must not replace the draft",
+              action: { intent: "observe", actorName: "Aya" },
+            },
+          },
+        }),
+      );
+    });
+    expect(onSetComposerDraft).toHaveBeenCalledTimes(2);
+
     act(() => {
       window.dispatchEvent(
         new MessageEvent("message", {

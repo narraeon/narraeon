@@ -1,3 +1,5 @@
+import type { V1PlayerActionInput } from "../protocol/v1.ts";
+import { readPlayerAction } from "./player-action.ts";
 import type { FrontendArtifactExtensionSummary } from "./ArtifactDebugger.tsx";
 import { BuiltinPlayerViewPanel } from "./BuiltinPlayerViewPanel.tsx";
 import { assistantResponseKind } from "./WorldPlayStore.ts";
@@ -780,7 +782,7 @@ export interface ArtifactExtensionHostProps {
   showTechnicalInfo?: boolean;
   /** Generic interaction gate used while the owning composer is submitting. */
   interactionDisabled?: boolean;
-  onSetComposerDraft: (text: string) => void;
+  onSetComposerDraft: (text: string, action?: V1PlayerActionInput) => void;
   onRefresh: () => void | Promise<void>;
   onBridgeEvent?: (recordId: string, event: string) => void;
   children?: ReactNode;
@@ -1462,7 +1464,7 @@ function ArtifactExtensionInstance({
   onEnable: () => void;
   onError: (message: string) => void;
   onBridgeEvent: (message: string) => void;
-  onSetComposerDraft: (text: string) => void;
+  onSetComposerDraft: (text: string, action?: V1PlayerActionInput) => void;
   onRefresh: () => void | Promise<void>;
 }): React.JSX.Element {
   const bodyId = useId();
@@ -1652,8 +1654,17 @@ function ArtifactExtensionInstance({
             uiText("composer.set_draft.text 必须是字符串"),
           );
         } else {
-          onSetComposerDraft(payload.text);
-          respondSuccess(event, event.data, { accepted: true });
+          const action =
+            payload.action === undefined
+              ? undefined
+              : readPlayerAction(payload.action);
+          if (action === null) {
+            respondError(event, event.data, uiText("无效的草稿行动身份"));
+          } else {
+            if (action === undefined) onSetComposerDraft(payload.text);
+            else onSetComposerDraft(payload.text, action);
+            respondSuccess(event, event.data, { accepted: true });
+          }
         }
       } else if (event.data.command === "panel.close") {
         onDisable();

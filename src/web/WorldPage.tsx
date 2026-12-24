@@ -63,7 +63,13 @@ import {
   usePlayerViewFoldController,
 } from "./PlayerViewFoldState.ts";
 import { useConversationComposer } from "./useConversationComposer.ts";
-import { useLocalInputDraft } from "./useLocalInputDraft.ts";
+import { useLocalInputDraft, useLocalPlayDraft } from "./useLocalInputDraft.ts";
+import {
+  actionRequestField,
+  actorChoices,
+  defaultPlayerAction,
+} from "./player-action.ts";
+import type { V1PlayerActionInput } from "../protocol/v1.ts";
 import { useAutosizeTextarea } from "./useAutosizeTextarea.ts";
 import {
   authoringConversationActions,
@@ -145,6 +151,8 @@ import {
   progressFromCallChain,
 } from "./PlayRunProgressState.ts";
 
+const observeAction: V1PlayerActionInput = { intent: "observe" };
+
 type WorldDialog = "revision" | "reading" | "manage" | null;
 type PendingAction =
   | "play-fresh"
@@ -194,6 +202,7 @@ export function WorldPage({
   worldTitle,
   modelConfigured: parentModelConfigured,
   objectSettings,
+  ensemblePlay = false,
   objectConfigurationIssue,
   configurationKey,
   configurationPending = false,
@@ -218,6 +227,7 @@ export function WorldPage({
   worldTitle: string;
   modelConfigured: boolean;
   objectSettings?: React.ReactNode;
+  ensemblePlay?: boolean;
   objectConfigurationIssue?: string | undefined;
   configurationKey?: string | undefined;
   configurationPending?: boolean | undefined;
@@ -322,8 +332,17 @@ export function WorldPage({
   );
   const [readingPreferencesSaving, setReadingPreferencesSaving] =
     useState(false);
-  const [playerText, setPlayerText, clearSubmittedPlayerText] =
-    useLocalInputDraft("play", worldId);
+  const {
+    text: playerText,
+    action: playerAction,
+    setText: setPlayerText,
+    setAction: setPlayerAction,
+    setDraft: setPlayerDraft,
+    clearSubmitted: clearSubmittedPlayerText,
+  } = useLocalPlayDraft(
+    worldId,
+    ensemblePlay ? observeAction : defaultPlayerAction,
+  );
   // One-turn request: cleared once a dispatch settles ready, kept on interrupt or cancel.
   const [turnNote, setTurnNote, clearSubmittedTurnNote] = useLocalInputDraft(
     "play",
@@ -491,7 +510,7 @@ export function WorldPage({
         )
       ) {
         unconfirmedSubmission.current = null;
-        clearSubmittedPlayerText(submission.playerText);
+        clearSubmittedPlayerText(submission.playerText, submission.action);
         setFeedback((current) =>
           current?.submission === submission.exchangeId ? null : current,
         );
@@ -769,6 +788,24 @@ export function WorldPage({
   }, [feedback]);
 
   const documents = world?.state ?? [];
+  const readActorChoices = useCallback(async () => {
+    if (worldHead === undefined) return [];
+    const [state, control] = await Promise.all([
+      requestRuntime<ContentTreeFile[]>(client, {
+        type: "world.surface.read",
+        worldId,
+        head: worldHead,
+        surface: "state",
+      }),
+      requestRuntime<ContentTreeFile[]>(client, {
+        type: "world.surface.read",
+        worldId,
+        head: worldHead,
+        surface: "control",
+      }),
+    ]);
+    return actorChoices(state, control);
+  }, [client, worldId, worldHead]);
   const playerViewFallback = projectUncoveredPlayerViews(
     displayedDecorations?.playerViews ??
       world?.playerViews ?? { views: [], diagnostics: [] },
@@ -951,28 +988,36 @@ export function WorldPage({
       regenerationTriggerRef.current?.focus({ preventScroll: true });
   }, [playIdle]);
   const actions = workspace?.core.actions;
-  const canStartFresh = hasPlayerText && playIdle && actions?.start === true;
+  const isObserve = playerAction.intent === "observe";
+  const canStartFresh =
+    (hasPlayerText || isObserve) && playIdle && actions?.start === true;
   const currentRecovery =
     activeStatus === "interrupted" && activeCanRetry
       ? activeFailureKind === "dispatch_budget"
         ? "resume"
         : "retry"
       : null;
+  const hasNewAction = hasPlayerText || (isObserve && currentRecovery === null);
   const canAppend =
     playIdle &&
     (activeChainId === null
-      ? hasPlayerText && actions?.start === true
-      : hasPlayerText
+      ? hasNewAction && actions?.start === true
+      : hasNewAction
         ? actions?.append === true
-        : actions?.continueStory === true || actions?.retry === true);
+        : (playerAction.intent === "roleplay" || currentRecovery !== null) &&
+          (actions?.continueStory === true || actions?.retry === true));
   const defaultSubmitFresh =
     preferFreshContext || activeChainId === null || activeChainStale;
   const defaultSubmitEnabled = defaultSubmitFresh ? canStartFresh : canAppend;
-  const primaryAction = defaultSubmitFresh
-    ? "fresh"
-    : hasPlayerText
-      ? "append"
-      : (currentRecovery ?? (activeStatus === "ready" ? "continue" : "append"));
+  const primaryAction =
+    isObserve && (defaultSubmitFresh || hasNewAction)
+      ? "observe"
+      : defaultSubmitFresh
+        ? "fresh"
+        : hasPlayerText
+          ? "append"
+          : (currentRecovery ??
+            (activeStatus === "ready" ? "continue" : "append"));
 
   useEffect(() => {
     if (!playProgressActive) return;
@@ -989,18 +1034,27 @@ export function WorldPage({
 
   async function submitPlayChain(
     context: "fresh" | "append",
-    submittedText = playerText,
+    explicitText?: string,
     recovery?: "continue_partial",
   ): Promise<void> {
+    const submittedText = explicitText ?? playerText;
     const fresh = context === "fresh" || activeChainId === null;
     const hasSubmittedText = submittedText.trim().length > 0;
+    // An explicit blank observation is a new action, whereas an empty recovery
+    // resumes the old immutable request even if the player selected another role.
+    const newAction =
+      explicitText === undefined &&
+      (hasSubmittedText || (isObserve && (fresh || currentRecovery === null)));
     const allowed = fresh
-      ? hasSubmittedText && actions?.start === true
-      : hasSubmittedText
+      ? newAction && actions?.start === true
+      : newAction
         ? actions?.append === true
         : recovery === "continue_partial"
           ? actions?.continuePartial === true
-          : actions?.continueStory === true || actions?.retry === true;
+          : (explicitText !== undefined ||
+              playerAction.intent === "roleplay" ||
+              currentRecovery !== null) &&
+            (actions?.continueStory === true || actions?.retry === true);
     if (!playIdle || playSubmissionInFlight.current || !allowed) return;
     setGenerationReplay(null);
     setPlayRequestRecovery(null);
@@ -1025,7 +1079,7 @@ export function WorldPage({
       technical: true,
       text: fresh
         ? uiText("正在从当前世界重新拼接上下文…")
-        : hasSubmittedText
+        : newAction
           ? uiText("正在把玩家输入追加到现有上下文…")
           : activeStatus === "interrupted" &&
               activeFailureKind !== "dispatch_budget"
@@ -1042,6 +1096,7 @@ export function WorldPage({
             chainId,
             exchangeId,
             playerText: submittedText,
+            ...(newAction ? actionRequestField(playerAction) : {}),
             ...turnNoteField(turnNote),
           } satisfies Extract<V1Request, { type: "play.chain.start" }>)
         : ({
@@ -1051,6 +1106,7 @@ export function WorldPage({
             chainId,
             exchangeId,
             playerText: submittedText,
+            ...(newAction ? actionRequestField(playerAction) : {}),
             ...turnNoteField(turnNote),
           } satisfies Extract<V1Request, { type: "play.chain.append" }>);
       unconfirmedSubmission.current = request;
@@ -1106,14 +1162,14 @@ export function WorldPage({
           kind: "status",
           technical: true,
           text:
-            !fresh && !hasSubmittedText
+            !fresh && !newAction
               ? uiText("AI 已沿现有上下文继续生成，没有追加玩家指令。")
               : uiText("调用链已返回；模型完成的叙事和世界变化已经分别提交。"),
         });
       }
-      if (hasSubmittedText && playerAccepted) {
+      if (newAction && playerAccepted) {
         unconfirmedSubmission.current = null;
-        clearSubmittedPlayerText(submittedText);
+        clearSubmittedPlayerText(submittedText, request.action);
       }
       if (outcome.kind === "ready" && clearSubmittedTurnNote(turnNote))
         setTurnNoteOpen(false);
@@ -1817,6 +1873,7 @@ export function WorldPage({
     eventId: number,
     editedText: string,
     continuation: PlayerRevisionContinuation,
+    action?: V1PlayerActionInput,
   ): Promise<void> {
     if (
       world === null ||
@@ -1825,7 +1882,7 @@ export function WorldPage({
       worldRevisionLocked
     )
       return;
-    if (editedText.trim().length === 0) {
+    if (editedText.trim().length === 0 && action?.intent !== "observe") {
       setFeedback({
         kind: "error",
         text: uiText("修改后的玩家提交不能为空。"),
@@ -1854,6 +1911,7 @@ export function WorldPage({
           eventId,
           replacementExchangeId,
           replacementText: editedText,
+          ...(action === undefined ? {} : { action }),
           ...turnNoteField(turnNote),
           continuation,
           requireCompatible:
@@ -2253,7 +2311,7 @@ export function WorldPage({
         playerViews={world.playerViews}
         showTechnicalInfo={readingPreferences.showTechnicalInfo}
         interactionDisabled={pending !== null || worldRevisionLocked}
-        onSetComposerDraft={setPlayerText}
+        onSetComposerDraft={setPlayerDraft}
         onRefresh={async () => {
           await refreshWorld();
         }}
@@ -2367,12 +2425,20 @@ export function WorldPage({
                   showTechnicalInfo={readingPreferences.showTechnicalInfo}
                   regenerationTriggerRef={regenerationTriggerRef}
                   onRestartFrom={(head) => void deriveWorld(head)}
-                  onEditPlayer={(chainId, eventId, editedText, continuation) =>
+                  readActorChoices={readActorChoices}
+                  onEditPlayer={(
+                    chainId,
+                    eventId,
+                    editedText,
+                    continuation,
+                    action,
+                  ) =>
                     void reviseEditedPlayer(
                       chainId,
                       eventId,
                       editedText,
                       continuation,
+                      action,
                     )
                   }
                   hideRegeneration={
@@ -2396,7 +2462,13 @@ export function WorldPage({
                 <div className="story-empty-state">
                   <span aria-hidden="true">✦</span>
                   <h3>{uiText("故事还没有开始")}</h3>
-                  <p>{uiText("写下你的第一个行动。")}</p>
+                  <p>
+                    {uiText(
+                      ensemblePlay
+                        ? "点击旁观推演，观察世界如何发展。"
+                        : "写下你的第一个行动。",
+                    )}
+                  </p>
                 </div>
               ) : (
                 <Transcript
@@ -2434,6 +2506,20 @@ export function WorldPage({
               onChange: setPlayerText,
               attach: composerTextareaAttach,
               ref: composerTextareaRef,
+            }}
+            identity={{
+              action: playerAction,
+              onChange: setPlayerAction,
+              readChoices: readActorChoices,
+              prominent: ensemblePlay,
+              note:
+                !ensemblePlay &&
+                (playerAction.intent === "observe" ||
+                  playerAction.intent === "director_event")
+                  ? uiText(
+                      "当前编排可能侧重角色扮演；可在世界编排中调整主持方式。",
+                    )
+                  : undefined,
             }}
             note={{
               text: turnNote,
@@ -2711,6 +2797,8 @@ export function WorldPage({
                 !modelConfigured ||
                 generationReplay.expectedHead !== world?.head
               }
+              readActorChoices={readActorChoices}
+              defaultAction={ensemblePlay ? observeAction : defaultPlayerAction}
               readOriginalPlayerText={async () => {
                 const original = await requestRuntime<V1PlayCallChainEvent>(
                   client,

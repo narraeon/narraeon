@@ -1564,6 +1564,12 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         worldTitle={selectedWorld?.title ?? uiText("未命名世界")}
         modelConfigured={objectModelConfigured}
         objectSettings={objectSettings}
+        ensemblePlay={
+          objectChoice?.prompts.play.some(
+            ({ entry, enabled, applies }) =>
+              entry === "builtin:play.continue-director" && enabled && applies,
+          ) ?? false
+        }
         objectConfigurationIssue={objectIssue}
         configurationKey={objectConfigurationKey}
         {...(configurationPublication === undefined

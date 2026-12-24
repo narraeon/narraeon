@@ -1,3 +1,11 @@
+import type { V1PlayerActionInput } from "../protocol/v1.ts";
+import {
+  defaultPlayerAction,
+  playerActionInput,
+  isDefaultPlayerAction,
+  type ReadActorChoices,
+} from "./player-action.ts";
+import { PlayerActionSelector } from "./PlayerActionSelector.tsx";
 import styles from "./PlayTimeline.module.css";
 import {
   Fragment,
@@ -74,6 +82,7 @@ export function PlayTimeline({
   regenerationTriggerRef,
   onRestartFrom,
   onEditPlayer,
+  readActorChoices,
   onReplayGeneration,
   onRegenerateNarrative,
 }: {
@@ -89,11 +98,13 @@ export function PlayTimeline({
   showTechnicalInfo: boolean;
   regenerationTriggerRef?: RefObject<HTMLButtonElement | null> | undefined;
   onRestartFrom: (head: string) => void;
+  readActorChoices?: ReadActorChoices | undefined;
   onEditPlayer: (
     chainId: string,
     eventId: number,
     editedText: string,
     continuation: PlayerRevisionContinuation,
+    action?: V1PlayerActionInput,
   ) => void;
   onRegenerateNarrative: (chainId: string, eventId: number) => void;
   onReplayGeneration: (
@@ -151,6 +162,7 @@ export function PlayTimeline({
                     }
                     onRestartFrom={onRestartFrom}
                     onEditPlayer={onEditPlayer}
+                    readActorChoices={readActorChoices}
                     onRegenerateNarrative={
                       !hideRegeneration &&
                       item === latestNarrative &&
@@ -216,6 +228,7 @@ export function PlayTimeline({
                             showTechnicalInfo={showTechnicalInfo}
                             onRestartFrom={onRestartFrom}
                             onEditPlayer={onEditPlayer}
+                            readActorChoices={readActorChoices}
                           />
                         ))}
                       </ol>
@@ -469,6 +482,7 @@ function TimelineEvent({
   actionsTriggerRef,
   onRestartFrom,
   onEditPlayer,
+  readActorChoices,
   onReplay,
   onRegenerateNarrative,
 }: {
@@ -484,11 +498,13 @@ function TimelineEvent({
   showTechnicalInfo: boolean;
   actionsTriggerRef?: RefObject<HTMLButtonElement | null> | undefined;
   onRestartFrom: (head: string) => void;
+  readActorChoices?: ReadActorChoices | undefined;
   onEditPlayer: (
     chainId: string,
     eventId: number,
     editedText: string,
     continuation: PlayerRevisionContinuation,
+    action?: V1PlayerActionInput,
   ) => void;
   onReplay?:
     | ((event: ReplayableNarrative, opener: HTMLButtonElement | null) => void)
@@ -501,6 +517,8 @@ function TimelineEvent({
   const [detail, setDetail] = useState<V1PlayCallChainEvent | null>(null);
   const [detailPending, setDetailPending] = useState(false);
   const [editedText, setEditedText] = useState<string | null>(null);
+  const [editedAction, setEditedAction] =
+    useState<V1PlayerActionInput>(defaultPlayerAction);
   const [revisionContinuation, setRevisionContinuation] =
     useState<PlayerRevisionContinuation>("auto");
   const eventId = event.id;
@@ -551,6 +569,11 @@ function TimelineEvent({
                     data-close-message-menu
                     onClick={() => {
                       setEditedText(event.text);
+                      setEditedAction(
+                        event.action === undefined
+                          ? defaultPlayerAction
+                          : playerActionInput(event.action),
+                      );
                       setRevisionContinuation(
                         toolProtocolChanged ? "fresh_context" : "auto",
                       );
@@ -574,6 +597,12 @@ function TimelineEvent({
             <p>{event.text}</p>
           ) : (
             <div className="history-player-edit">
+              <PlayerActionSelector
+                value={editedAction}
+                onChange={setEditedAction}
+                readChoices={readActorChoices}
+                disabled={restartDisabled}
+              />
               <label>
                 <span>{uiText("修改后的行动")}</span>
                 <textarea
@@ -663,7 +692,8 @@ function TimelineEvent({
                   type="button"
                   disabled={
                     restartDisabled ||
-                    editedText.trim().length === 0 ||
+                    (editedText.trim().length === 0 &&
+                      editedAction.intent !== "observe") ||
                     (freshContextDisabled &&
                       (requiresFreshContext ||
                         revisionContinuation === "fresh_context"))
@@ -674,6 +704,10 @@ function TimelineEvent({
                       event.id,
                       editedText,
                       revisionContinuation,
+                      event.action === undefined &&
+                        isDefaultPlayerAction(editedAction)
+                        ? undefined
+                        : playerActionInput(editedAction),
                     )
                   }
                 >

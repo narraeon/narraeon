@@ -131,6 +131,7 @@ export async function submitPlay(
       kind: "unconfirmed",
       error: sendError,
       retryRejected:
+        command.action?.intent !== "observe" &&
         command.playerText.trim() === "" &&
         timeline?.activeChainId === command.chainId &&
         timeline.activeStatus === "interrupted" &&

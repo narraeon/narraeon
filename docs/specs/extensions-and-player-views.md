@@ -128,3 +128,11 @@
 - [提示词编排、编排方案与世界控制框架规格](prompt-orchestration-and-presets.md)
 - [游玩调用链、历史导航与世界生命周期规格](play-history-and-world-lifecycle.md)
 - [Web 工作区、路由、对话观察与前端状态同步规格](web-workspace-and-observation.md)
+
+### 结构化草稿回填
+
+现有 `composer.set_draft` 请求可附带 `action`（`intent: roleplay | director_event | observe | ooc`，选填角色扮演时的 `actorRef`、`actorName`，选填 `channel`）。宿主将原文与行动身份一起更新到同一未发送草稿。例如：
+```json
+{"text":"我把篮子递过去。","action":{"intent":"roleplay","actorRef":"@aya","actorName":"阿雅","channel":"集市摊位"}}
+```
+只提供 `text` 的旧脚本保持当前草稿的身份选择。回填不派发模型、不推进世界、不提交权威历史；用户仍明确发送。
