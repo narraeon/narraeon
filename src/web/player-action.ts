@@ -86,7 +86,9 @@ export function actorChoices(
   state: readonly ContentTreeFile[],
   controls: readonly ContentTreeFile[],
 ): ActorChoice[] {
-  const frame = controls.find(({ path }) => path === "control/frame.yaml");
+  const frame = controls.find(
+    ({ path }) => path === "control/frame.yaml" || path === "frame.yaml",
+  );
   const parsed =
     frame === undefined
       ? undefined
@@ -94,14 +96,22 @@ export function actorChoices(
           rejectRawControlCharacters: true,
         }).document;
   const binding: unknown = parsed?.getIn(["bindings", "currentSituation"]);
-  const indexed = state
-    .filter(({ path }) => path.startsWith("state/"))
-    .map((file) => inspectDocumentFile(file, "state"));
+  const indexed = state.map((file) =>
+    inspectDocumentFile(
+      {
+        ...file,
+        path: file.path.startsWith("state/") ? file.path : `state/${file.path}`,
+      },
+      "state",
+    ),
+  );
   // Stored document links use durable document IDs. The speaker picker deals
   // with public @refs and titles, not storage identities or document schemas.
   const situation = indexed.find(
     ({ descriptor }) =>
-      descriptor !== undefined && binding === `@${descriptor.shortRef}`,
+      descriptor !== undefined &&
+      (binding === `@${descriptor.shortRef}` ||
+        binding === descriptor.documentId),
   );
   const nearby = new Set(
     situation?.references.map(({ targetId }) => targetId) ?? [],
