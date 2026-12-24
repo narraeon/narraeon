@@ -23,6 +23,7 @@ import { previewInputWithGameplay } from "../support/tabletopFixtures.ts";
 const newIds = [
   "play.person-ensemble",
   "play.agency-director",
+  "play.ooc-buffer",
   "play.continue-director",
   "play.viewpoint-omniscient",
   "play.format-dialogue",
@@ -254,6 +255,104 @@ test.each(["en", "zh-CN"] as const)(
           );
         }
       }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test.each(["en", "zh-CN"] as const)(
+  "%s director distinguishes event, intervention and explicit character control; optional OOC buffering reaches the real compiler only when enabled",
+  async (locale) => {
+    const root = await mkdtemp(join(tmpdir(), "narraeon-557-ooc-"));
+    try {
+      const presets = new FileNativePlayPresetStore(root, {
+        locale: () => locale,
+      });
+      await presets.initialize();
+      const compiler = new FileNativePromptCompiler({ locale });
+      const input = previewInputWithGameplay(fictionGameplay, {
+        locale,
+        playerInputPlacement: "append",
+      });
+      const templateId = builtinOrchestrationId("director-sandbox");
+      const baseline = compiler.preview(
+        input,
+        await presets.bindApplied(templateId),
+      ).compilation;
+      const blocks = (compilation: typeof baseline) =>
+        compilation.logicalMessages.flatMap((m) => m.blocks);
+      const director = blocks(baseline).find(
+        (b) => b.source === "runtime:ordered/play.agency-director",
+      )!;
+      for (const principle of locale === "en"
+        ? [
+            "External events",
+            "Directing a character",
+            "Temporary takeover",
+            "natural consequences",
+          ]
+        : ["外部事件", "导演干预", "临时接管", "自然反馈"]) {
+        expect(director.markdown).toContain(principle);
+      }
+      expect(
+        blocks(baseline).some(
+          (b) => b.source === "runtime:ordered/play.ooc-buffer",
+        ),
+      ).toBe(false);
+
+      const copied = (await presets.copy(templateId)).preset;
+      const structure = copied.structure!;
+      const optional = structure.playPrompts!.find(
+        (entry) =>
+          entry.kind === "builtin" && entry.builtin === "play.ooc-buffer",
+      )!;
+      expect(optional).toMatchObject({ enabled: false });
+      if (optional.kind !== "builtin") throw new Error("Missing OOC builtin");
+      optional.enabled = true;
+      await presets.save({
+        presetId: copied.id,
+        name: copied.name,
+        files: copied.files,
+        structure,
+      });
+      await presets.apply(copied.id);
+      const selected = await presets.bindApplied(copied.id);
+      const enabled = compiler.preview(input, selected).compilation;
+      const ooc = builtinPlayPrompts(locale).find(
+        (b) => b.id === "play.ooc-buffer",
+      )!;
+      expect(
+        blocks(enabled).find(
+          (b) => b.source === "runtime:ordered/play.ooc-buffer",
+        )?.markdown,
+      ).toContain(ooc.body.trim());
+      expect(enabled.turnGuide?.lines).toContainEqual(
+        expect.objectContaining({
+          source: "preset:builtin/play.ooc-buffer",
+          text: ooc.turnGuide,
+        }),
+      );
+      expect(enabled.tools).toEqual(baseline.tools);
+      expect(
+        blocks(enabled).filter(
+          (b) =>
+            b.source.startsWith("runtime:ordered/") &&
+            b.source !== "runtime:ordered/play.ooc-buffer",
+        ),
+      ).toEqual(
+        blocks(baseline).filter((b) => b.source.startsWith("runtime:ordered/")),
+      );
+      const author = compiler.compileSettingImprovement({
+        contentPackageTitle: "Market",
+        gameplay: fictionGameplay,
+        modelBinding: input.modelBinding,
+        tools: settingImprovementToolDefinitions(locale, fictionGameplay),
+        playPreset: selected,
+      });
+      expect(
+        author.logicalMessages.map((m) => m.markdown).join("\n"),
+      ).toContain(ooc.authorSummary);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
