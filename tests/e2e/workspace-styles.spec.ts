@@ -286,6 +286,12 @@ for (const locale of ["zh-CN", "en"] as const) {
         await more.focus();
         await page.keyboard.press("Enter");
         await page.keyboard.press("Tab");
+        const identityAction = page.getByRole("button", {
+          name: new RegExp(`^${t("行动身份", "Action identity")}`),
+        });
+        await expect(identityAction).toBeFocused();
+        await expectOutline(identityAction);
+        await page.keyboard.press("Tab");
         const noteAction = page.getByRole("button", {
           name: t("本轮临时要求", "One-turn request"),
           exact: true,
