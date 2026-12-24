@@ -184,12 +184,27 @@ for (const locale of ["en", "zh-CN"] as const) {
       await chooseWorld(a.id);
       const open = async (id: string) => {
         await page.goto(`/#/orchestrations/${id}`);
-        await page
-          .getByRole("button", {
-            name: cn ? "高级编排" : "Advanced arrangement",
+        // A hash transition may briefly leave the previous scheme's editor
+        // mounted. Wait for the intended scheme, then enter its own advanced view.
+        const picker = page.getByRole("combobox", {
+          name: cn ? "切换编排方案" : "Switch orchestration",
+          exact: true,
+        });
+        await expect(picker).toHaveValue(id);
+        const advanced = editor.getByRole("button", {
+          name: cn ? "高级编排" : "Advanced arrangement",
+          exact: true,
+        });
+        await expect(advanced).toBeEnabled();
+        if ((await advanced.getAttribute("aria-pressed")) !== "true")
+          await advanced.click();
+        await expect(advanced).toHaveAttribute("aria-pressed", "true");
+        await expect(
+          editor.getByRole("button", {
+            name: cn ? "新增提示词" : "Add prompt",
             exact: true,
-          })
-          .click();
+          }),
+        ).toBeVisible();
       };
       const editor = page.getByRole("region", {
         name: cn ? "编排方案编辑器" : "Orchestration editor",
