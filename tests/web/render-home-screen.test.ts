@@ -169,7 +169,7 @@ describe("世界工作区主页", () => {
       screen.getByRole("region", { name: "从一个故事开始" }),
     );
     const browse = featured.getByRole("button", {
-      name: "浏览全部 12 个内置故事",
+      name: "浏览全部 13 个内置故事",
     });
     expect(browse.getAttribute("aria-haspopup")).toBe("dialog");
     const cards = featured
@@ -200,7 +200,7 @@ describe("世界工作区主页", () => {
     const dialog = screen.getByRole("dialog", { name: "选择一个故事" });
     expect(
       within(within(dialog).getByRole("list")).getAllByRole("button"),
-    ).toHaveLength(12);
+    ).toHaveLength(13);
     fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(props.contentLibrary.onCreateSamplePackage).toHaveBeenCalledTimes(4);
@@ -411,7 +411,7 @@ describe("世界工作区主页", () => {
       ).toBe(!libraryOnly);
       expect(screen.getByRole("button", { name: "新建内容包" })).toBeTruthy();
       expect(
-        screen.queryByRole("button", { name: "浏览全部 12 个内置故事" }),
+        screen.queryByRole("button", { name: "浏览全部 13 个内置故事" }),
       ).toBeNull();
       expect(
         screen.queryByRole("region", { name: "或者，从自己的素材开始" }),
@@ -436,7 +436,7 @@ describe("世界工作区主页", () => {
       ),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Browse all 12 built-in stories" }),
+      screen.getByRole("button", { name: "Browse all 13 built-in stories" }),
     ).toBeTruthy();
     expect(screen.getAllByText("Start this story")).toHaveLength(4);
     expect(

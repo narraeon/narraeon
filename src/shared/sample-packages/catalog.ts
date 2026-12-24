@@ -171,6 +171,20 @@ const descriptions = {
         "驾老旧勘测船从碎石港出发，追寻三道十年前的残响信标。空白星区、求救呼号与边境站台随你的航向自由生长。",
     },
   },
+  "riverside-market": {
+    en: {
+      genre: "Ensemble sandbox",
+      title: "Riverside Market at Dawn",
+      premise:
+        "Watch a tea stall keeper, a bridge keeper and a courier pursue their own goals before the noon ferry. Observe, introduce events or step into any role.",
+    },
+    "zh-CN": {
+      genre: "群像沙盒 · 导演视角",
+      title: "溪桥集市的清晨",
+      premise:
+        "茶摊主、桥守和送信人各自为正午前的目标忙碌。旁观集市、投放事件，或临时扮演任一角色。",
+    },
+  },
 } satisfies Record<
   SampleContentPackageId,
   Record<AppLocale, { genre: string; title: string; premise: string }>

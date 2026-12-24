@@ -11,6 +11,7 @@ export const sampleContentPackageIds = [
   "baker-street-fog",
   "canal-escort",
   "driftline-echoes",
+  "riverside-market",
 ] as const;
 
 export type SampleContentPackageId = (typeof sampleContentPackageIds)[number];

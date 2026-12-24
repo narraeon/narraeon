@@ -61,6 +61,7 @@ export const sampleBackgrounds = {
       "Berth 3, Gravel Port",
     ],
   ],
+  "riverside-market": [],
 } satisfies Record<SampleContentPackageId, Scene[]>;
 
 export async function readSampleBackgrounds(

@@ -50,8 +50,8 @@ for (const locale of appLocales) {
         ).toBeVisible();
         const start = page.getByRole("button", {
           name: chinese
-            ? "浏览全部 12 个内置故事"
-            : "Browse all 12 built-in stories",
+            ? "浏览全部 13 个内置故事"
+            : "Browse all 13 built-in stories",
           exact: true,
         });
         const again = page.getByRole("button", {
@@ -89,7 +89,7 @@ for (const locale of appLocales) {
           .getByRole("dialog")
           .getByRole("list")
           .getByRole("button");
-        await expect(choices).toHaveCount(12);
+        await expect(choices).toHaveCount(13);
         await expect(choices.first()).toHaveAccessibleName(sample.title);
         await expect(choices.nth(1)).toHaveAccessibleName(
           chinese ? "潮退后的遗迹" : "The Vault at Ebb Tide",
@@ -474,7 +474,7 @@ for (const locale of appLocales) {
           name:
             story.id === "last-proof"
               ? t("从内置故事新建", "Create from a built-in story")
-              : t("浏览全部 12 个内置故事", "Browse all 12 built-in stories"),
+              : t("浏览全部 13 个内置故事", "Browse all 13 built-in stories"),
           exact: true,
         });
         const choice = picker.getByRole("button", {
