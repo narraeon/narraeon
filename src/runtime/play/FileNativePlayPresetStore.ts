@@ -831,7 +831,13 @@ export class FileNativePlayPresetStore {
           "store_invalid",
           "Orchestration revision is missing",
         );
-      const stored = this.#stored(randomUUID(), source.name, files);
+      const name =
+        builtinOrchestrationKeyForId(source.id) === undefined
+          ? source.name
+          : this.#locale() === "zh-CN"
+            ? `${source.name}（副本）`
+            : `${source.name} (copy)`;
+      const stored = this.#stored(randomUUID(), name, files);
       stored.scriptsEnabled = source.scriptsEnabled;
       const snapshot = await this.#sillyTavernSources.read(source.id);
       if (snapshot !== undefined) stored.sillyTavernSource = true;

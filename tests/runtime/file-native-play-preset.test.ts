@@ -65,6 +65,10 @@ describe("文件原生玩法预设", () => {
     const copied = await store.copy(builtinId);
     expect(copied.preset.builtinKey).toBeUndefined();
     expect(copied.preset.id).not.toBe(builtinId);
+    expect(copied.preset.name).toBe(`${original.name} (copy)`);
+    expect((await store.copy(copied.preset.id)).preset.name).toBe(
+      copied.preset.name,
+    );
     await expect(store.rename(builtinId, "edited")).rejects.toThrow(/Copy/);
     await expect(store.delete(builtinId)).rejects.toThrow(/Copy/);
     await store.select(builtinId);
@@ -84,8 +88,10 @@ describe("文件原生玩法预设", () => {
     const localApplied = await store.bindApplied(copied.preset.id);
     locale = "zh-CN";
     await store.syncBuiltinDefaultLocale();
-    expect((await store.bindApplied(builtinId)).revision).not.toBe(
-      original.revision,
+    const localizedBuiltin = await store.bindApplied(builtinId);
+    expect(localizedBuiltin.revision).not.toBe(original.revision);
+    expect((await store.copy(builtinId)).preset.name).toBe(
+      `${localizedBuiltin.name}（副本）`,
     );
     expect(
       (await store.bindRevision(builtinId, original.revision)).revision,
