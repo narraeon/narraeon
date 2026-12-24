@@ -19690,3 +19690,565 @@ test.each(["en", "zh-CN"] as const)(
     }
   },
 );
+
+test("frozen action identities survive changed orchestration, locale, replays, forks and archives", async () => {
+  const { worlds, worldId, root } = await createWorld(
+    "action-identity-roundtrip",
+  );
+  const { builtinOrchestrationTemplates } =
+    await import("../../src/shared/builtin-orchestration-templates.ts");
+  const { modelHostInputText } =
+    await import("../../src/runtime/model/ModelHost.ts");
+  const { renderHistoryResult } =
+    await import("../../src/runtime/history/HistoryRendering.ts");
+  const directFiles =
+    builtinOrchestrationTemplates["dialogue-roleplay"].files("en");
+  directFiles["orchestration.yaml"] = directFiles[
+    "orchestration.yaml"
+  ]!.replace("play.continue-stage", "play.continue-advance");
+  const direct = playPreset(directFiles);
+  const plain = playPreset();
+  const compiler = new FileNativePromptCompiler({ locale: "en" });
+  const chains = new PlayCallChain(worlds, compiler);
+  const binding = modelBinding();
+  const actionA = {
+    intent: "roleplay" as const,
+    actorName: "Alice",
+    actorRef: "@alice",
+    channel: "Study",
+  };
+  const actionB = {
+    intent: "roleplay" as const,
+    actorName: "Bob",
+    actorRef: "@bob",
+  };
+  const host = new ScriptedModelHost({
+    binding,
+    steps: [
+      { outcome: "response", text: "[Bob]: Welcome." },
+      { outcome: "response", text: "Weather: cloudy" },
+    ],
+  });
+  const first = await chains.start({
+    worldId,
+    chainId: "identity-a",
+    exchangeId: "A",
+    playerText: "Hello",
+    action: actionA,
+    hostBinding: hostBinding(),
+    playPreset: direct,
+    modelHost: host,
+    modelBinding: binding,
+  });
+  const expected = {
+    ...actionA,
+    presentation: "direct",
+    locale: "en",
+    version: 1,
+  };
+  expect(first.events[0]).toMatchObject({
+    text: "Hello",
+    action: expected,
+    textFormat: "dialogue-v1",
+  });
+  expect(first.events[1]).toMatchObject({
+    textFormat: "dialogue-v1",
+    generationStart: { action: expected, textFormat: "dialogue-v1" },
+  });
+  const encodedA = host.requests[0]!.appended.find(
+    (item) => item.kind === "player",
+  )!;
+  expect(encodedA.kind === "player" && modelHostInputText(encodedA)).toBe(
+    "<current_player_input>\n[Action identity: Roleplay Alice (@alice) · Channel: Study]\nHello\n</current_player_input>",
+  );
+
+  const second = await chains.append({
+    worldId,
+    chainId: first.chainId,
+    exchangeId: "B",
+    playerText: "Check the door",
+    action: actionB,
+    modelHost: host,
+    resolvePrompt: () =>
+      Promise.resolve({ hostBinding: hostBinding(), playPreset: plain }),
+  });
+  expect(
+    second.events.find(
+      (event) => event.kind === "player" && event.exchangeId === "A",
+    ),
+  ).toMatchObject({ action: expected, textFormat: "dialogue-v1" });
+  expect(
+    second.events.find(
+      (event) => event.kind === "player" && event.exchangeId === "B",
+    ),
+  ).toMatchObject({ action: { ...actionB, presentation: "staged" } });
+  expect(
+    second.events.find(
+      (event) => event.kind === "assistant" && event.text === "Weather: cloudy",
+    ),
+  ).not.toHaveProperty("textFormat");
+  const endpoint = await worlds.recoverEndpoint(worldId);
+  expect(
+    endpoint.history.find(({ exactText }) => exactText === "Hello"),
+  ).toMatchObject({ action: expected, textFormat: "dialogue-v1" });
+  expect(
+    endpoint.history.find(({ exactText }) => exactText === "[Bob]: Welcome."),
+  ).toMatchObject({ textFormat: "dialogue-v1" });
+  const coldWorlds = new FileNativeWorldStore(root);
+  const query = await coldWorlds.openHistoryQuery(worldId);
+  const result = renderHistoryResult(query.read({ latest: 10 }), "zh-CN");
+  expect(result.markdown).toContain(
+    "[Action identity: Roleplay Alice (@alice) · Channel: Study]",
+  );
+  const story = (await coldWorlds.exportStory(worldId, "text", "en")).content;
+  expect(story).toContain("Alice: Hello");
+  expect(story).toContain("Bob: Check the door");
+  expect(story).not.toContain("Action identity:");
+
+  const cold = new PlayCallChain(
+    coldWorlds,
+    new FileNativePromptCompiler({ locale: "zh-CN" }),
+  );
+  const rebuild = new ScriptedModelHost({
+    binding,
+    steps: [{ outcome: "response", text: "New context response" }],
+  });
+  const fresh = await cold.start({
+    worldId,
+    chainId: "identity-fresh",
+    exchangeId: "OOC",
+    playerText: "Question",
+    action: { intent: "ooc" },
+    hostBinding: hostBinding(),
+    playPreset: plain,
+    modelHost: rebuild,
+    modelBinding: binding,
+  });
+  expect(JSON.stringify(rebuild.requests[0]!.bootstrap)).toContain(
+    "[Action identity: Roleplay Alice (@alice) · Channel: Study]",
+  );
+  const encodedOoc = rebuild.requests[0]!.appended.find(
+    (item) => item.kind === "player",
+  )!;
+  expect(
+    encodedOoc.kind === "player" && modelHostInputText(encodedOoc),
+  ).toContain("[行动身份：场外]");
+
+  const fork = await cold.deriveWorld({
+    operationId: "identity-fork",
+    sourceWorldId: worldId,
+    sourceHead: first.parentHead,
+    hostPresetId: direct.id,
+  });
+  const forkEndpoint = await coldWorlds.recoverEndpoint(fork.world.worldId);
+  expect(
+    forkEndpoint.history.find(({ exactText }) => exactText === "Hello"),
+  ).toMatchObject({ action: expected, textFormat: "dialogue-v1" });
+  const source = archiveStores(root);
+  await source.archives.initialize();
+  await source.archives.exportWorld({
+    worldId,
+    operationId: "identity-export",
+  });
+  const targetRoot = await mkdtemp(join(tmpdir(), "identity-import-"));
+  roots.push(targetRoot);
+  const target = archiveStores(targetRoot);
+  await target.archives.initialize();
+  const imported = await target.archives.importWorld({
+    operationId: "identity-import",
+    ...(await target.archives.upload(
+      createReadStream(
+        join(root, "world-archives/exports/identity-export/archive.zip"),
+      ),
+    )),
+  });
+  expect(
+    (await target.worlds.recoverEndpoint(imported.world.worldId)).history,
+  ).toEqual((await coldWorlds.recoverEndpoint(worldId)).history);
+
+  const replayHost = new ScriptedModelHost({
+    binding,
+    steps: [{ outcome: "response", text: "Replay in prose" }],
+  });
+  const targetA = first.events.find((event) => event.kind === "assistant")!;
+  const replay = await cold.replayGeneration({
+    worldId,
+    chainId: first.chainId,
+    eventId: targetA.id,
+    expectedHead: fresh.parentHead,
+    operationId: "identity-replay",
+    modelHost: replayHost,
+    freshContext: {
+      hostBinding: hostBinding(),
+      playPreset: plain,
+      modelBinding: binding,
+    },
+  });
+  expect(
+    replay.playCallChain.events.find((event) => event.kind === "player"),
+  ).toMatchObject({
+    text: "Hello",
+    action: expected,
+    textFormat: "dialogue-v1",
+  });
+  expect(
+    replay.playCallChain.events.find(
+      (event) => event.kind === "assistant" && event.text === "Replay in prose",
+    ),
+  ).not.toHaveProperty("textFormat");
+  const repeated = replayHost.requests[0]!.appended.find(
+    (item) => item.kind === "player",
+  )!;
+  expect(repeated.kind === "player" && modelHostInputText(repeated)).toBe(
+    "<current_player_input>\n[Action identity: Roleplay Alice (@alice) · Channel: Study]\nHello\n</current_player_input>",
+  );
+
+  const newNarrative = replay.playCallChain.events.findLast(
+    (event) => event.kind === "assistant",
+  )!;
+  const editedHost = new ScriptedModelHost({
+    binding,
+    steps: [{ outcome: "response", text: "Edited reply" }],
+  });
+  const edited = await cold.replayGeneration({
+    worldId,
+    chainId: replay.playCallChain.chainId,
+    eventId: newNarrative.id,
+    expectedHead: replay.playCallChain.parentHead,
+    operationId: "identity-edit",
+    replacementText: "Hello again",
+    action: actionB,
+    modelHost: editedHost,
+    freshContext: {
+      hostBinding: hostBinding(),
+      playPreset: plain,
+      modelBinding: binding,
+    },
+  });
+  expect(
+    edited.playCallChain.events.find((event) => event.kind === "player"),
+  ).toMatchObject({
+    action: { ...actionB, presentation: "staged", locale: "zh-CN" },
+  });
+  expect(
+    (await coldWorlds.recoverEndpoint(worldId)).history.find(
+      ({ exactText }) => exactText === "Hello again",
+    ),
+  ).toMatchObject({ action: { ...actionB, locale: "zh-CN" } });
+  const nextHost = new ScriptedModelHost({
+    binding,
+    steps: [{ outcome: "response", text: "Continue narrative" }],
+  });
+  const continued = await cold.append({
+    worldId,
+    chainId: edited.playCallChain.chainId,
+    exchangeId: "identity-continue",
+    playerText: "",
+    modelHost: nextHost,
+  });
+  const continuedEvent = continued.events.findLast(
+    (event) => event.kind === "assistant",
+  )!;
+  const insertHost = new ScriptedModelHost({
+    binding,
+    steps: [{ outcome: "response", text: "Thunder sounds." }],
+  });
+  const inserted = await cold.replayGeneration({
+    worldId,
+    chainId: continued.chainId,
+    eventId: continuedEvent.id,
+    expectedHead: continued.parentHead,
+    operationId: "identity-insert",
+    replacementText: "A thunderstorm begins.",
+    action: { intent: "director_event" },
+    modelHost: insertHost,
+    freshContext: {
+      hostBinding: hostBinding(),
+      playPreset: plain,
+      modelBinding: binding,
+    },
+  });
+  expect(
+    inserted.playCallChain.events.findLast((event) => event.kind === "player"),
+  ).toMatchObject({
+    text: "A thunderstorm begins.",
+    action: {
+      intent: "director_event",
+      presentation: "staged",
+      locale: "zh-CN",
+    },
+  });
+  expect(
+    (await coldWorlds.recoverEndpoint(worldId)).history.find(
+      ({ exactText }) => exactText === "A thunderstorm begins.",
+    ),
+  ).toMatchObject({ action: { intent: "director_event" } });
+});
+
+test("explicit empty observe is a new committed turn, frozen retry remains one dispatch and no hidden loops", async () => {
+  const { worlds, worldId, root } = await createWorld("empty-observe");
+  const { modelHostInputText } =
+    await import("../../src/runtime/model/ModelHost.ts");
+  const { builtinOrchestrationTemplates } =
+    await import("../../src/shared/builtin-orchestration-templates.ts");
+  const preset = playPreset(
+    builtinOrchestrationTemplates["director-dialogue"].files("en"),
+  );
+  const binding = modelBinding();
+  const chains = new PlayCallChain(
+    worlds,
+    new FileNativePromptCompiler({ locale: "en" }),
+  );
+  const firstHost = new ScriptedModelHost({
+    binding,
+    steps: [{ outcome: "failure", message: "temporarily disconnected" }],
+  });
+  const interrupted = await chains.start({
+    worldId,
+    chainId: "observe",
+    exchangeId: "first",
+    playerText: "",
+    action: { intent: "observe" },
+    hostBinding: hostBinding(),
+    modelBinding: binding,
+    modelHost: firstHost,
+    playPreset: preset,
+  });
+  expect(interrupted.status).toBe("interrupted");
+  expect(interrupted.events[0]).toMatchObject({
+    kind: "player",
+    text: "",
+    action: { intent: "observe", presentation: "staged" },
+    textFormat: "dialogue-v1",
+  });
+  const firstInput = firstHost.requests[0]!.appended.find(
+    (item) => item.kind === "player",
+  )!;
+  expect(firstInput.kind === "player" && modelHostInputText(firstInput)).toBe(
+    "<current_player_input>\n[Action identity: Observe]\nAdvance one beat.\n</current_player_input>",
+  );
+  expect(JSON.stringify(firstHost.requests[0]!.appended)).toContain(
+    "upper bound",
+  );
+  const cold = new PlayCallChain(
+    new FileNativeWorldStore(root),
+    new FileNativePromptCompiler({ locale: "zh-CN" }),
+  );
+  const nextHost = new ScriptedModelHost({
+    binding,
+    steps: [
+      { outcome: "response", text: "[Alice]: Look." },
+      { outcome: "response", text: "[Bob]: Wait." },
+    ],
+  });
+  const retried = await cold.append({
+    worldId,
+    chainId: "observe",
+    exchangeId: "retry",
+    playerText: "",
+    modelHost: nextHost,
+  });
+  expect(
+    retried.events.filter((event) => event.kind === "player"),
+  ).toHaveLength(1);
+  expect(nextHost.requests).toHaveLength(1);
+  expect(nextHost.requests[0]!.appended).toEqual(
+    firstHost.requests[0]!.appended,
+  );
+  expect(
+    retried.events.findLast((event) => event.kind === "assistant"),
+  ).toMatchObject({
+    textFormat: "dialogue-v1",
+    generationStart: {
+      trigger: "player",
+      action: { intent: "observe", locale: "en" },
+    },
+  });
+  const next = await cold.append({
+    worldId,
+    chainId: "observe",
+    exchangeId: "stop",
+    playerText: "Until dinner",
+    action: { intent: "observe" },
+    modelHost: nextHost,
+  });
+  expect(next.events.filter((event) => event.kind === "player")).toHaveLength(
+    2,
+  );
+  expect(nextHost.requests).toHaveLength(2);
+  expect(
+    (await worlds.recoverEndpoint(worldId)).history
+      .filter(({ role }) => role === "player")
+      .map(({ exactText, action }) => [exactText, action?.intent]),
+  ).toEqual([
+    ["", "observe"],
+    ["Until dinner", "observe"],
+  ]);
+  const exported = (await worlds.exportStory(worldId, "text", "en")).content;
+  expect(exported).toContain("Observe:");
+  expect(exported).not.toContain("Advance one beat.");
+  expect(exported).not.toContain("Action identity:");
+});
+
+test("Runtime decodes a first empty observe, passes provider headers without polluting authority, and keeps unmarked roleplay byte-identical", async () => {
+  const { worldId, runtime } =
+    await createRuntimeWithModel("observe-runtime-v1");
+  const requests: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>((_url, options) => {
+      if (typeof options?.body !== "string")
+        throw new Error("Expected encoded request");
+      requests.push(options.body);
+      return Promise.resolve(playNarrativeResponse("[Alice]: Done."));
+    }),
+  );
+  await runtime.handle({
+    type: "object-preferences.set",
+    target: { kind: "world", id: worldId },
+    change: { kind: "preset", id: "builtin-template-director-dialogue" },
+  });
+  const observe = await runtime.handle({
+    type: "play.chain.start",
+    worldId,
+    chainId: "obs",
+    exchangeId: "observe",
+    playerText: "",
+    action: { intent: "observe" },
+  });
+  expect(observe.result).toMatchObject({
+    events: [
+      expect.objectContaining({
+        text: "",
+        action: {
+          intent: "observe",
+          presentation: "staged",
+          locale: "en",
+          version: 1,
+        },
+      }),
+      expect.objectContaining({ textFormat: "dialogue-v1" }),
+    ],
+  });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toContain("[Action identity: Observe]");
+  const next = await runtime.handle({
+    type: "play.chain.append",
+    worldId,
+    chainId: "obs",
+    exchangeId: "unmarked",
+    playerText: "Original raw text",
+  });
+  expect(next.result).toMatchObject({ status: "ready" });
+  const body = JSON.parse(requests[1]!) as {
+    messages: { role: string; content: string }[];
+  };
+  expect(
+    body.messages.findLast(
+      ({ role, content }) =>
+        role === "user" &&
+        typeof content === "string" &&
+        content.includes("Original raw text"),
+    )?.content,
+  ).toBe("<current_player_input>\nOriginal raw text\n</current_player_input>");
+  const story = await runtime.handle({
+    type: "world.story.export",
+    worldId,
+    format: "text",
+  });
+  expect(JSON.stringify(story.result)).not.toContain("Action identity:");
+});
+
+test("streaming and adopted partial freeze the dialogue format; explicit player edit can change identity and form", async () => {
+  const { worlds, worldId, root } = await createWorld("dialogue-partial");
+  const { builtinOrchestrationTemplates } =
+    await import("../../src/shared/builtin-orchestration-templates.ts");
+  const preset = playPreset(
+    builtinOrchestrationTemplates["director-dialogue"].files("en"),
+  );
+  const binding = modelBinding();
+  const chains = new PlayCallChain(
+    worlds,
+    new FileNativePromptCompiler({ locale: "en" }),
+  );
+  const interrupted = await chains.start({
+    worldId,
+    chainId: "partial",
+    exchangeId: "original",
+    playerText: "Hi",
+    action: { intent: "roleplay", actorName: "Alice" },
+    hostBinding: hostBinding(),
+    modelBinding: binding,
+    playPreset: preset,
+    modelHost: {
+      binding: () => binding,
+      exchange: async (_request, observer) => {
+        const live = (await worlds.playTimeline.readCurrent(
+          worldId,
+        ))!.value.events.at(-1);
+        expect(live).toMatchObject({
+          kind: "assistant",
+          status: "streaming",
+          textFormat: "dialogue-v1",
+        });
+        observer?.onDelta?.({ kind: "text", text: "[Bob]: Welcome." });
+        throw new ModelHostFailureError("Interrupted");
+      },
+    },
+  });
+  expect(
+    interrupted.events.findLast((event) => event.kind === "assistant"),
+  ).toMatchObject({
+    text: "[Bob]: Welcome.",
+    status: "interrupted",
+    textFormat: "dialogue-v1",
+  });
+  const cold = new PlayCallChain(
+    new FileNativeWorldStore(root),
+    new FileNativePromptCompiler({ locale: "en" }),
+  );
+  const adopted = await cold.acceptPartial({
+    worldId,
+    chainId: "partial",
+    eventId: interrupted.acceptablePartialEventId!,
+    expectedHead: interrupted.parentHead,
+  });
+  expect(
+    adopted.events.findLast((event) => event.kind === "assistant"),
+  ).toMatchObject({
+    text: "[Bob]: Welcome.",
+    textFormat: "dialogue-v1",
+    acceptedPartial: true,
+    generationStart: { textFormat: "dialogue-v1" },
+  });
+  expect((await worlds.recoverEndpoint(worldId)).history.at(-1)).toMatchObject({
+    exactText: "[Bob]: Welcome.",
+    textFormat: "dialogue-v1",
+  });
+  const plain = playPreset();
+  const player = adopted.events.find((event) => event.kind === "player")!;
+  const edited = await cold.revisePlayer({
+    worldId,
+    chainId: adopted.chainId,
+    eventId: player.id,
+    operationId: "revision",
+    replacementExchangeId: "edit-A",
+    replacementText: "A question",
+    continuation: "continue_context",
+    action: { intent: "ooc" },
+    actionPreset: plain,
+  });
+  expect(
+    edited.playCallChain.events.find((event) => event.kind === "player"),
+  ).toMatchObject({
+    text: "A question",
+    action: { intent: "ooc", presentation: "staged" },
+  });
+  expect(
+    edited.playCallChain.events.find((event) => event.kind === "player"),
+  ).not.toHaveProperty("textFormat");
+  expect((await worlds.recoverEndpoint(worldId)).history.at(-1)).toMatchObject({
+    exactText: "A question",
+    action: { intent: "ooc" },
+  });
+});
