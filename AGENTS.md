@@ -16,6 +16,10 @@ This repo uses a single-context domain-doc layout: `GLOSSARY.md` and `docs/adr/`
 
 Before planning or implementing V1, read `GLOSSARY.md`, `docs/product-foundation.md`, the relevant topic spec under `docs/specs/` (indexed at the end of `docs/product-foundation.md`), and the current GitHub issue. Repository documents (`docs/product-foundation.md` and `docs/specs/`) define the current product and architectural contract; maintained guides (`docs/content-package-setting-authoring.md`, `docs/world-state-maintenance.md`) provide author tutorials and real-model evaluation guides; the issue defines the work and its acceptance state.
 
+### Prompt changes
+
+Before modifying built-in orchestration prompts or troubleshooting model behavior, read `docs/adr/0050-builtin-prompts-state-principles-not-case-patches.md` and `docs/prompt-troubleshooting.md` (check content-package and cross-block conflicts first, keep orthogonal block boundaries clean without cross-block priority overrides, and prefer positive guidance over negative exclusion lists).
+
 ### Workflow
 
 1. The **lead** works with the maintainer to define the change. For bugs, reproduce the reported symptom with a repeatable check. Open or identify the GitHub issue before changing code, review the plan against its acceptance criteria, and hand the issue to a separate implementation session.
