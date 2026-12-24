@@ -121,7 +121,9 @@ test("one reading backdrop covers the main menu, world title, story and action f
     const measurements: number[][] = [];
     for (const [title, red] of pictures) {
       await settings.click();
-      await panel.getByRole("combobox").selectOption({ label: title });
+      await panel
+        .getByRole("combobox", { name: "Story background", exact: true })
+        .selectOption({ label: title });
       await panel.getByRole("slider", { name: "Image opacity" }).press("End");
       if ((await backdrop.inputValue()) !== String(percentage)) {
         await backdrop.press(percentage === 100 ? "End" : "Home");
