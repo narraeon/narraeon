@@ -516,6 +516,9 @@ test("Prompt Manager defaults open an editable unconnected orchestration and set
   await pending.fill(message);
   await page.getByText("SillyTavern source", { exact: true }).click();
   await expect(page.getByText("manager", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Advanced arrangement", exact: true })
+    .click();
   await page.getByRole("button", { name: "Add prompt", exact: true }).click();
   await page.getByLabel("Prompt name", { exact: true }).fill("Offline edit");
   await page

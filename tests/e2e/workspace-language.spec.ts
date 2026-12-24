@@ -77,15 +77,22 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
   const before = await runtime<FileNativePlayPresetLibrary>(page, {
     type: "play.read",
   });
-  const preset = before.presets.find(
-    ({ id }) => id === before.currentPresetId,
+  const seed = before.presets.find(
+    ({ id }) => id === "builtin-template-interactive-fiction",
   )!;
+  const { preset } = await runtime<{
+    preset: FileNativePlayPresetLibrary["presets"][number];
+  }>(page, {
+    type: "play.copy",
+    presetId: seed.id,
+  });
   const alternative = await runtime<{ preset: { id: string } }>(page, {
     type: "play.create",
     name: "Separate active orchestration",
   });
   await runtime(page, { type: "play.select", presetId: alternative.preset.id });
   await page.goto(`/#/orchestrations/${preset.id}`);
+  await page.getByRole("button", { name: "高级编排", exact: true }).click();
   await page
     .locator("summary")
     .filter({ hasText: /^编排方案操作$/u })
@@ -123,7 +130,10 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
   });
   expect(refreshed.currentPresetId).toBe(alternative.preset.id);
   const refreshedPreset = refreshed.presets.find(({ id }) => id === preset.id);
-  expect(refreshedPreset?.revision).not.toBe(preset.revision);
+  const localizedSeed = refreshed.presets.find(({ id }) => id === seed.id);
+  expect(localizedSeed?.revision).not.toBe(seed.revision);
+  expect(localizedSeed?.name).toBe("Interactive fiction");
+  expect(refreshedPreset?.revision).toBe(preset.revision);
   expect(refreshedPreset?.name).toBe(preset.name);
   expect(refreshedPreset?.draft).toBeUndefined();
 
@@ -143,7 +153,7 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
   expect(Object.values(savedPreset?.draft?.files ?? {}).join("\n")).toContain(
     "Preserve the lantern's light.",
   );
-  expect(savedPreset?.draft?.structure?.name).toBe("System recommended");
+  expect(savedPreset?.draft?.structure?.name).toBe(preset.structure?.name);
 
   await prompt.fill("My next unsaved edit.");
   const peer = await page.context().newPage();
@@ -192,6 +202,7 @@ test("language changes keep the selected follow-up output, renderer, and preview
     name: "Follow-up locale fixture",
   });
   await page.goto(`/#/orchestrations/${created.preset.id}`);
+  await page.getByRole("button", { name: "高级编排", exact: true }).click();
   await page.getByRole("button", { name: "新增后置请求", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "后置请求名称" })).toHaveValue(
     "新后置请求",
