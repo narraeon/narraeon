@@ -10,6 +10,8 @@ import type {
   V1PlayTimelinePage,
   V1Request,
 } from "../../src/protocol/v1.ts";
+import type { ObjectPreferencesView } from "../../src/protocol/objectPreferences.ts";
+import { builtinOrchestrationId } from "../../src/shared/builtin-orchestration-templates.ts";
 import type { ResolutionReceipt } from "../../src/protocol/resolution.ts";
 import { gameplayFile, type Gameplay } from "../../src/protocol/gameplay.ts";
 
@@ -129,6 +131,17 @@ test("跑团 d20 行动：请求暴露判定工具与规则，折叠卡片与回
     gameplay: { mode: "tabletop", scheme: "d20" },
   });
   try {
+    expect(
+      (
+        await runtime<ObjectPreferencesView>(page, {
+          type: "object-preferences.read",
+          target: { kind: "world", id: world.worldId },
+        })
+      ).preset,
+    ).toMatchObject({
+      id: builtinOrchestrationId("tabletop-host"),
+      source: "local",
+    });
     turns.push(
       {
         tool: "d20_check",
@@ -153,7 +166,7 @@ test("跑团 d20 行动：请求暴露判定工具与规则，折叠卡片与回
     expect(exposed).not.toContain("percentile_check");
     expect(exposed).not.toContain("bag_check");
     expect(first.raw).toContain("# 跑团判定规则");
-    expect(first.raw).toContain("## 主持流程");
+    expect(first.raw).toContain("# 主持方法：跑团式开放局面");
     expect(providerRequests[1]!.body.messages).toContainEqual(
       expect.objectContaining({ role: "tool" }),
     );

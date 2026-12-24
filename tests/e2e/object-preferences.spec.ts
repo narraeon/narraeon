@@ -214,12 +214,29 @@ test("author recommendations create two independent worlds without a model and l
   const a = await createPackage("群像测试 A");
   const b = await createPackage("群像测试 B");
   const recommend = async (packageId: string, templateKey: string) => {
-    await page.goto("/#/content/" + packageId);
-    await page.getByText("内容包推荐编排", { exact: true }).click();
-    const picker = page.getByRole("combobox", {
+    const title = packageId === a ? "群像测试 A" : "群像测试 B";
+    const heading = page.getByRole("heading", {
+      name: `${title} · AI 设定完善`,
+      exact: true,
+    });
+    const summary = page
+      .locator("summary")
+      .filter({ hasText: /^内容包推荐编排$/u });
+    const details = summary.locator("..");
+    const picker = details.getByRole("combobox", {
       name: "推荐内置模板",
       exact: true,
     });
+    const open = async () => {
+      // Hash navigation may briefly render the previous package.
+      await expect(heading).toBeVisible();
+      await expect(summary).toBeVisible();
+      if ((await details.getAttribute("open")) === null) await summary.click();
+      await expect(details).toHaveAttribute("open", "");
+      await expect(picker).toBeEnabled();
+    };
+    await page.goto("/#/content/" + packageId);
+    await open();
     await picker.selectOption(templateKey);
     await expect
       .poll(
@@ -235,9 +252,10 @@ test("author recommendations create two independent worlds without a model and l
         id: builtinOrchestrationId(templateKey),
         source: "recommendation",
       });
+    await expect(details).toHaveAttribute("open", "");
     await expect(picker).toHaveValue(templateKey);
     await page.reload();
-    await page.getByText("内容包推荐编排", { exact: true }).click();
+    await open();
     await expect(picker).toHaveValue(templateKey);
   };
   await recommend(a, "interactive-fiction");
