@@ -14,15 +14,15 @@ export interface DialogueNode {
   channel?: string;
 }
 
-const channelMarker = /^\[(?:频道|Channel)\s*[:：]\s*([^\[\]\r\n]+)\]\s*$/iu;
-const eventMarker = /^\[(?:事件|Event)\s*[:：]\s*([^\[\]\r\n]+)\]\s*$/iu;
+const channelMarker = /^\[(?:频道|Channel)\s*[:：]\s*([^[\]\r\n]+)\]\s*$/iu;
+const eventMarker = /^\[(?:事件|Event)\s*[:：]\s*([^[\]\r\n]+)\]\s*$/iu;
 const speakerLine =
-  /^(?:\[([^\[\]\r\n]+)\][ \t]+)?\[([^\[\]\r\n:：]+)\][ \t]*[:：][ \t]*(\S.*)$/u;
+  /^(?:\[([^[\]\r\n]+)\][ \t]+)?\[([^[\]\r\n:：]+)\][ \t]*[:：][ \t]*(\S.*)$/u;
 const fenceLine = /^ {0,3}(`{3,}|~{3,})/u;
 
 /** Parenthetical stage prefix, including nested and mixed-width parentheses. */
 function stagePrefix(text: string): { stage: string; rest: string } | null {
-  if (text[0] !== "(" && text[0] !== "（") return null;
+  if (!text.startsWith("(") && !text.startsWith("（")) return null;
   let depth = 0;
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
@@ -65,7 +65,7 @@ export function parseDialogue(text: string, streaming = false): DialogueNode[] {
       nodes.push(raw);
       if (
         fenceMatch !== undefined &&
-        fenceMatch[0] === fence[0] &&
+        fenceMatch.startsWith(fence.charAt(0)) &&
         fenceMatch.length >= fence.length
       )
         fence = undefined;
@@ -101,7 +101,7 @@ export function parseDialogue(text: string, streaming = false): DialogueNode[] {
         ...(speaker[1] === undefined ? {} : { time: speaker[1].trim() }),
       };
       const stage = stagePrefix(content);
-      if (content[0] === "(" || content[0] === "（") {
+      if (content.startsWith("(") || content.startsWith("（")) {
         if (stage === null) {
           nodes.push(raw);
           continue;
@@ -122,7 +122,7 @@ export function parseDialogue(text: string, streaming = false): DialogueNode[] {
     const stage = stagePrefix(line);
     if (stage?.rest === "")
       nodes.push({ ...base, kind: "action", text: stage.stage });
-    else if (/^\s*[\[(（]/u.test(line) || line.trim() === "") nodes.push(raw);
+    else if (/^\s*[[(（]/u.test(line) || line.trim() === "") nodes.push(raw);
     else nodes.push({ ...base, kind: "narration", text: line });
   }
   return nodes;
