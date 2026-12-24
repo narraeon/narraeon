@@ -1332,15 +1332,15 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   let recommendedKey: string | undefined;
   try {
     recommendedKey = readPackageOrchestrationRecommendation(
-      packageDetail?.files ?? [],
+      selectedPackageDetail?.files ?? [],
     );
   } catch {
     /* the existing content diagnostics describe invalid metadata */
   }
   const objectSettings = (
     <>
-      {screen === "content" && selectedPackageDetail !== null && (
-        <details className="object-preferences">
+      {screen === "content" && selected !== "" && (
+        <details className="object-preferences" key={selected}>
           <summary>{uiText("内容包推荐编排")}</summary>
           <p className="field-note">
             {uiText("随内容包分享；仅影响设定完善和新建世界，不改变已有世界。")}
@@ -1350,13 +1350,20 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             <select
               value={recommendedKey ?? ""}
               disabled={
-                filesDirty || authoring.draftsLocked || authoring.loading
+                selectedPackageDetail === null ||
+                filesDirty ||
+                authoring.draftsLocked ||
+                authoring.loading
               }
               onChange={(event) =>
                 void setPackageOrchestration(event.currentTarget.value || null)
               }
             >
-              <option value="">{uiText("使用玩法默认")}</option>
+              <option value="">
+                {uiText(
+                  selectedPackageDetail === null ? "正在加载…" : "使用玩法默认",
+                )}
+              </option>
               {recommendedKey !== undefined &&
                 !isBuiltinOrchestrationKey(recommendedKey) && (
                   <option value={recommendedKey}>
