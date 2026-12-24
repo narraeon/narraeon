@@ -7,7 +7,15 @@ export function appendHistoryVersion(
   messages: readonly HistoryMessageInput[],
 ): string {
   let version = previous;
-  for (const { id, role, isOpening, text, background } of messages)
+  for (const {
+    id,
+    role,
+    isOpening,
+    text,
+    background,
+    action,
+    textFormat,
+  } of messages)
     version = createHash("sha256")
       .update(version)
       .update(
@@ -17,6 +25,9 @@ export function appendHistoryVersion(
           isOpening === true,
           text,
           background ?? null,
+          ...(action === undefined && textFormat === undefined
+            ? []
+            : [action ?? null, textFormat ?? null]),
         ]),
       )
       .digest("hex");

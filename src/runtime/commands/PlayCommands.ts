@@ -330,6 +330,7 @@ export class PlayCommands {
           eventId: request.eventId,
           replacementExchangeId: request.replacementExchangeId,
           replacementText: request.replacementText,
+          ...(request.action === undefined ? {} : { action: request.action }),
           ...(request.turnNote === undefined
             ? {}
             : { turnNote: request.turnNote }),
@@ -380,10 +381,19 @@ export class PlayCommands {
           (!automatic && request.requireCompatible === true
             ? await this.#services.modelHost(settings.connectionId)
             : undefined);
+        const actionPreset =
+          request.action === undefined
+            ? {}
+            : {
+                actionPreset:
+                  binding?.playPreset ??
+                  (await this.#playPromptBinding(settings)).playPreset,
+              };
         const revision =
           binding !== null && continuation === "fresh_context"
             ? ({
                 ...base,
+                ...actionPreset,
                 continuation,
                 freshContext: {
                   hostBinding: binding.hostBinding,
@@ -394,6 +404,7 @@ export class PlayCommands {
               } as const)
             : ({
                 ...base,
+                ...actionPreset,
                 continuation: "continue_context",
                 ...(modelHost === undefined ? {} : { modelHost }),
               } as const);
@@ -458,6 +469,7 @@ export class PlayCommands {
           chainId: request.chainId,
           exchangeId: request.exchangeId,
           playerText: request.playerText,
+          ...(request.action === undefined ? {} : { action: request.action }),
           ...(request.turnNote === undefined
             ? {}
             : { turnNote: request.turnNote }),
@@ -483,6 +495,7 @@ export class PlayCommands {
           chainId: request.chainId,
           exchangeId: request.exchangeId,
           playerText: request.playerText,
+          ...(request.action === undefined ? {} : { action: request.action }),
           ...(request.recovery === undefined
             ? {}
             : { recovery: request.recovery }),
@@ -599,6 +612,7 @@ export class PlayCommands {
               historyBackgrounds: structuredClone(
                 binding.historyBackgrounds ?? {},
               ),
+              historyMetadata: structuredClone(binding.historyMetadata ?? {}),
               narrativeCheckpoint: baseline.narrativeCheckpoint,
               historyAlreadyAppended: Object.keys(binding.history).filter(
                 (key) => !(key in baseline.history),

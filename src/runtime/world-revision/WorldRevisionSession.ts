@@ -1047,7 +1047,11 @@ export class WorldRevisionSession {
       immutableBaseFiles: epoch.baseFiles,
       history: {
         scope: epoch.worldId,
-        entries: historyEntries(binding.history, binding.historyBackgrounds),
+        entries: historyEntries(
+          binding.history,
+          binding.historyBackgrounds,
+          binding.historyMetadata,
+        ),
         version: binding.historyVersion,
       },
       locale: session.locale,

@@ -1,3 +1,8 @@
+import {
+  isPlayerActionIdentity,
+  playHistoryMetadata,
+  type PlayHistoryMetadata,
+} from "../../shared/action-identity.ts";
 import { packageOrchestrationPath } from "../../shared/package-orchestration.ts";
 import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import {
@@ -98,6 +103,7 @@ import {
   type WorldCommitMode,
   type WorldRecoveredEndpoint,
   type WorldTurnCommit,
+  type WorldHistoryMessage,
 } from "./WorldLedgerAuthority.ts";
 import {
   forgetLedger,
@@ -113,6 +119,7 @@ import {
 } from "./WorldOperationCoordinator.ts";
 import {
   committedHistoryEntries,
+  historyMetadataRecord,
   projectFileNativeHistorySurface,
   projectHistoryBackgrounds,
   historyBackgroundRecord,
@@ -227,12 +234,7 @@ interface Genesis {
   parentEndpoint: "genesis";
   state: { path: string; sha256: string; canonicalBytes: string }[];
   control: { path: string; sha256: string; canonicalBytes: string }[];
-  history: {
-    messageId: string;
-    role: "player" | "narrator";
-    exactText: string;
-    background?: HistoryBackground;
-  }[];
+  history: WorldHistoryMessage[];
   additionalMaterials: MaterialSelection[];
 }
 
@@ -253,6 +255,7 @@ export interface FileNativePlayBinding {
   history: Record<string, string>;
   historyVersion: string;
   historyBackgrounds?: Record<string, HistoryBackground>;
+  historyMetadata?: Record<string, PlayHistoryMetadata>;
   narrativeCheckpoint?: NarrativeCheckpoint | undefined;
 }
 
@@ -277,11 +280,7 @@ export type FileNativeOperationOutcome =
       parentHead: string;
       head: string;
       commitDigest: string;
-      historyAppend: {
-        role: "player" | "narrator";
-        exactText: string;
-        background?: HistoryBackground;
-      }[];
+      historyAppend: Omit<WorldHistoryMessage, "messageId">[];
       nextAdditionalMaterials: MaterialSelection[];
       mode: WorldCommitMode;
     };
@@ -306,12 +305,7 @@ export interface FileNativeRecoveredEndpoint {
   worldId: string;
   head: string;
   state: ContentTreeFile[];
-  history: {
-    messageId: string;
-    role: "player" | "narrator";
-    exactText: string;
-    background?: HistoryBackground;
-  }[];
+  history: WorldHistoryMessage[];
   additionalMaterials: MaterialSelection[];
   narrativeCheckpoint?: NarrativeCheckpoint | undefined;
 }
@@ -545,7 +539,8 @@ export class FileNativeWorldStore {
       const endpoint = await new WorldLedgerAuthority(root).recoverHeadResult();
       const history = new HistoryQuery(
         worldId,
-        endpoint.history.map(({ messageId, role, exactText }) => ({
+        endpoint.history.map(({ messageId, role, exactText, ...metadata }) => ({
+          ...playHistoryMetadata(metadata),
           id: messageId,
           role,
           text: exactText,
@@ -1568,6 +1563,7 @@ export class FileNativeWorldStore {
             ]),
           ),
           historyBackgrounds: historyBackgroundRecord(recovered.history),
+          historyMetadata: historyMetadataRecord(recovered.history),
           historyVersion: recovered.historyVersion,
           narrativeCheckpoint: recovered.narrativeCheckpoint,
         };
@@ -1611,6 +1607,7 @@ export class FileNativeWorldStore {
       additionalMaterials: structuredClone(endpoint.additionalMaterials),
       narrativeCheckpoint: endpoint.narrativeCheckpoint,
       historyBackgrounds: historyBackgroundRecord(endpoint.history),
+      historyMetadata: historyMetadataRecord(endpoint.history),
       historyVersion: endpoint.historyVersion,
       history: Object.fromEntries(
         endpoint.history.map(({ messageId, exactText }) => [
@@ -1858,6 +1855,7 @@ export class FileNativeWorldStore {
             }, {}),
             additionalMaterials: structuredClone(selected.additionalMaterials),
             historyBackgrounds: historyBackgroundRecord(selected.history),
+            historyMetadata: historyMetadataRecord(selected.history),
             historyVersion: selected.historyVersion,
             history: Object.fromEntries(
               selected.history.map(({ messageId, exactText }) => [
@@ -2098,11 +2096,7 @@ export class FileNativeWorldStore {
     operationId: string;
     worldId: string;
     parentHead: string;
-    historyAppend: {
-      role: "player" | "narrator";
-      exactText: string;
-      background?: HistoryBackground;
-    }[];
+    historyAppend: Omit<WorldHistoryMessage, "messageId">[];
     nextMaterials: MaterialSelection[];
     stateChanges: FileNativeStateChange[];
     narrativeCheckpoint?: NarrativeCheckpointDeclaration;
@@ -2141,11 +2135,7 @@ export class FileNativeWorldStore {
     operationId: string;
     worldId: string;
     parentHead: string;
-    historyAppend: {
-      role: "player" | "narrator";
-      exactText: string;
-      background?: HistoryBackground;
-    }[];
+    historyAppend: Omit<WorldHistoryMessage, "messageId">[];
     nextMaterials: MaterialSelection[];
     stateChanges: FileNativeStateChange[];
     narrativeCheckpoint?: NarrativeCheckpointDeclaration;
@@ -2432,22 +2422,21 @@ export class FileNativeWorldStore {
   ): Promise<{
     endpoint: string;
     state: ContentTreeFile[];
-    history: {
-      role: "player" | "narrator";
-      exactText: string;
-      background?: HistoryBackground;
-    }[];
+    history: Omit<WorldHistoryMessage, "messageId">[];
     additionalMaterials: MaterialSelection[];
   }> {
     const recovered = await this.recoverEndpoint(worldId, endpoint);
     return {
       endpoint: recovered.head,
       state: recovered.state,
-      history: recovered.history.map(({ role, exactText, background }) => ({
-        role,
-        exactText,
-        ...backgroundField(background),
-      })),
+      history: recovered.history.map(
+        ({ role, exactText, background, ...metadata }) => ({
+          ...playHistoryMetadata(metadata),
+          role,
+          exactText,
+          ...backgroundField(background),
+        }),
+      ),
       additionalMaterials: recovered.additionalMaterials,
     };
   }
@@ -2851,11 +2840,14 @@ async function assertCommittedAuthorityOutcomeMatches(
     commit.head !== outcome.head ||
     commit.mode !== outcome.mode ||
     !isDeepStrictEqual(
-      commit.historyAppend.map(({ role, exactText, background }) => ({
-        role,
-        exactText,
-        ...backgroundField(background),
-      })),
+      commit.historyAppend.map(
+        ({ role, exactText, background, ...metadata }) => ({
+          ...playHistoryMetadata(metadata),
+          role,
+          exactText,
+          ...backgroundField(background),
+        }),
+      ),
       outcome.historyAppend,
     ) ||
     !isDeepStrictEqual(
@@ -2935,11 +2927,7 @@ function assertSameOperationOutcome(
   input: {
     worldId: string;
     parentHead: string;
-    historyAppend: {
-      role: "player" | "narrator";
-      exactText: string;
-      background?: HistoryBackground;
-    }[];
+    historyAppend: Omit<WorldHistoryMessage, "messageId">[];
     nextMaterials: MaterialSelection[];
   },
 ): void {
@@ -2998,11 +2986,7 @@ function authorityCommitMatchesInput(
     playContext?: string;
     worldClock?: string;
     parentHead: string;
-    historyAppend: {
-      role: "player" | "narrator";
-      exactText: string;
-      background?: HistoryBackground;
-    }[];
+    historyAppend: Omit<WorldHistoryMessage, "messageId">[];
     nextMaterials: MaterialSelection[];
     stateChanges: FileNativeStateChange[];
     mode: WorldCommitMode;
@@ -3034,11 +3018,14 @@ function authorityCommitMatchesInput(
     commit.worldClock === input.worldClock &&
     commit.parentHead === input.parentHead &&
     isDeepStrictEqual(
-      commit.historyAppend.map(({ role, exactText, background }) => ({
-        role,
-        exactText,
-        ...backgroundField(background),
-      })),
+      commit.historyAppend.map(
+        ({ role, exactText, background, ...metadata }) => ({
+          ...playHistoryMetadata(metadata),
+          role,
+          exactText,
+          ...backgroundField(background),
+        }),
+      ),
       input.historyAppend,
     ) &&
     stateChangesMatch &&
@@ -3201,8 +3188,12 @@ async function readGenesisForFork(
       !hasRequiredAndOptionalKeys(
         message,
         ["messageId", "role", "exactText"],
-        ["background"],
+        ["background", "action", "textFormat"],
       ) ||
+      (message.action !== undefined &&
+        !isPlayerActionIdentity(message.action)) ||
+      (message.textFormat !== undefined &&
+        message.textFormat !== "dialogue-v1") ||
       (message.background !== undefined &&
         !isHistoryBackground(message.background)) ||
       typeof message.messageId !== "string" ||
@@ -3232,6 +3223,7 @@ async function readGenesisForFork(
       role,
       exactText: message.exactText,
       ...backgroundField(message.background),
+      ...playHistoryMetadata(message),
     };
   });
   let additionalMaterials: MaterialSelection[];

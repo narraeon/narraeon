@@ -283,6 +283,7 @@ export class V1Runtime {
               historyBackgrounds: structuredClone(
                 binding.historyBackgrounds ?? {},
               ),
+              historyMetadata: structuredClone(binding.historyMetadata ?? {}),
               narrativeCheckpoint: binding.narrativeCheckpoint,
               ...maintenance,
               additionalMaterials: structuredClone(binding.additionalMaterials),

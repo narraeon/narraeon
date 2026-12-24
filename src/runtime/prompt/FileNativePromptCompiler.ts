@@ -1,3 +1,7 @@
+import {
+  playHistoryMetadata,
+  type PlayHistoryMetadata,
+} from "../../shared/action-identity.ts";
 import { applyObjectPromptSwitches } from "../config/ObjectPromptSwitches.ts";
 import {
   HistoryQuery,
@@ -137,6 +141,7 @@ export interface FileNativePromptInput {
     documentSnapshot: FileNativeWorldDocumentSnapshot;
     history?: Record<string, string>;
     historyBackgrounds?: Record<string, HistoryBackground>;
+    historyMetadata?: Record<string, PlayHistoryMetadata>;
     narrativeCheckpoint?: NarrativeCheckpoint | undefined;
     replayHistory?: boolean;
     /** Exact history identities already represented by the native conversation. */
@@ -2402,6 +2407,7 @@ function resolveContext(
       Object.entries(input.world.history ?? {}).map(([path, contents]) => ({
         path,
         contents,
+        ...playHistoryMetadata(input.world.historyMetadata?.[path] ?? {}),
         ...(input.world.historyBackgrounds?.[path] === undefined
           ? {}
           : { background: input.world.historyBackgrounds[path] }),

@@ -1,3 +1,4 @@
+import { isPlayerActionIdentity } from "../../shared/action-identity.ts";
 import type { V1PlayGenerationStart } from "../../protocol/v1.ts";
 import { isTurnGuideLine } from "../../shared/ordered-play-prompts.ts";
 
@@ -19,6 +20,8 @@ export function isPlayGenerationStart(
     (start.turnNote === undefined ||
       (typeof start.turnNote === "string" &&
         isTurnGuideLine(start.turnNote))) &&
+    (start.action === undefined || isPlayerActionIdentity(start.action)) &&
+    (start.textFormat === undefined || start.textFormat === "dialogue-v1") &&
     (start.trigger === "player" || start.trigger === "continue")
   );
 }

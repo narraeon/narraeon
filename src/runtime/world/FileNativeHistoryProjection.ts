@@ -1,10 +1,14 @@
+import {
+  playHistoryMetadata,
+  type PlayHistoryMetadata,
+} from "../../shared/action-identity.ts";
 import { createHash } from "node:crypto";
 
 import type { ContentTreeFile } from "../content/ContentTreeFile.ts";
 import type { HistoryBackground } from "../history/HistoryBackground.ts";
 import type { HistoryEntry } from "../history/HistoryTools.ts";
 
-export interface FileNativeHistoryProjectionMessage {
+export interface FileNativeHistoryProjectionMessage extends PlayHistoryMetadata {
   messageId: string;
   role: "player" | "narrator";
   exactText: string;
@@ -14,11 +18,25 @@ export interface FileNativeHistoryProjectionMessage {
 export function committedHistoryEntries(
   messages: readonly FileNativeHistoryProjectionMessage[],
 ): HistoryEntry[] {
-  return messages.map(({ messageId, exactText, background }) => ({
+  return messages.map(({ messageId, exactText, background, ...metadata }) => ({
+    ...playHistoryMetadata(metadata),
     path: messageId,
     contents: exactText,
     ...(background === undefined ? {} : { background }),
   }));
+}
+
+export function historyMetadataRecord(
+  messages: readonly FileNativeHistoryProjectionMessage[],
+): Record<string, PlayHistoryMetadata> {
+  return Object.fromEntries(
+    messages
+      .filter(
+        ({ action, textFormat }) =>
+          action !== undefined || textFormat !== undefined,
+      )
+      .map((message) => [message.messageId, playHistoryMetadata(message)]),
+  );
 }
 
 export function historyBackgroundRecord(

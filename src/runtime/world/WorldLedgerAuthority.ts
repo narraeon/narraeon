@@ -1,3 +1,7 @@
+import {
+  playHistoryMetadata,
+  type PlayHistoryMetadata,
+} from "../../shared/action-identity.ts";
 import { createHash, randomUUID } from "node:crypto";
 import {
   lstat,
@@ -41,7 +45,7 @@ import {
 // 当前端点由账本头与轮记录给出：状态、历史与附加材料都是当前文件，
 // 轮记录只保存本轮的元数据（payload）与修改前像；回退后端点名称指向被恢复的轮。
 
-export interface WorldHistoryMessage {
+export interface WorldHistoryMessage extends PlayHistoryMetadata {
   messageId: string;
   role: "player" | "narrator";
   exactText: string;
@@ -562,11 +566,7 @@ export class WorldLedgerAuthority {
     mode: WorldCommitMode;
     playContext?: string;
     worldClock?: string;
-    historyAppend: readonly {
-      role: "player" | "narrator";
-      exactText: string;
-      background?: HistoryBackground;
-    }[];
+    historyAppend: readonly Omit<WorldHistoryMessage, "messageId">[];
     stateChanges: readonly WorldStateChangeInput[];
     nextMaterials: readonly MaterialSelection[];
     control?: readonly ContentTreeFile[];
@@ -634,6 +634,7 @@ export class WorldLedgerAuthority {
         messageId: `message.${String(sequence)}.${String(index + 1)}.${message.role}`,
         role: message.role,
         exactText: message.exactText,
+        ...playHistoryMetadata(message),
         ...(message.background === undefined
           ? {}
           : { background: structuredClone(message.background) }),

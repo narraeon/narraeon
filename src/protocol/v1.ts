@@ -959,6 +959,7 @@ export type V1PlayCallChainEvent =
       text: string;
       context: "fresh" | "append";
       action?: V1PlayerActionIdentity;
+      textFormat?: V1NarrativeTextFormat;
       committedHead?: string;
     }
   | {

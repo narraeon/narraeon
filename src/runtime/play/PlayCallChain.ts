@@ -1,3 +1,12 @@
+import { readGameplay } from "../../protocol/gameplay.ts";
+import {
+  actionHeading,
+  actionSourceGuide,
+  isPlayerActionInput,
+  isPlayerActionIdentity,
+  playHistoryMetadata,
+  type PlayHistoryMetadata,
+} from "../../shared/action-identity.ts";
 import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import { isPlayGenerationStart } from "./PlayGenerationStart.ts";
 import type { FrozenConnectionRoute } from "../model/ModelHost.ts";
@@ -104,6 +113,9 @@ import type {
   V1PlayCallChainEvent,
   V1PlayCallChainView,
   V1PlayGenerationStart,
+  V1PlayerActionInput,
+  V1PlayerActionIdentity,
+  V1NarrativeTextFormat,
   V1PlayContextReadingView,
   V1PlayRunProgress,
 } from "../../protocol/v1.ts";
@@ -129,6 +141,7 @@ import { validAuthoringNativeContinuation } from "../model/FileNativeModelAdapte
 import { validGoogleInteractionsContinuation } from "../model/ProviderExchangeState.ts";
 import {
   FileNativePromptCompiler,
+  effectivePlayPromptEntries,
   type FileNativePromptInput,
   type PlayPresetCompilation,
   type PromptCompilation,
@@ -216,6 +229,7 @@ interface PlayCallChainStartInput {
   chainId: string;
   exchangeId: string;
   playerText: string;
+  action?: V1PlayerActionInput;
   /** The player's one-turn request line; never part of the bootstrap or transcript. */
   turnNote?: string;
   hostBinding: FileNativePromptInput["hostBinding"];
@@ -234,6 +248,7 @@ interface PlayCallChainAppendInput {
   chainId: string;
   exchangeId: string;
   playerText: string;
+  action?: V1PlayerActionInput;
   turnNote?: string;
   observer?: PlayCallChainObserver;
 }
@@ -252,6 +267,8 @@ interface PlayCallChainRevisionBaseInput {
   eventId: number;
   replacementExchangeId: string;
   replacementText: string;
+  action?: V1PlayerActionInput;
+  actionPreset?: PlayPresetBinding;
   turnNote?: string;
   modelHost?: ModelHost;
 }
@@ -298,6 +315,8 @@ interface PlayerRevisionIntent {
   eventId: number;
   replacementExchangeId: string;
   replacementText: string;
+  action?: V1PlayerActionIdentity;
+  playerTextFormat?: V1NarrativeTextFormat;
   turnNote?: string;
   continuation: PlayCallChainRevisionInput["continuation"];
   restoresHead: string;
@@ -347,6 +366,9 @@ function isPlayerRevisionIntent(value: unknown): value is PlayerRevisionIntent {
     Number.isSafeInteger(record.eventId) &&
     typeof record.replacementExchangeId === "string" &&
     typeof record.replacementText === "string" &&
+    (record.action === undefined || isPlayerActionIdentity(record.action)) &&
+    (record.playerTextFormat === undefined ||
+      record.playerTextFormat === "dialogue-v1") &&
     (record.continuation === "continue_context" ||
       record.continuation === "fresh_context") &&
     typeof record.restoresHead === "string" &&
@@ -448,7 +470,7 @@ export class PlayCallChain {
   ): Promise<V1PlayCallChainView> {
     validateIdentity(input.chainId, "call-chain ID");
     validateIdentity(input.exchangeId, "exchange ID");
-    validatePlayerText(input.playerText);
+    validatePlayerText(input.playerText, input.action);
     validTurnNote(input.turnNote);
     assertModelHostBinding(input.modelBinding, input.modelHost);
 
@@ -468,6 +490,7 @@ export class PlayCallChain {
         input.exchangeId,
         input.playerText,
         "fresh",
+        input.action,
       );
       if (duplicate) return projectView(existing);
     }
@@ -533,7 +556,11 @@ export class PlayCallChain {
       lastFailure: null,
       updatedAt: now,
       documents: fresh.documents,
-      history: historyEntries(binding.history, binding.historyBackgrounds),
+      history: historyEntries(
+        binding.history,
+        binding.historyBackgrounds,
+        binding.historyMetadata,
+      ),
       historyVersion: binding.historyVersion,
       narrativeCheckpoint: binding.narrativeCheckpoint,
       completedToolMap: new Map(),
@@ -555,6 +582,7 @@ export class PlayCallChain {
       input.modelHost,
       signal,
       input.observer,
+      input.action,
     );
   }
 
@@ -606,6 +634,7 @@ export class PlayCallChain {
           additionalMaterials: structuredClone(binding.additionalMaterials),
           history: structuredClone(binding.history),
           historyBackgrounds: structuredClone(binding.historyBackgrounds ?? {}),
+          historyMetadata: structuredClone(binding.historyMetadata ?? {}),
           narrativeCheckpoint: binding.narrativeCheckpoint,
           ...maintenance,
         },
@@ -648,7 +677,8 @@ export class PlayCallChain {
       session.status === "interrupted" &&
       (session.lastFailureKind === "dispatch_budget" ||
         input.recovery === "continue_partial") &&
-      input.playerText.trim() === ""
+      input.playerText.trim() === "" &&
+      input.action === undefined
         ? session.lastRequest?.modelConfig?.route
         : undefined;
     const host = input.modelHost ?? (await input.resolveModelHost(retryRoute));
@@ -666,7 +696,7 @@ export class PlayCallChain {
       throw new PlayCallChainError(
         "The Google Interactions continuation is missing or corrupted; start a fresh context.",
       );
-    if (input.playerText.trim().length === 0) {
+    if (input.action === undefined && input.playerText.trim().length === 0) {
       if (session.status === "running")
         throw new PlayCallChainError("A model request is still running.");
       if (input.recovery !== undefined && session.status !== "interrupted")
@@ -723,6 +753,11 @@ export class PlayCallChain {
       ) {
         delete session.generationStart.turnNote;
         Object.assign(session.generationStart, turnNoteField(session.turnNote));
+        delete session.generationStart.textFormat;
+        Object.assign(
+          session.generationStart,
+          formatMetadata(currentPlayPrompt(session).bootstrap),
+        );
       }
       if (
         last === undefined ||
@@ -749,12 +784,14 @@ export class PlayCallChain {
         input.observer,
       );
     }
+    validatePlayerText(input.playerText, input.action);
     if (
       duplicatePlayerExchange(
         session,
         input.exchangeId,
         input.playerText,
         "append",
+        input.action,
       )
     )
       return projectView(session);
@@ -774,6 +811,7 @@ export class PlayCallChain {
       host,
       signal,
       input.observer,
+      input.action,
     );
   }
 
@@ -928,6 +966,7 @@ export class PlayCallChain {
           additionalMaterials: structuredClone(binding.additionalMaterials),
           history: structuredClone(binding.history),
           historyBackgrounds: structuredClone(binding.historyBackgrounds ?? {}),
+          historyMetadata: structuredClone(binding.historyMetadata ?? {}),
           narrativeCheckpoint: binding.narrativeCheckpoint,
         },
         playerInputPlacement: "append",
@@ -942,6 +981,7 @@ export class PlayCallChain {
     session.history = historyEntries(
       binding.history,
       binding.historyBackgrounds,
+      binding.historyMetadata,
     );
     session.historyVersion = binding.historyVersion;
     session.narrativeCheckpoint = binding.narrativeCheckpoint;
@@ -1805,6 +1845,7 @@ export class PlayCallChain {
     eventId: number;
     expectedHead: string;
     replacementText?: string;
+    action?: V1PlayerActionInput;
     turnNote?: string;
     modelHost: ModelHost;
     freshContext: PlayerRevisionFreshContext;
@@ -1819,8 +1860,8 @@ export class PlayCallChain {
     validateIdentity(input.chainId, "call-chain ID");
     validateIdentity(input.worldId, "world ID");
     validTurnNote(input.turnNote);
-    if (input.replacementText !== undefined)
-      validatePlayerText(input.replacementText);
+    if (input.action !== undefined && input.replacementText === undefined)
+      throw new PlayCallChainError("Action changes require replacement text.");
     assertModelHostBinding(input.freshContext.modelBinding, input.modelHost);
     await this.#worlds.ensureCurrentStorage(input.worldId);
     await this.#recoverPlayerRevision(input.worldId);
@@ -1906,7 +1947,11 @@ export class PlayCallChain {
       (start.trigger === "player" && firstEvent?.kind === "player"
         ? firstEvent.text
         : "");
-    if (trigger === "player") validatePlayerText(text);
+    const previousPlayer =
+      firstEvent?.kind === "player" ? firstEvent : undefined;
+    const inheritedAction = previousPlayer?.action;
+    if (trigger === "player")
+      validatePlayerText(text, input.action ?? inheritedAction);
     const note = validTurnNote(
       input.replacementText === undefined ? start.turnNote : input.turnNote,
     );
@@ -1933,6 +1978,10 @@ export class PlayCallChain {
           eventId: input.eventId,
           replacementExchangeId: input.operationId,
           replacementText: text,
+          ...(inheritedAction === undefined ? {} : { action: inheritedAction }),
+          ...(previousPlayer?.textFormat === undefined
+            ? {}
+            : { playerTextFormat: previousPlayer.textFormat }),
           ...turnNoteField(note),
           continuation,
           restoresHead: start.parentHead,
@@ -1967,32 +2016,47 @@ export class PlayCallChain {
                 source.baselineHead,
               );
               restorePlayDocuments(binding.files, source, prefix);
-              if (continuation === "fresh_context")
-                await this.#prepareFreshPlayerRevision(
-                  input.worldId,
-                  input.freshContext,
-                  start.parentHead,
-                  text,
+              const compiled =
+                continuation === "fresh_context"
+                  ? await this.#prepareFreshPlayerRevision(
+                      input.worldId,
+                      input.freshContext,
+                      start.parentHead,
+                      text,
+                    )
+                  : await this.#compileReplayPrompt(
+                      input.worldId,
+                      binding,
+                      {
+                        ...source,
+                        events: prefix,
+                        promptRuns: playPromptRunsThroughEvents(source, prefix),
+                        nextEventId: start.eventId,
+                        exchange: Math.max(
+                          0,
+                          ...prefix.flatMap((event) =>
+                            event.kind === "assistant" ? [event.exchange] : [],
+                          ),
+                        ),
+                      },
+                      input.freshContext,
+                      text,
+                    );
+              if (
+                input.action !== undefined ||
+                (input.replacementText !== undefined &&
+                  previousPlayer === undefined)
+              ) {
+                const action = freezeAction(
+                  input.action ?? { intent: "roleplay" },
+                  compiled.bootstrap,
                 );
-              else
-                await this.#compileReplayPrompt(
-                  input.worldId,
-                  binding,
-                  {
-                    ...source,
-                    events: prefix,
-                    promptRuns: playPromptRunsThroughEvents(source, prefix),
-                    nextEventId: start.eventId,
-                    exchange: Math.max(
-                      0,
-                      ...prefix.flatMap((event) =>
-                        event.kind === "assistant" ? [event.exchange] : [],
-                      ),
-                    ),
-                  },
-                  input.freshContext,
-                  text,
-                );
+                delete intent.action;
+                if (action !== undefined) intent.action = action;
+                delete intent.playerTextFormat;
+                const format = formatMetadata(compiled.bootstrap).textFormat;
+                if (format !== undefined) intent.playerTextFormat = format;
+              }
               await this.#worlds.writePlayerRevisionIntent(
                 input.worldId,
                 intent,
@@ -2092,6 +2156,7 @@ export class PlayCallChain {
           additionalMaterials: structuredClone(binding.additionalMaterials),
           history: structuredClone(binding.history),
           historyBackgrounds: structuredClone(binding.historyBackgrounds ?? {}),
+          historyMetadata: structuredClone(binding.historyMetadata ?? {}),
           narrativeCheckpoint: binding.narrativeCheckpoint,
         },
         playerInputPlacement: "append",
@@ -2226,7 +2291,8 @@ export class PlayCallChain {
     validateIdentity(input.worldId, "world ID");
     validateIdentity(input.chainId, "call-chain ID");
     validateIdentity(input.replacementExchangeId, "replacement exchange ID");
-    validatePlayerText(input.replacementText);
+    if (input.action !== undefined)
+      validatePlayerText(input.replacementText, input.action);
     if (!Number.isSafeInteger(input.eventId) || input.eventId < 1)
       throw new PlayCallChainError("The player-event ID is invalid.");
 
@@ -2287,7 +2353,12 @@ export class PlayCallChain {
           event.committedHead !== undefined,
       );
     if (applied !== undefined) {
-      if (applied.kind === "player" && applied.text !== input.replacementText)
+      if (
+        applied.kind === "player" &&
+        (applied.text !== input.replacementText ||
+          (input.action !== undefined &&
+            !sameActionInput(applied.action, input.action)))
+      )
         throw new PlayCallChainError(
           "The same replacement exchange ID is already bound to different player text.",
         );
@@ -2327,6 +2398,51 @@ export class PlayCallChain {
       }
     }
 
+    validatePlayerText(
+      input.replacementText,
+      input.action ?? selectedEvent.action,
+    );
+    let action = selectedEvent.action;
+    let playerTextFormat = selectedEvent.textFormat;
+    if (input.action !== undefined) {
+      const binding = await this.#worlds.bindPlayCallChainAt(
+        input.worldId,
+        playerRevisionRestoresHead(sourceContext, eventIndex),
+      );
+      const preset =
+        input.actionPreset ??
+        (input.continuation === "fresh_context"
+          ? input.freshContext.playPreset
+          : undefined);
+      if (preset === undefined) {
+        const prompt = currentPlayPrompt(sourceContext).bootstrap;
+        action = freezeAction(input.action, prompt);
+        playerTextFormat = formatMetadata(prompt).textFormat;
+      } else {
+        const gameplay = readGameplay(
+          Object.entries(binding.files).map(([path, contents]) => ({
+            path,
+            contents,
+          })),
+        );
+        const enabled = new Set(
+          effectivePlayPromptEntries(preset, this.#compiler.locale, gameplay)
+            .filter(
+              ({ entry, applies }) =>
+                entry.kind === "builtin" && entry.enabled && applies,
+            )
+            .map(({ builtin }) => builtin?.id),
+        );
+        action = frozenIdentity(
+          input.action,
+          enabled.has("play.continue-advance"),
+          this.#compiler.locale,
+        );
+        playerTextFormat = enabled.has("play.format-dialogue")
+          ? "dialogue-v1"
+          : undefined;
+      }
+    }
     const intent: PlayerRevisionIntent = {
       schemaVersion: 1,
       kind: "player_revision_intent",
@@ -2336,6 +2452,8 @@ export class PlayCallChain {
       eventId: input.eventId,
       replacementExchangeId: input.replacementExchangeId,
       replacementText: input.replacementText,
+      ...(action === undefined ? {} : { action }),
+      ...(playerTextFormat === undefined ? {} : { playerTextFormat }),
       ...turnNoteField(validTurnNote(input.turnNote)),
       continuation: input.continuation,
       restoresHead: playerRevisionRestoresHead(sourceContext, eventIndex),
@@ -2559,6 +2677,10 @@ export class PlayCallChain {
             exchangeId: intent.replacementExchangeId,
             text: intent.replacementText,
             locale: this.#compiler.locale,
+            ...(intent.action === undefined ? {} : { action: intent.action }),
+            ...(intent.playerTextFormat === undefined
+              ? {}
+              : { textFormat: intent.playerTextFormat }),
             ...(intent.replacementTrigger === undefined
               ? {}
               : { trigger: intent.replacementTrigger }),
@@ -2595,6 +2717,8 @@ export class PlayCallChain {
       transcriptLength: prefixLength,
       exchangeId: intent.replacementExchangeId,
       trigger: newTrigger,
+      ...(intent.action === undefined ? {} : { action: intent.action }),
+      ...formatMetadata(currentPlayPrompt(revised).bootstrap),
       ...turnNoteField(intent.turnNote),
     };
     if (intent.freshContext !== undefined)
@@ -2628,6 +2752,11 @@ export class PlayCallChain {
           intent.replacementText,
         );
         (revised.promptRuns ??= []).push(refreshed);
+        delete revised.generationStart.textFormat;
+        Object.assign(
+          revised.generationStart,
+          formatMetadata(refreshed.bootstrap),
+        );
       }
       revised.pendingReplay = true;
       revised.status = "interrupted";
@@ -2720,6 +2849,10 @@ export class PlayCallChain {
         {
           role: "player",
           exactText: intent.replacementText,
+          ...(intent.action === undefined ? {} : { action: intent.action }),
+          ...(intent.playerTextFormat === undefined
+            ? {}
+            : { textFormat: intent.playerTextFormat }),
           ...(origin.value == null
             ? {}
             : { background: snapshotBackground(origin.value)! }),
@@ -2840,7 +2973,11 @@ export class PlayCallChain {
       transcript:
         intent.replacementTrigger === "continue"
           ? []
-          : playerInputAppend(intent.replacementText, this.#compiler.locale),
+          : playerInputAppend(
+              intent.replacementText,
+              this.#compiler.locale,
+              intent.action,
+            ),
       events:
         intent.replacementTrigger === "continue"
           ? []
@@ -2850,6 +2987,12 @@ export class PlayCallChain {
                 kind: "player",
                 exchangeId: intent.replacementExchangeId,
                 text: intent.replacementText,
+                ...(intent.action === undefined
+                  ? {}
+                  : { action: intent.action }),
+                ...(intent.playerTextFormat === undefined
+                  ? {}
+                  : { textFormat: intent.playerTextFormat }),
                 context: "fresh",
                 committedHead: input.head,
               },
@@ -3056,8 +3199,17 @@ export class PlayCallChain {
     modelHost: ModelHost,
     signal: AbortSignal,
     observer?: PlayCallChainObserver,
+    inputAction?: V1PlayerActionInput,
   ): Promise<V1PlayCallChainView> {
-    if (duplicatePlayerExchange(session, exchangeId, playerText, context))
+    if (
+      duplicatePlayerExchange(
+        session,
+        exchangeId,
+        playerText,
+        context,
+        inputAction,
+      )
+    )
       return projectView(session);
     if (session.status === "running")
       throw new PlayCallChainError(
@@ -3066,7 +3218,15 @@ export class PlayCallChain {
 
     session.narrativeOrigin = await this.#captureOrigin(session);
     delete session.pendingReplay;
-    session.generationStart = generationStart(session, exchangeId, "player");
+    const bootstrap = currentPlayPrompt(session).bootstrap;
+    const action = freezeAction(inputAction, bootstrap);
+    const format = formatMetadata(bootstrap);
+    session.generationStart = generationStart(
+      session,
+      exchangeId,
+      "player",
+      action,
+    );
     const exchange = session.exchange + 1;
     const nextRequest = createRequest(
       session,
@@ -3075,7 +3235,7 @@ export class PlayCallChain {
       this.#compiler.locale,
       [
         ...session.transcript,
-        ...playerInputAppend(playerText, this.#compiler.locale),
+        ...playerInputAppend(playerText, this.#compiler.locale, action),
       ],
     );
     const operationKey = `player:${exchangeId}`;
@@ -3094,6 +3254,8 @@ export class PlayCallChain {
       eventId: session.nextEventId,
       exchangeId,
       playerText,
+      ...(action === undefined ? {} : { action }),
+      ...format,
       context,
       transcriptStart: session.transcript.length,
       exchange,
@@ -3136,6 +3298,7 @@ export class PlayCallChain {
         {
           role: "player",
           exactText: advance.playerText,
+          ...playHistoryMetadata(advance),
           ...(advance.narrativeOrigin?.value == null
             ? {}
             : {
@@ -3159,6 +3322,7 @@ export class PlayCallChain {
       kind: "player",
       exchangeId: advance.exchangeId,
       text: advance.playerText,
+      ...playHistoryMetadata(advance),
       context: advance.context,
       committedHead: outcome.head,
     } satisfies Extract<V1PlayCallChainEvent, { kind: "player" }>;
@@ -3237,6 +3401,9 @@ export class PlayCallChain {
       {
         role: "narrator" as const,
         exactText: eventToCommit.text,
+        ...(eventToCommit.textFormat === undefined
+          ? {}
+          : { textFormat: eventToCommit.textFormat }),
         ...(background === undefined ? {} : { background }),
       },
     ];
@@ -3300,6 +3467,9 @@ export class PlayCallChain {
         text: responseKind === "empty" ? existing.text : text,
         status: "completed",
         responseKind,
+        ...(existing.textFormat === undefined
+          ? {}
+          : { textFormat: existing.textFormat }),
         ...(narrative && session.generationStart !== undefined
           ? { generationStart: structuredClone(session.generationStart) }
           : {}),
@@ -3619,6 +3789,9 @@ export class PlayCallChain {
         text: request.assistantPrefill?.text ?? "",
         status: "streaming",
         responseKind: "pending",
+        ...(session.generationStart?.textFormat === undefined
+          ? {}
+          : { textFormat: session.generationStart.textFormat }),
         exchange: responseExchange,
         attempt,
         ...(attempt > 1 &&
@@ -4289,7 +4462,11 @@ export class PlayCallChain {
       ...turnNoteField(persisted.generationStart?.turnNote),
       nextMaterials: structuredClone(binding.additionalMaterials),
       documents,
-      history: historyEntries(binding.history, binding.historyBackgrounds),
+      history: historyEntries(
+        binding.history,
+        binding.historyBackgrounds,
+        binding.historyMetadata,
+      ),
       historyVersion: binding.historyVersion,
       narrativeCheckpoint: binding.narrativeCheckpoint,
       completedToolMap: new Map(
@@ -4563,7 +4740,20 @@ function createRequestWithMaxOutputTokens(
       : locale;
   const turnGuide = turnGuideWithTurnNote(
     guideLocale,
-    bootstrap.turnGuide,
+    submission?.kind === "player" &&
+      submission.action !== undefined &&
+      actionHeading(submission.action) !== ""
+      ? {
+          text: "",
+          lines: [
+            ...(bootstrap.turnGuide?.lines ?? []),
+            {
+              source: "runtime:action-source",
+              text: actionSourceGuide(submission.action),
+            },
+          ],
+        }
+      : bootstrap.turnGuide,
     session.turnNote,
     submission?.kind === "player" && submission.inputBoundary !== undefined,
   );
@@ -4724,11 +4914,11 @@ function finalizeWriteReceipts(settlement: {
 function appendCommittedHistory(
   session: Pick<PlayCallChainSession, "history" | "historyVersion">,
   head: string,
-  messages: readonly {
+  messages: readonly ({
     role: "player" | "narrator";
     exactText: string;
     background?: HistoryBackground;
-  }[],
+  } & PlayHistoryMetadata)[],
 ): void {
   const sequence = Number(head.slice("commit:".length));
   for (const [index, message] of messages.entries()) {
@@ -4737,7 +4927,11 @@ function appendCommittedHistory(
     if (existing !== undefined) {
       if (
         existing.contents !== message.exactText ||
-        !isDeepStrictEqual(existing.background, message.background)
+        !isDeepStrictEqual(existing.background, message.background) ||
+        !isDeepStrictEqual(
+          playHistoryMetadata(existing),
+          playHistoryMetadata(message),
+        )
       )
         throw new PlayCallChainError(
           "Recovered Authority history conflicts with the call-chain history.",
@@ -4747,6 +4941,7 @@ function appendCommittedHistory(
     const entry: HistoryEntry = {
       path,
       contents: message.exactText,
+      ...playHistoryMetadata(message),
       ...(message.background === undefined
         ? {}
         : { background: structuredClone(message.background) }),
@@ -4894,13 +5089,18 @@ function duplicatePlayerExchange(
   exchangeId: string,
   playerText: string,
   context: "fresh" | "append",
+  action?: V1PlayerActionInput,
 ): boolean {
   const existing = session.events.find(
     (event): event is Extract<V1PlayCallChainEvent, { kind: "player" }> =>
       event.kind === "player" && event.exchangeId === exchangeId,
   );
   if (existing === undefined) return false;
-  if (existing.text !== playerText || existing.context !== context)
+  if (
+    existing.text !== playerText ||
+    existing.context !== context ||
+    !sameActionInput(existing.action, action)
+  )
     throw new PlayCallChainError(
       "The same exchange ID is already bound to different player text or a different context mode.",
     );
@@ -5283,10 +5483,20 @@ function playerRevisionCompatibility(
 function generationStart(
   session: Pick<
     PlayCallChainSession,
-    "parentHead" | "nextEventId" | "transcript" | "turnNote"
+    | "parentHead"
+    | "nextEventId"
+    | "transcript"
+    | "turnNote"
+    | "bootstrap"
+    | "tools"
+    | "playPreset"
+    | "followups"
+    | "playPresetScriptsEnabled"
+    | "promptRuns"
   >,
   exchangeId: string,
   trigger: V1PlayGenerationStart["trigger"],
+  action?: V1PlayerActionIdentity,
 ): V1PlayGenerationStart {
   return {
     parentHead: session.parentHead,
@@ -5294,6 +5504,8 @@ function generationStart(
     transcriptLength: session.transcript.length,
     exchangeId,
     trigger,
+    ...(action === undefined ? {} : { action }),
+    ...formatMetadata(currentPlayPrompt(session).bootstrap),
     ...turnNoteField(session.turnNote),
   };
 }
@@ -5303,8 +5515,10 @@ function validateIdentity(value: string, label: string): void {
     throw new PlayCallChainError(`${label} is invalid.`);
 }
 
-function validatePlayerText(value: string): void {
-  if (value.trim().length === 0)
+function validatePlayerText(value: string, action?: V1PlayerActionInput): void {
+  if (action !== undefined && !isPlayerActionInput(action))
+    throw new PlayCallChainError("Invalid action identity.");
+  if (value.trim().length === 0 && action?.intent !== "observe")
     throw new PlayCallChainError("Player text must not be empty.");
 }
 
@@ -5425,5 +5639,58 @@ function frozenFollowupPresentations(
           }),
         ),
     ]),
+  );
+}
+
+function enabledPrompt(bootstrap: PromptCompilation, id: string): boolean {
+  return bootstrap.logicalMessages.some(({ blocks }) =>
+    blocks.some(({ source }) => source === "runtime:ordered/" + id),
+  );
+}
+function formatMetadata(bootstrap: PromptCompilation): {
+  textFormat?: V1NarrativeTextFormat;
+} {
+  return enabledPrompt(bootstrap, "play.format-dialogue")
+    ? { textFormat: "dialogue-v1" }
+    : {};
+}
+function freezeAction(
+  input: V1PlayerActionInput | undefined,
+  bootstrap: PromptCompilation,
+): V1PlayerActionIdentity | undefined {
+  const direct = enabledPrompt(bootstrap, "play.continue-advance");
+  const action = input ?? { intent: "roleplay" as const };
+  if (
+    input === undefined &&
+    !direct &&
+    !enabledPrompt(bootstrap, "play.format-dialogue")
+  )
+    return undefined;
+  return frozenIdentity(action, direct, bootstrap.locale ?? "en");
+}
+function frozenIdentity(
+  action: V1PlayerActionInput,
+  direct: boolean,
+  locale: AppLocale,
+): V1PlayerActionIdentity {
+  return {
+    intent: action.intent,
+    ...(action.actorRef === undefined ? {} : { actorRef: action.actorRef }),
+    ...(action.actorName === undefined ? {} : { actorName: action.actorName }),
+    ...(action.channel === undefined ? {} : { channel: action.channel }),
+    presentation: action.intent === "roleplay" && direct ? "direct" : "staged",
+    locale,
+    version: 1,
+  };
+}
+function sameActionInput(
+  previous: V1PlayerActionInput | undefined,
+  next: V1PlayerActionInput | undefined,
+): boolean {
+  return (
+    (previous?.intent ?? "roleplay") === (next?.intent ?? "roleplay") &&
+    previous?.actorName === next?.actorName &&
+    previous?.actorRef === next?.actorRef &&
+    previous?.channel === next?.channel
   );
 }

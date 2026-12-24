@@ -4,6 +4,8 @@ import type {
   V1PlayCallChainEvent,
   V1PlayCallChainView,
   V1PlayGenerationStart,
+  V1PlayerActionIdentity,
+  V1NarrativeTextFormat,
 } from "../../protocol/v1.ts";
 import type { ModelHostAppendItem } from "../model/ModelHost.ts";
 import type {
@@ -66,6 +68,8 @@ export function preparePlayerRevisionTrace(
       text: string;
       locale: AppLocale;
       trigger?: "player" | "continue";
+      action?: V1PlayerActionIdentity;
+      textFormat?: V1NarrativeTextFormat;
     }) {
       const events: V1PlayCallChainEvent[] = [
         ...prefix,
@@ -77,6 +81,12 @@ export function preparePlayerRevisionTrace(
                 kind: "player" as const,
                 exchangeId: replacement.exchangeId,
                 text: replacement.text,
+                ...(replacement.action === undefined
+                  ? {}
+                  : { action: structuredClone(replacement.action) }),
+                ...(replacement.textFormat === undefined
+                  ? {}
+                  : { textFormat: replacement.textFormat }),
                 context:
                   firstEvent.kind === "player"
                     ? firstEvent.context
@@ -89,7 +99,11 @@ export function preparePlayerRevisionTrace(
         ...transcript,
         ...(replacement.trigger === "continue"
           ? []
-          : playerInputAppend(replacement.text, replacement.locale)),
+          : playerInputAppend(
+              replacement.text,
+              replacement.locale,
+              replacement.action,
+            )),
       ];
       return {
         atEndpoint(endpoint: TraceEndpoint): RetainedPlayTrace {
