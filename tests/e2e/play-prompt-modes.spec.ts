@@ -66,6 +66,9 @@ test("guided combination preserves the advanced draft and real compilation, buil
   await expect(combo).toBeEnabled();
   const presetId = await page.getByLabel("切换编排方案").inputValue();
   expect(presetId).not.toBe(builtinId);
+  await expect(
+    page.getByLabel("切换编排方案").locator("option:checked"),
+  ).toHaveText("上帝视角 · 群像沙盒（副本）");
   await advanced.click();
   await list
     .getByRole("button", { name: "人称：群像第三人称", exact: true })
