@@ -74,7 +74,7 @@ test("guided combination preserves the advanced draft and real compilation, buil
   // prompt targets remain visible without taking more height from the editor.
   await page.setViewportSize({ width: 390, height: 844 });
   const oocSwitch = list.getByRole("checkbox", {
-    name: "启用 严重出戏缓冲（OOC）",
+    name: "启用 严重违背人设缓冲",
     exact: true,
   });
   await expect(oocSwitch).not.toBeChecked();
@@ -282,7 +282,7 @@ test("guided combination preserves the advanced draft and real compilation, buil
       "Fixture custom prompt 561, stay exactly.",
     );
     expect(calls.join("\n")).toContain("Keep custom turn guide 561.");
-    expect(calls.join("\n")).toContain("严重出戏缓冲（OOC）");
+    expect(calls.join("\n")).toContain("严重违背人设缓冲");
     await page.setViewportSize({ width: 1440, height: 950 });
     await page
       .getByRole("button", { name: "世界管理", exact: true })

@@ -343,11 +343,11 @@ ${historyUseGuidance(locale)}`,
       defaultEnabled: false,
       group: "continue",
       authorSummary: zh
-        ? "区分旁观推进、投放事件、人物任务与明确角色行动；按当前因果承接，导演说明不作台词，人物任务不等于成功。"
-        : "Distinguish observation, external event introduction, assigned tasks, and explicit character actions; follow causes without turning direction into dialogue or guaranteeing a task's outcome.",
+        ? "区分旁观推进、投放事件、导演干预与明确角色行动；按当前因果承接，不预设成败，导演说明不作台词，不重演旧指令。"
+        : "Distinguish observation, external events, direction, and explicit character actions. Follow causes without guaranteeing success, treating direction as dialogue, or replaying old instructions.",
       turnGuide: zh
-        ? "推进、投放事件或指派任务按世界实际因果承接；导演说明不是角色台词，不重演旧指令。"
-        : "Follow direction and established causes; assigned tasks may fail. Direction is not character dialogue.",
+        ? "旁观、投放事件、导演干预和角色行动按实际因果承接；不预设成败，导演说明不是台词，不重演旧指令。"
+        : "Follow causes; direction is not dialogue, outcomes are not guaranteed, and old instructions are not replayed.",
     }),
     block("agency-default", {
       category: "choice",
@@ -394,11 +394,11 @@ ${historyUseGuidance(locale)}`,
       category: "policy",
       defaultEnabled: false,
       authorSummary: zh
-        ? "可选严重出戏缓冲：导演干预或接管严重违背角色核心性格时可暂缓或拒绝并交回确认，不替玩家改写或提交未执行行动；普通反常仍由世界自然回应。"
-        : "Optional OOC buffering permits pausing or declining serious character contradictions on direction or takeover, returning control without committing or replacing the choice. Let ordinary surprises play out.",
+        ? "可选严重违背人设缓冲：导演干预或接管严重违背角色核心性格时可暂缓或拒绝并交回确认，不替玩家改写或提交未执行行动；普通反常仍由世界自然回应。"
+        : "Optional characterization buffering permits pausing or declining serious character contradictions on direction or takeover, returning control without committing or replacing the choice. Let ordinary surprises play out.",
       turnGuide: zh
         ? "严重违背角色核心性格的干预或接管可暂缓或拒绝、交回确认；普通反常照常承接，不提交未执行行动。"
-        : "Pause or decline severe OOC direction/takeover; return control. Do not commit unperformed actions.",
+        : "Pause/decline serious characterization conflicts on direction or takeover. Return control, commit no unperformed action.",
     }),
     block("stop-beat", {
       category: "choice",
