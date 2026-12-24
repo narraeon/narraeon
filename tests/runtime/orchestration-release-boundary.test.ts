@@ -125,14 +125,14 @@ test("the library published by v1.0.0 opens with its drafts, immutable archives 
       store.importPortable({ name: "historical input", files: frozen.files }),
     ).rejects.toThrow(/v1\.0\.0/u);
   }
-  const before = JSON.parse(release.files[published]!);
+  const before: unknown = JSON.parse(release.files[published]!);
   const initialized = JSON.parse(
     await fs.readFile(join(root, published), "utf8"),
-  );
+  ) as { orchestrations: { id: string }[] };
   expect({
     ...initialized,
     orchestrations: initialized.orchestrations.filter(
-      ({ id }: { id: string }) => !id.startsWith("builtin-template-"),
+      ({ id }) => !id.startsWith("builtin-template-"),
     ),
   }).toEqual(before);
   await store.apply(release.id);
