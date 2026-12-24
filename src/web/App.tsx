@@ -1902,7 +1902,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             onSelect={(packageId) =>
               changeCreationSelection({
                 packageId,
-                templateId: selectedTemplateId,
+                templateId: packageId === selected ? selectedTemplateId : "",
               })
             }
             onTemplateSelect={(templateId) =>
