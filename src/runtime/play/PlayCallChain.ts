@@ -1978,10 +1978,6 @@ export class PlayCallChain {
           eventId: input.eventId,
           replacementExchangeId: input.operationId,
           replacementText: text,
-          ...(inheritedAction === undefined ? {} : { action: inheritedAction }),
-          ...(previousPlayer?.textFormat === undefined
-            ? {}
-            : { playerTextFormat: previousPlayer.textFormat }),
           ...turnNoteField(note),
           continuation,
           restoresHead: start.parentHead,
@@ -2042,18 +2038,24 @@ export class PlayCallChain {
                       input.freshContext,
                       text,
                     );
-              if (
-                input.action !== undefined ||
-                (input.replacementText !== undefined &&
-                  previousPlayer === undefined)
-              ) {
+              if (trigger === "player") {
+                // A replay submits a *new* action against the newly compiled
+                // arrangement. Keep the original actor and model-facing
+                // heading, not the old direct/staged display behavior.
                 const action = freezeAction(
-                  input.action ?? { intent: "roleplay" },
+                  input.action ?? inheritedAction,
                   compiled.bootstrap,
                 );
-                delete intent.action;
-                if (action !== undefined) intent.action = action;
-                delete intent.playerTextFormat;
+                if (action !== undefined) {
+                  if (
+                    input.action === undefined &&
+                    inheritedAction !== undefined
+                  ) {
+                    action.locale = inheritedAction.locale;
+                    action.version = inheritedAction.version;
+                  }
+                  intent.action = action;
+                }
                 const format = formatMetadata(compiled.bootstrap).textFormat;
                 if (format !== undefined) intent.playerTextFormat = format;
               }

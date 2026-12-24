@@ -19707,7 +19707,9 @@ test("frozen action identities survive changed orchestration, locale, replays, f
     "orchestration.yaml"
   ]!.replace("play.continue-stage", "play.continue-advance");
   const direct = playPreset(directFiles);
-  const plain = playPreset();
+  const plain = playPreset(
+    builtinOrchestrationTemplates["interactive-fiction"].files("en"),
+  );
   const compiler = new FileNativePromptCompiler({ locale: "en" });
   const chains = new PlayCallChain(worlds, compiler);
   const binding = modelBinding();
@@ -19903,13 +19905,30 @@ test("frozen action identities survive changed orchestration, locale, replays, f
       modelBinding: binding,
     },
   });
-  expect(
-    replay.playCallChain.events.find((event) => event.kind === "player"),
-  ).toMatchObject({
+  const replayedPlayer = replay.playCallChain.events.find(
+    (event) => event.kind === "player",
+  );
+  expect(replayedPlayer).toMatchObject({
     text: "Hello",
-    action: expected,
-    textFormat: "dialogue-v1",
+    action: { ...expected, presentation: "staged" },
   });
+  expect(replayedPlayer).not.toHaveProperty("textFormat");
+  const replaySources =
+    replayHost.requests[0]!.bootstrap.logicalMessages.flatMap(({ blocks }) =>
+      blocks.map(({ source }) => source),
+    );
+  expect(replaySources).toContain("runtime:ordered/play.continue-stage");
+  expect(replaySources).not.toContain("runtime:ordered/play.continue-advance");
+  expect(
+    (await coldWorlds.recoverEndpoint(worldId)).history.find(
+      ({ exactText }) => exactText === "Hello",
+    ),
+  ).toMatchObject({ action: { ...expected, presentation: "staged" } });
+  expect(
+    (await coldWorlds.recoverEndpoint(fork.world.worldId)).history.find(
+      ({ exactText }) => exactText === "Hello",
+    ),
+  ).toMatchObject({ action: expected, textFormat: "dialogue-v1" });
   expect(
     replay.playCallChain.events.find(
       (event) => event.kind === "assistant" && event.text === "Replay in prose",
@@ -19925,15 +19944,60 @@ test("frozen action identities survive changed orchestration, locale, replays, f
   const newNarrative = replay.playCallChain.events.findLast(
     (event) => event.kind === "assistant",
   )!;
+  const stagedFiles =
+    builtinOrchestrationTemplates["dialogue-roleplay"].files("en");
+  stagedFiles["orchestration.yaml"] = stagedFiles[
+    "orchestration.yaml"
+  ]!.replace("play.continue-advance", "play.continue-stage");
+  const stagedDialogue = playPreset(stagedFiles);
+  const stagedHost = new ScriptedModelHost({
+    binding,
+    steps: [{ outcome: "response", text: "[Alice]: Hello.\n[Bob]: Welcome." }],
+  });
+  const staged = await cold.replayGeneration({
+    worldId,
+    chainId: replay.playCallChain.chainId,
+    eventId: newNarrative.id,
+    expectedHead: replay.playCallChain.parentHead,
+    operationId: "identity-replay-staged",
+    modelHost: stagedHost,
+    freshContext: {
+      hostBinding: hostBinding(),
+      playPreset: stagedDialogue,
+      modelBinding: binding,
+    },
+  });
+  const stagedPlayer = staged.playCallChain.events.find(
+    (event) => event.kind === "player",
+  );
+  expect(stagedPlayer).toMatchObject({
+    text: "Hello",
+    action: { ...expected, presentation: "staged" },
+    textFormat: "dialogue-v1",
+  });
+  expect(
+    stagedHost.requests[0]!.bootstrap.logicalMessages.flatMap(({ blocks }) =>
+      blocks.map(({ source }) => source),
+    ),
+  ).toContain("runtime:ordered/play.continue-stage");
+  const stagedItem = stagedHost.requests[0]!.appended.find(
+    (item) => item.kind === "player",
+  )!;
+  expect(stagedItem.kind === "player" && modelHostInputText(stagedItem)).toBe(
+    "<current_player_input>\n[Action identity: Roleplay Alice (@alice) · Channel: Study]\nHello\n</current_player_input>",
+  );
+  const stagedNarrative = staged.playCallChain.events.findLast(
+    (event) => event.kind === "assistant",
+  )!;
   const editedHost = new ScriptedModelHost({
     binding,
     steps: [{ outcome: "response", text: "Edited reply" }],
   });
   const edited = await cold.replayGeneration({
     worldId,
-    chainId: replay.playCallChain.chainId,
-    eventId: newNarrative.id,
-    expectedHead: replay.playCallChain.parentHead,
+    chainId: staged.playCallChain.chainId,
+    eventId: stagedNarrative.id,
+    expectedHead: staged.playCallChain.parentHead,
     operationId: "identity-edit",
     replacementText: "Hello again",
     action: actionB,
