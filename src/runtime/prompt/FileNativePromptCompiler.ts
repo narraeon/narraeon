@@ -2158,8 +2158,8 @@ roles:
 `,
         "blocks/style.md":
           locale === "zh-CN"
-            ? "# 主持风格\n\n克制、具体，不替玩家行动。\n"
-            : "# Hosting style\n\nBe restrained and specific, and never act on the player's behalf.\n",
+            ? "# 主持风格\n\n克制、具体。\n"
+            : "# Hosting style\n\nBe restrained and specific.\n",
       },
     },
     world: {

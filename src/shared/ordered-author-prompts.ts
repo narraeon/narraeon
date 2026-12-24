@@ -40,7 +40,7 @@ export function builtinAuthorPrompts(
     },
     {
       id: "author.tabletop",
-      name: zh ? "跑团创作建议" : "Tabletop authoring guidance",
+      name: zh ? "跑团判定创作建议" : "Tabletop resolution authoring guidance",
       required: false,
       category: "policy",
       body: tabletopAuthorBody(locale, target),
