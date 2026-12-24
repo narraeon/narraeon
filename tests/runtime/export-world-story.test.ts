@@ -117,7 +117,28 @@ test.each([
         },
         {
           role: "player",
-          exactText: "推演到下雨。",
+          exactText: " \t\n ",
+          action: {
+            intent: "observe",
+            channel: "集市",
+            presentation: "staged",
+            version: 1,
+            locale: action.locale,
+          },
+        },
+        {
+          role: "player",
+          exactText: "\n\t ",
+          action: {
+            intent: "observe",
+            presentation: "staged",
+            version: 1,
+            locale: action.locale,
+          },
+        },
+        {
+          role: "player",
+          exactText: "  推演到下雨。\n ",
           action: {
             intent: "observe",
             channel: "广场",
@@ -171,7 +192,9 @@ test.each([
         narrator,
         labelOnly(observe),
         labelOnly(observeLabel),
-        block(observeWithNote, "推演到下雨。"),
+        labelOnly(observe),
+        labelOnly(observeLabel),
+        block(observeWithNote, "  推演到下雨。\n "),
         block("阿雅", "没有频道"),
         block(zh ? "我" : "Me", "旧记录"),
       ].join("\n\n"),
