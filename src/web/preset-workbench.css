@@ -1116,11 +1116,18 @@
 }
 @container orchestration-editor (max-width: 640px) {
   .play-prompt-view-nav {
-    padding: 2px 12px;
+    padding: 0 12px;
     gap: 4px;
   }
   .play-prompt-view-nav button {
     padding: 6px 10px;
     min-height: 36px;
+  }
+}
+
+@container orchestration-workbench (max-width: 640px) {
+  .play-preset-screen
+    .play-preset-editor-header:not(.play-preset-readonly-header) {
+    padding-block: 4px;
   }
 }
