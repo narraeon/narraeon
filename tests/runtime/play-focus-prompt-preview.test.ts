@@ -410,12 +410,14 @@ test.each(["en", "zh-CN"] as const)(
 );
 
 test.each(["en", "zh-CN"] as const)(
-  "%s tabletop keeps strict + scene and open + beat independent of continuation and the generic focus policy",
+  "%s tabletop keeps agency authorization, continuation, and stopping independent of each other and the generic focus policy",
   (locale) => {
     const compiler = new FileNativePromptCompiler({ locale });
     for (const selected of [
       ["continue-stage", "agency-strict", "stop-scene"],
+      ["continue-advance", "agency-strict", "stop-scene"],
       ["continue-advance", "agency-open", "stop-beat"],
+      ["continue-advance", "agency-open", "stop-scene"],
     ]) {
       const input = previewInputWithGameplay(
         { mode: "tabletop", scheme: "d20" },
@@ -456,6 +458,37 @@ test.each(["en", "zh-CN"] as const)(
           )
           .map(({ source }) => source),
       ).toEqual(selected.map((name) => `preset:builtin/play.${name}`));
+      if (selected.includes("agency-strict")) {
+        const strict = blocks.find(
+          ({ source }) => source === "runtime:ordered/play.agency-strict",
+        )!.markdown;
+        expect(strict).toContain(
+          locale === "zh-CN"
+            ? "连带动作不越过原文停下的地方：说‘去找他’最多到门口，不替玩家敲门或开口；说‘把信递过去’不替玩家补解释或附加动作。是否重演玩家本轮动作由承接规则决定。"
+            : 'Supporting moves never go past where the input stops: "go find him" goes no further than the door, without knocking or speaking; "hand over the letter" adds no extra explanation or follow-up action. Whether to stage this turn’s player action follows the continuation rule.',
+        );
+        const strictTail = preview.compilation.turnGuide!.lines.find(
+          ({ source }) => source === "preset:builtin/play.agency-strict",
+        )!.text;
+        expect(strictTail).toContain(
+          locale === "zh-CN"
+            ? "是否重演本轮动作由承接规则决定"
+            : "Continuation decides staging",
+        );
+        expect(strictTail).not.toMatch(
+          /只演玩家|Perform only what the player's text states/u,
+        );
+      }
+      if (selected.includes("continue-advance")) {
+        const advance = blocks.find(
+          ({ source }) => source === "runtime:ordered/play.continue-advance",
+        )!.markdown;
+        expect(advance).toContain(
+          locale === "zh-CN"
+            ? "真实结果或回应起笔"
+            : "actual result or reaction",
+        );
+      }
       const tabletop = blocks.find(
         ({ source }) => source === "runtime:ordered/play.tabletop",
       )!.markdown;

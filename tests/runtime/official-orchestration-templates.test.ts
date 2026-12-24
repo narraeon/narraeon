@@ -59,7 +59,7 @@ const expected = {
   "dialogue-roleplay": [
     "play.person-second",
     "play.continue-advance",
-    "play.agency-default",
+    "play.agency-strict",
     "play.stop-dialogue",
     "play.viewpoint-limited",
     "play.format-dialogue",
@@ -198,7 +198,13 @@ test.each(["en", "zh-CN"] as const)(
               (b) => b.source === "runtime:ordered/play.agency-default",
             ),
             key,
-          ).toBe(!isDirector);
+          ).toBe(key === "interactive-fiction" || key === "tabletop-host");
+          expect(
+            blocks.some(
+              (b) => b.source === "runtime:ordered/play.agency-strict",
+            ),
+            key,
+          ).toBe(key === "dialogue-roleplay");
           expect(
             blocks.some(
               (b) => b.source === "runtime:ordered/play.host-tabletop",
@@ -232,6 +238,7 @@ test.each(["en", "zh-CN"] as const)(
             ...newIds,
             "play.continue-stage",
             "play.continue-advance",
+            "play.agency-strict",
           ]) {
             const block = catalog.find((e) => e.id === id)!;
             const enabled = blocks.some(
@@ -250,6 +257,11 @@ test.each(["en", "zh-CN"] as const)(
               key + " " + id,
             ).toBe(enabled);
           }
+          expect(authorText).toContain(
+            locale === "zh-CN"
+              ? "按作者定义的展示语义"
+              : "respects author-defined display semantics",
+          );
           // Same fixture and locale as #558; measures real compiled UTF-8 bytes, not estimated tokens.
           // A chosen mode swaps existing choice bodies; the extra optional tabletop hosting body
           // and compact tail may add modest bytes, bounded for first-party combinations.

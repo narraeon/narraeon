@@ -628,6 +628,16 @@ describe("Default policy block independence with adjacent blocks disabled", () =
         "play.save-timing",
       ]);
 
+      expect(situation).toContain(
+        locale === "zh-CN"
+          ? "遵守作者定义的展示语义"
+          : "respect the author-defined display semantics",
+      );
+      expect(situation).toContain(
+        locale === "zh-CN"
+          ? "不要把非公开事实或未公开角色认知写入标为公开的节点"
+          : "do not put non-public facts or hidden character knowledge into nodes designated public",
+      );
       expect(saveTiming).toContain("`背景`");
       expect(saveTiming).toContain("`background`");
 

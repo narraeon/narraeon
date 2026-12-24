@@ -363,11 +363,11 @@ ${historyUseGuidance(locale)}`,
       category: "choice",
       group: "agency",
       authorSummary: zh
-        ? "严格只演玩家原文明确写出的动作和台词，连带动作也停在原文边界，不补寒暄、台词或选择；不替玩家生成未表达感情。"
-        : "Performs only actions and lines stated by the player, stopping even supporting steps at the player's text with no added lines, choices, or unexpressed feelings.",
+        ? "只允许原文明示的动作与台词，连带动作不越过原文边界，不补寒暄、台词、选择或未表达感情；是否重演由承接规则决定。"
+        : "Allows only stated actions and lines, with supporting moves confined to the input and no added greetings, choices or unexpressed feelings. Continuation decides staging.",
       turnGuide: zh
-        ? "只演玩家原文写出的动作和台词，连带动作也停在原文说到的地方；不替玩家补台词或做选择。"
-        : "Perform only what the player's text states; supporting actions stop where the text stops; add no lines or choices.",
+        ? "只允许原文明示的动作与台词，不越过原文边界、不补台词或选择；是否重演本轮动作由承接规则决定。"
+        : "Limit action and dialogue to explicit input; add no lines or choices. Continuation decides staging.",
     }),
     block("agency-open", {
       category: "choice",
@@ -518,8 +518,8 @@ ${historyUseGuidance(locale)}`,
     block("situation", {
       category: "policy",
       authorSummary: zh
-        ? "当前情境只记终态地点、在场者、进行中事件和直接约束下一步的待办（已问未答、邀请及已定未完动作或约定，保留条件和关键原话），不记过程或未来分支。私下认知归个人文档，不进公开视图。"
-        : "Keeps current situation limited to ending location, present characters, ongoing activity, and immediate open items (unanswered questions/invitations actually raised in the scene, or established unfinished actions/commitments, preserving active conditions and key wording) rather than summaries or branches; keeps private undisclosed character knowledge in personal documents and never mixes hidden knowledge into public player-view containers.",
+        ? "当前情境只记终态地点、在场者、进行中事件和直接约束下一步的待办（已问未答、邀请及已定未完动作或约定，保留条件和关键原话），不记过程或未来分支。私下认知归个人文档；按作者定义的展示语义维护玩家视图，不把非公开事实或未公开角色认知写入标为公开的节点。"
+        : "Keeps current situation limited to ending location, present characters, ongoing activity, and immediate open items (unanswered questions/invitations actually raised in the scene, or established unfinished actions/commitments, preserving active conditions and key wording) rather than summaries or branches; keeps private undisclosed character knowledge in personal documents; respects author-defined display semantics and keeps non-public facts and hidden character knowledge out of nodes designated public.",
     }),
     block("checkpoint-policy", {
       category: "policy",
