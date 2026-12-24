@@ -10,6 +10,13 @@ import type { SillyTavernSource } from "../../src/shared/sillytavern-source.ts";
 
 test.use({ runtimeScope: "orchestration-conversation" });
 
+async function advanced(page: Page) {
+  const button = page.getByRole("button", {
+    name: /^(高级编排|Advanced arrangement)$/u,
+  });
+  await button.click();
+}
+
 test("orchestration restores different input drafts after closing the assistant and reloading", async ({
   page,
 }) => {
@@ -38,6 +45,9 @@ test("orchestration restores different input drafts after closing the assistant 
     });
     const message = page.getByRole("textbox", { name: "给编排助手的消息" });
     await page.goto(`/#/orchestrations/${first.preset.id}`);
+    await expect(
+      page.getByRole("combobox", { name: "切换编排方案" }),
+    ).toHaveValue(first.preset.id);
     await launch.click();
     await message.fill("第一个编排的草稿");
     await close.click();
@@ -45,11 +55,17 @@ test("orchestration restores different input drafts after closing the assistant 
     await expect(message).toHaveValue("第一个编排的草稿");
     await close.click();
     await page.goto(`/#/orchestrations/${second.preset.id}`);
+    await expect(
+      page.getByRole("combobox", { name: "切换编排方案" }),
+    ).toHaveValue(second.preset.id);
     await launch.click();
     await expect(message).toHaveValue("");
     await message.fill("第二个编排的草稿");
     await close.click();
     await page.goto(`/#/orchestrations/${first.preset.id}`);
+    await expect(
+      page.getByRole("combobox", { name: "切换编排方案" }),
+    ).toHaveValue(first.preset.id);
     await launch.click();
     await page.reload();
     await expect(message).toHaveValue("第一个编排的草稿");
@@ -62,6 +78,9 @@ test("orchestration restores different input drafts after closing the assistant 
     await expect(message).toHaveValue("");
     await close.click();
     await page.goto(`/#/orchestrations/${second.preset.id}`);
+    await expect(
+      page.getByRole("combobox", { name: "切换编排方案" }),
+    ).toHaveValue(second.preset.id);
     await launch.click();
     await expect(message).toHaveValue("第二个编排的草稿");
     expect(calls).toBe(1);
@@ -173,7 +192,10 @@ test("orchestration chat retains concurrent local edits and restores durable bat
   await page.setViewportSize({ width: 1440, height: 960 });
   await runtime(page, { type: "preferences.save", locale: "zh-CN" });
   const seed = await library(page);
-  const preset = seed.presets.find(({ id }) => id === seed.currentPresetId)!;
+  const { preset } = await runtime<{
+    preset: FileNativePlayPresetLibrary["presets"][number];
+  }>(page, { type: "play.copy", presetId: seed.currentPresetId });
+  await runtime(page, { type: "play.select", presetId: preset.id });
   let editingHeld = false;
   const releaseEditing = Promise.withResolvers<void>();
   const requests: Wire[] = [];
@@ -223,6 +245,7 @@ test("orchestration chat retains concurrent local edits and restores durable bat
       } else await route.continue();
     });
     await page.goto(`/#/orchestrations/${preset.id}`);
+    await advanced(page);
     await page.getByRole("button", { name: "AI 编辑", exact: true }).click();
     const panel = page.getByRole("region", {
       name: "编排方案 AI 编辑",
@@ -242,7 +265,9 @@ test("orchestration chat retains concurrent local edits and restores durable bat
     await expect(
       panel.getByText("此对话还没有草稿改动。", { exact: true }),
     ).toBeVisible();
-    expect((await library(page)).presets[0]?.draft).toBeUndefined();
+    expect(
+      (await library(page)).presets.find(({ id }) => id === preset.id)?.draft,
+    ).toBeUndefined();
     expect(requests).toHaveLength(1);
     expect(
       requests[0]?.messages.some(
@@ -255,6 +280,7 @@ test("orchestration chat retains concurrent local edits and restores durable bat
 
     const peer = await page.context().newPage();
     await peer.goto(`/#/orchestrations/${preset.id}`);
+    await advanced(peer);
     await peer.getByRole("button", { name: "新增提示词", exact: true }).click();
     await peer
       .getByLabel("提示词正文", { exact: true })
@@ -303,7 +329,9 @@ test("orchestration chat retains concurrent local edits and restores durable bat
     );
     await peer.close();
 
-    const [drafted] = (await library(page)).presets;
+    const drafted = (await library(page)).presets.find(
+      ({ id }) => id === preset.id,
+    );
     expect(drafted?.id).toBe(preset.id);
     expect(drafted?.revision).toBe(preset.revision);
     expect(drafted?.draft).toBeDefined();
@@ -347,14 +375,17 @@ test("orchestration chat retains concurrent local edits and restores durable bat
     expect(await readFile(await (await downloaded).path(), "utf8")).toContain(
       "browser-ai-fixture",
     );
+    const beforeCopy = new Set(
+      (await library(page)).presets.map(({ id }) => id),
+    );
     await page
       .getByRole("button", { name: "从已保存草稿复制", exact: true })
       .click();
     await expect
       .poll(async () => (await library(page)).presets.length)
-      .toBeGreaterThan(1);
+      .toBe(beforeCopy.size + 1);
     const copied = (await library(page)).presets.find(
-      ({ id }) => id !== preset.id,
+      ({ id }) => !beforeCopy.has(id),
     )!;
     expect(
       copied.structure?.playPrompts?.some(
@@ -367,6 +398,7 @@ test("orchestration chat retains concurrent local edits and restores durable bat
       .selectOption(preset.id);
 
     await page.reload();
+    await advanced(page);
     await expect(
       panel.getByText("已保存测试改动。", { exact: true }),
     ).toBeVisible();
@@ -384,7 +416,9 @@ test("orchestration chat retains concurrent local edits and restores durable bat
     await expect(page.getByRole("button", { name: /AI 测试块/u })).toHaveCount(
       0,
     );
-    expect((await library(page)).presets[0]?.draft).toBeUndefined();
+    expect(
+      (await library(page)).presets.find(({ id }) => id === preset.id)?.draft,
+    ).toBeUndefined();
 
     await page.getByRole("button", { name: "新增提示词", exact: true }).click();
     await page.getByLabel("提示词正文", { exact: true }).fill("放弃的持久草稿");
@@ -806,6 +840,7 @@ test("source conditions appear in the AI batch and on the exact saved prompt rev
     ).toBeVisible();
     await expect(changes.getByText(snapshotId, { exact: true })).toBeVisible();
 
+    await advanced(page);
     const workspace = page.getByRole("tabpanel", { name: "Play", exact: true });
     await workspace
       .getByRole("button", { name: /Cited review guidance/u })

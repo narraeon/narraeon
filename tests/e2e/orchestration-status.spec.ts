@@ -20,6 +20,11 @@ test("clean current orchestration leaves room for both prompt editors", async ({
   page,
 }) => {
   await runtime(page, { type: "preferences.save", locale: "en" });
+  const { preset } = await runtime<{ preset: { id: string } }>(page, {
+    type: "play.copy",
+    presetId: "builtin-template-interactive-fiction",
+  });
+  await runtime(page, { type: "play.select", presetId: preset.id });
   for (const { width, height, widerText } of [
     { width: 390, height: 844, widerText: true },
     { width: 390, height: 844 },
@@ -33,6 +38,10 @@ test("clean current orchestration leaves room for both prompt editors", async ({
       : undefined;
     for (const name of ["Play", "Setting improvement"]) {
       await page.getByRole("tab", { name, exact: true }).click();
+      if (name === "Play")
+        await page
+          .getByRole("button", { name: "Advanced arrangement", exact: true })
+          .click();
       const panel = page.getByRole("tabpanel", { name, exact: true });
       const prompt = panel.getByLabel("Prompt text", { exact: true });
       const status = page.locator(".play-preset-editor-actions details");
@@ -82,12 +91,12 @@ test("clean current orchestration leaves room for both prompt editors", async ({
         page.getByRole("button", { name: "Save changes" }),
       ).toHaveCount(0);
       await expect(
-        page.getByRole("button", { name: "Use as current orchestration" }),
+        page.getByRole("button", { name: "Apply orchestration changes" }),
       ).toHaveCount(0);
       await summary.press("Enter");
       await expect(status).toHaveAttribute("open", "");
       await expect(status).toContainText(
-        "The next normal send uses this orchestration’s applied revision.",
+        "Worlds and content packages using this orchestration will use its applied changes on their next normal send.",
       );
       await summary.press("Enter");
       await expect(status).not.toHaveAttribute("open", "");
@@ -166,26 +175,37 @@ for (const locale of ["en", "zh-CN"] as const) {
       const { preset: a } = await create("Preset A");
       const { preset: b } = await create("Preset B");
       await runtime(page, { type: "play.select", presetId: a.id });
-
-      const open = (id: string) => page.goto(`/#/orchestrations/${id}`);
+      const chooseWorld = (id: string) =>
+        runtime(page, {
+          type: "object-preferences.set",
+          target: { kind: "world", id: worldId },
+          change: { kind: "preset", id },
+        });
+      await chooseWorld(a.id);
+      const open = async (id: string) => {
+        await page.goto(`/#/orchestrations/${id}`);
+        await page
+          .getByRole("button", {
+            name: cn ? "高级编排" : "Advanced arrangement",
+            exact: true,
+          })
+          .click();
+      };
       const editor = page.getByRole("region", {
         name: cn ? "编排方案编辑器" : "Orchestration editor",
       });
-      const inactiveHint = cn
-        ? "应用为当前编排方案后，下一次正常发送才会使用它。"
-        : "Apply this orchestration to use it on the next normal send.";
       const activeHint = cn
-        ? "下一次正常发送将使用此编排方案的已应用修订。"
-        : "The next normal send uses this orchestration’s applied revision.";
+        ? "选择此方案的世界或内容包将在下次正常发送使用已应用修改。"
+        : "Worlds and content packages using this orchestration will use its applied changes on their next normal send.";
       const savedDraftHint = cn
-        ? "下一次正常发送仍使用已应用的修订。请应用已保存的草稿以使其生效。"
-        : "The next normal send still uses the applied revision. Apply the saved draft to use it.";
+        ? "请应用已保存的草稿以使其在选择此方案的对象中生效。"
+        : "Apply the saved draft to use it in objects that select this orchestration.";
       const save = editor.getByRole("button", {
         name: cn ? "保存修改" : "Save changes",
         exact: true,
       });
       const apply = editor.getByRole("button", {
-        name: cn ? "应用为当前编排方案" : "Use as current orchestration",
+        name: cn ? "应用方案修改" : "Apply orchestration changes",
         exact: true,
       });
       const expectApplied = async () => {
@@ -244,14 +264,14 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expectApplied();
 
       await open(b.id);
-      await expect(
-        editor.getByText(inactiveHint, { exact: true }),
-      ).toBeVisible();
+      await expect(editor.getByText(activeHint, { exact: true })).toBeVisible();
       const appliedPrompt = "B applied revision marker.";
       await addPrompt(appliedPrompt);
       await expect(
-        editor.getByText(inactiveHint, { exact: true }),
+        editor.getByText(savedDraftHint, { exact: true }),
       ).toBeVisible();
+      // Setting a workspace default neither applies B's draft nor changes an existing world.
+      await runtime(page, { type: "play.select", presetId: b.id });
       const aRequest = await send(1);
       expect(aRequest).toContain(aPrompt);
       expect(aRequest).not.toContain(appliedPrompt);
@@ -259,6 +279,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       await open(b.id);
       await apply.press("Enter");
       await expectApplied();
+      await chooseWorld(b.id);
       const bRequest = await send(2);
       expect(bRequest).toContain(appliedPrompt);
       expect(bRequest).not.toContain(aPrompt);
