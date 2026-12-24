@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import type { ModelConnectionLibraryView } from "../../src/protocol/modelConnections.ts";
 import type { ObjectPreferencesView } from "../../src/protocol/objectPreferences.ts";
 import { builtinOrchestrationId } from "../../src/shared/builtin-orchestration-templates.ts";
-import type { V1Request } from "../../src/protocol/v1.ts";
+import type { ContentTreeFile, V1Request } from "../../src/protocol/v1.ts";
 import type { FileNativePlayPresetView } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
 
@@ -60,6 +60,9 @@ test("package and world pages show independent effective choices and recover dis
     .click();
   const packagePreset = packageSettings.getByLabel("编排方案", { exact: true });
   await expect(packagePreset).toHaveValue("");
+  await expect(packagePreset.locator("option:checked")).toHaveText(
+    "跟随内容包推荐",
+  );
   await expect(packagePreset).toHaveAccessibleDescription(
     "互动式小说 · 玩法默认",
   );
@@ -68,6 +71,30 @@ test("package and world pages show independent effective choices and recover dis
     "悬疑测试 · 本页指定",
   );
   await packageSettings.getByText("游玩提示词", { exact: true }).click();
+  const readPackagePreferences = () =>
+    command<ObjectPreferencesView>(page, {
+      type: "object-preferences.read",
+      target: { kind: "package", id: localId },
+    });
+  const beforeExpand = (await readPackagePreferences()).prompts.play;
+  const otherPrompts = packageSettings
+    .locator("summary")
+    .filter({ hasText: /其他提示词（\d+项，其中[1-9]\d*项已启用）/u });
+  await expect(otherPrompts).toBeVisible();
+  await otherPrompts.click();
+  await expect(
+    packageSettings.getByText("折叠仅影响显示，不改变实际生效的提示词。", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect((await readPackagePreferences()).prompts.play).toEqual(beforeExpand);
+  await otherPrompts.click();
+  await expect(
+    packageSettings.getByText("折叠仅影响显示，不改变实际生效的提示词。", {
+      exact: true,
+    }),
+  ).toBeHidden();
+  expect((await readPackagePreferences()).prompts.play).toEqual(beforeExpand);
   const packagePrompt = packageSettings.getByLabel("内心独白测试", {
     exact: true,
   });
@@ -148,6 +175,9 @@ test("package and world pages show independent effective choices and recover dis
   await openWorldSettings();
   await expect(worldPreset.locator("option:checked")).toBeDisabled();
   await expect(worldSettings.getByText(/指定的编排方案已停用/u)).toBeVisible();
+  await expect(worldPreset.locator('option[value=""]')).toHaveText(
+    "使用玩法默认",
+  );
   await worldPreset.selectOption("");
   await expect(worldPreset).toHaveAccessibleDescription(
     "互动式小说 · 本页指定",
@@ -186,9 +216,11 @@ test("author recommendations create two independent worlds without a model and l
   const recommend = async (packageId: string, templateKey: string) => {
     await page.goto("/#/content/" + packageId);
     await page.getByText("内容包推荐编排", { exact: true }).click();
-    const picker = page.getByLabel("推荐内置模板", { exact: true });
+    const picker = page.getByRole("combobox", {
+      name: "推荐内置模板",
+      exact: true,
+    });
     await picker.selectOption(templateKey);
-    await expect(picker).toHaveValue(templateKey);
     await expect
       .poll(
         async () =>
@@ -197,9 +229,13 @@ test("author recommendations create two independent worlds without a model and l
               type: "object-preferences.read",
               target: { kind: "package", id: packageId },
             })
-          ).preset.id,
+          ).preset,
       )
-      .toBe(builtinOrchestrationId(templateKey));
+      .toMatchObject({
+        id: builtinOrchestrationId(templateKey),
+        source: "recommendation",
+      });
+    await expect(picker).toHaveValue(templateKey);
     await page.reload();
     await page.getByText("内容包推荐编排", { exact: true }).click();
     await expect(picker).toHaveValue(templateKey);
@@ -254,6 +290,123 @@ test("author recommendations create two independent worlds without a model and l
     await expect(choice).toHaveValue(builtinOrchestrationId(templateKey));
     await expect(choice).toHaveAccessibleDescription(label + " · 本页指定");
   }
+});
+
+test("unknown portable template survives imported world backup, displays the actual fallback, and can be reset", async ({
+  page,
+}) => {
+  await command(page, { type: "preferences.save", locale: "zh-CN" });
+  const { localId: packageId } = await command<{ localId: string }>(page, {
+    type: "content.create",
+  });
+  await command(page, {
+    type: "content.rename",
+    packageId,
+    name: "未知模板归档测试",
+  });
+  const { files, treeRevision } = await command<{
+    files: ContentTreeFile[];
+    treeRevision: string;
+  }>(page, { type: "content.read", packageId });
+  await command(page, {
+    type: "content.replace",
+    packageId,
+    baseTreeRevision: treeRevision,
+    files: [
+      ...files,
+      {
+        path: "control/orchestration.yaml",
+        contents: "recommended: future-ensemble\n",
+      },
+    ],
+  });
+  const { world } = await command<{ world: { worldId: string } }>(page, {
+    type: "world.create",
+    operationId: "unknown-template-create",
+    packageId,
+  });
+  const archived = await command<{ archiveId: string; fileName: string }>(
+    page,
+    {
+      type: "world.archive.export",
+      worldId: world.worldId,
+      operationId: "unknown-template-export",
+    },
+  );
+  const download = await page.request.get(
+    `/api/runtime/v1/world-archives/${archived.archiveId}`,
+  );
+  expect(download.ok()).toBe(true);
+  const readWorlds = () =>
+    command<{ worlds: { worldId: string }[] }>(page, {
+      type: "workspace.read",
+    });
+  const priorIds = new Set(
+    (await readWorlds()).worlds.map(({ worldId }) => worldId),
+  );
+  await page.goto("/");
+  await page.getByLabel("世界备份 ZIP 文件").setInputFiles({
+    name: archived.fileName,
+    mimeType: "application/zip",
+    buffer: await download.body(),
+  });
+  await expect(
+    page.getByText("世界备份已导入，新世界已加入列表。", { exact: true }),
+  ).toBeVisible();
+  const imported = (await readWorlds()).worlds.find(
+    ({ worldId }) => !priorIds.has(worldId),
+  );
+  expect(imported).toBeDefined();
+  const worldId = imported!.worldId;
+  const openSettings = async () => {
+    await page
+      .getByRole("button", { name: "世界管理", exact: true })
+      .first()
+      .click();
+    const settings = page.getByRole("dialog").locator(".object-preferences");
+    await settings
+      .locator("summary")
+      .filter({ hasText: "编排与模型偏好" })
+      .click();
+    return settings.getByLabel("编排方案", { exact: true });
+  };
+  const readBinding = async () =>
+    (
+      await command<ObjectPreferencesView>(page, {
+        type: "object-preferences.read",
+        target: { kind: "world", id: worldId },
+      })
+    ).preset;
+  const expected = {
+    id: builtinOrchestrationId("interactive-fiction"),
+    source: "fallback",
+    unknownTemplateKey: "future-ensemble",
+  };
+  await page.goto("/#/world/" + worldId);
+  let choice = await openSettings();
+  await expect(choice.locator("option:checked")).toHaveText(
+    "未知模板 future-ensemble",
+  );
+  await expect(choice.locator("option:checked")).toBeDisabled();
+  await expect(choice).toHaveAccessibleDescription("互动式小说 · 玩法默认");
+  expect(await readBinding()).toMatchObject(expected);
+  await page.reload();
+  choice = await openSettings();
+  await expect(choice.locator("option:checked")).toHaveText(
+    "未知模板 future-ensemble",
+  );
+  expect(await readBinding()).toMatchObject(expected);
+  await expect(choice.locator('option[value=""]')).toHaveText("使用玩法默认");
+  await choice.selectOption("");
+  await expect(choice).toHaveValue(
+    builtinOrchestrationId("interactive-fiction"),
+  );
+  await expect(choice).toHaveAccessibleDescription("互动式小说 · 本页指定");
+  expect(await readBinding()).toMatchObject({
+    id: builtinOrchestrationId("interactive-fiction"),
+    source: "local",
+  });
+  expect((await readBinding()).unknownTemplateKey).toBeUndefined();
 });
 
 async function createModel(page: Page, name: string) {
