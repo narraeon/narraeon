@@ -22,6 +22,8 @@ import {
   type ReplayableNarrative,
 } from "./PlayTimeline.tsx";
 import { PlayComposer } from "./PlayComposer.tsx";
+import { StorySkinControl, useStorySkin } from "./StoryDialogue.tsx";
+import { readStoryPresentation } from "./story-presentation.ts";
 import { WorldPlaySurface } from "./WorldStoryBackground.tsx";
 import { useWorldBackgrounds } from "./useWorldBackgrounds.ts";
 import {
@@ -330,6 +332,12 @@ export function WorldPage({
   const [readingPreferences, setReadingPreferences] = useState(
     initialReadingPreferences,
   );
+  const [storySkin, setStorySkin] = useStorySkin(worldId);
+  const storyItems = useRef<V1PlayTimelinePage["items"]>([]);
+  const readExtensionStory = useCallback(
+    () => readStoryPresentation(storyItems.current),
+    [],
+  );
   const [readingPreferencesSaving, setReadingPreferencesSaving] =
     useState(false);
   const {
@@ -566,6 +574,9 @@ export function WorldPage({
     onCancellationObserved,
   });
 
+  useLayoutEffect(() => {
+    storyItems.current = playTimeline?.items ?? [];
+  }, [playTimeline]);
   const modelConfigured =
     workspace?.core.model.configured ?? parentModelConfigured;
   const usingChatGptPlan = workspace?.core.model.usingChatGptPlan ?? false;
@@ -840,6 +851,12 @@ export function WorldPage({
           role: item.event.kind === "player" ? "player" : "narrator",
           exactText: item.event.text,
           head: item.event.committedHead,
+          ...(item.event.kind === "player" && item.event.action !== undefined
+            ? { action: item.event.action }
+            : {}),
+          ...(item.event.textFormat === undefined
+            ? {}
+            : { textFormat: item.event.textFormat }),
         },
       ];
     }) ?? [];
@@ -2312,6 +2329,7 @@ export function WorldPage({
         showTechnicalInfo={readingPreferences.showTechnicalInfo}
         interactionDisabled={pending !== null || worldRevisionLocked}
         onSetComposerDraft={setPlayerDraft}
+        readStory={readExtensionStory}
         onRefresh={async () => {
           await refreshWorld();
         }}
@@ -2399,6 +2417,7 @@ export function WorldPage({
               )}
               {playTimeline !== null && playTimeline.items.length > 0 ? (
                 <PlayTimeline
+                  skin={storySkin}
                   client={client}
                   worldId={worldId}
                   items={playTimeline.items}
@@ -2472,6 +2491,9 @@ export function WorldPage({
                 </div>
               ) : (
                 <Transcript
+                  skin={storySkin}
+                  client={client}
+                  worldId={worldId}
                   messages={committedMessages.map((message) => ({
                     ...message,
                     pending: false,
@@ -3086,6 +3108,9 @@ export function WorldPage({
               value={readingPreferences}
               saving={readingPreferencesSaving}
               backgrounds={backgrounds}
+              storySkinControl={
+                <StorySkinControl skin={storySkin} onChange={setStorySkin} />
+              }
               syncNotice={
                 <SyncNotice
                   failed={readingSyncFailed}
