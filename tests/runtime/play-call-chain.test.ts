@@ -20168,7 +20168,8 @@ test("explicit empty observe is a new committed turn, frozen retry remains one d
     ["Until dinner", "observe"],
   ]);
   const exported = (await worlds.exportStory(worldId, "text", "en")).content;
-  expect(exported).toContain("Observe:");
+  expect(exported).toContain("\n\nObserve\n\n[Alice]: Look.");
+  expect(exported).toContain("\n\nObserve: Until dinner\n\n[Bob]: Wait.");
   expect(exported).not.toContain("Advance one beat.");
   expect(exported).not.toContain("Action identity:");
 });

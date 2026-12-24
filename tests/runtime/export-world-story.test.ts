@@ -107,6 +107,27 @@ test.each([
         },
         {
           role: "player",
+          exactText: "",
+          action: {
+            intent: "observe",
+            presentation: "staged",
+            version: 1,
+            locale: action.locale,
+          },
+        },
+        {
+          role: "player",
+          exactText: "推演到下雨。",
+          action: {
+            intent: "observe",
+            channel: "广场",
+            presentation: "staged",
+            version: 1,
+            locale: action.locale,
+          },
+        },
+        {
+          role: "player",
           exactText: "没有频道",
           action: {
             intent: "roleplay",
@@ -123,7 +144,13 @@ test.each([
     });
     const before = await treeBytes(worldRoot);
     const label = zh ? "林 · 频道：书房" : "林 · Channel: 书房";
+    const observeLabel = zh ? "旁观推演" : "Observe";
     const observe = zh ? "旁观推演 · 频道：集市" : "Observe · Channel: 集市";
+    const observeWithNote = zh
+      ? "旁观推演 · 频道：广场"
+      : "Observe · Channel: 广场";
+    const labelOnly = (name: string) =>
+      format === "markdown" ? `> **${name}**` : name;
     const block = (name: string, text: string) =>
       format === "markdown"
         ? text
@@ -142,7 +169,9 @@ test.each([
         opening,
         block(label, raw),
         narrator,
-        block(observe, ""),
+        labelOnly(observe),
+        labelOnly(observeLabel),
+        block(observeWithNote, "推演到下雨。"),
         block("阿雅", "没有频道"),
         block(zh ? "我" : "Me", "旧记录"),
       ].join("\n\n"),

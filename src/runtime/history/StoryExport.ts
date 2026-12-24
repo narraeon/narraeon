@@ -17,6 +17,8 @@ export function exportStory(
       (action?.channel === undefined
         ? ""
         : (locale === "zh-CN" ? " · 频道：" : " · Channel: ") + action.channel);
+    if (action?.intent === "observe" && text === "")
+      return format === "markdown" ? `> **${player}**` : player;
     if (format === "text") return `${player}${separator}${text}`;
     return text
       .split("\n")
