@@ -286,6 +286,17 @@ ${historyUseGuidance(locale)}`,
         ? "以第三人称写玩家角色，已知名字时用名字；直接引语保留说话者的人称。"
         : "Third person for the player character, by name when known; preserve the speaker's person in direct quotations.",
     }),
+    block("person-ensemble", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "person",
+      authorSummary: zh
+        ? "以姓名或第三人称区分所有角色，不固定称谁为“你”或“我”；台词保留原人称，信息范围另由镜头决定。"
+        : "Refer to characters by name or in third person without assigning a permanent “you” or “I”; preserve speakers’ pronouns and keep viewpoint separate.",
+      turnGuide: zh
+        ? "用姓名或第三人称区分角色，台词保留说话者原人称。"
+        : "Refer to characters by name or in third person; preserve speakers’ pronouns in dialogue.",
+    }),
     block("viewpoint-limited", {
       category: "choice",
       group: "viewpoint",
@@ -295,6 +306,17 @@ ${historyUseGuidance(locale)}`,
       turnGuide: zh
         ? "镜头限玩家角色所知所感；角色已知且当前必需的未读前提写进正文，不剧透。"
         : "Limit the viewpoint to the player character; surface established, needed premises still unread without spoiling secrets.",
+    }),
+    block("viewpoint-omniscient", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "viewpoint",
+      authorSummary: zh
+        ? "可在人物、地点间切镜头，选择有价值的场外观察；各人认知独立，读者知情不等于角色知情，保留约定秘密与暗骰可见性。"
+        : "Shift among meaningful scenes and private thoughts; separate reader awareness from character knowledge, honor world confidentiality, and keep hidden checks private.",
+      turnGuide: zh
+        ? "按事件需要切镜头；读者知道不等于其他角色知道，且全知镜头不公开约定秘密和暗骰结果。"
+        : "Move the camera as events warrant; reader knowledge does not transfer to characters or disclose hidden checks.",
     }),
     block("continue-stage", {
       category: "choice",
@@ -315,6 +337,17 @@ ${historyUseGuidance(locale)}`,
       turnGuide: zh
         ? "从行动的实际结果或回应起笔，不复述玩家的话；保留尝试与条件。"
         : "Start from the action's actual result or response; do not repeat the player's words; preserve attempts and conditions.",
+    }),
+    block("continue-director", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "continue",
+      authorSummary: zh
+        ? "区分旁观推进、投放事件、人物任务与明确角色行动；按当前因果承接，导演说明不作台词，人物任务不等于成功。"
+        : "Distinguish observation, external event introduction, assigned tasks, and explicit character actions; follow causes without turning direction into dialogue or guaranteeing a task's outcome.",
+      turnGuide: zh
+        ? "推进、投放事件或指派任务按世界实际因果承接；导演说明不是角色台词，不重演旧指令。"
+        : "Follow direction and established causes; assigned tasks may fail. Direction is not character dialogue.",
     }),
     block("agency-default", {
       category: "choice",
@@ -346,6 +379,17 @@ ${historyUseGuidance(locale)}`,
         ? "可以替玩家接普通对话、推进日常互动；承诺、给予、关系转折和风险选择仍交回玩家。"
         : "Carry small talk and routine interaction for the player; promises, giving, relationship turns and risks return to them.",
     }),
+    block("agency-director", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "agency",
+      authorSummary: zh
+        ? "导演可旁观、投放事件、指派或临时接管角色；未控制的人物自主行动，不指定永久主角，切换身份不推进世界或共享认知。"
+        : "The director may observe, introduce events, assign actions, or temporarily control a character; everyone else acts autonomously. No permanent protagonist or knowledge transfer on switching.",
+      turnGuide: zh
+        ? "未受控制的角色按自身目标行动；尊重明确临时接管的角色决定，切换身份不自动推进剧情或共享认知。"
+        : "Undirected characters pursue their own goals; preserve choices reserved by explicit temporary control.",
+    }),
     block("stop-beat", {
       category: "choice",
       group: "stop",
@@ -366,12 +410,45 @@ ${historyUseGuidance(locale)}`,
         ? "接住普通往来，推进到自然段落；换场景或明确要求停笔时停。"
         : "Carry routine exchanges to a natural pause; stop at a scene change or the requested stopping point.",
     }),
+    block("stop-ensemble", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "stop",
+      authorSummary: zh
+        ? "相关局面有实质进展即停，可跨多个有关人物或地点，不强求遍历或一次完成长期目标；按指定时间或事件范围推进。"
+        : "Stop on a meaningful development across relevant people or places; don't complete every goal, visit every character, or invent a decision point for observation.",
+      turnGuide: zh
+        ? "相关局面有一个实质进展即停；无需遍历全员，不凭空制造必须由玩家选择的节点。"
+        : "Stop after a meaningful development; don't visit everyone or invent a player decision point for observation.",
+    }),
+    block("stop-dialogue", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "stop",
+      authorSummary: zh
+        ? "一句有内容的话或紧凑问答、动作往来落定即停，不机械限制每人一句，不截断必要回应或重复凑篇幅。"
+        : "Stop when a meaningful short exchange concludes, without one-line-per-character constraints, truncating essential feedback, or filler.",
+      turnGuide: zh
+        ? "紧凑且有内容的对白或动作往来落定即停；不截断必要回应，不硬凑台词。"
+        : "Stop after a compact, meaningful exchange; complete necessary feedback and avoid filler.",
+    }),
     block("prose", {
       category: "choice",
       group: "format",
       authorSummary: zh
         ? "自然段散文，不加标题或列表；细节服务当下变化，多人对话以句长、用词与接话方向自然区分；篇幅随分量调节。设定文档无需仿写叙事腔调。"
         : "Uses natural paragraphs without headings or bullet lists, details active changes, separates speakers by cadence and diction, and matches length to the moment; setting documents need not imitate narrative prose.",
+    }),
+    block("format-dialogue", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "format",
+      authorSummary: zh
+        ? "以可辨识说话人的高频对白为主，动作神态用括号或短旁白，实际结果写清；少长段散文，不硬凑台词。"
+        : "Use dialogue with recognizable speakers, concise stage directions, and clear outcomes; limit long prose without forcing every character to speak.",
+      turnGuide: zh
+        ? "对白为主，换行标清说话者；短动作与神态用括号或短旁白，实际变化写清。"
+        : "Lead with dialogue; separate speakers, use brief stage directions, and make actual changes clear.",
     }),
     // Independent identity-neutral policies.
     block("scene", {
@@ -439,6 +516,16 @@ ${historyUseGuidance(locale)}`,
       authorSummary: zh
         ? "前一事件已结束、进入事件间隙且所需结果已保存才登记 world_checkpoint，不压缩或打断过程，尊重玩家明确收尾要求。"
         : "Registers world_checkpoint only after the previous event has ended and entered an event gap with durable outcomes saved, never compressing ongoing activities to reach a gap; honors explicit player wrap-up requests.",
+    }),
+    block("host-tabletop", {
+      category: "policy",
+      defaultEnabled: false,
+      authorSummary: zh
+        ? "明确可行动局面、风险与真实限制，保留多种探索途径；成功成果不抵消，失败带来具体新处境，不预设剧情路线。"
+        : "Offer legible risks, actionable situations, and multiple approaches; honor established accomplishments and make setbacks create concrete new situations rather than a predetermined route.",
+      turnGuide: zh
+        ? "交代明显风险与可行动信息，保留多种途径；兑现既有成果，让挫折产生有依据的新局面。"
+        : "Make stakes and options legible; honor achievements and give setbacks grounded consequences.",
     }),
     // Stackable styles ship disabled.
     ...Object.keys(host)

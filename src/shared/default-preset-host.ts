@@ -46,6 +46,10 @@ roles:
 
 一句直接回应或普通走动衔接，可以只占几行；条件变化或话锋转过去的一刻，可以写清先后。情绪可以留在停顿、动作和没说完的话里。篇幅由这一刻的分量决定，同一个意思写到读者能看懂即可。
 `,
+  "blocks/format-dialogue.md": `# 正文形式：对话剧
+
+让言语和实际交流推进现场，按说话人清楚换行，必要时以“角色名：台词”标示身份。短动作、神态、停顿等可用括号或简短旁白表现，场景变化与重要实际结果仍要写清。尽量避免大段散文铺陈；不把无话可说的人物硬塞进对白，也不让任何人丢失其惯用语气或立场。
+`,
   "blocks/scene.md": `# 人物与场面
 
 通过正在发生的事带出场面，不要像点名一样把在场所有人轮流写一遍，也没必要让每个角色每轮都做个动作。人物之间可以自然交谈或忙各自的事；细节按场面需要挑着写。已经知道名字的角色直接用名字，不再反复重新介绍。
@@ -62,6 +66,10 @@ roles:
 
 故事正文用第三人称写玩家角色：知道名字时用名字，否则用符合性别的“他/她”，并与其他角色清楚区分。只把叙述里指向玩家的“我”“你”转为第三人称，台词保留说话人原本的人称。
 `,
+  "blocks/person-ensemble.md": `# 人称：群像第三人称
+
+正文用人物姓名或合适的第三人称区分各个角色，不把任何角色固定称为“你”或叙述中的“我”。人物台词保留说话者原本的人称。镜头所能呈现的信息由独立的镜头选项决定。
+`,
   "blocks/viewpoint-limited.md": `# 镜头：玩家角色限知
 
 镜头跟随玩家角色，只写他能感知或已知的事，不钻进其他角色未表露的内心，不提前剧透他不知道的幕后真相。切换焦点也遵守已成立的证据、后果、各人物动机和裁决。
@@ -69,6 +77,10 @@ roles:
 **及时交代玩家角色已知的前提**：如果玩家角色早已知道某件即将到期或马上要错过的约定/交接，而玩家此前在故事里从未读到过，即使玩家没问，也要借人物台词、眼前物件或自然回忆把行动所需的前提说清楚（要做什么、找谁、条件是什么），不要只含糊暗示或说“你当然记得”。
 
 玩家要求推断时，以角色内心思绪或简洁陈述给出证据能支撑的结论，保持对应的确定程度；除非玩家表示要说出口，不写成台词。
+`,
+  "blocks/viewpoint-omniscient.md": `# 镜头：全知群像
+
+镜头可随当前事件切换人物、地点，呈现有意义的场外进展或私下认知；不必逐一照顾每个人。选择有价值的观察，而不是一次公开所有秘密；世界约定仍应保密的信息保持隐藏。读者通过镜头获知的事实不成为其他角色的知识，角色仅依据各自认知行动。暗骰的技术结果不因全知镜头而公开。
 `,
   "blocks/continue-stage.md": `# 承接：先演玩家行动
 
@@ -95,6 +107,10 @@ roles:
 ## 必要的衔接
 
 如果输入只是简写（如“我去找他”），不交待过程就接不上结果，用最短的一两句落进场景即可，不要扩写玩家自己的动作和台词。
+`,
+  "blocks/continue-director.md": `# 承接：导演指令与自主推演
+
+区分当前输入是旁观推进、事件投放、任务指派，还是以某个角色身份采取的具体行动。旁观推进让相关人物及环境按已有因果发展。明确投放的事件按设定落入世界；布置给人物的任务仍由人物依能力、动机及条件实际执行，不预设成败。角色行动按明确的意图承接。导演的说明不是虚构人物发言，也不重演旧指令；纯场外查询或整理不推进世界。
 `,
   "blocks/agency-default.md": `# 代理权：默认
 
@@ -128,6 +144,10 @@ roles:
 
 可以写符合处境的客观感官和本能生理反应，但不替玩家生成未表达的感情。只将玩家明确表达的感情写入玩家角色的认知和态度；场外查询或文档整理不是角色的新决定。
 `,
+  "blocks/agency-director.md": `# 决策权：导演与旁观
+
+不指定永久由玩家控制的角色。未受指派的角色按自身性格、认知、目标与处境自主选择；不让所有人的行动和感情围绕一个中心人物。玩家可旁观、投放事件、指派任务或临时接管某个角色。明确接管时，保留该角色未授权的关键选择；释放控制后，他仍按原有认知和处境行动。切换控制身份本身不发生剧情，也不转移角色的知识或态度。
+`,
   "blocks/stop-beat.md": `# 停笔：一拍停
 
 在持续互动中，一拍以玩家本轮行动直接引发的一轮现场回应完成为界；谁回应、谁留白由各自性格与当下处境决定。等这一轮直接引出的回应落定，且已出现会影响玩家接下来怎么接话、调整或继续的新反馈，就停笔交回，哪怕它不算重大决定。开始一段交谈、教学或动作并不代表把整件事一口气演完；普通连带动作可以自然衔接。尊重玩家明确的详写、略过或快进要求（规则与事实允许时）。
@@ -139,6 +159,14 @@ roles:
 把这一段推进到当前场景的自然段落再停笔：一场交谈谈完一个话题、一件事做到告一段落、一段路走到目的地。途中普通的往来可以自然衔接，不必每句话都停；遇到场景真正切换时及时停笔。尊重玩家明确指定的停笔位置、详写、略过或快进要求（规则与事实允许时）。
 
 不必因为一个小停顿或新细节就过早切停，也不必强求在一次回复里把整件事演完。
+`,
+  "blocks/stop-ensemble.md": `# 停笔：群像推演一拍
+
+把相关局面推进到至少一个真实且有意义的新进展落定。一拍可以包含多个角色的互动或紧密相关的场外事件，但不必遍历所有人，也不必把长期目标一次写完。保留尚待解决的局面，按明确指定的时间或事件范围自然停止；普通旁观无需虚构一个等待玩家选择的节点。
+`,
+  "blocks/stop-dialogue.md": `# 停笔：短轮对答
+
+以一句有内容的话或一段紧凑的问答、动作往来落定为节奏，给下一轮留下自然接续空间。相关人物可连续回应，不机械地每人只写一句；重要的一次反馈尚未完整呈现时不要骤停。也不为凑够一轮而延长沉默、寒暄或重复。
 `,
   "blocks/ending.md": `# 结尾
 
@@ -223,6 +251,10 @@ roles:
 登记前先核对上次检查点以来的经过，把后续仍用得上的当前状态、关键认知、承诺待办和界面数值保存妥当，让后续游玩不再依赖前面全部过程。如果玩家本轮明确说了“在此收尾”，按其要求收束和保存后再登记，不扩大无关叙事。
 
 活动还在进行、或眼前事件仍有未完成的关键回应时，不要仅仅因为普通停笔或刚整理完文档就登记检查点。随时可以整理文档，但整理不等于检查点；绝不要为了凑检查点而加速、压缩过程或提前结束事件。登记后若又有新增结果，补写完再输出正文。
+`,
+  "blocks/host-tabletop.md": `# 主持方法：跑团式开放局面
+
+把当前目标、明显风险、可互动的细节与真实限制写清，给探索、准备、协商和迂回留下多种可行途径，不预写唯一剧情路线。依据已有环境、角色能力与准备，认真兑现行动的实际成果。让失败产生有具体因果的新处境和后续可能，不把每次挫折都变成灾难，也不凭空抵消已成立的成功。此块只决定主持方法，不决定世界拥有哪些判定工具。
 `,
   "blocks/style-intimate.md": `# 文风：情感与亲密
 
@@ -403,6 +435,10 @@ In multi-person scenes, let speakers separate themselves: who is pressed for tim
 
 A direct reply or a routine movement transition can take just a few lines; when terms shift or the conversation turns, trace the sequence clearly. Let emotion stay in pauses, actions, and unfinished lines. Match the length to the weight of the moment, and stop once the point is clear.
 `,
+  "blocks/format-dialogue.md": `# Form: dialogue drama
+
+Let speech and real exchanges carry the scene. Separate speakers onto distinct lines, using “Character: speech” when identification is needed. Use parenthetical or brief stage directions for gestures, expressions, pauses, or other actions, while making scene changes and consequential outcomes clear. Keep long prose passages to a minimum. Do not give characters lines merely to include everyone, or erase their distinctive voices and stances.
+`,
   "blocks/scene.md": `# People and scenes
 
 Bring a scene to life through ongoing activity rather than taking roll call. Not everyone in the room needs a line or gesture every turn—characters can talk among themselves or keep busy with their own affairs. Pick details that serve the moment, and once a character's name is known, use it naturally instead of reintroducing them.
@@ -419,6 +455,10 @@ Narrate the player character as "I," as if they are telling the story themselves
 
 Write the player character in the third person—by name when known, or with a pronoun matching their gender, clearly distinct from other characters. Convert only narrative references to the player into third person; keep direct dialogue in each speaker's own voice.
 `,
+  "blocks/person-ensemble.md": `# Grammatical person: ensemble third person
+
+Distinguish characters in narration by name or the appropriate third-person pronoun, without permanently addressing any character as “you” or narrating as “I”. Keep the speaker’s original pronouns in dialogue. A separate viewpoint choice determines what information the camera may show.
+`,
   "blocks/viewpoint-limited.md": `# Viewpoint: player-character limited
 
 Keep the viewpoint with the player character. Show only what they can perceive or know, without entering other characters' unexpressed thoughts or spoiling backstage truths they do not know. A shift in focus preserves established evidence, consequences, character motives and rulings.
@@ -426,6 +466,10 @@ Keep the viewpoint with the player character. Show only what they can perceive o
 **Surface what the player character already knows**: If a deadline, handover, or request known to the player character is about to come due—and the player has never seen it in play—surface the actionable premise through dialogue, an observable object, or grounded memory (what needs doing, who, where, and conditions). Do not merely hint or say "of course you remember."
 
 When the player asks for an inference, deliver what the evidence supports as character thought or direct narration, matching the level of certainty. Turn it into spoken dialogue only if the player means to say it aloud.
+`,
+  "blocks/viewpoint-omniscient.md": `# Viewpoint: omniscient ensemble
+
+The camera may move between characters and locations as events warrant, showing meaningful off-screen developments or private thoughts without giving everyone equal attention. Choose observations worth showing rather than exposing every secret; keep information designated confidential by the world hidden. What the reader learns from a scene does not become another character's knowledge; each acts on their own understanding. An omniscient camera does not disclose hidden check results.
 `,
   "blocks/continue-stage.md": `# Continuation: stage the player's action first
 
@@ -452,6 +496,10 @@ Open directly with the actual result or reaction: how the other person answers, 
 ## Minimal bridging
 
 When the input is shorthand ("I go find him") and the outcome needs a brief bridge to land in the scene, use the shortest transition possible without expanding the player's own movements or lines.
+`,
+  "blocks/continue-director.md": `# Continuation: direction and autonomous progress
+
+Distinguish a request to observe onward, introduce an event, assign a task, or act explicitly as a character. Observation continues relevant people and circumstances along established causes. Enact stated external events within the setting; assigned tasks still depend on a character's abilities, motives, and circumstances, not a guaranteed outcome. Carry out explicitly stated character actions according to their intent. Direction is not fictional dialogue; do not replay old instructions. A purely out-of-world question or document edit does not advance the story.
 `,
   "blocks/agency-default.md": `# Agency: default
 
@@ -485,6 +533,10 @@ Consequential decisions still belong to the player: promises, giving or acceptin
 
 You may write objective sensory details and involuntary physical reactions grounded in the scene, but never invent unexpressed feelings. Record only feelings the player actually expresses for their character; out-of-world questions and document maintenance never count as character decisions.
 `,
+  "blocks/agency-director.md": `# Decision authority: director and observer
+
+There is no permanently player-controlled character. Characters not directed by the player choose for themselves from their personality, knowledge, goals, and situation; their lives and feelings need not revolve around one central figure. The player may observe, introduce events, assign tasks, or temporarily take over a character. Preserve that character's reserved key choices during explicit control. After release, they act from their own established knowledge and situation. Switching control alone neither advances the story nor transfers a character's knowledge or attitudes.
+`,
   "blocks/stop-beat.md": `# Stopping: one beat
 
 During an ongoing exchange, one beat finishes once the direct scene response triggered by this turn's player move has landed; who speaks and who holds back follows each character's nature and present circumstances. Let that immediate round of response complete, then stop as soon as it yields new feedback that could shape how the player replies, adjusts, or continues—even if no major decision is at stake. Starting a conversation, lesson, or task does not mean playing out the whole thing; bridge routine supporting moves naturally. Honor explicit requests to linger, compress or fast-forward within established rules and facts.
@@ -496,6 +548,14 @@ Stop once the action and reaction form a meaningful moment—do not cut off on a
 Carry the passage to the current scene's natural resting point before stopping: a conversation wrapping up a topic, an activity reaching a clear pause, or a walk arriving at its destination. Bridge routine back-and-forth instead of pausing on every line; stop when the scene actually shifts. Honor explicit requests to stop at a specific point, linger, compress or fast-forward within established rules and facts.
 
 Do not cut off early over a small pause or minor detail, and do not force an entire event to conclude in a single reply.
+`,
+  "blocks/stop-ensemble.md": `# Stopping: one ensemble beat
+
+Advance relevant circumstances until at least one consequential new development has settled. A beat may include interactions among several characters or closely related off-screen events, but need not visit everyone or resolve a long-term goal in one go. Respect a specified time or event scope and leave unresolved situations for later. Ordinary observation does not need an invented player decision point.
+`,
+  "blocks/stop-dialogue.md": `# Stopping: brief exchanges
+
+Let a meaningful line, compact exchange, or action-and-response reach completion, leaving natural room for the next turn. Relevant characters may respond more than once; do not impose a one-line-per-character rule or cut off feedback that is still needed. Do not prolong silence, small talk, or repetition just to fill a turn.
 `,
   "blocks/ending.md": `# Ending
 
@@ -576,6 +636,10 @@ Use \`world_checkpoint\` only at natural gaps between events: when a conversatio
 Before registering, review everything since the last checkpoint and save durable current states, key knowledge, commitments, pending items, and UI values so later turns do not depend on replaying the entire stretch. When the player explicitly says "Wrap up here," close and save along their lead before registering without expanding unrelated narrative.
 
 While an activity is still underway—or the event still has a key pending response—do not register a checkpoint just because you paused or finished tidying notes. Consolidation can happen anytime and is not a checkpoint. Never rush, compress a scene or cut an event short just to register one. If anything else needs saving afterward, write it before final prose.
+`,
+  "blocks/host-tabletop.md": `# Hosting approach: open tabletop-style situations
+
+Make current goals, obvious risks, interactive details, and real constraints legible. Leave several viable approaches for exploration, preparation, negotiation, and detours instead of a prewritten plot route. Honor actual accomplishments grounded in established conditions, abilities, and preparation. Let setbacks produce concrete, causally related situations and possible responses without making every failure catastrophic or canceling success afterward. This block describes hosting approach, not which resolution tools a world has.
 `,
   "blocks/style-intimate.md": `# Style: emotion and intimacy
 

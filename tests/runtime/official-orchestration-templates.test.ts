@@ -1,0 +1,258 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import type { AppLocale } from "../../src/protocol/appPreferences.ts";
+import { fictionGameplay, type Gameplay } from "../../src/protocol/gameplay.ts";
+import {
+  builtinOrchestrationId,
+  builtinOrchestrationKeys,
+  type BuiltinOrchestrationKey,
+} from "../../src/shared/builtin-orchestration-templates.ts";
+import {
+  builtinPlayPrompts,
+  type PromptGroup,
+} from "../../src/shared/ordered-play-prompts.ts";
+import {
+  FileNativePlayPresetStore,
+  builtinDefaultPlayPresetBinding,
+} from "../../src/runtime/play/FileNativePlayPresetStore.ts";
+import { FileNativePromptCompiler } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
+import { settingImprovementToolDefinitions } from "../../src/runtime/setting/SettingAuthoringTransaction.ts";
+import { previewInputWithGameplay } from "../support/tabletopFixtures.ts";
+
+const newIds = [
+  "play.person-ensemble",
+  "play.agency-director",
+  "play.continue-director",
+  "play.viewpoint-omniscient",
+  "play.format-dialogue",
+  "play.stop-ensemble",
+  "play.stop-dialogue",
+  "play.host-tabletop",
+];
+const expected = {
+  "interactive-fiction": [
+    "play.person-second",
+    "play.continue-stage",
+    "play.agency-default",
+    "play.stop-beat",
+    "play.viewpoint-limited",
+    "play.prose",
+  ],
+  "tabletop-host": [
+    "play.person-second",
+    "play.continue-stage",
+    "play.agency-default",
+    "play.stop-beat",
+    "play.viewpoint-limited",
+    "play.prose",
+  ],
+  "director-sandbox": [
+    "play.person-ensemble",
+    "play.continue-director",
+    "play.agency-director",
+    "play.stop-ensemble",
+    "play.viewpoint-omniscient",
+    "play.prose",
+  ],
+  "dialogue-roleplay": [
+    "play.person-second",
+    "play.continue-stage",
+    "play.agency-default",
+    "play.stop-dialogue",
+    "play.viewpoint-limited",
+    "play.format-dialogue",
+  ],
+  "director-dialogue": [
+    "play.person-ensemble",
+    "play.continue-director",
+    "play.agency-director",
+    "play.stop-dialogue",
+    "play.viewpoint-omniscient",
+    "play.format-dialogue",
+  ],
+} satisfies Record<BuiltinOrchestrationKey, string[]>;
+const gameplays: Gameplay[] = [
+  fictionGameplay,
+  { mode: "tabletop", scheme: "d20" },
+  { mode: "tabletop", scheme: "d100" },
+  { mode: "tabletop", scheme: "bag" },
+];
+const groupNames: Set<PromptGroup> = new Set([
+  "person",
+  "continue",
+  "agency",
+  "stop",
+  "viewpoint",
+  "format",
+]);
+const bytes = (
+  compilation: ReturnType<
+    FileNativePromptCompiler["compileSettingImprovement"]
+  >,
+) =>
+  Buffer.byteLength(
+    compilation.logicalMessages.map(({ markdown }) => markdown).join("\n"),
+    "utf8",
+  );
+
+test.each(["en", "zh-CN"] as const)(
+  "%s new prompt choices are opt-in and complete at all three injection surfaces",
+  (locale) => {
+    const catalog = builtinPlayPrompts(locale);
+    const def = builtinDefaultPlayPresetBinding(locale);
+    for (const id of newIds) {
+      const block = catalog.find((e) => e.id === id)!;
+      expect(block, id).toBeDefined();
+      expect(block.body.trim().length, id).toBeGreaterThan(0);
+      expect(block.authorSummary?.trim().length, id).toBeGreaterThan(0);
+      expect(Buffer.byteLength(block.authorSummary!, "utf8"), id).toBeLessThan(
+        Buffer.byteLength(block.body, "utf8"),
+      );
+      expect(block.turnGuide?.trim().length, id).toBeGreaterThan(0);
+      expect([...block.turnGuide!].length, id).toBeLessThanOrEqual(120);
+      expect(
+        def.definition.playPrompts!.find((e) => e.id === id),
+        id,
+      ).toMatchObject({ enabled: false });
+    }
+  },
+);
+
+test.each(["en", "zh-CN"] as const)(
+  "%s official presets compile the intended groups and stable world mechanic tools within the byte budget",
+  async (locale) => {
+    const root = await mkdtemp(join(tmpdir(), "narraeon-557-template-"));
+    try {
+      const catalog = builtinPlayPrompts(locale);
+      const presets = new FileNativePlayPresetStore(root, {
+        locale: () => locale,
+      });
+      await presets.initialize();
+      const compiler = new FileNativePromptCompiler({ locale });
+      expect([...builtinOrchestrationKeys].sort()).toEqual(
+        Object.keys(expected).sort(),
+      );
+      for (const gameplay of gameplays) {
+        const input = previewInputWithGameplay(gameplay, {
+          locale,
+          playerInputPlacement: "append",
+        });
+        const base = builtinDefaultPlayPresetBinding(locale);
+        const baseline = compiler.preview(input, base).compilation;
+        const authorInput = {
+          contentPackageTitle: "Market",
+          gameplay,
+          modelBinding: input.modelBinding,
+          tools: settingImprovementToolDefinitions(locale, gameplay),
+        };
+        const baselineAuthor = compiler.compileSettingImprovement({
+          ...authorInput,
+          playPreset: base,
+        });
+        for (const key of builtinOrchestrationKeys) {
+          const preset = await presets.bindApplied(builtinOrchestrationId(key));
+          const actual = preset.definition
+            .playPrompts!.filter(
+              (e) =>
+                e.kind === "builtin" &&
+                e.enabled &&
+                groupNames.has(catalog.find((b) => b.id === e.builtin)!.group!),
+            )
+            .map((e) => e.id);
+          expect(actual.sort(), key).toEqual([...expected[key]].sort());
+          const preview = compiler.preview(input, preset);
+          const compilation = preview.compilation;
+          const blocks = compilation.logicalMessages.flatMap((m) => m.blocks);
+          expect(
+            blocks.map((b) => b.source),
+            key,
+          ).toEqual(
+            expect.arrayContaining(
+              expected[key].map((id) => "runtime:ordered/" + id),
+            ),
+          );
+          const isDirector =
+            key === "director-sandbox" || key === "director-dialogue";
+          expect(
+            blocks.some(
+              (b) => b.source === "runtime:ordered/play.agency-director",
+            ),
+            key,
+          ).toBe(isDirector);
+          expect(
+            blocks.some(
+              (b) => b.source === "runtime:ordered/play.agency-default",
+            ),
+            key,
+          ).toBe(!isDirector);
+          expect(
+            blocks.some(
+              (b) => b.source === "runtime:ordered/play.host-tabletop",
+            ),
+            key,
+          ).toBe(key === "tabletop-host");
+          expect(compilation.turnGuide!.lines.length, key).toBeLessThanOrEqual(
+            10,
+          );
+          expect(
+            blocks.some((b) => b.source === "runtime:ordered/play.ending"),
+            key,
+          ).toBe(true);
+          expect(compilation.tools, key).toEqual(baseline.tools);
+          const rules = blocks.find(
+            (b) => b.source === "runtime:world-placeholder/gameplay",
+          );
+          expect(rules, key).toEqual(
+            baseline.logicalMessages
+              .flatMap((m) => m.blocks)
+              .find((b) => b.source === "runtime:world-placeholder/gameplay"),
+          );
+          const author = compiler.compileSettingImprovement({
+            ...authorInput,
+            playPreset: preset,
+          });
+          const authorText = author.logicalMessages
+            .map((m) => m.markdown)
+            .join("\n");
+          for (const id of newIds) {
+            const block = catalog.find((e) => e.id === id)!;
+            const enabled = blocks.some(
+              (b) => b.source === "runtime:ordered/" + id,
+            );
+            expect(
+              authorText.includes(block.authorSummary!),
+              key + " " + id,
+            ).toBe(enabled);
+            expect(
+              compilation.turnGuide?.lines.some(
+                (line) =>
+                  line.source === "preset:builtin/" + id &&
+                  line.text === block.turnGuide,
+              ),
+              key + " " + id,
+            ).toBe(enabled);
+          }
+          // Same fixture and locale as #558; measures real compiled UTF-8 bytes, not estimated tokens.
+          // A chosen mode swaps existing choice bodies; the extra optional tabletop hosting body
+          // and compact tail may add modest bytes, bounded for first-party combinations.
+          expect(bytes(compilation), key).toBeLessThanOrEqual(
+            bytes(baseline) + 1000,
+          );
+          expect(
+            Buffer.byteLength(compilation.turnGuide?.text ?? ""),
+            key,
+          ).toBeLessThanOrEqual(
+            Buffer.byteLength(baseline.turnGuide?.text ?? "") + 240,
+          );
+          expect(bytes(author), key).toBeLessThanOrEqual(
+            bytes(baselineAuthor) + 400,
+          );
+        }
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
