@@ -3,13 +3,19 @@ import { parseRestrictedYamlDocument } from "../shared/restricted-yaml.ts";
 import { uiText } from "./i18n.ts";
 import { inspectDocumentFile } from "../shared/world-documents/WorldDocumentCodec.ts";
 
-export const defaultPlayerAction: V1PlayerActionInput = { intent: "roleplay" };
-export const playerActionIntents = [
-  "roleplay",
-  "director_event",
-  "observe",
-  "ooc",
-] as const;
+import {
+  isDefaultPlayerAction,
+  playerActionInput,
+} from "../shared/action-identity.ts";
+
+export {
+  defaultPlayerAction,
+  playerActionIntents,
+  playerActionEqual,
+  playerActionInput,
+  isDefaultPlayerAction,
+  readPlayerAction,
+} from "../shared/action-identity.ts";
 
 export interface ActorChoice {
   ref: string;
@@ -21,65 +27,10 @@ export interface ActorChoice {
 
 export type ReadActorChoices = () => Promise<readonly ActorChoice[]>;
 
-/** Extract only input fields, never the historical presentation/locale. */
-export function playerActionInput(
-  value: V1PlayerActionInput,
-): V1PlayerActionInput {
-  return {
-    intent: value.intent,
-    ...(value.intent !== "roleplay" || !value.actorRef
-      ? {}
-      : { actorRef: value.actorRef }),
-    ...(value.intent !== "roleplay" || !value.actorName
-      ? {}
-      : { actorName: value.actorName }),
-    ...(value.channel?.trim() ? { channel: value.channel.trim() } : {}),
-  };
-}
-
-export function isDefaultPlayerAction(action: V1PlayerActionInput): boolean {
-  return (
-    action.intent === "roleplay" &&
-    !action.actorRef &&
-    !action.actorName &&
-    !action.channel?.trim()
-  );
-}
-
 export function actionRequestField(action: V1PlayerActionInput) {
   return isDefaultPlayerAction(action)
     ? {}
     : { action: playerActionInput(action) };
-}
-
-export function playerActionEqual(
-  left: V1PlayerActionInput,
-  right: V1PlayerActionInput,
-): boolean {
-  return (
-    JSON.stringify(playerActionInput(left)) ===
-    JSON.stringify(playerActionInput(right))
-  );
-}
-
-/** For local drafts and the extension bridge. The host still validates requests. */
-export function readPlayerAction(value: unknown): V1PlayerActionInput | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value))
-    return null;
-  const input = value as Record<string, unknown>;
-  const intent = playerActionIntents.find((choice) => choice === input.intent);
-  if (intent === undefined) return null;
-  const action: V1PlayerActionInput = { intent };
-  for (const key of ["actorRef", "actorName", "channel"] as const) {
-    const item = input[key];
-    if (item === undefined) continue;
-    if (typeof item !== "string" || /[\r\n\0]/u.test(item)) return null;
-    action[key] = item;
-  }
-  if (action.actorRef && !action.actorRef.startsWith("@")) return null;
-  if (intent !== "roleplay" && (action.actorRef || action.actorName))
-    return null;
-  return action;
 }
 
 export function actorChoices(

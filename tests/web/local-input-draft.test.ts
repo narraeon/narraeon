@@ -150,3 +150,35 @@ test("legacy play input remains exact raw text and default roleplay, even in a n
     action: { intent: "roleplay", actorName: "Dr. Lin" },
   });
 });
+
+test("channel typing preserves spaces; accepting a normalized submission still clears the matching text", () => {
+  const draft = renderHook(() =>
+    useLocalPlayDraft("room", { intent: "roleplay" }),
+  );
+  act(() => draft.result.current.setText("Hello"));
+  act(() =>
+    draft.result.current.setAction({ intent: "roleplay", channel: "Room " }),
+  );
+  expect(draft.result.current.action.channel).toBe("Room ");
+  act(() =>
+    draft.result.current.setAction({ intent: "roleplay", channel: " Room A " }),
+  );
+  expect(draft.result.current.action.channel).toBe(" Room A ");
+  act(() =>
+    expect(
+      draft.result.current.clearSubmitted("Hello", {
+        intent: "roleplay",
+        channel: "Room A",
+      }),
+    ).toBe(true),
+  );
+  expect(draft.result.current).toMatchObject({
+    text: "",
+    action: { intent: "roleplay", channel: " Room A " },
+  });
+  act(() => draft.result.current.setText("Reset"));
+  act(() =>
+    draft.result.current.setAction({ intent: "roleplay", channel: " " }),
+  );
+  act(() => expect(draft.result.current.clearSubmitted("Reset")).toBe(true));
+});

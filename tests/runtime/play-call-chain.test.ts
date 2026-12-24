@@ -19736,7 +19736,7 @@ test("frozen action identities survive changed orchestration, locale, replays, f
     chainId: "identity-a",
     exchangeId: "A",
     playerText: "Hello",
-    action: actionA,
+    action: { ...actionA, channel: " Study " },
     hostBinding: hostBinding(),
     playPreset: direct,
     modelHost: host,
@@ -19763,6 +19763,22 @@ test("frozen action identities survive changed orchestration, locale, replays, f
   expect(encodedA.kind === "player" && modelHostInputText(encodedA)).toBe(
     "<current_player_input>\n[Action identity: Roleplay Alice (@alice) · Channel: Study]\nHello\n</current_player_input>",
   );
+
+  // The normalized action and the untrimmed submission represent the same
+  // exchange; neither may cause another model dispatch.
+  const duplicate = await chains.start({
+    worldId,
+    chainId: "identity-a",
+    exchangeId: "A",
+    playerText: "Hello",
+    action: actionA,
+    hostBinding: hostBinding(),
+    playPreset: direct,
+    modelHost: host,
+    modelBinding: binding,
+  });
+  expect(duplicate.events).toEqual(first.events);
+  expect(host.requests).toHaveLength(1);
 
   const second = await chains.append({
     worldId,

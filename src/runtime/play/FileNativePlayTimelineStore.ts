@@ -1,3 +1,4 @@
+import { isNarrativeTextFormat } from "../../shared/dialogue-format.ts";
 import { isPlayerActionIdentity } from "../../shared/action-identity.ts";
 import { isPlayGenerationStart } from "./PlayGenerationStart.ts";
 import { playTimelineLayoutFile } from "../world/WorldStorageFormat.ts";
@@ -2229,7 +2230,8 @@ function assertPlayEvent(
       typeof value.exchangeId !== "string" ||
       typeof value.text !== "string" ||
       (value.action !== undefined && !isPlayerActionIdentity(value.action)) ||
-      (value.textFormat !== undefined && value.textFormat !== "dialogue-v1") ||
+      (value.textFormat !== undefined &&
+        !isNarrativeTextFormat(value.textFormat)) ||
       (value.context !== "fresh" && value.context !== "append") ||
       !validOptionalString(value.committedHead)
     )
@@ -2413,7 +2415,8 @@ function validOptionalFollowupIdentity(
 function validAssistantEventCore(value: Record<string, unknown>): boolean {
   return (
     validOptionalModelRetries(value.retries) &&
-    (value.textFormat === undefined || value.textFormat === "dialogue-v1") &&
+    (value.textFormat === undefined ||
+      isNarrativeTextFormat(value.textFormat)) &&
     (value.generationStart === undefined ||
       (isPlayGenerationStart(value.generationStart) &&
         value.generationStart.eventId <= Number(value.id) &&

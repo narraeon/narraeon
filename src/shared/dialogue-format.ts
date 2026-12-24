@@ -2,6 +2,12 @@ import type { V1NarrativeTextFormat } from "../protocol/v1.ts";
 
 export const dialogueTextFormat: V1NarrativeTextFormat = "dialogue-v1";
 
+export function isNarrativeTextFormat(
+  value: unknown,
+): value is V1NarrativeTextFormat {
+  return value === dialogueTextFormat;
+}
+
 /** Presentation-only nodes. Joining source fields reconstructs the input exactly. */
 export interface DialogueNode {
   kind: "speech" | "action" | "narration" | "event" | "channel" | "raw";

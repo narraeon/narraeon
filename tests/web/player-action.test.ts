@@ -4,6 +4,7 @@ import {
   matchingActorChoices,
   actionRequestField,
   readPlayerAction,
+  playerActionEqual,
 } from "../../src/web/player-action.ts";
 import type { ContentTreeFile } from "../../src/protocol/v1.ts";
 
@@ -77,4 +78,32 @@ test("default protagonist sends no action field; observe and explicit identities
   expect(
     readPlayerAction({ intent: "roleplay", actorRef: "@bo", actorName: "Bo" }),
   ).toEqual({ intent: "roleplay", actorRef: "@bo", actorName: "Bo" });
+});
+
+test("the draft bridge rejects the same invalid action fields as Runtime", () => {
+  for (const action of [
+    { intent: "roleplay", actorRef: "alice" },
+    { intent: "roleplay", actorRef: " @alice" },
+    { intent: "roleplay", actorName: "   " },
+    { intent: "roleplay", actorName: "Alice\0" },
+    { intent: "roleplay", channel: "Room\nB" },
+    { intent: "ooc", actorName: "" },
+  ])
+    expect(readPlayerAction(action)).toBeNull();
+
+  const action = { intent: "roleplay" as const, channel: " Room A " };
+  expect(readPlayerAction(action)).toEqual(action);
+  expect(actionRequestField(action)).toEqual({
+    action: { intent: "roleplay", channel: "Room A" },
+  });
+  expect(
+    playerActionEqual(action, { intent: "roleplay", channel: "Room A" }),
+  ).toBe(true);
+  expect(actionRequestField({ intent: "roleplay", channel: "   " })).toEqual(
+    {},
+  );
+  expect(
+    playerActionEqual(undefined, { intent: "roleplay", channel: " " }),
+  ).toBe(true);
+  expect(playerActionEqual(undefined, { intent: "observe" })).toBe(false);
 });

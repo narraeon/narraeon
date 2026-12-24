@@ -22,25 +22,87 @@ export function playHistoryMetadata(
   };
 }
 
+export const defaultPlayerAction: V1PlayerActionInput = { intent: "roleplay" };
+export const playerActionIntents = [
+  "roleplay",
+  "director_event",
+  "observe",
+  "ooc",
+] as const;
+
+function isOptionalLine(value: unknown): value is string | undefined {
+  return (
+    value === undefined ||
+    (typeof value === "string" && !/[\r\n\0]/u.test(value))
+  );
+}
+
 export function isPlayerActionInput(
   value: unknown,
 ): value is V1PlayerActionInput {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return false;
-  const action = value as Record<string, unknown>;
+  const { intent, actorRef, actorName, channel } = value as Record<
+    string,
+    unknown
+  >;
   return (
-    typeof action.intent === "string" &&
-    ["roleplay", "director_event", "observe", "ooc"].includes(action.intent) &&
-    [action.actorRef, action.actorName, action.channel].every(
-      (part) =>
-        part === undefined ||
-        (typeof part === "string" &&
-          part.trim() !== "" &&
-          !/[\r\n]/u.test(part)),
-    ) &&
-    (action.intent === "roleplay" ||
-      (action.actorRef === undefined && action.actorName === undefined))
+    playerActionIntents.some((choice) => choice === intent) &&
+    isOptionalLine(actorRef) &&
+    isOptionalLine(actorName) &&
+    isOptionalLine(channel) &&
+    (actorRef === undefined || actorRef.startsWith("@")) &&
+    actorName?.trim() !== "" &&
+    (intent === "roleplay" ||
+      (actorRef === undefined && actorName === undefined))
   );
+}
+
+/** Retain the draft exactly as typed, including spaces in the optional channel. */
+export function readPlayerAction(value: unknown): V1PlayerActionInput | null {
+  if (!isPlayerActionInput(value)) return null;
+  const { intent, actorRef, actorName, channel } = value;
+  return {
+    intent,
+    ...(actorRef === undefined ? {} : { actorRef }),
+    ...(actorName === undefined ? {} : { actorName }),
+    ...(channel === undefined ? {} : { channel }),
+  };
+}
+
+/** Project only input fields for a new submission; never use this to rewrite
+ * an already frozen identity. An empty optional channel means no channel. */
+export function playerActionInput(
+  value: V1PlayerActionInput,
+): V1PlayerActionInput {
+  return {
+    intent: value.intent,
+    ...(value.intent === "roleplay" && value.actorRef
+      ? { actorRef: value.actorRef }
+      : {}),
+    ...(value.intent === "roleplay" && value.actorName
+      ? { actorName: value.actorName }
+      : {}),
+    ...(value.channel?.trim() ? { channel: value.channel.trim() } : {}),
+  };
+}
+
+export function playerActionEqual(
+  left: V1PlayerActionInput | undefined,
+  right: V1PlayerActionInput | undefined,
+): boolean {
+  const a = playerActionInput(left ?? defaultPlayerAction);
+  const b = playerActionInput(right ?? defaultPlayerAction);
+  return (
+    a.intent === b.intent &&
+    a.actorRef === b.actorRef &&
+    a.actorName === b.actorName &&
+    a.channel === b.channel
+  );
+}
+
+export function isDefaultPlayerAction(action: V1PlayerActionInput): boolean {
+  return playerActionEqual(action, undefined);
 }
 
 export function isPlayerActionIdentity(

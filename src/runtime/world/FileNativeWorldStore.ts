@@ -1,3 +1,4 @@
+import { isNarrativeTextFormat } from "../../shared/dialogue-format.ts";
 import {
   isPlayerActionIdentity,
   playHistoryMetadata,
@@ -3193,7 +3194,7 @@ async function readGenesisForFork(
       (message.action !== undefined &&
         !isPlayerActionIdentity(message.action)) ||
       (message.textFormat !== undefined &&
-        message.textFormat !== "dialogue-v1") ||
+        !isNarrativeTextFormat(message.textFormat)) ||
       (message.background !== undefined &&
         !isHistoryBackground(message.background)) ||
       typeof message.messageId !== "string" ||

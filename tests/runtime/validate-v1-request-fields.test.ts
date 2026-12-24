@@ -154,3 +154,29 @@ test("only explicit observe permits an empty first player submission and action 
   const continueRequest = { ...start, type: "play.chain.append" };
   expect(parse(continueRequest)).toEqual(continueRequest);
 });
+
+test("action identity input rejects invalid references and actor fields consistently", () => {
+  const start = {
+    type: "play.chain.start",
+    worldId: "world-1",
+    chainId: "chain-1",
+    exchangeId: "first",
+    playerText: "Hello",
+  };
+  for (const action of [
+    { intent: "roleplay", actorRef: "alice" },
+    { intent: "roleplay", actorRef: " @alice" },
+    { intent: "roleplay", actorName: "   " },
+    { intent: "roleplay", actorName: "Alice\0" },
+    { intent: "roleplay", channel: "Room\nB" },
+    { intent: "ooc", actorName: "" },
+  ])
+    expectInvalid({ ...start, action }, "action");
+  for (const action of [
+    { intent: "roleplay", actorRef: "@alice", channel: " Room A " },
+    { intent: "roleplay", channel: "   " },
+  ]) {
+    const request = { ...start, action };
+    expect(parse(request)).toEqual(request);
+  }
+});

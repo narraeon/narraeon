@@ -5,8 +5,15 @@ import {
   isPlayerActionInput,
   isPlayerActionIdentity,
   playHistoryMetadata,
+  defaultPlayerAction,
+  playerActionInput,
+  playerActionEqual,
   type PlayHistoryMetadata,
 } from "../../shared/action-identity.ts";
+import {
+  dialogueTextFormat,
+  isNarrativeTextFormat,
+} from "../../shared/dialogue-format.ts";
 import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import { isPlayGenerationStart } from "./PlayGenerationStart.ts";
 import type { FrozenConnectionRoute } from "../model/ModelHost.ts";
@@ -368,7 +375,7 @@ function isPlayerRevisionIntent(value: unknown): value is PlayerRevisionIntent {
     typeof record.replacementText === "string" &&
     (record.action === undefined || isPlayerActionIdentity(record.action)) &&
     (record.playerTextFormat === undefined ||
-      record.playerTextFormat === "dialogue-v1") &&
+      isNarrativeTextFormat(record.playerTextFormat)) &&
     (record.continuation === "continue_context" ||
       record.continuation === "fresh_context") &&
     typeof record.restoresHead === "string" &&
@@ -2042,22 +2049,16 @@ export class PlayCallChain {
                 // A replay submits a *new* action against the newly compiled
                 // arrangement. Keep the original actor and model-facing
                 // heading, not the old direct/staged display behavior.
-                const action = freezeAction(
-                  input.action ?? inheritedAction,
-                  compiled.bootstrap,
+                const metadata = freezePlayerMetadata(
+                  compiledPresentation(compiled.bootstrap),
+                  compiled.bootstrap.locale ?? "en",
+                  input.action,
+                  inheritedAction,
                 );
-                if (action !== undefined) {
-                  if (
-                    input.action === undefined &&
-                    inheritedAction !== undefined
-                  ) {
-                    action.locale = inheritedAction.locale;
-                    action.version = inheritedAction.version;
-                  }
-                  intent.action = action;
-                }
-                const format = formatMetadata(compiled.bootstrap).textFormat;
-                if (format !== undefined) intent.playerTextFormat = format;
+                if (metadata.action !== undefined)
+                  intent.action = metadata.action;
+                if (metadata.textFormat !== undefined)
+                  intent.playerTextFormat = metadata.textFormat;
               }
               await this.#worlds.writePlayerRevisionIntent(
                 input.worldId,
@@ -2359,7 +2360,7 @@ export class PlayCallChain {
         applied.kind === "player" &&
         (applied.text !== input.replacementText ||
           (input.action !== undefined &&
-            !sameActionInput(applied.action, input.action)))
+            !playerActionEqual(applied.action, input.action)))
       )
         throw new PlayCallChainError(
           "The same replacement exchange ID is already bound to different player text.",
@@ -2407,7 +2408,6 @@ export class PlayCallChain {
     let action = selectedEvent.action;
     let playerTextFormat = selectedEvent.textFormat;
     if (input.action !== undefined || input.actionPreset !== undefined) {
-      const chosenAction = input.action ?? selectedEvent.action;
       const binding = await this.#worlds.bindPlayCallChainAt(
         input.worldId,
         playerRevisionRestoresHead(sourceContext, eventIndex),
@@ -2417,10 +2417,12 @@ export class PlayCallChain {
         (input.continuation === "fresh_context"
           ? input.freshContext.playPreset
           : undefined);
+      let presentation: PlayPresentation;
+      let locale: AppLocale;
       if (preset === undefined) {
         const prompt = currentPlayPrompt(sourceContext).bootstrap;
-        action = freezeAction(chosenAction, prompt);
-        playerTextFormat = formatMetadata(prompt).textFormat;
+        presentation = compiledPresentation(prompt);
+        locale = prompt.locale ?? "en";
       } else {
         const gameplay = readGameplay(
           Object.entries(binding.files).map(([path, contents]) => ({
@@ -2436,28 +2438,15 @@ export class PlayCallChain {
             )
             .map(({ builtin }) => builtin?.id),
         );
-        const direct =
-          enabled.has("play.continue-advance") &&
-          !enabled.has("play.continue-stage");
-        const dialogue = enabled.has("play.format-dialogue");
-        action =
-          chosenAction === undefined && !direct && !dialogue
-            ? undefined
-            : frozenIdentity(
-                chosenAction ?? { intent: "roleplay" },
-                direct,
-                this.#compiler.locale,
-              );
-        playerTextFormat = dialogue ? "dialogue-v1" : undefined;
+        presentation = playPresentation((id) => enabled.has(id));
+        locale = this.#compiler.locale;
       }
-      if (
-        input.action === undefined &&
-        selectedEvent.action !== undefined &&
-        action !== undefined
-      ) {
-        action.locale = selectedEvent.action.locale;
-        action.version = selectedEvent.action.version;
-      }
+      ({ action, textFormat: playerTextFormat } = freezePlayerMetadata(
+        presentation,
+        locale,
+        input.action,
+        selectedEvent.action,
+      ));
     }
     const intent: PlayerRevisionIntent = {
       schemaVersion: 1,
@@ -3235,8 +3224,11 @@ export class PlayCallChain {
     session.narrativeOrigin = await this.#captureOrigin(session);
     delete session.pendingReplay;
     const bootstrap = currentPlayPrompt(session).bootstrap;
-    const action = freezeAction(inputAction, bootstrap);
-    const format = formatMetadata(bootstrap);
+    const { action, ...format } = freezePlayerMetadata(
+      compiledPresentation(bootstrap),
+      bootstrap.locale ?? "en",
+      inputAction,
+    );
     session.generationStart = generationStart(
       session,
       exchangeId,
@@ -5115,7 +5107,7 @@ function duplicatePlayerExchange(
   if (
     existing.text !== playerText ||
     existing.context !== context ||
-    !sameActionInput(existing.action, action)
+    !playerActionEqual(existing.action, action)
   )
     throw new PlayCallChainError(
       "The same exchange ID is already bound to different player text or a different context mode.",
@@ -5658,57 +5650,60 @@ function frozenFollowupPresentations(
   );
 }
 
-function enabledPrompt(bootstrap: PromptCompilation, id: string): boolean {
-  return bootstrap.logicalMessages.some(({ blocks }) =>
-    blocks.some(({ source }) => source === "runtime:ordered/" + id),
-  );
+interface PlayPresentation {
+  direct: boolean;
+  format: Pick<PlayHistoryMetadata, "textFormat">;
 }
-function formatMetadata(bootstrap: PromptCompilation): {
-  textFormat?: V1NarrativeTextFormat;
-} {
-  return enabledPrompt(bootstrap, "play.format-dialogue")
-    ? { textFormat: "dialogue-v1" }
-    : {};
-}
-function freezeAction(
-  input: V1PlayerActionInput | undefined,
-  bootstrap: PromptCompilation,
-): V1PlayerActionIdentity | undefined {
-  const direct =
-    enabledPrompt(bootstrap, "play.continue-advance") &&
-    !enabledPrompt(bootstrap, "play.continue-stage");
-  const action = input ?? { intent: "roleplay" as const };
-  if (
-    input === undefined &&
-    !direct &&
-    !enabledPrompt(bootstrap, "play.format-dialogue")
-  )
-    return undefined;
-  return frozenIdentity(action, direct, bootstrap.locale ?? "en");
-}
-function frozenIdentity(
-  action: V1PlayerActionInput,
-  direct: boolean,
-  locale: AppLocale,
-): V1PlayerActionIdentity {
+
+function playPresentation(enabled: (id: string) => boolean): PlayPresentation {
   return {
-    intent: action.intent,
-    ...(action.actorRef === undefined ? {} : { actorRef: action.actorRef }),
-    ...(action.actorName === undefined ? {} : { actorName: action.actorName }),
-    ...(action.channel === undefined ? {} : { channel: action.channel }),
-    presentation: action.intent === "roleplay" && direct ? "direct" : "staged",
-    locale,
-    version: 1,
+    direct: enabled("play.continue-advance") && !enabled("play.continue-stage"),
+    format: enabled("play.format-dialogue")
+      ? { textFormat: dialogueTextFormat }
+      : {},
   };
 }
-function sameActionInput(
-  previous: V1PlayerActionInput | undefined,
-  next: V1PlayerActionInput | undefined,
-): boolean {
-  return (
-    (previous?.intent ?? "roleplay") === (next?.intent ?? "roleplay") &&
-    previous?.actorName === next?.actorName &&
-    previous?.actorRef === next?.actorRef &&
-    previous?.channel === next?.channel
+
+function compiledPresentation(bootstrap: PromptCompilation): PlayPresentation {
+  return playPresentation((id) =>
+    bootstrap.logicalMessages.some(({ blocks }) =>
+      blocks.some(({ source }) => source === "runtime:ordered/" + id),
+    ),
   );
+}
+
+function formatMetadata(
+  bootstrap: PromptCompilation,
+): Pick<PlayHistoryMetadata, "textFormat"> {
+  return compiledPresentation(bootstrap).format;
+}
+
+/** New submissions use the effective arrangement, even when they replay old
+ * text. Inherited identities preserve their original sender and model heading.
+ */
+function freezePlayerMetadata(
+  { direct, format }: PlayPresentation,
+  locale: AppLocale,
+  input?: V1PlayerActionInput,
+  inherited?: V1PlayerActionIdentity,
+): PlayHistoryMetadata {
+  const original = input === undefined ? inherited : undefined;
+  if (
+    input === undefined &&
+    original === undefined &&
+    !direct &&
+    format.textFormat === undefined
+  )
+    return format;
+  const action = original ?? playerActionInput(input ?? defaultPlayerAction);
+  return {
+    ...format,
+    action: {
+      ...action,
+      presentation:
+        action.intent === "roleplay" && direct ? "direct" : "staged",
+      locale: original?.locale ?? locale,
+      version: original?.version ?? 1,
+    },
+  };
 }
