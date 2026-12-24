@@ -384,11 +384,21 @@ ${historyUseGuidance(locale)}`,
       defaultEnabled: false,
       group: "agency",
       authorSummary: zh
-        ? "导演可旁观、投放事件、指派或临时接管角色；未控制的人物自主行动，不指定永久主角，切换身份不推进世界或共享认知。"
-        : "The director may observe, introduce events, assign actions, or temporarily control a character; everyone else acts autonomously. No permanent protagonist or knowledge transfer on switching.",
+        ? "无永久主角。外部事件中角色自主反应；导演干预依人设与认知落实意图；临时接管尊重玩家决定，由世界自然反馈；切换身份不推进或共享认知。"
+        : "Characters respond autonomously to external events; direction works through established traits and knowledge; takeover honors player decisions with natural world feedback. No permanent protagonist or knowledge transfer on switching.",
       turnGuide: zh
-        ? "未受控制的角色按自身目标行动；尊重明确临时接管的角色决定，切换身份不自动推进剧情或共享认知。"
-        : "Undirected characters pursue their own goals; preserve choices reserved by explicit temporary control.",
+        ? "事件中角色自主；导演干预依人设与认知落实；明确接管尊重玩家决定，由世界自然反馈；切换身份不推进或共享认知。"
+        : "Events: autonomous reactions; direction follows traits and knowledge; takeover honors decisions with world feedback.",
+    }),
+    block("ooc-buffer", {
+      category: "policy",
+      defaultEnabled: false,
+      authorSummary: zh
+        ? "可选严重出戏缓冲：导演干预或接管严重违背角色核心性格时可暂缓或拒绝并交回确认，不替玩家改写或提交未执行行动；普通反常仍由世界自然回应。"
+        : "Optional OOC buffering permits pausing or declining serious character contradictions on direction or takeover, returning control without committing or replacing the choice. Let ordinary surprises play out.",
+      turnGuide: zh
+        ? "严重违背角色核心性格的干预或接管可暂缓或拒绝、交回确认；普通反常照常承接，不提交未执行行动。"
+        : "Pause or decline severe OOC direction/takeover; return control. Do not commit unperformed actions.",
     }),
     block("stop-beat", {
       category: "choice",

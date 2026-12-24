@@ -43,6 +43,8 @@ const englishMessages: Record<string, string> = {
   角色控制: "Character control",
   承接玩家输入: "Input continuation",
   停笔时机: "Stopping point",
+  "对话剧先演玩家行动时，AI 可能重复呈现玩家台词；可改为直接推进。":
+    "Staging the player's action in dialogue drama may repeat their lines. Consider advancing directly.",
   "导演模式与角色行动承接混用时，纯场外事件可能被当作角色行动。":
     "Combining director mode with character-action continuation may interpret out-of-character events as character actions.",
   "角色控制与导演承接混用时，事件推进可能与玩家角色的选择边界混淆。":

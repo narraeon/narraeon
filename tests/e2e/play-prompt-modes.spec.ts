@@ -73,6 +73,11 @@ test("guided combination preserves the advanced draft and real compilation, buil
   // On a narrow screen the two add operations share a row; the first two
   // prompt targets remain visible without taking more height from the editor.
   await page.setViewportSize({ width: 390, height: 844 });
+  const oocSwitch = list.getByRole("checkbox", {
+    name: "启用 严重出戏缓冲（OOC）",
+    exact: true,
+  });
+  await expect(oocSwitch).not.toBeChecked();
   const addPrompt = page.getByRole("button", {
     name: "新增提示词",
     exact: true,
@@ -85,6 +90,8 @@ test("guided combination preserves the advanced draft and real compilation, buil
   expect(secondAdd.height).toBeGreaterThanOrEqual(36);
   await expect(list.getByRole("button").nth(1)).toBeInViewport({ ratio: 0.5 });
   await page.screenshot({ path: info.outputPath("advanced-initial-390.png") });
+  await oocSwitch.check();
+  await expect(oocSwitch).toBeChecked();
   await list
     .getByRole("button", { name: "人称：群像第三人称", exact: true })
     .click();
@@ -110,6 +117,25 @@ test("guided combination preserves the advanced draft and real compilation, buil
   await expect(combo).toHaveValue("director-prose");
   await combo.selectOption("roleplay-dialogue");
   await expect(combo).toHaveValue("roleplay-dialogue");
+  const duplicateHint = modes.getByText(
+    "对话剧先演玩家行动时，AI 可能重复呈现玩家台词；可改为直接推进。",
+    { exact: true },
+  );
+  await expect(duplicateHint).toHaveCount(0);
+  await modes.getByText("更多玩法选项", { exact: true }).click();
+  const continuation = modes.getByRole("combobox", {
+    name: "承接玩家输入",
+    exact: true,
+  });
+  await continuation.selectOption("play.continue-stage");
+  await expect(duplicateHint).toBeVisible();
+  await modes
+    .getByRole("button", { name: "切换为 承接：直接推进", exact: true })
+    .click();
+  await expect(continuation).toHaveValue("play.continue-advance");
+  await expect(duplicateHint).toHaveCount(0);
+  await expect(combo).toHaveValue("roleplay-dialogue");
+  await modes.getByText("更多玩法选项", { exact: true }).click();
   await capture(page, info, "ordinary-config");
   await advanced.click();
   expect(await positions()).toEqual(order);
@@ -121,6 +147,7 @@ test("guided combination preserves the advanced draft and real compilation, buil
   await expect(page.getByLabel("本轮尾部提示", { exact: true })).toHaveValue(
     "Keep custom turn guide 561.",
   );
+  await expect(oocSwitch).toBeChecked();
   const beforeSave = await positions();
   await standard.click();
   await advanced.click();
@@ -181,6 +208,11 @@ test("guided combination preserves the advanced draft and real compilation, buil
     markdown: "Fixture custom prompt 561, stay exactly.",
     turnGuide: "Keep custom turn guide 561.",
   });
+  expect(
+    actual.selected.entries.find(
+      (entry) => entry.builtin === "play.ooc-buffer",
+    ),
+  ).toMatchObject({ enabled: true });
   expect(
     actual.selected.entries
       .filter((entry) => entry.enabled && entry.builtin)
@@ -250,6 +282,7 @@ test("guided combination preserves the advanced draft and real compilation, buil
       "Fixture custom prompt 561, stay exactly.",
     );
     expect(calls.join("\n")).toContain("Keep custom turn guide 561.");
+    expect(calls.join("\n")).toContain("严重出戏缓冲（OOC）");
     await page.setViewportSize({ width: 1440, height: 950 });
     await page
       .getByRole("button", { name: "世界管理", exact: true })

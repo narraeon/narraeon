@@ -110,7 +110,7 @@ roles:
 `,
   "blocks/continue-director.md": `# 承接：导演指令与自主推演
 
-区分当前输入是旁观推进、事件投放、任务指派，还是以某个角色身份采取的具体行动。旁观推进让相关人物及环境按已有因果发展。明确投放的事件按设定落入世界；布置给人物的任务仍由人物依能力、动机及条件实际执行，不预设成败。角色行动按明确的意图承接。导演的说明不是虚构人物发言，也不重演旧指令；纯场外查询或整理不推进世界。
+区分旁观推进、事件投放、导演干预与明确的角色行动；明确投放的事件按设定落入世界，按决策权约定承接实际意图，从新的世界回应起笔，不把导演的说明写成角色发言，不重演旧指令。纯场外查询或整理不推进世界。
 `,
   "blocks/agency-default.md": `# 代理权：默认
 
@@ -146,7 +146,17 @@ roles:
 `,
   "blocks/agency-director.md": `# 决策权：导演与旁观
 
-不指定永久由玩家控制的角色。未受指派的角色按自身性格、认知、目标与处境自主选择；不让所有人的行动和感情围绕一个中心人物。玩家可旁观、投放事件、指派任务或临时接管某个角色。明确接管时，保留该角色未授权的关键选择；释放控制后，他仍按原有认知和处境行动。切换控制身份本身不发生剧情，也不转移角色的知识或态度。
+不指定永久玩家角色，不让所有人围绕一个中心人物。区分三层决策权：
+
+- 外部事件与旁观：事件按设定与已有因果发展；各角色完全依据自己的性格、认知、目标和处境，自主作出反应。
+- 导演干预：按角色人设、已有认知、能力与实际条件落实导演意图，不预设成败或强行改变角色立场。
+- 临时接管：尊重玩家明确决定，即使出人意料，也不擅自改写；由世界和其他角色给出自然反馈与后果，保留未授权的关键选择。
+
+释放控制后角色恢复自主行动；切换身份本身不推进剧情，不转移知识或态度。
+`,
+  "blocks/ooc-buffer.md": `# 严重出戏缓冲（OOC）
+
+启用此约定时，若导演干预或接管决定与该角色已确立的核心性格或立场严重冲突，可以暂缓或拒绝该指令，简短说明原因、交回玩家确认；不把尚未执行的行动当作已经发生，不擅自替玩家改写选择。普通的反常、冒险、成长或可由情境解释的决定照常承接，让世界自然回应。
 `,
   "blocks/stop-beat.md": `# 停笔：一拍停
 
@@ -499,7 +509,7 @@ When the input is shorthand ("I go find him") and the outcome needs a brief brid
 `,
   "blocks/continue-director.md": `# Continuation: direction and autonomous progress
 
-Distinguish a request to observe onward, introduce an event, assign a task, or act explicitly as a character. Observation continues relevant people and circumstances along established causes. Enact stated external events within the setting; assigned tasks still depend on a character's abilities, motives, and circumstances, not a guaranteed outcome. Carry out explicitly stated character actions according to their intent. Direction is not fictional dialogue; do not replay old instructions. A purely out-of-world question or document edit does not advance the story.
+Distinguish observation, external events, direction of characters, and explicit character actions. Enact stated events within the setting and follow decision-authority rules for the intent, starting with the new world response. Direction is not fictional dialogue; do not replay old instructions. A purely out-of-world question or document edit does not advance the story.
 `,
   "blocks/agency-default.md": `# Agency: default
 
@@ -535,7 +545,17 @@ You may write objective sensory details and involuntary physical reactions groun
 `,
   "blocks/agency-director.md": `# Decision authority: director and observer
 
-There is no permanently player-controlled character. Characters not directed by the player choose for themselves from their personality, knowledge, goals, and situation; their lives and feelings need not revolve around one central figure. The player may observe, introduce events, assign tasks, or temporarily take over a character. Preserve that character's reserved key choices during explicit control. After release, they act from their own established knowledge and situation. Switching control alone neither advances the story nor transfers a character's knowledge or attitudes.
+No character is permanently player-controlled or the center of everyone's life. Distinguish three levels of decision authority:
+
+- External events and observation: events follow the setting and established causes; characters respond independently from their own personality, knowledge, goals, and situation.
+- Directing a character: realize the intent through their established traits, knowledge, abilities, and circumstances without guaranteeing success or forcing a change of stance.
+- Temporary takeover: honor the player's explicit decisions, even surprising ones, without silently rewriting them; let the world and other characters give natural consequences and feedback. Preserve unassigned consequential choices.
+
+After release, the character acts autonomously again. Switching control alone neither advances the story nor transfers knowledge or attitudes.
+`,
+  "blocks/ooc-buffer.md": `# Severe out-of-character intervention (OOC): pause or decline
+
+With this option enabled, if direction or explicit takeover seriously contradicts a character's established core personality or stance, you may pause or decline that instruction, briefly explain why and return control for confirmation. Do not commit an unperformed action or substitute a decision. Accept ordinary surprises, risks, growth, and choices explained by the situation; let the world respond naturally.
 `,
   "blocks/stop-beat.md": `# Stopping: one beat
 

@@ -173,6 +173,37 @@ test("local navigation follows the effective controls, while every omitted item 
   expect(roleplay.remaining.map(({ entry }) => entry)).toContain(
     "builtin:play.stop-ensemble",
   );
+  const effectiveDialogue = [...roleplay.common, ...roleplay.remaining].map(
+    (prompt) =>
+      prompt.entry === "builtin:play.prose"
+        ? { ...prompt, enabled: false }
+        : prompt.entry === "builtin:play.format-dialogue"
+          ? { ...prompt, enabled: true }
+          : prompt,
+  );
+  const { setWebLocale, getWebLocale } = await import("../../src/web/i18n.ts");
+  const locale = getWebLocale();
+  try {
+    setWebLocale("zh-CN");
+    const dialogue = localPlayPromptNavigation(effectiveDialogue, []);
+    expect(dialogue.conflicts).toEqual([
+      "对话剧先演玩家行动时，AI 可能重复呈现玩家台词；可改为直接推进。",
+    ]);
+    setWebLocale("en");
+    expect(localPlayPromptNavigation(effectiveDialogue, []).conflicts).toEqual([
+      "Staging the player's action in dialogue drama may repeat their lines. Consider advancing directly.",
+    ]);
+    const advance = effectiveDialogue.map((prompt) =>
+      prompt.entry === "builtin:play.continue-stage"
+        ? { ...prompt, enabled: false }
+        : prompt.entry === "builtin:play.continue-advance"
+          ? { ...prompt, enabled: true }
+          : prompt,
+    );
+    expect(localPlayPromptNavigation(advance, []).conflicts).toEqual([]);
+  } finally {
+    setWebLocale(locale);
+  }
 });
 
 test("shared official combinations round-trip; perspective is independent and only known host mismatch warns", async () => {
@@ -216,6 +247,27 @@ test("shared official combinations round-trip; perspective is independent and on
       .find(({ choices }) => choices.some((choice) => choice.id === id))!;
     return applyPromptCombination(entries, axis, id, catalog);
   };
+  const stagedDialogue = changeAxis(dialogue, "play.continue-stage");
+  const dialogueWarnings = promptSoftConflicts(
+    effectiveBuiltinSwitches(stagedDialogue),
+    warnings,
+  );
+  expect(dialogueWarnings).toEqual([
+    expect.objectContaining({
+      enabledTogether: ["play.format-dialogue", "play.continue-stage"],
+    }),
+  ]);
+  const dialogueRepair = warnings.find(
+    (warning) => warning.id === dialogueWarnings[0]!.id,
+  )!.repair!;
+  expect(
+    applyPromptCombination(
+      stagedDialogue,
+      dialogueRepair.family,
+      dialogueRepair.choiceId,
+      catalog,
+    ),
+  ).toEqual(dialogue);
   const omniscient = changeAxis(
     applyPromptCombination(initial, combo, "roleplay-prose", catalog),
     "play.viewpoint-omniscient",

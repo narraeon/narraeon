@@ -71,8 +71,15 @@ export function promptModeFamilies(
   ];
 }
 
-/** Mixed host/continuation choices can make ambiguous inputs hard to interpret. */
+/** Mixed continuation choices can make input hard to interpret or replay it unnecessarily. */
 const mixedHostConflicts = [
+  {
+    id: "dialogue/stage",
+    enabledTogether: ["play.format-dialogue", "play.continue-stage"],
+    turnOff: "play.continue-stage",
+    repairChoice: "play.continue-advance",
+    label: "对话剧先演玩家行动时，AI 可能重复呈现玩家台词；可改为直接推进。",
+  },
   ...["play.continue-stage", "play.continue-advance"].map((continuation) => ({
     id: `director/${continuation}`,
     enabledTogether: ["play.agency-director", continuation],
