@@ -122,10 +122,12 @@ export class ObjectConfiguration {
     const raw = await this.rawPreferences(target);
     if (raw.presetId === undefined) {
       const choice = await this.choose(target, raw);
-      await this.#worlds.updatePreferences(id, async (current) =>
-        current.presetId === undefined
-          ? { ...current, presetId: choice.bindingId }
-          : current,
+      await this.#worlds.updatePreferences(id, (current) =>
+        Promise.resolve(
+          current.presetId === undefined
+            ? { ...current, presetId: choice.bindingId }
+            : current,
+        ),
       );
     }
     return this.preferences(target);
