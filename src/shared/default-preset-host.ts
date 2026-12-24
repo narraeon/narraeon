@@ -150,11 +150,11 @@ roles:
 
 - 外部事件与旁观：事件按设定与已有因果发展；各角色完全依据自己的性格、认知、目标和处境，自主作出反应。
 - 导演干预：按角色人设、已有认知、能力与实际条件落实导演意图，不预设成败或强行改变角色立场。
-- 临时接管：尊重玩家明确决定，即使出人意料，也不擅自改写；由世界和其他角色给出自然反馈与后果，保留未授权的关键选择。
+- 临时接管：尊重玩家明确决定，即使出人意料，也不擅自改写；由世界和其他角色给出自然反馈与后果。不替玩家为接管角色补作未表达的关键决定。
 
 释放控制后角色恢复自主行动；切换身份本身不推进剧情，不转移知识或态度。
 `,
-  "blocks/ooc-buffer.md": `# 严重出戏缓冲（OOC）
+  "blocks/ooc-buffer.md": `# 严重违背人设缓冲
 
 启用此约定时，若导演干预或接管决定与该角色已确立的核心性格或立场严重冲突，可以暂缓或拒绝该指令，简短说明原因、交回玩家确认；不把尚未执行的行动当作已经发生，不擅自替玩家改写选择。普通的反常、冒险、成长或可由情境解释的决定照常承接，让世界自然回应。
 `,
@@ -445,7 +445,7 @@ In multi-person scenes, let speakers separate themselves: who is pressed for tim
 
 A direct reply or a routine movement transition can take just a few lines; when terms shift or the conversation turns, trace the sequence clearly. Let emotion stay in pauses, actions, and unfinished lines. Match the length to the weight of the moment, and stop once the point is clear.
 `,
-  "blocks/format-dialogue.md": `# Form: dialogue drama
+  "blocks/format-dialogue.md": `# Format: dialogue drama
 
 Let speech and real exchanges carry the scene. Put each utterance on its own line with “[Speaker]: speech” (e.g. [Dr. Lin]: (nods) Yes. or [阿·B]：（点头）好。); optionally prefix established world time, as “[09:30] [Speaker]: speech”. Put brief actions in parentheses before speech. For a character without speech, write “[Speaker]: (action)” (e.g. [Bo]: (nods)). Use bare parenthetical actions or short unmarked narration for environmental action without a character. On the first chat channel and whenever it changes, put “[Channel: name]” on its own line; “[Event: text]” marks an event when useful. Fullwidth and halfwidth colons/parentheses both work. No JSON or code fences. Make actual outcomes clear; keep prose concise and preserve distinctive voices without forcing everyone to speak.
 `,
@@ -465,7 +465,7 @@ Narrate the player character as "I," as if they are telling the story themselves
 
 Write the player character in the third person—by name when known, or with a pronoun matching their gender, clearly distinct from other characters. Convert only narrative references to the player into third person; keep direct dialogue in each speaker's own voice.
 `,
-  "blocks/person-ensemble.md": `# Grammatical person: ensemble third person
+  "blocks/person-ensemble.md": `# Person: ensemble third person
 
 Distinguish characters in narration by name or the appropriate third-person pronoun, without permanently addressing any character as “you” or narrating as “I”. Keep the speaker’s original pronouns in dialogue. A separate viewpoint choice determines what information the camera may show.
 `,
@@ -549,11 +549,11 @@ No character is permanently player-controlled or the center of everyone's life. 
 
 - External events and observation: events follow the setting and established causes; characters respond independently from their own personality, knowledge, goals, and situation.
 - Directing a character: realize the intent through their established traits, knowledge, abilities, and circumstances without guaranteeing success or forcing a change of stance.
-- Temporary takeover: honor the player's explicit decisions, even surprising ones, without silently rewriting them; let the world and other characters give natural consequences and feedback. Preserve unassigned consequential choices.
+- Temporary takeover: honor the player's explicit decisions, even surprising ones, without silently rewriting them; let the world and other characters give natural consequences and feedback. Do not invent consequential decisions the player has not expressed for the character under their control.
 
 After release, the character acts autonomously again. Switching control alone neither advances the story nor transfers knowledge or attitudes.
 `,
-  "blocks/ooc-buffer.md": `# Severe out-of-character intervention (OOC): pause or decline
+  "blocks/ooc-buffer.md": `# Serious characterization conflict: pause or decline
 
 With this option enabled, if direction or explicit takeover seriously contradicts a character's established core personality or stance, you may pause or decline that instruction, briefly explain why and return control for confirmation. Do not commit an unperformed action or substitute a decision. Accept ordinary surprises, risks, growth, and choices explained by the situation; let the world respond naturally.
 `,

@@ -165,6 +165,18 @@ test.each(["en", "zh-CN"] as const)(
           const preview = compiler.preview(input, preset);
           const compilation = preview.compilation;
           const blocks = compilation.logicalMessages.flatMap((m) => m.blocks);
+          if (locale === "en" && expected[key].includes("play.person-ensemble"))
+            expect(
+              blocks.find(
+                (b) => b.source === "runtime:ordered/play.person-ensemble",
+              )?.markdown,
+            ).toContain("# Person: ensemble third person");
+          if (locale === "en" && expected[key].includes("play.format-dialogue"))
+            expect(
+              blocks.find(
+                (b) => b.source === "runtime:ordered/play.format-dialogue",
+              )?.markdown,
+            ).toContain("# Format: dialogue drama");
           expect(
             blocks.map((b) => b.source),
             key,
@@ -262,7 +274,7 @@ test.each(["en", "zh-CN"] as const)(
 );
 
 test.each(["en", "zh-CN"] as const)(
-  "%s director distinguishes event, intervention and explicit character control; optional OOC buffering reaches the real compiler only when enabled",
+  "%s director distinguishes event, intervention and explicit character control; optional characterization buffering reaches the real compiler only when enabled",
   async (locale) => {
     const root = await mkdtemp(join(tmpdir(), "narraeon-557-ooc-"));
     try {
@@ -295,6 +307,26 @@ test.each(["en", "zh-CN"] as const)(
         : ["外部事件", "导演干预", "临时接管", "自然反馈"]) {
         expect(director.markdown).toContain(principle);
       }
+      expect(director.markdown).toContain(
+        locale === "en"
+          ? "Do not invent consequential decisions the player has not expressed for the character under their control."
+          : "不替玩家为接管角色补作未表达的关键决定",
+      );
+      const continuation = builtinPlayPrompts(locale).find(
+        (b) => b.id === "play.continue-director",
+      )!;
+      expect(continuation.authorSummary).toContain(
+        locale === "en" ? "direction" : "导演干预",
+      );
+      expect(continuation.turnGuide).toContain(
+        locale === "en" ? "direction" : "导演干预",
+      );
+      expect(baseline.turnGuide?.lines).toContainEqual(
+        expect.objectContaining({
+          source: "preset:builtin/play.continue-director",
+          text: continuation.turnGuide,
+        }),
+      );
       expect(
         blocks(baseline).some(
           (b) => b.source === "runtime:ordered/play.ooc-buffer",
@@ -308,7 +340,8 @@ test.each(["en", "zh-CN"] as const)(
           entry.kind === "builtin" && entry.builtin === "play.ooc-buffer",
       )!;
       expect(optional).toMatchObject({ enabled: false });
-      if (optional.kind !== "builtin") throw new Error("Missing OOC builtin");
+      if (optional.kind !== "builtin")
+        throw new Error("Missing optional buffering builtin");
       optional.enabled = true;
       await presets.save({
         presetId: copied.id,
@@ -322,6 +355,14 @@ test.each(["en", "zh-CN"] as const)(
       const ooc = builtinPlayPrompts(locale).find(
         (b) => b.id === "play.ooc-buffer",
       )!;
+      expect(ooc.name).toBe(
+        locale === "zh-CN"
+          ? "严重违背人设缓冲"
+          : "Serious characterization conflict: pause or decline",
+      );
+      expect(
+        [ooc.body, ooc.authorSummary, ooc.turnGuide].join("\n"),
+      ).not.toMatch(/\bOOC\b/u);
       expect(
         blocks(enabled).find(
           (b) => b.source === "runtime:ordered/play.ooc-buffer",
@@ -350,9 +391,11 @@ test.each(["en", "zh-CN"] as const)(
         tools: settingImprovementToolDefinitions(locale, fictionGameplay),
         playPreset: selected,
       });
-      expect(
-        author.logicalMessages.map((m) => m.markdown).join("\n"),
-      ).toContain(ooc.authorSummary);
+      const authorText = author.logicalMessages
+        .map((m) => m.markdown)
+        .join("\n");
+      expect(authorText).toContain(ooc.authorSummary);
+      expect(authorText).toContain(continuation.authorSummary);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
