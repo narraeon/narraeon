@@ -340,3 +340,84 @@ test("choice groups are exclusive, builtin lines can be overridden or restored, 
   expect(changes.at(-1)!.some((entry) => entry.kind === "tail")).toBe(false);
   expect(preview()).not.toContain("Keep the lamp lit.");
 });
+
+test("ordinary and advanced views edit one list; switching and error navigation never rewrite it", () => {
+  setWebLocale("en");
+  const entries = defaultOrderedPlayPrompts().concat([
+    {
+      kind: "user",
+      id: "custom",
+      enabled: true,
+      body: "My custom prose",
+      name: "My custom prompt",
+      messageRole: "assistant",
+    },
+    {
+      kind: "tail",
+      id: "tail-custom",
+      enabled: true,
+      body: "My tail",
+      name: "My tail",
+    },
+  ]);
+  const onChange = vi.fn();
+  const ordinaryModes = {
+    families: [
+      {
+        label: "Person",
+        managed: [
+          "play.person-first",
+          "play.person-second",
+          "play.person-third",
+        ],
+        choices: [
+          { id: "first", enabled: ["play.person-first"], label: "First" },
+          { id: "second", enabled: ["play.person-second"], label: "Second" },
+          { id: "third", enabled: ["play.person-third"], label: "Third" },
+        ],
+      },
+    ],
+    conflicts: [],
+  };
+  const props = { entries, onChange, ordinaryModes };
+  const screenView = render(createElement(OrderedPlayPromptEditor, props));
+  expect(
+    screen
+      .getByRole("button", { name: "Standard configuration" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Advanced arrangement" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Standard configuration" }),
+  );
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Person"), {
+    target: { value: "first" },
+  });
+  const changed = onChange.mock.calls[0]![0] as OrderedPlayPrompt[];
+  expect(changed.map(({ id }) => id)).toEqual(entries.map(({ id }) => id));
+  expect(changed.filter(({ kind }) => kind !== "builtin")).toEqual(
+    entries.filter(({ kind }) => kind !== "builtin"),
+  );
+  screenView.rerender(
+    createElement(OrderedPlayPromptEditor, { ...props, entries: changed }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Advanced arrangement" }));
+  expect(screen.getByRole("button", { name: "My custom prompt" })).toBeTruthy();
+  expect(onChange).toHaveBeenCalledTimes(1);
+  screenView.unmount();
+  render(
+    createElement(OrderedPlayPromptEditor, {
+      ...props,
+      initialPromptId: "custom",
+    }),
+  );
+  expect(
+    screen
+      .getByRole("button", { name: "Advanced arrangement" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "My custom prompt" }),
+  );
+});

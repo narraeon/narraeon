@@ -19,6 +19,11 @@ import {
   type TurnGuideLine,
 } from "../shared/turn-guide.ts";
 import { getWebLocale, uiText } from "./i18n.ts";
+import {
+  PlayPromptModes,
+  type PromptModeChoiceFamily,
+  type PromptModeConflict,
+} from "./PlayPromptModes.tsx";
 
 export function OrderedPlayPromptEditor({
   entries,
@@ -36,6 +41,7 @@ export function OrderedPlayPromptEditor({
   entryDetails,
   modelConnection,
   onEditModelConnection,
+  ordinaryModes,
 }: {
   entries: OrderedPlayPrompt[];
   mergeConsecutiveMessages?: boolean;
@@ -54,7 +60,20 @@ export function OrderedPlayPromptEditor({
   modelConnection?:
     Pick<ModelConnectionView, "name" | "modelPrompt"> | undefined;
   onEditModelConnection?: (() => void) | undefined;
+  ordinaryModes?:
+    | {
+        families: readonly PromptModeChoiceFamily[];
+        conflicts: readonly PromptModeConflict[];
+      }
+    | undefined;
 }) {
+  const [view, setView] = useState<"ordinary" | "advanced">(
+    initialPromptId !== undefined ? "advanced" : "ordinary",
+  );
+  // The workbench is also the destination of protocol recovery deep links.
+  // They must open the ordered list, even when the regular default is ordinary.
+  const ordinary =
+    ordinaryModes !== undefined && !authoring && view === "ordinary";
   const [selectedId, setSelectedId] = useState(initialPromptId);
   const initialEntryButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -85,9 +104,9 @@ export function OrderedPlayPromptEditor({
       : entry.kind === "user" || entry.kind === "tail"
         ? entry.name
         : catalog.find((item) => item.id === entry.builtin)!.name;
-  const focusedId = detail ? undefined : selected?.id;
+  const focusedId = ordinary || detail ? undefined : selected?.id;
   const focusedName =
-    detail || selected === undefined ? undefined : name(selected);
+    ordinary || detail || selected === undefined ? undefined : name(selected);
   useEffect(
     () => onFocusPrompt?.(focusedId, focusedName),
     [onFocusPrompt, focusedId, focusedName],
@@ -239,7 +258,37 @@ export function OrderedPlayPromptEditor({
       }
     >
       {migrationNotice && <p role="status">{migrationNotice}</p>}
-      <div className="ordered-play-editor">
+      {ordinaryModes !== undefined && !authoring && (
+        <nav
+          className="play-prompt-view-nav"
+          aria-label={uiText("提示词编辑视图")}
+        >
+          <button
+            type="button"
+            aria-pressed={ordinary}
+            onClick={() => setView("ordinary")}
+          >
+            {uiText("普通配置")}
+          </button>
+          <button
+            type="button"
+            aria-pressed={!ordinary}
+            onClick={() => setView("advanced")}
+          >
+            {uiText("高级编排")}
+          </button>
+        </nav>
+      )}
+      {ordinary && (
+        <PlayPromptModes
+          entries={entries}
+          catalog={catalog}
+          families={ordinaryModes.families}
+          conflicts={ordinaryModes.conflicts}
+          onChange={onChange}
+        />
+      )}
+      <div className="ordered-play-editor" hidden={ordinary}>
         <aside>
           <button type="button" onClick={() => add()}>
             {uiText("新增提示词")}
@@ -552,7 +601,7 @@ export function OrderedPlayPromptEditor({
             </div>
           ))}
       </div>
-      {onMergeConsecutiveMessagesChange && (
+      {!ordinary && onMergeConsecutiveMessagesChange && (
         <label className="ordered-play-merge">
           <input
             type="checkbox"
@@ -565,7 +614,7 @@ export function OrderedPlayPromptEditor({
         </label>
       )}
       {promptPreview}
-      {!authoring && (
+      {!authoring && !ordinary && (
         <section
           className="turn-guide-preview"
           aria-label={uiText("本轮提示预览")}
