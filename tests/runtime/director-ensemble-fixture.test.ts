@@ -178,10 +178,11 @@ test.each(["en", "zh-CN"] as const)(
         exchangeId: "observe-next",
         playerText: "",
         modelHost: continuationHost,
-        resolvePrompt: async () => ({
-          hostBinding: presetHostBinding(preset),
-          playPreset: preset,
-        }),
+        resolvePrompt: () =>
+          Promise.resolve({
+            hostBinding: presetHostBinding(preset),
+            playPreset: preset,
+          }),
       });
       expect(continued.status).toBe("ready");
       expect(continuationHost.requests[0]!.appended).toContainEqual(
@@ -207,10 +208,11 @@ test.each(["en", "zh-CN"] as const)(
                 ? "投放事件：开始下雨。"
                 : "Introduce event: rain begins.",
             modelHost: eventHost,
-            resolvePrompt: async () => ({
-              hostBinding: presetHostBinding(preset),
-              playPreset: preset,
-            }),
+            resolvePrompt: () =>
+              Promise.resolve({
+                hostBinding: presetHostBinding(preset),
+                playPreset: preset,
+              }),
           })
         ).status,
       ).toBe("ready");
@@ -247,10 +249,11 @@ test.each(["en", "zh-CN"] as const)(
           exchangeId,
           playerText,
           modelHost: actionHost,
-          resolvePrompt: async () => ({
-            hostBinding: presetHostBinding(preset),
-            playPreset: preset,
-          }),
+          resolvePrompt: () =>
+            Promise.resolve({
+              hostBinding: presetHostBinding(preset),
+              playPreset: preset,
+            }),
         });
         expect(next.status).toBe("ready");
         expect(

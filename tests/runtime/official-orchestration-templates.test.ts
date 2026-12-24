@@ -2,7 +2,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import type { AppLocale } from "../../src/protocol/appPreferences.ts";
 import { fictionGameplay, type Gameplay } from "../../src/protocol/gameplay.ts";
 import {
   builtinOrchestrationId,
@@ -79,7 +78,7 @@ const gameplays: Gameplay[] = [
   { mode: "tabletop", scheme: "d100" },
   { mode: "tabletop", scheme: "bag" },
 ];
-const groupNames: Set<PromptGroup> = new Set([
+const groupNames = new Set<PromptGroup>([
   "person",
   "continue",
   "agency",
