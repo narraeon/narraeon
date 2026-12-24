@@ -2435,7 +2435,8 @@ export class PlayCallChain {
         );
         action = frozenIdentity(
           input.action,
-          enabled.has("play.continue-advance"),
+          enabled.has("play.continue-advance") &&
+            !enabled.has("play.continue-stage"),
           this.#compiler.locale,
         );
         playerTextFormat = enabled.has("play.format-dialogue")
@@ -5658,7 +5659,9 @@ function freezeAction(
   input: V1PlayerActionInput | undefined,
   bootstrap: PromptCompilation,
 ): V1PlayerActionIdentity | undefined {
-  const direct = enabledPrompt(bootstrap, "play.continue-advance");
+  const direct =
+    enabledPrompt(bootstrap, "play.continue-advance") &&
+    !enabledPrompt(bootstrap, "play.continue-stage");
   const action = input ?? { intent: "roleplay" as const };
   if (
     input === undefined &&

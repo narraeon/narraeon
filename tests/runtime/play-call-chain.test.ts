@@ -20271,3 +20271,46 @@ test("streaming and adopted partial freeze the dialogue format; explicit player 
     action: { intent: "ooc" },
   });
 });
+
+test("an explicit stage-player arrangement stays an instruction even when direct continuation is also selected", async () => {
+  const { worlds, worldId } = await createWorld("identity-stage-direct");
+  const { builtinOrchestrationTemplates } =
+    await import("../../src/shared/builtin-orchestration-templates.ts");
+  const { parseDocument } = await import("yaml");
+  const files = builtinOrchestrationTemplates["dialogue-roleplay"].files("en");
+  const manifest = parseDocument(files["orchestration.yaml"]!);
+  manifest.setIn(
+    ["playPrompts", "groups", "continue"],
+    ["play.continue-advance", "play.continue-stage"],
+  );
+  // Both tail lines are valid selected options; omit a different repeated tail
+  // to preserve the existing orchestration tail budget.
+  manifest.setIn(
+    ["playPrompts", "overrides"],
+    [
+      { builtin: "play.ending", turnGuide: "" },
+      { builtin: "play.continue-stage", turnGuide: "" },
+    ],
+  );
+  files["orchestration.yaml"] = manifest.toString();
+  const binding = modelBinding();
+  const result = await new PlayCallChain(worlds).start({
+    worldId,
+    chainId: "both",
+    exchangeId: "act",
+    playerText: "Try the door",
+    action: { intent: "roleplay", actorName: "Alice" },
+    hostBinding: hostBinding(),
+    modelBinding: binding,
+    modelHost: new ScriptedModelHost({
+      binding,
+      steps: [{ outcome: "response", text: "[Alice]: The door is stuck." }],
+    }),
+    playPreset: playPreset(files),
+  });
+  expect(result.events[0]).toMatchObject({
+    kind: "player",
+    textFormat: "dialogue-v1",
+    action: { presentation: "staged" },
+  });
+});
