@@ -615,6 +615,81 @@ test("English template revision can be discarded and choosing None retains mecha
   expect(providerRequests).toHaveLength(requestsBefore);
 });
 
+test("switching content packages clears the previous protagonist template and opens the new world without a model", async ({
+  page,
+}) => {
+  const first = await setup(page, "en", "World with protagonist", false);
+  const title = "World without protagonist";
+  const opening = "Two merchants are preparing to open their shops.";
+  const { localId: second } = await runtime<{ localId: string }>(page, {
+    type: "content.create",
+  });
+  await runtime(page, {
+    type: "content.rename",
+    packageId: second,
+    name: title,
+  });
+  const { files, treeRevision } = await runtime<{
+    files: ContentTreeFile[];
+    treeRevision: string;
+  }>(page, { type: "content.read", packageId: second });
+  await runtime(page, {
+    type: "content.replace",
+    packageId: second,
+    baseTreeRevision: treeRevision,
+    files: files.map((file) =>
+      file.path === "opening.md" ? { ...file, contents: opening } : file,
+    ),
+  });
+  const { templates } = await runtime<ProtagonistTemplatesView>(page, {
+    type: "protagonist-templates.save",
+    name: "Only chosen for the first world",
+    body: "Travels by moonlight.",
+  });
+  const templateId = templates.find(
+    (template) => template.name === "Only chosen for the first world",
+  )!.id;
+  await page.reload();
+  const packagePicker = page.getByLabel("Content package for the new world");
+  const templatePicker = page.getByLabel("Protagonist template", {
+    exact: true,
+  });
+  await expect(packagePicker).toHaveValue(first);
+  await templatePicker.selectOption(templateId);
+  await page.reload();
+  await expect(packagePicker).toHaveValue(first);
+  await expect(templatePicker).toHaveValue(templateId);
+
+  await packagePicker.selectOption(second);
+  await expect(templatePicker).toHaveValue("");
+  await expect(
+    page.getByRole("article", { name: "Opening preview" }),
+  ).toContainText(opening);
+  await page.reload();
+  await expect(packagePicker).toHaveValue(second);
+  await expect(templatePicker).toHaveValue("");
+
+  const requestsBefore = providerRequests.length;
+  await page
+    .getByRole("button", {
+      name: "Create from current content package",
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByRole("article", { name: "Story timeline" }),
+  ).toContainText(opening);
+  await expect(
+    page.getByRole("region", { name: "Confirm your protagonist" }),
+  ).toHaveCount(0);
+  const worldId = await createdWorldId(page, title);
+  expect(await runtime(page, { type: "world.read", worldId })).toMatchObject({
+    head: "genesis",
+    worldRevision: null,
+  });
+  expect(providerRequests).toHaveLength(requestsBefore);
+});
+
 async function selectTemplateAndCreate(
   page: Page,
   name: string,
