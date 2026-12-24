@@ -25,7 +25,7 @@ export function PlayerActionSelector({
 }) {
   const id = useId();
   const [actorOpen, setActorOpen] = useState(false);
-  const [channelOpen, setChannelOpen] = useState(false);
+  const [channelOpen, setChannelOpen] = useState(() => !!value.channel);
   const [query, setQuery] = useState("");
   const [choices, setChoices] = useState<readonly ActorChoice[]>([]);
   const [loading, setLoading] = useState(false);
@@ -120,14 +120,16 @@ export function PlayerActionSelector({
         <button
           type="button"
           className={styles.channel}
-          aria-expanded={channelOpen || !!value.channel}
-          aria-controls={id + "-channel"}
+          aria-expanded={channelOpen}
+          aria-controls={channelOpen ? id + "-channel" : undefined}
           disabled={disabled}
           onClick={() => setChannelOpen(!channelOpen)}
         >
-          {uiText("频道")}
+          {!channelOpen && value.channel?.trim()
+            ? uiText("频道：{name}", { name: value.channel })
+            : uiText("频道")}
         </button>
-        {(channelOpen || !!value.channel) && (
+        {channelOpen && (
           <input
             id={id + "-channel"}
             className={styles.channelInput}

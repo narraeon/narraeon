@@ -7,6 +7,7 @@ import {
 let activeLocale: AppLocale = defaultAppLocale;
 
 const englishMessages: Record<string, string> = {
+  "频道：{name}": "Channel: {name}",
   扮演角色: "Play a character",
   "导演 / 事件": "Director / event",
   旁观推演: "Observe",

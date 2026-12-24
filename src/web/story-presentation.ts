@@ -77,7 +77,11 @@ export function readStoryPresentation(
         ...(event.textFormat === undefined
           ? {}
           : { textFormat: event.textFormat }),
-        nodes: parseNarrative(event.text, event.textFormat, streaming),
+        nodes: parseNarrative(
+          event.text,
+          event.textFormat,
+          streaming || event.status === "interrupted",
+        ),
       },
     ];
   });

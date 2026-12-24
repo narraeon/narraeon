@@ -36,7 +36,11 @@
 }
 
 .channel {
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
   color: var(--muted);
 }
 
