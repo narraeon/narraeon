@@ -314,7 +314,7 @@ for (const surface of surfaces) {
         page.getByRole("button", { name, exact: true });
       await button("保存修改").click();
       await expect(button("保存修改")).toBeDisabled();
-      await button("应用为当前编排方案").click();
+      await button("应用方案修改").click();
       await expect(
         page.getByText("已应用此编排方案；游玩修改将在下一次正常发送时生效。", {
           exact: true,
