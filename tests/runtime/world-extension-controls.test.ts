@@ -331,8 +331,12 @@ test("旧世界可组合打开内置扩展，选择仅影响当前世界，状�
     })
   ).world.worldId;
   const store = new FileNativePlayPresetStore(options.configRoot);
-  const original = await store.bindCurrent();
-  await store.setScriptsEnabled(original.id, false);
+  await store.select("builtin-template-interactive-fiction");
+  await runtime.handle({
+    type: "object-preferences.set",
+    target: { kind: "world", id: worldId },
+    change: { kind: "preset", id: "builtin-template-interactive-fiction" },
+  });
   const preset = await store.bindCurrent();
   const originalHead = await worlds.currentHead(worldId);
   const ids = [...builtinExtensionFollowupIds, builtinStatusPanelId];
@@ -518,6 +522,10 @@ test("旧世界可组合打开内置扩展，选择仅影响当前世界，状�
       scripts: [legacy.frozenPresentation!.files["scripts/player-options.js"]],
     },
   });
+  expect(
+    projectArtifactForFrontend(frozen, { ...preset, scriptsEnabled: false })
+      .renderer,
+  ).toMatchObject({ trustedLocalCode: true });
   const tampered = structuredClone(frozen);
   tampered.frozenPresentation!.files["scripts/player-options.js"] =
     "throw new Error('foreign code')";
@@ -680,6 +688,7 @@ test("纯界面关闭抑制 fallback，重开读取当前字段；同端点通�
   ];
   files["orchestration.yaml"] = stringify(manifest);
   await store.save({ presetId: preset.id, name: preset.name, files });
+  await store.apply(preset.id);
   await store.select(preset.id);
   expect((await store.bindCurrent()).definition.playerViewPanels).toHaveLength(
     1,

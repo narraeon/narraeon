@@ -125,9 +125,17 @@ test("the library published by v1.0.0 opens with its drafts, immutable archives 
       store.importPortable({ name: "historical input", files: frozen.files }),
     ).rejects.toThrow(/v1\.0\.0/u);
   }
-  expect(await fs.readFile(join(root, published), "utf8")).toBe(
-    release.files[published],
+  const before = JSON.parse(release.files[published]!);
+  const initialized = JSON.parse(
+    await fs.readFile(join(root, published), "utf8"),
   );
+  expect({
+    ...initialized,
+    orchestrations: initialized.orchestrations.filter(
+      ({ id }: { id: string }) => !id.startsWith("builtin-template-"),
+    ),
+  }).toEqual(before);
+  await store.apply(release.id);
   const { preset } = await store.select(release.id);
   const copy = await store.copy(preset.id);
   const roundTrip = await store.importPortable({
@@ -164,6 +172,7 @@ test("a frame-based endpoint retained by v1.0.0 remains usable and can be shorte
     files: binding.files,
     structure,
   });
+  await store.apply(binding.id);
   await store.select(binding.id);
   const current = await store.bindCurrent();
   expect(current.files["orchestration.yaml"]).toContain("Shortened prompt.");

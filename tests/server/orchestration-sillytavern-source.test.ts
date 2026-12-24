@@ -466,6 +466,7 @@ test("scoped source receipts, condition review and revision provenance round tri
     expect(
       await readProvenance(presetId, authored.revision, "review-clues"),
     ).toEqual(original);
+    await send({ type: "play.apply", presetId });
     await send({ type: "play.select", presetId });
     const manual = await send<{ preset: typeof preset }>({
       type: "play.save",

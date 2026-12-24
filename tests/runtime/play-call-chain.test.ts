@@ -6729,7 +6729,11 @@ test("Runtime 在后置生成期间显示运行中，完成后清除调用身份
       files: firstPartyActionChoicesPresetFiles,
     })
   ).result as { preset: { id: string } };
-  await runtime.handle({ type: "play.select", presetId: created.preset.id });
+  await runtime.handle({
+    type: "object-preferences.set",
+    target: { kind: "world", id: worldId },
+    change: { kind: "preset", id: created.preset.id },
+  });
   const followupStarted = Promise.withResolvers<void>();
   let dispatch = 0;
   vi.stubGlobal(

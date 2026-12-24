@@ -99,6 +99,7 @@ describe("continuation blocks", () => {
       files: preset.files,
       structure,
     });
+    await store.apply(preset.id);
     await store.select(preset.id);
     const advanced = sources(await store.bindCurrent());
     expect(advanced).toContain("runtime:ordered/play.continue-advance");

@@ -1,7 +1,4 @@
-import {
-  packageOrchestrationPath,
-  readPackageOrchestrationRecommendation,
-} from "../../shared/package-orchestration.ts";
+import { readPackageOrchestrationRecommendation } from "../../shared/package-orchestration.ts";
 import type { ObjectConfiguration } from "../config/ObjectConfiguration.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { WorldExtensionsView } from "../../protocol/worldExtensions.ts";
@@ -167,9 +164,7 @@ export class WorldCommands {
           sourcePackageId: request.packageId,
           sourcePackageTitle: package_.title,
           packageScriptGrants,
-          packageFiles: package_.files.filter(
-            ({ path }) => path !== packageOrchestrationPath,
-          ),
+          packageFiles: package_.files,
           preferences,
           ...(connection === null || preset === undefined
             ? {}
@@ -338,15 +333,13 @@ export class WorldCommands {
       }
       case "world.derive": {
         const locale = this.#services.locale();
-        const preferences =
-          await this.#services.objectConfiguration.worldPreferences(
-            request.sourceWorldId,
-          );
+        const { currentPresetId } = await this.#services.playPresets.list();
         const result = await this.#services.playCallChains.deriveWorld({
           operationId: request.operationId,
           sourceWorldId: request.sourceWorldId,
           sourceHead: request.sourceHead,
-          hostPresetId: preferences.presetId ?? "world-derive",
+          hostPresetId: "world-derive",
+          fallbackPresetId: currentPresetId,
           locale,
         });
         await this.#reconcileResultArtifacts(result);

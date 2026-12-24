@@ -12,6 +12,7 @@ import type {
   ObjectTarget,
 } from "../../src/protocol/objectPreferences.ts";
 import type {
+  ContentTreeFile,
   V1PlayCallChainView,
   V1PlayContextReadingView,
   V1PlayTimelinePage,
@@ -19,11 +20,19 @@ import type {
   V1SettingImprovementView,
   V1WorldRevisionView,
 } from "../../src/protocol/v1.ts";
-import type { FileNativePlayPresetView } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
+import type {
+  FileNativePlayPresetLibrary,
+  FileNativePlayPresetView,
+} from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import type {
   PromptCompilation,
   PromptPreview,
 } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
+import {
+  readObjectPreferences,
+  writeObjectPreferences,
+} from "../../src/runtime/config/ObjectPreferencesFile.ts";
+import { builtinOrchestrationId } from "../../src/shared/builtin-orchestration-templates.ts";
 import { fictionGameplay } from "../../src/protocol/gameplay.ts";
 import { V1Runtime } from "../../src/runtime/V1Runtime.ts";
 
@@ -38,7 +47,10 @@ test("creation copies P and its play switch, follows the workspace model, and sa
   const fixture = await setup();
   const { target, p, q, config, choose, createWorld, send, calls } = fixture;
   expect(await config(target)).toMatchObject({
-    preset: { source: "workspace" },
+    preset: {
+      source: "fallback",
+      id: builtinOrchestrationId("interactive-fiction"),
+    },
     connection: { source: "workspace", id: null },
   });
   await choose(target, { kind: "preset", id: p.id });
@@ -146,7 +158,7 @@ test("shared applied bodies, local prompt identity, required entries, exclusive 
       ),
     },
   });
-  await send({ type: "play.select", presetId: p.id });
+  await send({ type: "play.apply", presetId: p.id });
   await start(a, "a-2");
   await start(b, "b-2");
   expect(calls[2]?.body).not.toContain("P APPLIED REVISION");
@@ -684,12 +696,12 @@ test("disabled applied orchestration blocks normal sends and previews but keeps 
   expect(calls[1]).toEqual(calls[0]);
   await choose(world, { kind: "preset", id: null });
   expect((await config(world)).preset).toMatchObject({
-    source: "workspace",
-    id: q.id,
-    revision: q.revision,
+    source: "local",
+    id: builtinOrchestrationId("interactive-fiction"),
   });
   await start(world, "restored");
-  expect(calls[2]?.body).toContain("Q INNER MONOLOGUE");
+  expect(calls[2]?.body).not.toContain("P INNER MONOLOGUE");
+  expect(calls[2]?.body).not.toContain("Q INNER MONOLOGUE");
 });
 
 test("no-connection worlds can read their opening and portable exports start with local defaults on import", async () => {
@@ -738,7 +750,10 @@ test("no-connection worlds can read their opening and portable exports start wit
   ]) {
     const view = await config(object);
     expect(view).toMatchObject({
-      preset: { source: "workspace" },
+      preset: {
+        source: object.kind === "package" ? "fallback" : "local",
+        id: builtinOrchestrationId("interactive-fiction"),
+      },
       connection: { source: "workspace" },
     });
     expect(
@@ -747,6 +762,288 @@ test("no-connection worlds can read their opening and portable exports start wit
       ),
     ).toBe(true);
   }
+});
+
+test("portable recommendations bind two independent worlds before model setup", async () => {
+  const f = await setup();
+  const { send, config, choose, calls } = f;
+  const fiction = builtinOrchestrationId("interactive-fiction");
+  const tabletop = builtinOrchestrationId("tabletop-host");
+  const importRecommendedPackage = async (templateKey: string) => {
+    const { localId } = await send<{ localId: string }>({
+      type: "content.create",
+    });
+    await send({
+      type: "content.orchestration.set",
+      packageId: localId,
+      templateKey,
+    });
+    const { base64 } = await send<{ base64: string }>({
+      type: "content.export",
+      packageId: localId,
+    });
+    const imported = await send<{ localId: string }>({
+      type: "content.import",
+      archiveBase64: base64,
+    });
+    return { kind: "package" as const, id: imported.localId };
+  };
+  const a = await importRecommendedPackage("interactive-fiction");
+  const b = await importRecommendedPackage("tabletop-host");
+  expect((await config(a)).preset).toMatchObject({
+    source: "recommendation",
+    id: fiction,
+  });
+  expect((await config(b)).preset).toMatchObject({
+    source: "recommendation",
+    id: tabletop,
+  });
+  const switchable = (await config(a)).prompts.play.find(
+    ({ entry, required, enabled, applies }) =>
+      entry.startsWith("builtin:") && !required && enabled && applies,
+  )!;
+  expect(switchable).toBeDefined();
+  await choose(a, {
+    kind: "prompt",
+    presetId: fiction,
+    surface: "play",
+    entry: switchable.entry,
+    enabled: false,
+  });
+  const create = async (target: ObjectTarget, operationId: string) => {
+    const created = await send<{ world: { worldId: string } }>({
+      type: "world.create",
+      packageId: target.id,
+      operationId,
+    });
+    return { kind: "world" as const, id: created.world.worldId };
+  };
+  const worldA = await create(a, "a-no-model");
+  const worldB = await create(b, "b-no-model");
+  const raw = (target: ObjectTarget) =>
+    readObjectPreferences(
+      join(f.root, "data", "worlds-file-native", target.id),
+    );
+  expect(await raw(worldA)).toMatchObject({ presetId: fiction });
+  expect(await raw(worldB)).toMatchObject({ presetId: tabletop });
+  expect(
+    (await config(worldA)).prompts.play.find(
+      ({ entry }) => entry === switchable.entry,
+    ),
+  ).toMatchObject({ enabled: false, local: false });
+  expect(
+    (await config(worldB)).prompts.play.find(
+      ({ entry }) => entry === switchable.entry,
+    )?.local,
+  ).toBeNull();
+  expect(calls).toHaveLength(0);
+  await send({ type: "play.select", presetId: f.p.id });
+  await send({
+    type: "content.orchestration.set",
+    packageId: a.id,
+    templateKey: "tabletop-host",
+  });
+  await choose(worldA, {
+    kind: "prompt",
+    presetId: fiction,
+    surface: "play",
+    entry: switchable.entry,
+    enabled: true,
+  });
+  await f.reopen();
+  expect((await config(a)).preset.id).toBe(tabletop);
+  expect((await config(worldA)).preset).toMatchObject({
+    id: fiction,
+    source: "local",
+  });
+  expect((await config(worldB)).preset).toMatchObject({
+    id: tabletop,
+    source: "local",
+  });
+  expect(
+    (await config(worldB)).prompts.play.find(
+      ({ entry }) => entry === switchable.entry,
+    )?.local,
+  ).toBeNull();
+  expect(
+    (await config(worldA)).prompts.play.find(
+      ({ entry }) => entry === switchable.entry,
+    ),
+  ).toMatchObject({ enabled: true, local: true });
+  const derived = await send<{ world: { worldId: string } }>({
+    type: "world.derive",
+    operationId: "derive-world-a",
+    sourceWorldId: worldA.id,
+    sourceHead: "genesis",
+  });
+  const fork = { kind: "world" as const, id: derived.world.worldId };
+  expect((await config(fork)).preset).toMatchObject({
+    id: fiction,
+    source: "local",
+  });
+  expect(
+    (await config(fork)).prompts.play.find(
+      ({ entry }) => entry === switchable.entry,
+    ),
+  ).toMatchObject({ local: true });
+  await choose(fork, {
+    kind: "prompt",
+    presetId: fiction,
+    surface: "play",
+    entry: switchable.entry,
+    enabled: false,
+  });
+  expect(
+    (await config(worldA)).prompts.play.find(
+      ({ entry }) => entry === switchable.entry,
+    ),
+  ).toMatchObject({ local: true });
+  await f.connection("same");
+  for (const target of [a, b]) {
+    const preview = await send<PromptPreview>({
+      type: "prompt.preview",
+      packageId: target.id,
+      playerInput: "Look around.",
+    });
+    expect(preview.diagnosticBinding.playPresetId).toBe(tabletop);
+    expect(JSON.stringify(preview.compilation.logicalMessages)).not.toContain(
+      "control/orchestration.yaml",
+    );
+    expect(
+      JSON.stringify(
+        (
+          await send<PromptCompilation>({
+            type: "setting-improvement.preview",
+            packageId: target.id,
+          })
+        ).logicalMessages,
+      ),
+    ).not.toContain("control/orchestration.yaml");
+  }
+  for (const [target, expected] of [
+    [worldA, fiction],
+    [worldB, tabletop],
+  ] as const) {
+    const preview = await send<V1PlayContextReadingView>({
+      type: "world.play-context.read",
+      worldId: target.id,
+    });
+    expect(preview.nextFreshContext?.preview.diagnosticBinding).toMatchObject({
+      playPresetId: expected,
+    });
+  }
+  const archived = await f.archiveRoundTrip(worldB.id);
+  expect((await config({ kind: "world", id: archived })).preset).toMatchObject({
+    id: tabletop,
+    source: "local",
+  });
+});
+
+test("an unknown portable recommendation visibly falls back and stays portable across world archives", async () => {
+  const f = await setup();
+  const { send, config, target } = f;
+  const { files, treeRevision } = await send<{
+    files: ContentTreeFile[];
+    treeRevision: string;
+  }>({ type: "content.read", packageId: target.id });
+  await send({
+    type: "content.replace",
+    packageId: target.id,
+    baseTreeRevision: treeRevision,
+    files: [
+      ...files,
+      {
+        path: "control/orchestration.yaml",
+        contents: "recommended: future-ensemble\n",
+      },
+    ],
+  });
+  const fallback = {
+    id: builtinOrchestrationId("interactive-fiction"),
+    source: "fallback",
+    unknownTemplateKey: "future-ensemble",
+  };
+  expect((await config(target)).preset).toMatchObject(fallback);
+  const world = await f.createWorld("future-key");
+  expect((await config(world)).preset).toMatchObject(fallback);
+  await f.reopen();
+  const archiveId = await f.archiveRoundTrip(world.id);
+  expect((await config({ kind: "world", id: archiveId })).preset).toMatchObject(
+    fallback,
+  );
+});
+
+test("reading old unbound worlds does not bind them; normal entry binds the current workspace default once", async () => {
+  const f = await setup();
+  const world = await f.createWorld("legacy-unbound");
+  const root = join(f.root, "data", "worlds-file-native", world.id);
+  // The pre-upgrade representation lacked presetId, while retaining other preferences.
+  await writeObjectPreferences(root, {});
+  await f.reopen();
+  await f.send({ type: "play.select", presetId: f.p.id });
+  expect((await f.config(world)).preset).toMatchObject({
+    id: f.p.id,
+    source: "workspace",
+  });
+  expect((await readObjectPreferences(root)).presetId).toBeUndefined();
+  await f.send({ type: "world.read", worldId: world.id });
+  expect((await readObjectPreferences(root)).presetId).toBe(f.p.id);
+  await f.send({ type: "play.select", presetId: f.q.id });
+  await f.reopen();
+  expect((await f.config(world)).preset).toMatchObject({
+    id: f.p.id,
+    source: "local",
+  });
+});
+
+test("selecting a workspace default does not apply its draft and applying a draft does not change the default", async () => {
+  const f = await setup();
+  const { p, q, send, choose, config, target } = f;
+  await choose(target, { kind: "preset", id: p.id });
+  const world = await f.createWorld("applied-binding");
+  const read = () => send<FileNativePlayPresetLibrary>({ type: "play.read" });
+  expect((await read()).currentPresetId).toBe(q.id);
+  await send({
+    type: "play.save",
+    presetId: p.id,
+    name: p.name,
+    files: p.files,
+    structure: {
+      ...p.structure,
+      playPrompts: p.structure!.playPrompts!.map((entry) =>
+        entry.kind === "user" && entry.id === "monologue"
+          ? { ...entry, body: "NEW EXPLICITLY APPLIED BODY" }
+          : entry,
+      ),
+    },
+  });
+  let library = await read();
+  let scheme = library.presets.find(({ id }) => id === p.id)!;
+  expect(scheme.revision).toBe(p.revision);
+  expect(scheme.draft?.revision).toBeDefined();
+  const draftRevision = scheme.draft!.revision;
+  expect(draftRevision).not.toBe(p.revision);
+  await send({ type: "play.select", presetId: p.id });
+  library = await read();
+  expect(library.currentPresetId).toBe(p.id);
+  expect(library.presets.find(({ id }) => id === p.id)).toMatchObject({
+    revision: p.revision,
+    draft: { revision: draftRevision },
+  });
+  await send({ type: "play.select", presetId: q.id });
+  await send({ type: "play.apply", presetId: p.id });
+  library = await read();
+  scheme = library.presets.find(({ id }) => id === p.id)!;
+  expect(library.currentPresetId).toBe(q.id);
+  expect(scheme.revision).toBe(draftRevision);
+  expect(scheme.draft).toBeUndefined();
+  expect((await config(world)).preset).toMatchObject({
+    id: p.id,
+    revision: draftRevision,
+  });
+  await f.connection("same");
+  await f.start(world, "after-apply");
+  expect(f.calls.at(-1)?.body).toContain("NEW EXPLICITLY APPLIED BODY");
 });
 
 function monologue(view: ObjectPreferencesView) {
@@ -840,16 +1137,17 @@ async function setup() {
         ],
       },
     });
-    return (
-      await send<{ preset: FileNativePlayPresetView }>({
-        type: "play.select",
-        presetId: preset.id,
-      })
-    ).preset;
+    const applied = await send<{ preset: FileNativePlayPresetView }>({
+      type: "play.apply",
+      presetId: preset.id,
+    });
+    await send({ type: "play.select", presetId: preset.id });
+    return applied.preset;
   }
   const p = await scheme("P");
   const q = await scheme("Q");
   return {
+    root,
     calls,
     send,
     target,

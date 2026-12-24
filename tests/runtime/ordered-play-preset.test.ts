@@ -307,6 +307,7 @@ test("current builtin resolution, fixed clones and saved request text have separ
     files: preset.files,
     structure,
   });
+  await store.apply(preset.id);
   await store.select(preset.id);
   const binding = await store.bindCurrent();
   const input = createMinimalFileNativePreviewInput({
@@ -415,6 +416,7 @@ test.each(["en", "zh-CN"] as const)(
       files: preset.files,
       structure,
     });
+    await store.apply(preset.id);
     await store.select(preset.id);
     const compiler = new FileNativePromptCompiler({ locale });
     const common = {
@@ -529,7 +531,11 @@ test.each(["escaped-v2", "unknown"] as const)(
     await expect(
       store.importPortable({ name: "Invalid", files }),
     ).rejects.toThrow();
-    expect((await store.list()).presets).toHaveLength(1);
+    expect(
+      (await store.list()).presets.filter(
+        ({ builtinKey }) => builtinKey === undefined,
+      ),
+    ).toHaveLength(1);
   },
 );
 
@@ -582,6 +588,7 @@ test("disabled author recommendations do not fall back and author saves preserve
     files: original.files,
     structure,
   });
+  await store.apply(original.id);
   await store.select(original.id);
   const binding = await store.bindCurrent();
   expect(binding.definition.playPrompts).toEqual(originalPlay);

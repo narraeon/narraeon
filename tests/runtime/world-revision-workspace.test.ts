@@ -4278,6 +4278,7 @@ test("world author rules refresh after restart without changing the active tool 
           files: current.files,
           structure,
         });
+        await presets.apply(current.id);
         await presets.select(current.id);
       }
       return result;
