@@ -622,14 +622,14 @@ test("disabled author recommendations do not fall back and author saves preserve
 });
 
 test.each(["zh-CN", "en"] as const)(
-  "%s builtin play catalog equips all 27 non-required, non-dynamic blocks with concise, path-neutral authorSummary (#248)",
+  "%s builtin play catalog equips all non-required, non-dynamic blocks with concise, path-neutral authorSummary (#248)",
   (locale) => {
     const catalog = builtinPlayPrompts(locale);
     const summarizable = catalog.filter(
       (item) => !item.required && item.dynamic !== "model-prompt",
     );
-    expect(catalog).toHaveLength(29);
-    expect(summarizable).toHaveLength(27);
+    expect(new Set(catalog.map(({ id }) => id)).size).toBe(catalog.length);
+    expect(summarizable.length).toBe(catalog.length - 2);
     for (const item of summarizable) {
       expect(
         item.authorSummary?.trim().length ?? 0,
@@ -652,9 +652,11 @@ test.each(["zh-CN", "en"] as const)(
     // Critical authoring boundary invariants preserved in summaries:
     const output = catalog.find((item) => item.id === "play.output")!;
     const wording =
-      locale === "zh-CN" ? "故事内用词和原话" : "in-world wording and quotes";
+      locale === "zh-CN" ? "故事内容保留原话" : "story wording and quotes";
     expect(output.authorSummary).toContain(wording);
-    expect(output.turnGuide).toContain(wording);
+    expect(output.turnGuide).toContain(
+      locale === "zh-CN" ? "隐藏技术细节" : "Hide system internals",
+    );
     const saveTiming = catalog.find(
       (item) => item.id === "play.save-timing",
     )!.authorSummary!;
@@ -866,7 +868,7 @@ test.each(["zh-CN", "en"] as const)(
     expect(legacyRef).not.toContain("边界摘要");
     expect(legacyRef).not.toContain("boundary summaries");
 
-    // Disabling author.guidance and all agency choices still keeps the player-feelings rule via play.ownership.
+    // Disabling author.guidance and all agency choices also removes role-specific feelings rules from the authoring reference.
     const noGuidanceNoAgency: PlayPresetBinding = {
       ...baseBinding,
       definition: {
@@ -890,8 +892,8 @@ test.each(["zh-CN", "en"] as const)(
     };
     const feelingsExpectation =
       locale === "zh-CN"
-        ? "写入玩家角色的感情时只记录玩家已表达的内容"
-        : "recording only player-expressed feelings for the player character";
+        ? "只记录玩家已表达感情"
+        : "record only expressed feelings";
     const settingWithoutAgency = compiler.compileSettingImprovement({
       gameplay: { mode: "interactive-fiction" },
       contentPackageTitle: "No Agency Package",
@@ -911,7 +913,7 @@ test.each(["zh-CN", "en"] as const)(
       const fullText = compiled.logicalMessages
         .map(({ markdown }) => markdown)
         .join("\n");
-      expect(fullText).toContain(feelingsExpectation);
+      expect(fullText).not.toContain(feelingsExpectation);
     }
   },
 );

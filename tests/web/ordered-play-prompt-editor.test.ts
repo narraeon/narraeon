@@ -187,7 +187,9 @@ test("tabletop scope survives cloning, can be toggled on user entries, and is ba
   setWebLocale("en");
   render(createElement(Editor));
 
-  fireEvent.click(screen.getByRole("button", { name: "Tabletop GM" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Tabletop resolution guidance" }),
+  );
   expect(screen.getAllByText("Tabletop only").length).toBeGreaterThan(0);
   expect(screen.queryByLabelText("Tabletop worlds only")).toBeNull();
 
@@ -195,7 +197,9 @@ test("tabletop scope survives cloning, can be toggled on user entries, and is ba
   const cloned = changes
     .at(-1)!
     .find(
-      (entry) => entry.kind === "user" && entry.name === "Tabletop GM copy",
+      (entry) =>
+        entry.kind === "user" &&
+        entry.name === "Tabletop resolution guidance copy",
     );
   expect(cloned).toMatchObject({ kind: "user", gameplay: "tabletop" });
   const scope = screen.getByLabelText<HTMLInputElement>("Tabletop worlds only");

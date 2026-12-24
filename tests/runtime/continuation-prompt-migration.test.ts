@@ -24,12 +24,13 @@ afterEach(async () => {
 });
 
 describe("continuation blocks", () => {
-  test("the catalog offers staging and direct advancement after the person group, staging on by default", () => {
+  test("the catalog offers staging and direct advancement after the viewpoint group, staging on by default", () => {
     for (const locale of ["en", "zh-CN"] as const) {
       const ids = builtinPlayPrompts(locale).map(({ id }) => id);
       const person = ids.indexOf("play.person-third");
-      expect(ids.slice(person, person + 3)).toEqual([
+      expect(ids.slice(person, person + 4)).toEqual([
         "play.person-third",
+        "play.viewpoint-limited",
         "play.continue-stage",
         "play.continue-advance",
       ]);

@@ -11333,7 +11333,7 @@ test("空输入追加会从完整逻辑 transcript 继续生成，并把 Provide
     {
       kind: "runtime_notice",
       notice: "continuation",
-      text: "[Runtime continuation]\nThis send adds no new player input. Existing final narrator prose has been displayed and committed as history; this response follows it, resuming from that prose's final situation and advancing only existing actions, NPCs and the environment: do not answer an already answered question again, reset a completed handover or movement, perform the old player input again, add a decision for the player, or accept an invitation or make a promise on their behalf. A committed reply does not mean an in-world activity has ended.",
+      text: "[Runtime continuation]\nThis send adds no new player input. Existing final narrator prose has been displayed and committed as history; this response follows it, resuming from that prose's final situation and advancing from the established situation: do not answer an already answered question again, reset a completed handover or movement, or perform the old player input again. A committed reply does not mean an in-world activity has ended.",
     },
   ]);
   expect(
@@ -19582,3 +19582,107 @@ test("a replay whose first tool settlement already moved Authority is not a pend
   ).toContain("already: settled");
   expect(next.requests).toHaveLength(1);
 });
+
+test.each(["en", "zh-CN"] as const)(
+  "%s role-neutral continuation and historical replay use only selected agency",
+  async (locale) => {
+    for (const limited of [true, false]) {
+      const { worlds, worldId } = await createWorld(
+        "role-neutral-" + locale + limited,
+      );
+      const preset = builtinDefaultPlayPresetBinding(locale);
+      if (!limited) {
+        preset.definition.playPrompts = preset.definition.playPrompts!.map(
+          (entry) =>
+            entry.kind === "builtin" &&
+            [
+              "play.agency-default",
+              "play.viewpoint-limited",
+              "play.person-second",
+              "play.continue-stage",
+              "play.stop-beat",
+            ].includes(entry.builtin)
+              ? { ...entry, enabled: false }
+              : entry,
+        );
+      }
+      const binding = modelBinding();
+      const chains = new PlayCallChain(
+        worlds,
+        new FileNativePromptCompiler({ locale }),
+      );
+      const modelHost = new ScriptedModelHost({
+        binding,
+        steps: [
+          { outcome: "response", text: "A door opens." },
+          { outcome: "response", text: "A courier arrives." },
+          { outcome: "response", text: "Two guards enter." },
+        ],
+      });
+      const first = await chains.start({
+        worldId,
+        chainId: "role-neutral",
+        exchangeId: "initial",
+        playerText: "Begin.",
+        hostBinding: presetHostBinding(preset),
+        playPreset: preset,
+        modelBinding: binding,
+        modelHost,
+      });
+      const second = await chains.append({
+        worldId,
+        chainId: first.chainId,
+        exchangeId: "continue",
+        playerText: "",
+        modelHost,
+      });
+      const event = second.events.find(
+        (e) => e.kind === "assistant" && e.text === "A courier arrives.",
+      )!;
+      await chains.replayGeneration({
+        operationId: "role-neutral-replay",
+        worldId,
+        chainId: second.chainId,
+        eventId: event.id,
+        expectedHead: second.parentHead,
+        modelHost,
+        freshContext: {
+          hostBinding: presetHostBinding(preset),
+          playPreset: preset,
+          modelBinding: binding,
+        },
+      });
+      expect(modelHost.requests).toHaveLength(3);
+      for (const request of modelHost.requests.slice(1)) {
+        const notice = request.appended.find(
+          (item) =>
+            item.kind === "runtime_notice" && item.notice === "continuation",
+        );
+        expect(notice).toBeDefined();
+        const noticeText = JSON.stringify(notice);
+        expect(noticeText).not.toMatch(
+          /玩家角色|NPC|替玩家|on their behalf|decision for the player/u,
+        );
+        expect(noticeText).toContain(
+          locale === "en"
+            ? "do not answer an already answered question again"
+            : "不重新回答已经回应的问题",
+        );
+        const sources = request.bootstrap.logicalMessages.flatMap(
+          ({ blocks }) => blocks.map(({ source }) => source),
+        );
+        expect(sources.includes("runtime:ordered/play.agency-default")).toBe(
+          limited,
+        );
+        expect(sources.includes("runtime:ordered/play.viewpoint-limited")).toBe(
+          limited,
+        );
+        expect(
+          request.bootstrap.turnGuide?.lines.some(
+            ({ source }) => source === "preset:builtin/play.agency-default",
+          ) ?? false,
+        ).toBe(limited);
+      }
+    }
+  },
+);

@@ -15,9 +15,9 @@ const contracts = {
     opening: [
       "仅在编辑内容包时检查 `opening.md`",
       "让首次游玩的玩家单读开场",
-      "主角是谁、眼前正发生什么",
-      "当前选择所需且玩家角色已知的前提",
-      "以及待回应的交接或请求",
+      "眼前正发生什么、有哪些参与方式",
+      "当前推进所需且按所选视角应交代的前提",
+      "以及正在进行的交接或请求",
       "只写眼下迈出第一步所需的信息",
       "独处、安静和等待同样可以开场，没有任务就不硬造任务",
       "开场与设定文档停在同一时间点",
@@ -31,17 +31,17 @@ const contracts = {
       "世界客观事实、角色知道什么、玩家实际读到过什么，三者各自独立",
       "后台文档和工具读取不算“已经告诉玩家”",
       "只有开场白、已提交故事、玩家自己的话和界面公开信息才算",
-      "角色不知道的幕后真相留待发现，不提前剧透，也不硬造任务",
+      "揭示范围由选定镜头决定",
     ],
-    tail: "已有材料明确写出的玩家角色已知前提影响眼下行动而玩家未读到时，写进正文。",
+    tail: "镜头限玩家角色所知所感；角色已知且当前必需的未读前提写进正文，不剧透。",
   },
   en: {
     opening: [
       "Inspect `opening.md` only in content packages",
       "let a first-time player understand from the opening alone",
-      "who they play, what is happening right now",
-      "the player-character premises needed for the first choice",
-      "any open request or handover",
+      "what is happening right now, how they may participate",
+      "the premises needed to proceed under the chosen viewpoint",
+      "any ongoing request or handover",
       "Include only what the first step needs",
       "Quiet, solitude, and waiting are valid openings; never invent tasks",
       "Stop the opening and world files at the exact same moment",
@@ -55,9 +55,9 @@ const contracts = {
       "World truth, character knowledge, and what the player has actually been shown are distinct",
       "Backend files and tool reads do not count as disclosure",
       "only the opening, committed story, player statements, and visible public UI do",
-      "Keep unknown backstage truths discoverable without spoiling solutions or inventing tasks",
+      "The chosen viewpoint governs disclosure",
     ],
-    tail: "State established player-character premises needed now if still unread.",
+    tail: "Limit the viewpoint to the player character; surface established, needed premises still unread without spoiling secrets.",
   },
 } as const;
 
@@ -111,8 +111,11 @@ test.each(["en", "zh-CN"] as const)(
     const facts = blocks.find(
       ({ source }) => source === "runtime:ordered/play.facts",
     )!.markdown;
-    for (const phrase of contracts[locale].knowledge) {
-      expect(facts).toContain(phrase);
+    const viewpoint = blocks.find(
+      ({ source }) => source === "runtime:ordered/play.viewpoint-limited",
+    )!.markdown;
+    for (const [index, phrase] of contracts[locale].knowledge.entries()) {
+      expect(index < 5 ? viewpoint : facts).toContain(phrase);
       expect(
         blocks.filter(({ markdown }) => markdown.includes(phrase)),
       ).toHaveLength(1);
@@ -149,14 +152,15 @@ test.each(["en", "zh-CN"] as const)(
           enabledBlocks.filter(({ markdown }) => markdown.includes(phrase)),
         ).toHaveLength(1);
         const tail = enabled.turnGuide!.lines.find(
-          ({ source }) => source === "preset:builtin/play.facts",
+          ({ source }) => source === "preset:builtin/play.viewpoint-limited",
         )!;
         expect(tail.text).toContain(contracts[locale].tail);
         expect([...tail.text].length).toBeLessThanOrEqual(120);
 
         preset.definition.playPrompts = preset.definition.playPrompts.map(
           (entry) =>
-            entry.kind === "builtin" && entry.builtin === "play.facts"
+            entry.kind === "builtin" &&
+            entry.builtin === "play.viewpoint-limited"
               ? { ...entry, enabled: false }
               : entry,
         );
@@ -196,7 +200,7 @@ test.each(["en", "zh-CN"] as const)(
     const preset = builtinDefaultPlayPresetBinding(locale);
     preset.definition.playPrompts = preset.definition.playPrompts!.map(
       (entry) =>
-        entry.kind === "builtin" && entry.builtin === "play.facts"
+        entry.kind === "builtin" && entry.builtin === "play.viewpoint-limited"
           ? {
               id: "copied-facts",
               kind: "user",
@@ -220,9 +224,9 @@ test.each(["en", "zh-CN"] as const)(
     );
     // A clone replaces the built-in policy; explicitly keep that application policy disabled.
     preset.definition.playPrompts.push({
-      id: "play.facts",
+      id: "play.viewpoint-limited",
       kind: "builtin",
-      builtin: "play.facts",
+      builtin: "play.viewpoint-limited",
       enabled: false,
     });
     preset.definition.authorPrompts.push({

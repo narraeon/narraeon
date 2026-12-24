@@ -219,13 +219,13 @@ describe("tabletop-scoped prompts in play compilation", () => {
       const enabledWire = JSON.stringify(enabled.bootstrap.provider);
       const text =
         locale === "en"
-          ? "Follow the enabled continuation, stopping, and ending rules."
-          : "承接、停笔与结尾遵循已启用的叙事规则";
+          ? "Present accomplishments and consequences under the chosen orchestration"
+          : "按选定编排呈现成果与后果";
       expect(enabledWire).toContain(text);
       expect(enabledWire).toContain(
         locale === "en"
-          ? "honor its agreed goal"
-          : "幕后变化照常按保存规则写入",
+          ? "honor the declared goal and consequences fully"
+          : "用世界工具保存判定导致",
       );
       expect(JSON.stringify(disabled.bootstrap.provider)).not.toContain(text);
       expect(disabled.bootstrap.tools).toEqual(enabled.bootstrap.tools);
@@ -363,7 +363,9 @@ describe("tabletop-scoped prompts in authoring compilation", () => {
     (locale) => {
       const authorPrompts = defaultAuthorList();
       const marker =
-        locale === "en" ? "owes you a favor" : "守卫队长欠你一个人情";
+        locale === "en"
+          ? "Provide several feasible approaches"
+          : "提供多种实际可行的办法";
       const wire = (gameplay: Gameplay) =>
         JSON.stringify(
           authoring(gameplay, presetBinding({ authorPrompts }), locale)
@@ -392,7 +394,10 @@ describe("tabletop-scoped prompts in authoring compilation", () => {
     const reference = onTabletop.logicalMessages
       .flatMap(({ blocks }) => blocks)
       .find(({ source }) => source === "play-preset:author-reference")!;
-    expect(reference.markdown).toContain("Tabletop GM boundary");
+    expect(reference.markdown).toContain(
+      builtinPlayPrompts("en").find(({ id }) => id === "play.tabletop")!
+        .authorSummary!,
+    );
 
     const onFiction = authoring(fiction, binding);
     expect(sources(onFiction)).not.toContain(

@@ -124,9 +124,13 @@ function cartesian(groups: string[][]): string[][] {
 }
 
 describe("choice groups", () => {
-  test("every combination of the four groups sends exactly one block and one turn-guide line per group", () => {
+  test("every combination sends exactly one block and an optional turn-guide line per group", () => {
     const combos = cartesian(promptGroups.map(members));
-    expect(combos).toHaveLength(36);
+    expect(combos).toHaveLength(
+      promptGroups
+        .map(members)
+        .reduce((count, group) => count * group.length, 1),
+    );
     const catalog = builtinPlayPrompts("en");
     for (const choice of combos) {
       const binding = bindingFrom(
@@ -156,12 +160,17 @@ describe("choice groups", () => {
           lines.filter(({ source }) =>
             ids.some((id) => source === `preset:builtin/${id}`),
           ),
-        ).toEqual([
-          {
-            source: `preset:builtin/${choice[index]}`,
-            text: catalog.find((item) => item.id === choice[index])!.turnGuide,
-          },
-        ]);
+        ).toEqual(
+          catalog.find((item) => item.id === choice[index])!.turnGuide
+            ? [
+                {
+                  source: `preset:builtin/${choice[index]}`,
+                  text: catalog.find((item) => item.id === choice[index])!
+                    .turnGuide,
+                },
+              ]
+            : [],
+        );
       }
     }
   });
@@ -176,6 +185,7 @@ describe("choice groups", () => {
       const catalog = builtinPlayPrompts(locale);
       const expected = [
         "play.person-second",
+        "play.viewpoint-limited",
         "play.continue-stage",
         "play.agency-default",
         "play.stop-beat",
@@ -304,6 +314,7 @@ context:
     });
     expect(bootstrap.turnGuide?.lines).toEqual([
       line("play.person-second"),
+      line("play.viewpoint-limited"),
       line("play.continue-stage"),
       line("play.agency-default"),
       line("play.stop-beat"),
@@ -507,7 +518,7 @@ context:
       ]),
     );
     const bootstrap = compile("en", binding);
-    expect(bootstrap.turnGuide?.lines).toHaveLength(12);
+    expect(bootstrap.turnGuide?.lines).toHaveLength(13);
     expect(turnGuideWarnings(bootstrap.turnGuide!.lines)).toEqual([
       { kind: "line_length", index: 0 },
       { kind: "line_count" },
@@ -641,10 +652,14 @@ describe("Batch 1 prompt cleanup invariants (#245)", () => {
         );
       }
       const ownership = catalog.find((entry) => entry.id === "play.ownership")!;
-      expect(ownership.body).toContain(
+      expect(ownership.body).not.toMatch(/玩家角色|player[- ]character/u);
+      const agency = catalog.find(
+        (entry) => entry.id === "play.agency-default",
+      )!;
+      expect(agency.body).toContain(
         locale === "zh-CN"
-          ? "玩家角色的感情只写玩家自己表达过的部分。"
-          : "Record only feelings the player has actually expressed.",
+          ? "只将玩家明确表达的感情写入玩家角色的认知和态度"
+          : "Record only feelings the player actually expresses for their character",
       );
       const saveTiming = catalog.find(
         (entry) => entry.id === "play.save-timing",
@@ -655,3 +670,34 @@ describe("Batch 1 prompt cleanup invariants (#245)", () => {
     });
   }
 });
+
+test.each(["en", "zh-CN"] as const)(
+  "%s common policy and every output representation stay role-neutral",
+  async (locale) => {
+    const { builtinAuthorPrompts } =
+      await import("../../src/shared/ordered-author-prompts.ts");
+    const catalog = builtinPlayPrompts(locale);
+    for (const item of [...catalog, ...builtinAuthorPrompts(locale)].filter(
+      (item) => item.category === "policy",
+    )) {
+      expect(
+        [
+          item.body,
+          "authorSummary" in item ? item.authorSummary : undefined,
+          "turnGuide" in item ? item.turnGuide : undefined,
+        ].join("\n"),
+        item.id,
+      ).not.toMatch(/玩家角色|player[- ]character|\bprotagonist\b|\bNPCs?\b/iu);
+    }
+    const find = (id: string) => catalog.find((item) => item.id === id)!;
+    const output = find("play.output");
+    expect(output.body).toContain(
+      locale === "en"
+        ? "directing events or simulation explicitly calls for advancing them"
+        : "导演式推进、推演与事件指令则按要求推进",
+    );
+    expect(find("play.prose").group).toBe("format");
+    expect(find("play.viewpoint-limited").group).toBe("viewpoint");
+    expect(find("play.person-second").group).toBe("person");
+  },
+);
