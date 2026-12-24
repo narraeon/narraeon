@@ -70,6 +70,21 @@ test("guided combination preserves the advanced draft and real compilation, buil
     page.getByLabel("切换编排方案").locator("option:checked"),
   ).toHaveText("上帝视角 · 群像沙盒（副本）");
   await advanced.click();
+  // On a narrow screen the two add operations share a row; the first two
+  // prompt targets remain visible without taking more height from the editor.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const addPrompt = page.getByRole("button", {
+    name: "新增提示词",
+    exact: true,
+  });
+  const addTail = page.getByRole("button", { name: "新增尾部行", exact: true });
+  const firstAdd = (await addPrompt.boundingBox())!;
+  const secondAdd = (await addTail.boundingBox())!;
+  expect(firstAdd.y).toBe(secondAdd.y);
+  expect(firstAdd.height).toBeGreaterThanOrEqual(36);
+  expect(secondAdd.height).toBeGreaterThanOrEqual(36);
+  await expect(list.getByRole("button").nth(1)).toBeInViewport({ ratio: 0.5 });
+  await page.screenshot({ path: info.outputPath("advanced-initial-390.png") });
   await list
     .getByRole("button", { name: "人称：群像第三人称", exact: true })
     .click();

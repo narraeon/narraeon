@@ -631,6 +631,25 @@
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
+  /* Keep both creation actions on one row without taking space from the editor. */
+  .play-preset-screen
+    .ordered-play-editor
+    > aside:has(> button + button)
+    > button {
+    width: calc(50% - 4px);
+    min-height: 36px;
+    vertical-align: top;
+    text-align: center;
+  }
+  .play-preset-screen
+    .ordered-play-editor
+    > aside:has(> button + button)
+    > button:first-child {
+    margin-inline-end: 8px;
+  }
+  .play-preset-screen .ordered-play-editor > aside > ol {
+    margin-block-start: 4px;
+  }
   .play-preset-screen .ordered-play-content,
   .play-preset-screen .preset-object-detail {
     height: auto;
