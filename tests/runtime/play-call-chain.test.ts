@@ -19803,7 +19803,7 @@ test("frozen action identities survive changed orchestration, locale, replays, f
     "[Action identity: Roleplay Alice (@alice) · Channel: Study]",
   );
   const story = (await coldWorlds.exportStory(worldId, "text", "en")).content;
-  expect(story).toContain("Alice: Hello");
+  expect(story).toContain("Alice · Channel: Study: Hello");
   expect(story).toContain("Bob: Check the door");
   expect(story).not.toContain("Action identity:");
 

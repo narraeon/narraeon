@@ -66,6 +66,94 @@ test.each([
   },
 );
 
+test.each([
+  ["markdown", "zh-CN"],
+  ["text", "zh-CN"],
+  ["markdown", "en"],
+  ["text", "en"],
+] as const)(
+  "故事导出保留冻结频道、原文及无频道旧格式：%s / %s",
+  async (format, locale) => {
+    const { runtime, worlds, worldId, worldRoot } = await fixture(locale);
+    const zh = locale === "zh-CN";
+    const action = {
+      intent: "roleplay" as const,
+      actorName: "林",
+      actorRef: "@lin",
+      channel: "书房",
+      presentation: "direct" as const,
+      locale: zh ? ("en" as const) : ("zh-CN" as const),
+      version: 1 as const,
+    };
+    const raw = "  原样发言。\n\n下一行。  \n";
+    const narrator = "[林]：你好。\n[未闭合的标记";
+    await worlds.commitPlayStep({
+      operationId: "story-channel",
+      worldId,
+      parentHead: "genesis",
+      historyAppend: [
+        { role: "player", exactText: raw, action, textFormat: "dialogue-v1" },
+        { role: "narrator", exactText: narrator, textFormat: "dialogue-v1" },
+        {
+          role: "player",
+          exactText: "",
+          action: {
+            intent: "observe",
+            channel: "集市",
+            presentation: "staged",
+            version: 1,
+            locale: action.locale,
+          },
+        },
+        {
+          role: "player",
+          exactText: "没有频道",
+          action: {
+            intent: "roleplay",
+            actorName: "阿雅",
+            presentation: "direct",
+            version: 1,
+            locale: action.locale,
+          },
+        },
+        { role: "player", exactText: "旧记录" },
+      ],
+      stateChanges: [],
+      nextMaterials: [],
+    });
+    const before = await treeBytes(worldRoot);
+    const label = zh ? "林 · 频道：书房" : "林 · Channel: 书房";
+    const observe = zh ? "旁观推演 · 频道：集市" : "Observe · Channel: 集市";
+    const block = (name: string, text: string) =>
+      format === "markdown"
+        ? text
+            .split("\n")
+            .map((line, index) =>
+              index === 0
+                ? `> **${name}**${zh ? "：" : ": "}${line}`
+                : `> ${line}`,
+            )
+            .join("\n")
+        : `${name}${zh ? "：" : ": "}${text}`;
+    const story = await exportCurrent(runtime, worldId, format);
+    expect(story.content).toBe(
+      [
+        format === "markdown" ? "# 雾港" : "雾港",
+        opening,
+        block(label, raw),
+        narrator,
+        block(observe, ""),
+        block("阿雅", "没有频道"),
+        block(zh ? "我" : "Me", "旧记录"),
+      ].join("\n\n"),
+    );
+    expect(story.content).not.toMatch(
+      /行动身份：|Action identity:|Advance one beat\./u,
+    );
+    expect(await treeBytes(worldRoot)).toEqual(before);
+  },
+);
+
 test("活动缓存缺失时导出只读名称与故事，不重建缓存", async () => {
   const { runtime, worlds, worldId, worldRoot } = await fixture("zh-CN");
   await worlds.renameWorld(worldId, "新世界名称");

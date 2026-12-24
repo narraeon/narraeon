@@ -11,8 +11,12 @@ export function exportStory(
 ): V1StoryExport {
   const separator = locale === "zh-CN" ? "：" : ": ";
   const blocks = messages.map(({ role, text, action }) => {
-    const player = actionStoryLabel(action, locale);
     if (role === "narrator") return text;
+    const player =
+      actionStoryLabel(action, locale) +
+      (action?.channel === undefined
+        ? ""
+        : (locale === "zh-CN" ? " · 频道：" : " · Channel: ") + action.channel);
     if (format === "text") return `${player}${separator}${text}`;
     return text
       .split("\n")
