@@ -20378,3 +20378,126 @@ test("an explicit stage-player arrangement stays an instruction even when direct
     action: { presentation: "staged" },
   });
 });
+
+test("editing an unmarked historical player input only freezes the new dialogue arrangement when sending", async () => {
+  const { root, worldId, runtime } = await createRuntimeWithModel(
+    "identity-edit-unmarked",
+  );
+  const { builtinOrchestrationTemplates } =
+    await import("../../src/shared/builtin-orchestration-templates.ts");
+  const requests: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>((_url, options) => {
+      if (typeof options?.body !== "string")
+        throw new Error("Expected encoded request");
+      requests.push(options.body);
+      return Promise.resolve(playNarrativeResponse("[Alice]: Done."));
+    }),
+  );
+  await runtime.handle({
+    type: "object-preferences.set",
+    target: { kind: "world", id: worldId },
+    change: { kind: "preset", id: "builtin-template-interactive-fiction" },
+  });
+  const original = (
+    await runtime.handle({
+      type: "play.chain.start",
+      worldId,
+      chainId: "legacy-plain",
+      exchangeId: "old",
+      playerText: "Old input",
+    })
+  ).result as V1PlayCallChainView;
+  const previousPlayer = original.events.find(
+    (event) => event.kind === "player",
+  )!;
+  expect(previousPlayer).not.toHaveProperty("action");
+  expect(previousPlayer).not.toHaveProperty("textFormat");
+  const directFiles =
+    builtinOrchestrationTemplates["dialogue-roleplay"].files("en");
+  directFiles["orchestration.yaml"] = directFiles[
+    "orchestration.yaml"
+  ]!.replace("play.continue-stage", "play.continue-advance");
+  const created = (
+    await runtime.handle({
+      type: "play.create",
+      name: "Direct dialogue",
+      files: directFiles,
+    })
+  ).result as { preset: { id: string } };
+  await runtime.handle({
+    type: "object-preferences.set",
+    target: { kind: "world", id: worldId },
+    change: { kind: "preset", id: created.preset.id },
+  });
+  // Saving without a model dispatch is not a re-performance.
+  const saved = (
+    await runtime.handle({
+      type: "play.chain.revise-player",
+      worldId,
+      chainId: original.chainId,
+      eventId: previousPlayer.id,
+      operationId: "save-without-send",
+      replacementExchangeId: "saved",
+      replacementText: "Edited draft",
+      continuation: "auto",
+      sendAfterRevision: false,
+    })
+  ).result as { playCallChain: V1PlayCallChainView };
+  const savedPlayer = saved.playCallChain.events.find(
+    (event) => event.kind === "player",
+  )!;
+  expect(savedPlayer).not.toHaveProperty("action");
+  expect(savedPlayer).not.toHaveProperty("textFormat");
+  expect(requests).toHaveLength(1);
+  // Now the real edit-and-send path uses the new effective arrangement,
+  // even though the original unmarked roleplay submitted no action DTO.
+  const sent = (
+    await runtime.handle({
+      type: "play.chain.revise-player",
+      worldId,
+      chainId: saved.playCallChain.chainId,
+      eventId: savedPlayer.id,
+      operationId: "save-and-send",
+      replacementExchangeId: "resent",
+      replacementText: "Edited original",
+      continuation: "auto",
+      sendAfterRevision: true,
+    })
+  ).result as {
+    playCallChain: V1PlayCallChainView;
+    sentAfterRevision?: boolean;
+  };
+  expect(sent.sentAfterRevision).toBe(true);
+  expect(
+    sent.playCallChain.events.find((event) => event.kind === "player"),
+  ).toMatchObject({
+    text: "Edited original",
+    action: { intent: "roleplay", presentation: "direct" },
+    textFormat: "dialogue-v1",
+  });
+  expect(
+    sent.playCallChain.events.findLast((event) => event.kind === "assistant"),
+  ).toMatchObject({ textFormat: "dialogue-v1" });
+  expect(requests).toHaveLength(2);
+  const body = JSON.parse(requests[1]!) as {
+    messages: { role: string; content: unknown }[];
+  };
+  expect(
+    body.messages.findLast(
+      ({ role, content }) =>
+        role === "user" &&
+        typeof content === "string" &&
+        content.includes("Edited original"),
+    )?.content,
+  ).toBe("<current_player_input>\nEdited original\n</current_player_input>");
+  expect(
+    (
+      await new FileNativeWorldStore(root).recoverEndpoint(worldId)
+    ).history.find(({ exactText }) => exactText === "Edited original"),
+  ).toMatchObject({
+    action: { intent: "roleplay", presentation: "direct" },
+    textFormat: "dialogue-v1",
+  });
+});

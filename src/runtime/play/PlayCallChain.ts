@@ -2406,7 +2406,8 @@ export class PlayCallChain {
     );
     let action = selectedEvent.action;
     let playerTextFormat = selectedEvent.textFormat;
-    if (input.action !== undefined) {
+    if (input.action !== undefined || input.actionPreset !== undefined) {
+      const chosenAction = input.action ?? selectedEvent.action;
       const binding = await this.#worlds.bindPlayCallChainAt(
         input.worldId,
         playerRevisionRestoresHead(sourceContext, eventIndex),
@@ -2418,7 +2419,7 @@ export class PlayCallChain {
           : undefined);
       if (preset === undefined) {
         const prompt = currentPlayPrompt(sourceContext).bootstrap;
-        action = freezeAction(input.action, prompt);
+        action = freezeAction(chosenAction, prompt);
         playerTextFormat = formatMetadata(prompt).textFormat;
       } else {
         const gameplay = readGameplay(
@@ -2435,15 +2436,27 @@ export class PlayCallChain {
             )
             .map(({ builtin }) => builtin?.id),
         );
-        action = frozenIdentity(
-          input.action,
+        const direct =
           enabled.has("play.continue-advance") &&
-            !enabled.has("play.continue-stage"),
-          this.#compiler.locale,
-        );
-        playerTextFormat = enabled.has("play.format-dialogue")
-          ? "dialogue-v1"
-          : undefined;
+          !enabled.has("play.continue-stage");
+        const dialogue = enabled.has("play.format-dialogue");
+        action =
+          chosenAction === undefined && !direct && !dialogue
+            ? undefined
+            : frozenIdentity(
+                chosenAction ?? { intent: "roleplay" },
+                direct,
+                this.#compiler.locale,
+              );
+        playerTextFormat = dialogue ? "dialogue-v1" : undefined;
+      }
+      if (
+        input.action === undefined &&
+        selectedEvent.action !== undefined &&
+        action !== undefined
+      ) {
+        action.locale = selectedEvent.action.locale;
+        action.version = selectedEvent.action.version;
       }
     }
     const intent: PlayerRevisionIntent = {

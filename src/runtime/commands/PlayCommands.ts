@@ -382,13 +382,14 @@ export class PlayCommands {
             ? await this.#services.modelHost(settings.connectionId)
             : undefined);
         const actionPreset =
-          request.action === undefined
-            ? {}
-            : {
+          request.action !== undefined ||
+          (request.sendAfterRevision === true && binding !== null)
+            ? {
                 actionPreset:
                   binding?.playPreset ??
                   (await this.#playPromptBinding(settings)).playPreset,
-              };
+              }
+            : {};
         const revision =
           binding !== null && continuation === "fresh_context"
             ? ({
