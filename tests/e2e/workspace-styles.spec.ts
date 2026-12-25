@@ -242,15 +242,18 @@ for (const locale of ["zh-CN", "en"] as const) {
           await files.click();
           await expect(fileEditor).toBeInViewport();
           await expectHit(fileEditor, sourcePoint);
-          await expect(
+          const filePicker =
             width <= 640
               ? rail.getByRole("combobox", {
                   name: t("选择编辑文件", "Choose a file to edit"),
                 })
               : rail.getByRole("navigation", {
                   name: t("内容包文件树", "Content-package file tree"),
-                }),
-          ).toBeInViewport();
+                });
+          // Reopening the rail can retain the editor's scroll position. File
+          // selection must remain reachable by scrolling, not reset that position.
+          await filePicker.scrollIntoViewIfNeeded();
+          await expect(filePicker).toBeInViewport();
           await fileEditor.click({ position: sourcePoint });
           await expect(fileEditor).toBeFocused();
           if (width === editorWidths[0]) await fileEditor.fill(draft);
