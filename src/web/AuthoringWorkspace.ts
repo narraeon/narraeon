@@ -17,6 +17,7 @@ import type { ObserveConversation } from "./ConversationObserver.ts";
 import {
   AuthoringConflictError,
   confirmsAuthoringRequest,
+  runningAuthoringSessionId,
   type AuthoringObservation,
   type AuthoringTarget,
   type AuthoringTargetSnapshot,
@@ -704,16 +705,15 @@ export class AuthoringWorkspace {
     return true;
   }
   async cancel(): Promise<void> {
-    if (
-      !this.active ||
-      this.state.applying ||
-      typeof this.selection !== "string"
-    )
-      return;
+    const sessionId = runningAuthoringSessionId(
+      this.state.view,
+      this.state.target?.history ?? [],
+    );
+    if (!this.active || this.state.applying || sessionId === null) return;
     const valid = this.current();
     this.update({ requestFailure: null });
     try {
-      await this.target.cancel(this.selection);
+      await this.target.cancel(sessionId);
       if (valid()) {
         this.reader.accept({ complete: false });
         await this.refreshAfterCommit(valid);
@@ -800,6 +800,7 @@ export class AuthoringWorkspace {
       this.state.applying ||
       this.state.savingFiles ||
       this.state.draftsLocked ||
+      this.state.syncFailed ||
       snapshot === null ||
       !epoch?.locked ||
       (expectedEpoch !== undefined &&
@@ -818,8 +819,20 @@ export class AuthoringWorkspace {
       return { changed: epoch.diff.length > 0 };
     } catch (error: unknown) {
       if (valid()) {
-        this.update({ requestFailure: errorMessage(error) });
         await this.recoverCommand(valid);
+        if (!valid()) return null;
+        // An HTTP failure can hide a completed operation. In the single-world
+        // workspace, the requested epoch's immutable seal proves its outcome.
+        const lifecycle = action === "apply" ? "applied" : "discarded";
+        if (
+          this.state.target?.revision?.sealedEpochs.some(
+            (sealed) =>
+              sealed.epochId === epoch.epochId &&
+              sealed.lifecycle === lifecycle,
+          )
+        )
+          return { changed: epoch.diff.length > 0 };
+        this.update({ requestFailure: errorMessage(error) });
       }
       return null;
     } finally {

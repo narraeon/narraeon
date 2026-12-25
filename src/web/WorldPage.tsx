@@ -2142,7 +2142,10 @@ export function WorldPage({
     );
 
   if (dialog === "revision") {
-    const epoch = activeRevisionEpoch;
+    // The play page's lock summary can guard gameplay, but does not establish
+    // a usable revision command target before its own workspace arrives.
+    const epoch =
+      revisionOverview?.epoch?.locked === true ? revisionOverview.epoch : null;
     return (
       <SettingImprovementPanel
         onNavigationProtectionChange={setAuthoringNavigation}
@@ -2215,25 +2218,29 @@ export function WorldPage({
             setFeedback({ kind: "error", text: errorMessage(reason) }),
           );
         }}
-        revisionActions={{
-          discardTarget:
-            epoch === null
-              ? null
-              : { epochId: epoch.epochId, revision: epoch.revision },
-          ...(protagonistCustomization === null
-            ? {}
-            : { applyLabel: uiText("应用并开始游玩") }),
-          changedFileCount: epoch?.diff.length ?? 0,
-          canApply:
-            epoch !== null &&
-            (modelConfigured || protagonistCustomization !== null) &&
-            epoch.diagnostics.length === 0,
-          applying: authoring.applying,
-          changes: epoch?.changes ?? [],
-          sealedEpochs: revisionOverview?.sealedEpochs ?? [],
-          onApply: applyRevision,
-          onDiscard: discardRevision,
-        }}
+        {...(revisionOverview === null
+          ? {}
+          : {
+              revisionActions: {
+                discardTarget:
+                  epoch === null
+                    ? null
+                    : { epochId: epoch.epochId, revision: epoch.revision },
+                ...(protagonistCustomization === null
+                  ? {}
+                  : { applyLabel: uiText("应用并开始游玩") }),
+                changedFileCount: epoch?.diff.length ?? 0,
+                canApply:
+                  epoch !== null &&
+                  (modelConfigured || protagonistCustomization !== null) &&
+                  epoch.diagnostics.length === 0,
+                applying: authoring.applying,
+                changes: epoch?.changes ?? [],
+                sealedEpochs: revisionOverview.sealedEpochs,
+                onApply: applyRevision,
+                onDiscard: discardRevision,
+              },
+            })}
       />
     );
   }

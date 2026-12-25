@@ -7,6 +7,7 @@ import type {
   V1Request,
   V1SettingImprovementView,
   V1WorldRevisionEpochView,
+  V1WorldRevisionSealedEpochView,
   ContentTreeFile,
 } from "../../src/protocol/v1.ts";
 import { emptyAggregatedModelUsage } from "../../src/protocol/modelUsage.ts";
@@ -93,6 +94,7 @@ function fixture(kind: "setting" | "revision") {
   let latest = view("recent");
   let coreRevision = 0;
   let version = 0;
+  let sealedEpochs: V1WorldRevisionSealedEpochView[] = [];
   const epoch = (): V1WorldRevisionEpochView => ({
     epochId: "epoch",
     worldId: "target",
@@ -123,7 +125,14 @@ function fixture(kind: "setting" | "revision") {
       changedFileCount: 0,
       excerpt: sessionId,
     })),
-    ...(kind === "revision" ? { epoch: epoch(), sealedEpochs: [] } : {}),
+    ...(kind === "revision"
+      ? {
+          epoch: sealedEpochs.some(({ epochId }) => epochId === "epoch")
+            ? null
+            : epoch(),
+          sealedEpochs,
+        }
+      : {}),
   });
   const subscribers = new Set<{
     target: ConversationTarget;
@@ -141,6 +150,7 @@ function fixture(kind: "setting" | "revision") {
         files,
         treeRevision: `rev:${files[0]!.contents}`,
       };
+    if (input.type === "world.surface.read") return files;
     if (input.type.endsWith("overview")) return overview();
     if ("sessionId" in input && input.type.endsWith("session.read"))
       return view(input.sessionId);
@@ -203,7 +213,7 @@ function fixture(kind: "setting" | "revision") {
             epochId: "epoch",
           })),
           epoch: active ?? null,
-          sealedEpochs: [],
+          sealedEpochs: snapshot.sealedEpochs ?? [],
           worldHead: "commit:1",
           treeRevision: active?.locked
             ? `epoch:${active.epochId}:${active.revision}`
@@ -262,6 +272,11 @@ function fixture(kind: "setting" | "revision") {
     subscribers,
     view,
     overview,
+    setSealedEpochs: (value: V1WorldRevisionSealedEpochView[]) => {
+      sealedEpochs = value;
+      coreRevision++;
+      version++;
+    },
     setFiles: (value: string) => {
       if (files[0]!.contents !== value) coreRevision++;
       version++;
@@ -866,6 +881,7 @@ test.each(["setting", "revision"] as const)(
   "%s stale cancel/delete failures and cleanup cannot affect a newer selection",
   async (kind) => {
     const f = fixture(kind);
+    f.setLatest({ ...f.view("recent"), runStatus: "running" });
     await f.workspace.open();
     const cancel = deferred<V1SettingImprovementView>();
     const deletion = deferred<unknown>();
@@ -1259,6 +1275,56 @@ test.each(["apply", "discard"] as const)(
     });
     f.workspace.close();
     held.resolve(f.overview());
+  },
+);
+
+test.each([
+  ["apply", "epoch", "applied", true],
+  ["apply", "another-epoch", "applied", false],
+  ["apply", "epoch", "discarded", false],
+  ["discard", "epoch", "discarded", true],
+  ["discard", "another-epoch", "discarded", false],
+  ["discard", "epoch", "applied", false],
+] as const)(
+  "world %s recovery of seal %s / %s confirms exactly the requested outcome (%s)",
+  async (action, epochId, lifecycle, confirmed) => {
+    const f = fixture("revision");
+    await f.workspace.open();
+    const original = f.request.getMockImplementation()!;
+    f.request.mockImplementation(async (input) => {
+      if (input.type === `world.revision.${action}`) {
+        f.setSealedEpochs([
+          {
+            epochId,
+            lifecycle,
+            worldId: "target",
+            baseHead: "commit:1",
+            diff: [],
+            changes: [],
+            createdAt: 1,
+            finishedAt: 2,
+            appliedHead: lifecycle === "applied" ? "commit:1" : null,
+          },
+        ]);
+        throw new RuntimeRequestError("Lost finish response", {
+          kind: "connection",
+        });
+      }
+      return original(input);
+    });
+    expect(await f.workspace.finish(action)).toEqual(
+      confirmed ? { changed: false } : null,
+    );
+    expect(f.workspace.getSnapshot()).toMatchObject({
+      applying: false,
+      requestFailure: confirmed ? null : "Lost finish response",
+    });
+    expect(
+      f.request.mock.calls.filter(
+        ([input]) => input.type === `world.revision.${action}`,
+      ),
+    ).toHaveLength(1);
+    f.workspace.close();
   },
 );
 
