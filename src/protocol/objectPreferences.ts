@@ -46,7 +46,12 @@ export interface ObjectPromptChoice {
 
 export interface ObjectPreferencesView {
   viewStamp?: Pick<WorkspaceStamp, "instance" | "version">;
-  preset: EffectiveObjectChoice & { revision: string | null; disabled?: true };
+  preset: Omit<EffectiveObjectChoice, "source"> & {
+    source: "workspace" | "local" | "recommendation" | "fallback";
+    revision: string | null;
+    disabled?: true;
+    unknownTemplateKey?: string;
+  };
   connection: EffectiveObjectChoice & { available: boolean };
   prompts: Record<ObjectPromptSurface, ObjectPromptChoice[]>;
 }

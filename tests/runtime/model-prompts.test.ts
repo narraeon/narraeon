@@ -214,7 +214,7 @@ test("play uses the selected connection in preset order, freezing the tool loop,
   expect(imported.structure?.playPrompts).toEqual(moved);
   await request({ type: "play.select", presetId: imported.id });
 
-  const { packageId, worldId } = await createWorld(request);
+  const { packageId, worldId } = await createWorld(request, imported.id);
   const preview = () =>
     request<PromptPreview>({
       type: "prompt.preview",
@@ -339,8 +339,9 @@ test("setting improvement and world revision use independent author placement wi
     files: preset.files,
     structure: { ...preset.structure, authorPrompts: authorOrder },
   });
+  await request({ type: "play.apply", presetId: preset.id });
   await request({ type: "play.select", presetId: preset.id });
-  const { packageId, worldId } = await createWorld(request);
+  const { packageId, worldId } = await createWorld(request, preset.id);
   const sent: ProviderRequest[] = [];
   const playPreviews = vi.spyOn(FileNativePromptCompiler.prototype, "preview");
   const newNote = {
@@ -498,11 +499,17 @@ async function twoConnections(request: Request) {
   return { a, b };
 }
 
-async function createWorld(request: Request) {
+async function createWorld(request: Request, presetId?: string) {
   const { localId: packageId } = await request<{ localId: string }>({
     type: "content.create-sample",
     locale: "en",
   });
+  if (presetId !== undefined)
+    await request({
+      type: "object-preferences.set",
+      target: { kind: "package", id: packageId },
+      change: { kind: "preset", id: presetId },
+    });
   const created = await request<{ world: { worldId: string } }>({
     type: "world.create",
     operationId: "create-model-prompt-world",
@@ -548,7 +555,7 @@ async function savePlayPrompts(
     structure: { ...preset.structure, playPrompts },
   });
   return request<{ preset: FileNativePlayPresetView }>({
-    type: "play.select",
+    type: "play.apply",
     presetId: preset.id,
   });
 }

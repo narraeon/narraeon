@@ -1,3 +1,9 @@
+import {
+  builtinOrchestrationId,
+  defaultOrchestrationKey,
+  builtinOrchestrationKeyForId,
+  isPortableOrchestrationKey,
+} from "../../shared/builtin-orchestration-templates.ts";
 import { RuntimeRequestRejection } from "../RuntimeRequestRejection.ts";
 import { validateArchivedBackgrounds } from "../image/WorldBackgroundFiles.ts";
 import { createHash, randomUUID } from "node:crypto";
@@ -47,6 +53,7 @@ interface Manifest {
   archivedWorldId: string;
   head: string;
   files: ArchiveFile[];
+  builtinOrchestrationKey?: string;
 }
 
 export class WorldArchives {
@@ -130,6 +137,9 @@ export class WorldArchives {
           force: true,
         });
         const files = await inventory(fork.worldRoot);
+        const builtinKey = builtinOrchestrationKeyForId(
+          (await this.#worlds.readPreferences(input.worldId)).presetId,
+        );
         const manifest: Manifest = {
           format: worldArchiveFormat,
           appVersion: this.#appVersion || (await appVersion()),
@@ -139,6 +149,9 @@ export class WorldArchives {
           head: (await new WorldLedgerAuthority(fork.worldRoot).readHead())
             .head,
           files,
+          ...(builtinKey === undefined
+            ? {}
+            : { builtinOrchestrationKey: builtinKey }),
         };
         await durableJson(join(root, "narraeon-world.json"), manifest);
         const bytes = await writeArchive(
@@ -374,6 +387,14 @@ export class WorldArchives {
               targetName: manifest.worldName,
               identityPrefix: "import",
               resetPackageScriptPermissions: true,
+              importedPreferences: {
+                presetId: builtinOrchestrationId(
+                  manifest.builtinOrchestrationKey ??
+                    defaultOrchestrationKey(
+                      await sourceWorlds.gameplay(manifest.archivedWorldId),
+                    ),
+                ),
+              },
               retainCompleteTimeline: true,
             });
           } catch (error) {
@@ -415,7 +436,10 @@ function validateManifest(value: unknown, limits: ArchiveLimits): Manifest {
       "Unsupported world archive format",
     );
   if (
-    Object.keys(value).sort().join() !==
+    Object.keys(value)
+      .filter((key) => key !== "builtinOrchestrationKey")
+      .sort()
+      .join() !==
       [
         "format",
         "appVersion",
@@ -427,6 +451,8 @@ function validateManifest(value: unknown, limits: ArchiveLimits): Manifest {
       ]
         .sort()
         .join() ||
+    (value.builtinOrchestrationKey !== undefined &&
+      !isPortableOrchestrationKey(value.builtinOrchestrationKey)) ||
     typeof value.appVersion !== "string" ||
     typeof value.exportedAt !== "string" ||
     !Number.isFinite(Date.parse(value.exportedAt)) ||

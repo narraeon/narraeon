@@ -90,15 +90,15 @@ ${stringify({ followupItems: defaultFollowupItems([{ id: "player_options" }]) })
       locale === "zh-CN"
         ? `# 提交后下一步建议
 
-根据玩家刚刚看到的决策点，给出四种短而具体、彼此有实质差异的下一步建议。差异应体现在目标、方法、风险或态度上，而不是只替换近义词。
+根据玩家刚刚看到的局面和当前参与方式，给出四种短而具体、彼此有实质差异的下一步建议。差异应体现在目标、方法、风险或态度上，而不是只替换近义词。
 
-建议只能使用玩家已经能够知道的信息，并且必须是玩家角色此刻有条件尝试的行动。每项建议只是可以填入输入框的草稿：表达玩家准备做什么，不宣称行动已经发生，不预先写定结果，也不替玩家选择或发送。字段、数量和提交方式服从当前后置请求的 Runtime 产物说明。
+建议只使用当前参与身份与信息范围允许的信息，给出符合当前局面和参与方式的下一步；可以是行动、观察、推演或事件指令，不替角色利用其并不知道的信息。每项建议只是可以填入输入框的草稿：表达玩家准备做什么，不宣称行动已经发生，不预先写定结果，也不替玩家选择或发送。字段、数量和提交方式服从当前后置请求的 Runtime 产物说明。
 `
         : `# Next-step ideas after the commit
 
-At the decision point the player has just seen, provide four short, concrete next-step ideas that differ meaningfully from one another. Vary the goal, method, risk, or attitude rather than swapping synonyms.
+For the situation and form of participation the player has just seen, provide four short, concrete next-step ideas that differ meaningfully from one another. Vary the goal, method, risk, or attitude rather than swapping synonyms.
 
-Use only information the player can already know, and suggest only actions the player character could attempt now. Each idea is a draft that may be placed in the input box: it expresses what the player is preparing to do, never claims the action has happened, predetermines an outcome, chooses for the player, or sends the input. Follow the current follow-up request's Runtime artifact contract for fields, count, and submission.
+Use information allowed by the current participation and viewpoint. Offer next steps appropriate to the situation and participation, such as action, observation, simulation or event direction; do not give characters knowledge they do not have. Each idea is a draft that may be placed in the input box: it expresses what the player is preparing to do, never claims the action has happened, predetermines an outcome, chooses for the player, or sends the input. Follow the current follow-up request's Runtime artifact contract for fields, count, and submission.
 `,
     "renderers/player-options.html": `<!doctype html>
 <html><head><meta charset="utf-8"><title>${displayName}</title></head><body>

@@ -11,14 +11,14 @@ test.each([
     locale: "zh-CN" as const,
     heading: "创建后游玩语义边界（只读参考）",
     perspectiveSummary: "第二人称“你”叙事",
-    outputSummary: "世界内回复只输出故事正文",
+    outputSummary: "故事内容保留原话",
     warning: "不要模仿这些块的句式、节奏或镜头写入 world/",
   },
   {
     locale: "en" as const,
     heading: "Post-creation play semantics (read-only reference)",
     perspectiveSummary: "second person",
-    outputSummary: "story prose",
+    outputSummary: "Preserve story wording and quotes",
     warning:
       "Do not imitate their sentences, pacing or staged gestures in world/",
   },
@@ -114,9 +114,9 @@ test.each([
     expect(serialized).toContain(
       "frame 选定材料仅在全新游玩上下文中作为初始工具结果提供",
     );
-    expect(serialized).toContain("世界内回复只输出故事正文");
+    expect(serialized).toContain("故事内容保留原话");
     expect(serialized).toContain("玩家视图绑定值变化");
-    expect(serialized.indexOf("世界内回复只输出故事正文")).toBeLessThan(
+    expect(serialized.indexOf("故事内容保留原话")).toBeLessThan(
       serialized.indexOf("玩家视图绑定值变化"),
     );
     expect(serialized).not.toContain("play-preset:turn-guide");

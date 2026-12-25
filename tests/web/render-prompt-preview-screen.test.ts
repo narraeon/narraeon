@@ -708,3 +708,55 @@ test("同角色的每条有序消息都可以独立打开", async () => {
     "SECOND_AUTHOR_BODY",
   );
 });
+
+test.each([
+  { source: "recommendation", label: "内容包推荐" },
+  { source: "fallback", label: "玩法默认" },
+  { source: "fallback", label: "玩法默认", unknownTemplateKey: "future-host" },
+] as const)(
+  "preview describes its actual $source binding and unknown template fallback",
+  async (fixture) => {
+    const selection = objectPreferencesFixture();
+    selection.preset = {
+      ...selection.preset,
+      source: fixture.source,
+      ...("unknownTemplateKey" in fixture
+        ? { unknownTemplateKey: fixture.unknownTemplateKey }
+        : {}),
+    };
+    render(
+      createElement(PromptPreviewScreen, {
+        client: {
+          request: <T>(request: V1Request) =>
+            Promise.resolve(
+              (request.type === "object-preferences.read"
+                ? selection
+                : previewFixture()) as T,
+            ),
+        },
+        packages: [
+          {
+            localId: "package-dormitory",
+            title: "宿舍内容",
+            status: "usable",
+            gameplay: { mode: "interactive-fiction" },
+          },
+        ],
+        initialPackageId: "package-dormitory",
+        playPresets: presetLibrary(),
+        model: modelLibrary(),
+        onPackageSelect: vi.fn(),
+      }),
+    );
+    const bindings = screen.getByText("当前配置与编译边界", {
+      selector: "summary",
+    });
+    fireEvent.click(bindings);
+    const card = screen.getByRole("region", { name: "本次固定绑定" });
+    await within(card).findByText(fixture.label, { exact: true });
+    if ("unknownTemplateKey" in fixture)
+      expect(
+        within(card).getByText(`未知模板 ${fixture.unknownTemplateKey}`),
+      ).toBeTruthy();
+  },
+);

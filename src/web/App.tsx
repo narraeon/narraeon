@@ -1,3 +1,12 @@
+import {
+  builtinOrchestrationKeys,
+  builtinOrchestrationTemplates,
+  isBuiltinOrchestrationKey,
+} from "../shared/builtin-orchestration-templates.ts";
+import {
+  packageOrchestrationPath,
+  readPackageOrchestrationRecommendation,
+} from "../shared/package-orchestration.ts";
 import { ObjectPreferencesPanel } from "./ObjectPreferencesPanel.tsx";
 import { objectPreferenceIssues } from "./objectPreferenceIssues.ts";
 import { useObjectPreferences } from "./useObjectPreferences.ts";
@@ -811,6 +820,22 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     }
   }
 
+  async function setPackageOrchestration(
+    templateKey: string | null,
+  ): Promise<void> {
+    try {
+      await authoringWorkspace.holdDraftsWhile(async () => {
+        await client.request({
+          type: "content.orchestration.set",
+          packageId: selected,
+          templateKey,
+        });
+      });
+    } catch (error) {
+      report(error);
+    }
+  }
+
   async function createSamplePackage(
     sampleId: SampleContentPackageId,
   ): Promise<void> {
@@ -1235,7 +1260,11 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     screen === "world" ? worldId : screen === "content" ? selected : "",
     workspace?.model,
     workspace?.playPresets,
-    JSON.stringify(packageDetail?.gameplay),
+    JSON.stringify([
+      packageDetail?.gameplay,
+      packageDetail?.files.find(({ path }) => path === packageOrchestrationPath)
+        ?.contents,
+    ]),
   );
 
   if (workspace === null)
@@ -1300,13 +1329,68 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     !objectPreferences.pending &&
     objectChoice?.connection.available === true &&
     objectChoice.preset.revision !== null;
+  let recommendedKey: string | undefined;
+  try {
+    recommendedKey = readPackageOrchestrationRecommendation(
+      selectedPackageDetail?.files ?? [],
+    );
+  } catch {
+    /* the existing content diagnostics describe invalid metadata */
+  }
   const objectSettings = (
-    <ObjectPreferencesPanel
-      key={screen === "world" ? worldId : selected}
-      preferences={objectPreferences}
-      presets={workspace.playPresets}
-      model={workspace.model}
-    />
+    <>
+      {screen === "content" && selected !== "" && (
+        <details className="object-preferences" key={selected}>
+          <summary>{uiText("内容包推荐编排")}</summary>
+          <p className="field-note">
+            {uiText("随内容包分享；仅影响设定完善和新建世界，不改变已有世界。")}
+          </p>
+          <label>
+            {uiText("推荐内置模板")}
+            <select
+              value={recommendedKey ?? ""}
+              disabled={
+                selectedPackageDetail === null ||
+                filesDirty ||
+                authoring.draftsLocked ||
+                authoring.loading
+              }
+              onChange={(event) =>
+                void setPackageOrchestration(event.currentTarget.value || null)
+              }
+            >
+              <option value="">
+                {uiText(
+                  selectedPackageDetail === null ? "正在加载…" : "使用玩法默认",
+                )}
+              </option>
+              {recommendedKey !== undefined &&
+                !isBuiltinOrchestrationKey(recommendedKey) && (
+                  <option value={recommendedKey}>
+                    {recommendedKey} ({uiText("未知模板")})
+                  </option>
+                )}
+              {builtinOrchestrationKeys.map((key) => (
+                <option key={key} value={key}>
+                  {
+                    builtinOrchestrationTemplates[key].labels[
+                      workspace.preferences.locale
+                    ]
+                  }
+                </option>
+              ))}
+            </select>
+          </label>
+        </details>
+      )}
+      <ObjectPreferencesPanel
+        key={screen === "world" ? worldId : selected}
+        preferences={objectPreferences}
+        kind={screen === "world" ? "world" : "package"}
+        presets={workspace.playPresets}
+        model={workspace.model}
+      />
+    </>
   );
   const currentPresetName =
     workspace.playPresets.presets.find(

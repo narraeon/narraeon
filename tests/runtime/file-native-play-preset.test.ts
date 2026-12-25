@@ -54,6 +54,56 @@ afterEach(async () => {
 });
 
 describe("文件原生玩法预设", () => {
+  test("built-in keys follow the current app while local copies remain independent; apply never selects", async () => {
+    const root = await mkdtemp(join(tmpdir(), "narraeon-builtin-template-"));
+    roots.push(root);
+    let locale: AppLocale = "en";
+    const store = new FileNativePlayPresetStore(root, { locale: () => locale });
+    await store.initialize();
+    const builtinId = "builtin-template-interactive-fiction";
+    const original = await store.bindApplied(builtinId);
+    const copied = await store.copy(builtinId);
+    expect(copied.preset.builtinKey).toBeUndefined();
+    expect(copied.preset.id).not.toBe(builtinId);
+    expect(copied.preset.name).toBe(`${original.name} (copy)`);
+    expect((await store.copy(copied.preset.id)).preset.name).toBe(
+      copied.preset.name,
+    );
+    await expect(store.rename(builtinId, "edited")).rejects.toThrow(/Copy/);
+    await expect(store.delete(builtinId)).rejects.toThrow(/Copy/);
+    await store.select(builtinId);
+    const saved = await store.save({
+      presetId: copied.preset.id,
+      name: "My copy",
+      files: copied.preset.files,
+      structure: { ...copied.preset.structure, mergeConsecutiveMessages: true },
+    });
+    expect(saved.preset.draft).toBeDefined();
+    await store.apply(copied.preset.id);
+    expect((await store.list()).currentPresetId).toBe(builtinId);
+    expect(
+      (await store.list()).presets.find(({ id }) => id === copied.preset.id)
+        ?.draft,
+    ).toBeUndefined();
+    const localApplied = await store.bindApplied(copied.preset.id);
+    locale = "zh-CN";
+    await store.syncBuiltinDefaultLocale();
+    const localizedBuiltin = await store.bindApplied(builtinId);
+    expect(localizedBuiltin.revision).not.toBe(original.revision);
+    expect((await store.copy(builtinId)).preset.name).toBe(
+      `${localizedBuiltin.name}（副本）`,
+    );
+    expect(
+      (await store.bindRevision(builtinId, original.revision)).revision,
+    ).toBe(original.revision);
+    expect((await store.bindApplied(copied.preset.id)).files).toEqual(
+      localApplied.files,
+    );
+    expect((await store.bindApplied("builtin-template-tabletop-host")).id).toBe(
+      "builtin-template-tabletop-host",
+    );
+  });
+
   test("rule enablement is strict, portable, and absent in unchanged legacy rules", () => {
     const legacy =
       "- order: 0\n  scope: raw_text\n  pattern: keep\n  flags: g\n  replace: changed\n  maxMatches: 10\n  errorPolicy: fallback\n";
@@ -98,6 +148,7 @@ describe("文件原生玩法预设", () => {
       structure,
     });
     expect(savedMetadata.preset.draft?.validation).toEqual({ status: "valid" });
+    await store.apply(imported.preset.id);
     await store.select(imported.preset.id);
     const cold = new FileNativePlayPresetStore(root);
     await cold.initialize();
@@ -281,12 +332,13 @@ describe("文件原生玩法预设", () => {
       expect.arrayContaining([original.id, second.preset.id]),
     );
     await store.delete(second.preset.id);
-    await expect(store.setEnabled(original.id, false)).rejects.toMatchObject({
-      code: "cannot_disable_current_preset",
-    });
+    await store.setEnabled(original.id, false);
+    expect((await store.bindCurrent()).id).toBe(
+      "builtin-template-interactive-fiction",
+    );
   });
 
-  test("删空玩法预设库会重建默认预设，而不是拒绝删除最后一份", async () => {
+  test("删除最后一份本地方案仍保留可用内置模板", async () => {
     const root = await mkdtemp(join(tmpdir(), "narraeon-play-delete-last-"));
     roots.push(root);
     const store = new FileNativePlayPresetStore(root);
@@ -294,11 +346,13 @@ describe("文件原生玩法预设", () => {
     const original = (await store.list()).presets[0]!;
     const deleted = await store.delete(original.id);
     const library = await store.list();
-    expect(library.presets).toHaveLength(1);
+    expect(
+      library.presets.every(({ builtinKey }) => builtinKey !== undefined),
+    ).toBe(true);
     expect(library.presets[0]!.id).not.toBe(original.id);
     expect(library.currentPresetId).toBe(library.presets[0]!.id);
     expect(deleted.currentPresetId).toBe(library.currentPresetId);
-    expect(library.presets[0]!.name).toBe("default");
+    expect(library.presets[0]!.builtinKey).toBe("interactive-fiction");
     await expect(store.bindCurrent()).resolves.toMatchObject({
       id: library.presets[0]!.id,
     });
@@ -316,8 +370,10 @@ describe("文件原生玩法预设", () => {
     await store.setEnabled(other.preset.id, false);
     await store.delete(current.id);
     const library = await store.list();
-    // The only remaining preset is disabled, so the store rebuilds a usable default.
-    expect(library.presets).toHaveLength(1);
+    // Keep the disabled local scheme and choose an application template.
+    expect(
+      library.presets.find(({ id }) => id === other.preset.id)?.enabled,
+    ).toBe(false);
     expect(library.presets[0]!.enabled).toBe(true);
     expect(library.currentPresetId).toBe(library.presets[0]!.id);
     await expect(store.bindCurrent()).resolves.toMatchObject({
@@ -371,7 +427,7 @@ describe("文件原生玩法预设", () => {
     expect(listed.draft?.validation.status).toBe("invalid");
     // The frozen binding is unaffected by the invalid draft.
     expect((await store.bindCurrent()).revision).toBe(binding.revision);
-    await expect(store.select(created.preset.id)).rejects.toMatchObject({
+    await expect(store.apply(created.preset.id)).rejects.toMatchObject({
       code: "invalid_play_preset",
     });
     expect((await store.bindCurrent()).revision).toBe(binding.revision);
@@ -620,7 +676,9 @@ extensions:
     await store.initialize();
 
     const library = await store.list();
-    expect(library.presets).toHaveLength(1);
+    expect(
+      library.presets.filter(({ builtinKey }) => builtinKey === undefined),
+    ).toHaveLength(1);
     const preset = library.presets[0]!;
     expect(preset.validation).toEqual({ status: "valid" });
     expect(preset.revision).toMatch(/^rev-[0-9a-f]{64}$/u);
@@ -988,7 +1046,7 @@ extensions:
     });
     expect(preview.result).toMatchObject({
       diagnosticBinding: {
-        playPresetId: library.playPresets.currentPresetId,
+        playPresetId: "builtin-template-interactive-fiction",
         playPresetRevision: current?.revision,
       },
       playPreset: {
@@ -1183,7 +1241,10 @@ extensions:
       await recovered.initialize();
       expect(recovered.recovery, label).not.toBeNull();
       const rebuilt = await recovered.list();
-      expect(rebuilt.presets, label).toHaveLength(1);
+      expect(
+        rebuilt.presets.filter(({ builtinKey }) => builtinKey === undefined),
+        label,
+      ).toHaveLength(1);
       expect(rebuilt.presets[0]?.validation, label).toEqual({
         status: "valid",
       });
@@ -1234,7 +1295,7 @@ extensions:
     expect(listed.validation.status).toBe("valid");
     expect(listed.draft?.validation.status).toBe("invalid");
     expect((await store.bindCurrent()).revision).toBe(before.revision);
-    await expect(store.select(current.id)).rejects.toMatchObject({
+    await expect(store.apply(current.id)).rejects.toMatchObject({
       code: "invalid_play_preset",
     });
     expect((await store.bindCurrent()).revision).toBe(before.revision);
@@ -1934,7 +1995,9 @@ describe("无法解析的预设库不阻断启动", () => {
       const library = await instance.list();
       expect(instance.recovery).toBeNull();
       expect(library.currentPresetId).toBe(valid.preset.id);
-      expect(library.presets).toHaveLength(3);
+      expect(
+        library.presets.filter(({ builtinKey }) => builtinKey === undefined),
+      ).toHaveLength(3);
       expect(
         library.presets.find((preset) => preset.id === invalid.preset.id),
       ).toMatchObject({
@@ -1952,7 +2015,11 @@ describe("无法解析的预设库不阻断启动", () => {
       });
     }
     await store.delete(invalid.preset.id);
-    expect((await store.list()).presets).toHaveLength(2);
+    expect(
+      (await store.list()).presets.filter(
+        ({ builtinKey }) => builtinKey === undefined,
+      ),
+    ).toHaveLength(2);
   });
 
   test("a selected semantic-invalid revision remains diagnosable after restart", async () => {
@@ -2036,7 +2103,10 @@ describe("无法解析的预设库不阻断启动", () => {
       const store = new FileNativePlayPresetStore(root);
       await store.initialize();
       const library = await store.list();
-      expect(library.presets, label).toHaveLength(1);
+      expect(
+        library.presets.filter(({ builtinKey }) => builtinKey === undefined),
+        label,
+      ).toHaveLength(1);
       expect(library.presets[0]?.validation, label).toEqual({
         status: "valid",
       });

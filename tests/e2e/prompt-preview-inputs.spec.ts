@@ -87,7 +87,7 @@ test("prompt preview labels and inputs are clickable at desktop, compact and mob
   }
 
   const submit = page.getByRole("button", { name: "Generate real preview" });
-  const gameplay = page.getByText("Interactive fiction", { exact: true });
+  const gameplay = page.locator("#prompt-preview-gameplay");
   const blocker = page.getByText("This content package still needs repair.", {
     exact: false,
   });
@@ -97,9 +97,8 @@ test("prompt preview labels and inputs are clickable at desktop, compact and mob
     await packageSelect.selectOption(repair.localId);
     await expect(submit).toBeDisabled();
     await expect(blocker).toBeVisible();
-    await expect(
-      page.getByText("Tabletop · d20", { exact: true }),
-    ).toBeVisible();
+    await expect(gameplay).toHaveText("Tabletop · d20");
+    await expect(gameplay).toBeVisible();
     expect
       .soft(
         (await blocker.boundingBox())!.y +
@@ -111,6 +110,7 @@ test("prompt preview labels and inputs are clickable at desktop, compact and mob
     await packageSelect.selectOption(first.localId);
     await expect(blocker).toBeHidden();
     await expect(submit).toBeEnabled();
+    await expect(gameplay).toHaveText("Interactive fiction");
     const selectBox = (await packageSelect.boundingBox())!;
     const gameplayBox = (await gameplay.boundingBox())!;
     expect

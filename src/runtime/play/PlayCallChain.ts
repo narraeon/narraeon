@@ -1,3 +1,4 @@
+import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import { isPlayGenerationStart } from "./PlayGenerationStart.ts";
 import type { FrozenConnectionRoute } from "../model/ModelHost.ts";
 import type { GenerationActivity } from "../GenerationActivity.ts";
@@ -1446,6 +1447,8 @@ export class PlayCallChain {
     targetWorldRoot?: string;
     identityPrefix?: "import";
     resetPackageScriptPermissions?: boolean;
+    importedPreferences?: ObjectPreferences;
+    fallbackPresetId?: string;
     retainCompleteTimeline?: true;
   }): Promise<{
     outcome: "derived";

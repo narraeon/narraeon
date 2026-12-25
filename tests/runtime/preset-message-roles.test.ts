@@ -63,6 +63,7 @@ async function fixture() {
     files: preset.files,
     structure,
   });
+  await store.apply(preset.id);
   await store.select(preset.id);
   return {
     store,
@@ -335,6 +336,7 @@ test("merges only adjacent prefix messages, persists on save/import, and changes
     files: binding.files,
     structure,
   });
+  await store.apply(preset.id);
   await store.select(preset.id);
   const afterBinding = await store.bindRevision(preset.id);
   const after = compile(afterBinding);
@@ -455,6 +457,7 @@ test("deduplicates repeated # Author instruction headings across consecutive sys
     files: binding.files,
     structure,
   });
+  await store.apply(preset.id);
   await store.select(preset.id);
   const unmergedBinding = await store.bindRevision(preset.id);
 
@@ -513,6 +516,7 @@ test("deduplicates repeated # Author instruction headings across consecutive sys
     files: unmergedBinding.files,
     structure,
   });
+  await store.apply(preset.id);
   await store.select(preset.id);
   const mergedBinding = await store.bindRevision(preset.id);
   const merged = compile(mergedBinding, "chat_completions");

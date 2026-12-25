@@ -79,7 +79,11 @@ for (const locale of ["en", "zh-CN"] as const) {
     const { presets } = await runtime<{ presets: { id: string }[] }>(page, {
       type: "play.read",
     });
-    await runtime(page, { type: "play.select", presetId: presets[0]!.id });
+    await runtime(page, {
+      type: "object-preferences.set",
+      target: { kind: "world", id: worldId },
+      change: { kind: "preset", id: presets[0]!.id },
+    });
     await page.goto(`/#/world/${worldId}`);
     await enableDetails();
     await expect(debug).toHaveCount(0);
@@ -115,7 +119,11 @@ for (const locale of ["en", "zh-CN"] as const) {
         }),
       },
     });
-    await runtime(page, { type: "play.select", presetId: preset.id });
+    await runtime(page, {
+      type: "object-preferences.set",
+      target: { kind: "world", id: worldId },
+      change: { kind: "preset", id: preset.id },
+    });
     await page.reload();
 
     const diagnostics = debug.getByRole("region", {

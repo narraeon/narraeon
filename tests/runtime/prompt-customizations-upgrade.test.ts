@@ -48,6 +48,7 @@ test.each([false, true])(
       files: initial.files,
       structure,
     });
+    await store.apply(initial.id);
     await store.select(initial.id);
     const frozen = await store.bindCurrent();
     const bytes = await readFile(
@@ -326,6 +327,7 @@ test.each(["playPrompts", "authorPrompts"] as const)(
       files: initial.files,
       structure,
     });
+    await store.apply(initial.id);
     await store.select(initial.id);
     const saved = (await store.list()).presets[0]!;
     expect(saved.structure![omitted]).toEqual(initial.structure![omitted]);
@@ -349,6 +351,7 @@ test("a future catalog identity cannot quarantine a preset with an existing buil
   });
   files["orchestration.yaml"] = document.toString();
   const imported = await store.importPortable({ name: "Aliased", files });
+  await store.apply(imported.preset.id);
   await store.select(imported.preset.id);
   const bytes = await readFile(
     join(root, "file-native-orchestrations.json"),

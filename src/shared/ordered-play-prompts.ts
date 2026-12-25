@@ -24,13 +24,16 @@ export type PromptGameplayScope = "tabletop";
 export type PromptCategory = "mechanics" | "choice" | "policy" | "style";
 
 /** Exclusive choice groups: enabling one member disables its siblings. */
-export type PromptGroup = "person" | "continue" | "agency" | "stop";
+export type PromptGroup =
+  "person" | "viewpoint" | "continue" | "agency" | "stop" | "format";
 
 export const promptGroups: readonly PromptGroup[] = [
   "person",
+  "viewpoint",
   "continue",
   "agency",
   "stop",
+  "format",
 ];
 
 export function isPromptGroup(value: unknown): value is PromptGroup {
@@ -257,31 +260,63 @@ ${historyUseGuidance(locale)}`,
       category: "choice",
       group: "person",
       authorSummary: zh
-        ? "第二人称“你”叙事，限玩家视角，引语保留原人称，控制块无需重复。"
-        : "Narrates the player character in second person (“you”) from their viewpoint only, keeping speakers' person in direct quotes; do not repeat person rules in control blocks.",
+        ? "第二人称“你”叙事，引语保留原人称，控制块无需重复。"
+        : "Narrates the player character in second person (“you”), keeping speakers' person in direct quotes; do not repeat person rules in control blocks.",
       turnGuide: zh
-        ? "以第二人称“你”称呼玩家角色；视角只跟随玩家角色。"
-        : "Address the player character as “you”; the viewpoint follows only the player character.",
+        ? "以第二人称“你”称呼玩家角色；引语保留原人称。"
+        : "Address the player character as “you”; preserve person in direct quotes.",
     }),
     block("person-first", {
       category: "choice",
       group: "person",
       authorSummary: zh
-        ? "第一人称“我”叙事，只写“我”可感知内容并贴合已建性格，不替主角表态；无需在控制块重复人称规则。"
-        : "Narrates the player character in first person (“I”), limited to what “I” perceives without deciding their stance; do not repeat person rules in control blocks.",
+        ? "第一人称“我”叙事，语气贴合已建性格，引语保留原人称；无需在控制块重复人称规则。"
+        : "Narrates the player character in first person (“I”), matching their established voice and preserving person in quotes; do not repeat person rules in control blocks.",
       turnGuide: zh
-        ? "以第一人称“我”写玩家角色；只写“我”能感知到的。"
-        : "Write the player character as “I”; write only what “I” can perceive.",
+        ? "以第一人称“我”写玩家角色，台词保留原人称。"
+        : "Write the player character as “I”; preserve person in direct quotes.",
     }),
     block("person-third", {
       category: "choice",
       group: "person",
       authorSummary: zh
-        ? "第三人称写玩家角色，已知用名字，否则用他／她，限玩家视角，引语保留原人称，控制块无需重复。"
-        : "Narrates the player character in third person (by name when known) while keeping their viewpoint and preserving speakers’ person in quotes; do not repeat person rules in control blocks.",
+        ? "第三人称写玩家角色，已知用名字，否则用他／她，引语保留原人称，控制块无需重复。"
+        : "Narrates the player character in third person (by name when known), preserving speakers’ person in quotes; do not repeat person rules in control blocks.",
       turnGuide: zh
         ? "以第三人称写玩家角色，已知名字时用名字；直接引语保留说话者的人称。"
         : "Third person for the player character, by name when known; preserve the speaker's person in direct quotations.",
+    }),
+    block("person-ensemble", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "person",
+      authorSummary: zh
+        ? "以姓名或第三人称区分所有角色，不固定称谁为“你”或“我”；台词保留原人称，信息范围另由镜头决定。"
+        : "Refer to characters by name or in third person without assigning a permanent “you” or “I”; preserve speakers’ pronouns and keep viewpoint separate.",
+      turnGuide: zh
+        ? "用姓名或第三人称区分角色，台词保留说话者原人称。"
+        : "Refer to characters by name or in third person; preserve speakers’ pronouns in dialogue.",
+    }),
+    block("viewpoint-limited", {
+      category: "choice",
+      group: "viewpoint",
+      authorSummary: zh
+        ? "跟随玩家角色视角，角色未知的幕后真相留待发现；玩家未读过且角色已知、眼下必需的前提写进正文。"
+        : "Keeps the viewpoint with the player character, leaving unknown backstage truths discoverable and surfacing needed established character knowledge not yet shown to the player.",
+      turnGuide: zh
+        ? "镜头限玩家角色所知所感；角色已知且当前必需的未读前提写进正文，不剧透。"
+        : "Limit the viewpoint to the player character; surface established, needed premises still unread without spoiling secrets.",
+    }),
+    block("viewpoint-omniscient", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "viewpoint",
+      authorSummary: zh
+        ? "可在人物、地点间切镜头，选择有价值的场外观察；各人认知独立，读者知情不等于角色知情，保留约定秘密与暗骰可见性。"
+        : "Shift among meaningful scenes and private thoughts; separate reader awareness from character knowledge, honor world confidentiality, and keep hidden checks private.",
+      turnGuide: zh
+        ? "按事件需要切镜头；读者知道不等于其他角色知道，且全知镜头不公开约定秘密和暗骰结果。"
+        : "Move the camera as events warrant; reader knowledge does not transfer to characters or disclose hidden checks.",
     }),
     block("continue-stage", {
       category: "choice",
@@ -303,25 +338,36 @@ ${historyUseGuidance(locale)}`,
         ? "从行动的实际结果或回应起笔，不复述玩家的话；保留尝试与条件。"
         : "Start from the action's actual result or response; do not repeat the player's words; preserve attempts and conditions.",
     }),
+    block("continue-director", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "continue",
+      authorSummary: zh
+        ? "区分旁观推进、投放事件、导演干预与明确角色行动；按当前因果承接，不预设成败，导演说明不作台词，不重演旧指令。"
+        : "Distinguish observation, external events, direction, and explicit character actions. Follow causes without guaranteeing success, treating direction as dialogue, or replaying old instructions.",
+      turnGuide: zh
+        ? "旁观、投放事件、导演干预和角色行动按实际因果承接；不预设成败，导演说明不是台词，不重演旧指令。"
+        : "Follow causes; direction is not dialogue, outcomes are not guaranteed, and old instructions are not replayed.",
+    }),
     block("agency-default", {
       category: "choice",
       group: "agency",
       authorSummary: zh
-        ? "可补普通连带动作与寒暄，目标、立场、承诺、给予／接受、关系及风险选择限玩家原文，感官不代立态度感情。"
-        : "May fill in routine steps and greetings, but goals, stance, promises, giving/accepting, ties, and risks require explicit player input; sensations do not establish feelings or choices.",
+        ? "可补普通连带动作与寒暄，目标、立场、承诺、给予／接受、关系及风险选择限玩家原文（续写也不例外），遇新条件及保留判断则停；只记录玩家已表达感情。"
+        : "May fill routine steps and greetings, but goals, stance, promises, giving/accepting, ties and risks require explicit input even in continuations. Stop for new conditions or reserved judgments; record only expressed feelings.",
       turnGuide: zh
-        ? "可以补连带动作和寒暄；目标、立场、承诺、给予或接受、关系与风险的选择只能来自玩家原文。"
-        : "Fill in minor steps and greetings. Players choose goals, stance, promises, what to give or accept, ties and risks.",
+        ? "可补连带动作与寒暄；续写也不新增玩家未表达的关键选择；遇新条件、保留判断即停。"
+        : "Fill minor steps and greetings. No unexpressed player choices in continuations; stop for new conditions or judgments.",
     }),
     block("agency-strict", {
       category: "choice",
       group: "agency",
       authorSummary: zh
-        ? "严格只演玩家原文明确写出的动作和台词，连带动作也停在原文边界，不补寒暄、台词或选择；不替玩家生成未表达感情。"
-        : "Performs only actions and lines stated by the player, stopping even supporting steps at the player's text with no added lines, choices, or unexpressed feelings.",
+        ? "只允许原文明示的动作与台词，连带动作不越过原文边界，不补寒暄、台词、选择或未表达感情；是否重演由承接规则决定。"
+        : "Allows only stated actions and lines, with supporting moves confined to the input and no added greetings, choices or unexpressed feelings. Continuation decides staging.",
       turnGuide: zh
-        ? "只演玩家原文写出的动作和台词，连带动作也停在原文说到的地方；不替玩家补台词或做选择。"
-        : "Perform only what the player's text states; supporting actions stop where the text stops; add no lines or choices.",
+        ? "只允许原文明示的动作与台词，不越过原文边界、不补台词或选择；是否重演本轮动作由承接规则决定。"
+        : "Limit action and dialogue to explicit input; add no lines or choices. Continuation decides staging.",
     }),
     block("agency-open", {
       category: "choice",
@@ -333,33 +379,88 @@ ${historyUseGuidance(locale)}`,
         ? "可以替玩家接普通对话、推进日常互动；承诺、给予、关系转折和风险选择仍交回玩家。"
         : "Carry small talk and routine interaction for the player; promises, giving, relationship turns and risks return to them.",
     }),
+    block("agency-director", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "agency",
+      authorSummary: zh
+        ? "无永久主角。外部事件中角色自主反应；导演干预依人设与认知落实意图；临时接管尊重玩家决定，由世界自然反馈；切换身份不推进或共享认知。"
+        : "Characters respond autonomously to external events; direction works through established traits and knowledge; takeover honors player decisions with natural world feedback. No permanent protagonist or knowledge transfer on switching.",
+      turnGuide: zh
+        ? "事件中角色自主；导演干预依人设与认知落实；明确接管尊重玩家决定，由世界自然反馈；切换身份不推进或共享认知。"
+        : "Events: autonomous reactions; direction follows traits and knowledge; takeover honors decisions with world feedback.",
+    }),
+    block("ooc-buffer", {
+      category: "policy",
+      defaultEnabled: false,
+      authorSummary: zh
+        ? "可选严重违背人设缓冲：导演干预或接管严重违背角色核心性格时可暂缓或拒绝并交回确认，不替玩家改写或提交未执行行动；普通反常仍由世界自然回应。"
+        : "Optional characterization buffering permits pausing or declining serious character contradictions on direction or takeover, returning control without committing or replacing the choice. Let ordinary surprises play out.",
+      turnGuide: zh
+        ? "严重违背角色核心性格的干预或接管可暂缓或拒绝、交回确认；普通反常照常承接，不提交未执行行动。"
+        : "Pause/decline serious characterization conflicts on direction or takeover. Return control, commit no unperformed action.",
+    }),
     block("stop-beat", {
       category: "choice",
       group: "stop",
       authorSummary: zh
-        ? "本轮行动直接引发的一轮现场回应落定，有影响接话或调整的新反馈即停。可按明确要求快进普通过程，新关键条件仍交回玩家。"
-        : "Treats the direct scene response triggered by the player's move as one beat, stopping once that immediate response lands with new feedback shaping how they reply or adjust; allows requested fast-forwards through ordinary steps while stopping for new key conditions.",
+        ? "本轮行动直接引发的一轮现场回应落定，有影响接话或调整的新反馈即停；按明确要求详写、略过或快进。"
+        : "Treats the direct scene response as one beat, stopping once feedback lands that shapes the next reply or adjustment; honors explicit pacing requests.",
       turnGuide: zh
-        ? "呈现影响玩家接话的新反馈后停；可略过明确要求跳过的普通反馈，新增关键条件仍交回玩家。"
-        : "Stop after feedback affecting replies; skip ordinary feedback if asked; return new key conditions to the player.",
+        ? "呈现影响接话的新反馈后停；按明确要求详写、略过或快进。"
+        : "Stop after feedback shaping the next reply; honor explicit pacing requests.",
     }),
     block("stop-scene", {
       category: "choice",
       group: "stop",
       authorSummary: zh
-        ? "可接住普通往来推进到当前场景的自然段落；遇到玩家保留的回应／判断、归属玩家的决定或场景转换即停。"
-        : "Carries routine exchanges to a natural pause in the current scene, stopping for a reserved reply or judgment, a player-owned decision, or a scene change.",
+        ? "可接住普通往来推进到当前场景的自然段落；换场景或明确要求停笔时停。"
+        : "Carries routine exchanges to a natural pause, stopping at a scene change or an explicitly requested endpoint.",
       turnGuide: zh
-        ? "接住普通往来，推进到自然段落；在玩家保留的判断、回应或关键决定前停，换场景也停。"
-        : "Carry routine exchanges to a natural pause. Stop for a reserved reply, judgment or key decision, or on a scene change.",
+        ? "接住普通往来，推进到自然段落；换场景或明确要求停笔时停。"
+        : "Carry routine exchanges to a natural pause; stop at a scene change or the requested stopping point.",
     }),
-    // Independent policies: each rule lives in exactly one block.
-    block("prose", {
-      category: "policy",
+    block("stop-ensemble", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "stop",
       authorSummary: zh
-        ? "细节服务当下动作与信息，持续不变的旧景留在背景，多人对话以句长、用词与接话方向自然区分；篇幅随分量与玩家重心调节。设定文档无需仿写叙事腔调。"
-        : "Uses detail for active changes and focus while leaving unchanged scenery in the background, separates speakers by cadence, diction, and turn-taking, and scales pacing to the moment without filler; setting documents should not imitate narrative prose style.",
+        ? "相关局面有实质进展即停，可跨多个有关人物或地点，不强求遍历或一次完成长期目标；按指定时间或事件范围推进。"
+        : "Stop on a meaningful development across relevant people or places; don't complete every goal, visit every character, or invent a decision point for observation.",
+      turnGuide: zh
+        ? "相关局面有一个实质进展即停；无需遍历全员，不凭空制造必须由玩家选择的节点。"
+        : "Stop after a meaningful development; don't visit everyone or invent a player decision point for observation.",
     }),
+    block("stop-dialogue", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "stop",
+      authorSummary: zh
+        ? "一句有内容的话或紧凑问答、动作往来落定即停，不机械限制每人一句，不截断必要回应或重复凑篇幅。"
+        : "Stop when a meaningful short exchange concludes, without one-line-per-character constraints, truncating essential feedback, or filler.",
+      turnGuide: zh
+        ? "紧凑且有内容的对白或动作往来落定即停；不截断必要回应，不硬凑台词。"
+        : "Stop after a compact, meaningful exchange; complete necessary feedback and avoid filler.",
+    }),
+    block("prose", {
+      category: "choice",
+      group: "format",
+      authorSummary: zh
+        ? "自然段散文，不加标题或列表；细节服务当下变化，多人对话以句长、用词与接话方向自然区分；篇幅随分量调节。设定文档无需仿写叙事腔调。"
+        : "Uses natural paragraphs without headings or bullet lists, details active changes, separates speakers by cadence and diction, and matches length to the moment; setting documents need not imitate narrative prose.",
+    }),
+    block("format-dialogue", {
+      category: "choice",
+      defaultEnabled: false,
+      group: "format",
+      authorSummary: zh
+        ? "以可辨识说话人的高频对白为主，动作神态用括号或短旁白，实际结果写清；少长段散文，不硬凑台词。"
+        : "Use dialogue with recognizable speakers, concise stage directions, and clear outcomes; limit long prose without forcing every character to speak.",
+      turnGuide: zh
+        ? "对白为主，换行标清说话者；短动作与神态用括号或短旁白，实际变化写清。"
+        : "Lead with dialogue; separate speakers, use brief stage directions, and make actual changes clear.",
+    }),
+    // Independent identity-neutral policies.
     block("scene", {
       category: "policy",
       authorSummary: zh
@@ -378,26 +479,26 @@ ${historyUseGuidance(locale)}`,
     block("output", {
       category: "policy",
       authorSummary: zh
-        ? "世界内回复只输出故事正文，保留故事内用词和原话。无标题、清单、幕后调用、内部检索、技术句柄或报错。纯场外简答，暂停剧情和时间。"
-        : "Use story prose only. Preserve in-world wording and quotes. Omit headings, lists, backstage calls, internal retrieval, technical handles and system errors. Answer purely out-of-world requests briefly without advancing story or time.",
+        ? "故事内容保留原话，不混入技术或幕后过程。纯场外查询或维护简答不推进；导演式推进或事件指令按要求推进。"
+        : "Preserve story wording and quotes without system internals. Pure out-of-world queries or maintenance do not advance events; explicit direction or simulation does.",
       turnGuide: zh
-        ? "世界内只写故事正文，保留故事内用词和原话，隐藏幕后调用、内部检索过程、技术句柄和系统报错。纯世界外请求简答，不推进剧情或时间。"
-        : "Story prose only. Keep in-world wording and quotes. Hide system internals. For OOC alone, answer briefly and pause play.",
+        ? "故事内容隐藏技术细节；纯场外查询或维护简答不推进，导演推进指令按要求推进。"
+        : "Hide system internals. Pure OOC queries or maintenance pause play; explicit direction or simulation advances it.",
     }),
     block("facts", {
       category: "policy",
       authorSummary: zh
-        ? "据已加载材料和精读裁决，声称非事实，尝试非成功。转述旧记录按当前时间换算，引语照录。玩家角色已知且当前必需的未读前提写进正文，秘密留待发现。可补空白，不重演或倒改现状。"
-        : "Adjudicates from loaded materials and exact tool reads, separating facts, claims, and attempts while anchoring summarized dated records to current time and keeping direct quotes verbatim; states unread player-character premises needed now while keeping secrets discoverable; allows undefined details to grow without replaying or rewriting settled state.",
+        ? "据已加载材料和精读裁决，声称非事实，尝试非成功。转述旧记录按当前时间换算，引语照录。世界事实、角色认知及玩家获知信息独立；可补空白，不倒改现状。"
+        : "Adjudicates from loaded materials and exact reads, distinguishes claims and attempts from facts and outcomes, anchors dated records to current time, and keeps direct quotes verbatim. World truth, character knowledge and player disclosure remain distinct; fill only unset facts.",
       turnGuide: zh
-        ? "尝试不自动成功，声称不自动成真，遵守裁决。已有材料明确写出的玩家角色已知前提影响眼下行动而玩家未读到时，写进正文。"
-        : "Keep rulings; attempts and claims are no proof. State established player-character premises needed now if still unread.",
+        ? "尝试不自动成功，声称不自动成真，遵守裁决；世界事实、角色认知与玩家实际获知的信息各自独立。"
+        : "Keep rulings; attempts and claims are no proof. World truth, character knowledge and player disclosure are distinct.",
     }),
     block("npc", {
       category: "policy",
       authorSummary: zh
-        ? "NPC 依性格、认知、处境和日程自主行动，换地、推进时间或到相关时点按需查场外进展。"
-        : "NPCs act autonomously from their character, knowledge, situation, and schedules; off-screen progress is checked when location, time, or scheduled milestones make it relevant.",
+        ? "角色依性格、认知、处境和日程自主行动；焦点换地、推进时间或到相关时点按需查场外进展。"
+        : "Characters act autonomously from their individual nature, knowledge, situation and schedules; check off-screen progress when location, time or milestones make it relevant.",
     }),
     block("save-timing", {
       category: "policy",
@@ -411,20 +512,30 @@ ${historyUseGuidance(locale)}`,
     block("ownership", {
       category: "policy",
       authorSummary: zh
-        ? "现状归自然所有者，优先稳定日期。认知态度归各主体，争议与未核声称注明归属待核，写入玩家角色的感情时只记录玩家已表达的内容。大事集中引用，不滚动记账。无长期变化且无需纠错不写，summary 仅作目录短标。"
-        : "Stores current facts on natural owners (preferring stable dates), knowledge/attitudes on holders (keeping unverified claims and disputes attributed and unconfirmed, and recording only player-expressed feelings for the player character), and major events centrally by reference; skips writes when nothing lasting changed and no record needs correcting; keeps summary as a brief catalog label.",
+        ? "现状归自然所有者，优先稳定日期。认知态度归各主体，争议与未核声称注明归属待核。大事集中引用，不滚动记账。无长期变化且无需纠错不写，summary 仅作目录短标。"
+        : "Stores current facts on natural owners (preferring stable dates), knowledge/attitudes on holders (keeping unverified claims and disputes attributed and unconfirmed), and major events centrally by reference; skips writes when nothing lasting changed and no record needs correcting; keeps summary as a brief catalog label.",
     }),
     block("situation", {
       category: "policy",
       authorSummary: zh
-        ? "当前情境只记终态地点、在场者、进行中事件和直接约束下一步的待办（已问未答、邀请及已定未完动作或约定，保留条件和关键原话），不记过程或未来分支。私下认知归个人文档，不进公开视图。"
-        : "Keeps current situation limited to ending location, present characters, ongoing activity, and immediate open items (unanswered questions/invitations actually raised in the scene, or established unfinished actions/commitments, preserving active conditions and key wording) rather than summaries or branches; keeps private undisclosed character knowledge in personal documents and never mixes hidden knowledge into public player-view containers.",
+        ? "当前情境只记终态地点、在场者、进行中事件和直接约束下一步的待办（已问未答、邀请及已定未完动作或约定，保留条件和关键原话），不记过程或未来分支。私下认知归个人文档；按作者定义的展示语义维护玩家视图，不把非公开事实或未公开角色认知写入标为公开的节点。"
+        : "Keeps current situation limited to ending location, present characters, ongoing activity, and immediate open items (unanswered questions/invitations actually raised in the scene, or established unfinished actions/commitments, preserving active conditions and key wording) rather than summaries or branches; keeps private undisclosed character knowledge in personal documents; respects author-defined display semantics and keeps non-public facts and hidden character knowledge out of nodes designated public.",
     }),
     block("checkpoint-policy", {
       category: "policy",
       authorSummary: zh
         ? "前一事件已结束、进入事件间隙且所需结果已保存才登记 world_checkpoint，不压缩或打断过程，尊重玩家明确收尾要求。"
         : "Registers world_checkpoint only after the previous event has ended and entered an event gap with durable outcomes saved, never compressing ongoing activities to reach a gap; honors explicit player wrap-up requests.",
+    }),
+    block("host-tabletop", {
+      category: "policy",
+      defaultEnabled: false,
+      authorSummary: zh
+        ? "明确可行动局面、风险与真实限制，保留多种探索途径；成功成果不抵消，失败带来具体新处境，不预设剧情路线。"
+        : "Offer legible risks, actionable situations, and multiple approaches; honor established accomplishments and make setbacks create concrete new situations rather than a predetermined route.",
+      turnGuide: zh
+        ? "交代明显风险与可行动信息，保留多种途径；兑现既有成果，让挫折产生有依据的新局面。"
+        : "Make stakes and options legible; honor achievements and give setbacks grounded consequences.",
     }),
     // Stackable styles ship disabled.
     ...Object.keys(host)
@@ -441,11 +552,11 @@ ${historyUseGuidance(locale)}`,
       }),
     {
       id: "play.tabletop",
-      name: zh ? "跑团主持" : "Tabletop GM",
+      name: zh ? "跑团判定指导" : "Tabletop resolution guidance",
       body: tabletopPlayBody(locale),
       authorSummary: zh
-        ? "跑团主持边界：仅在成败不确定且有意义后果时先调当前方案判定工具并完整兑现回执，不重掷；已有材料足够时直接使用，缺少判定依据时再读取相关人物或状态，不要在世界指令中重复通用判定流程。"
-        : "Tabletop GM boundary: invokes the active resolution tool only for uncertain, consequential actions and honors its receipt fully without rerolls; uses loaded materials when sufficient and reads relevant character or state documents when check inputs are missing; do not duplicate generic resolution procedures in world instructions.",
+        ? "跑团判定边界：仅在成败不确定且有意义后果时先调当前方案判定工具并完整兑现回执，不重复已结算判定；已有材料足够时直接使用，缺少判定依据时再读取相关人物或状态，不要在世界指令中重复通用判定流程。"
+        : "Tabletop resolution boundary: invokes the active resolution tool only for uncertain, consequential actions and honors its resolved receipt without repeating the settled check; uses loaded materials when sufficient and reads relevant character or state documents when check inputs are missing; do not duplicate generic resolution procedures in world instructions.",
       required: false,
       category: "policy",
       gameplay: "tabletop",

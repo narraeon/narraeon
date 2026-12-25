@@ -59,6 +59,7 @@ test("a source draft can coexist with an applied version containing identical fi
   const { drafts, initial, presetId } = await setup();
   const appliedFiles = withSourcePrompt(initial.files, "Original body.");
   await drafts.save({ presetId, name: initial.name, files: appliedFiles });
+  await drafts.apply(presetId);
   const applied = await drafts.select(presetId);
   const preceding = await drafts.save({
     presetId,
@@ -105,6 +106,7 @@ test("a repeated file revision restores both an explicit empty preimage and a di
   await publishSourceDraft(drafts, presetId, files, {
     provenance: [{ ...original, value: original.source }],
   });
+  await drafts.apply(presetId);
   const first = await drafts.select(presetId);
   const revision = first.preset.revision;
   const alternate = sourceAnnotation("Original body.", "Later extraction");
@@ -144,12 +146,14 @@ test("a repeated file revision restores both an explicit empty preimage and a di
   await publishSourceDraft(reopened, presetId, files, {
     restoreProvenance: [alternate],
   });
+  await reopened.apply(presetId);
   const sameFiles = await reopened.select(presetId);
   expect(sameFiles.preset.revision).toBe(revision);
   expect(
     await reopened.readOrchestrationProvenance(presetId, revision, "current"),
   ).toEqual([alternate]);
   await reopened.save({ presetId, name: initial.name, files: initial.files });
+  await reopened.apply(presetId);
   await reopened.select(presetId);
   await publishSourceDraft(reopened, presetId, files, {
     restoreProvenance: [alternate],
@@ -170,6 +174,7 @@ test("an unpublished provenance variant cannot replace the current or historical
   await publishSourceDraft(drafts, presetId, files, {
     restoreProvenance: [original],
   });
+  await drafts.apply(presetId);
   const { preset } = await drafts.select(presetId);
   const variant = sourceAnnotation("Original body.", "Unpublished extraction");
   const library = join(root, "file-native-orchestrations.json");
@@ -236,6 +241,7 @@ test.each(["before", "after"] as const)(
     const appliedFiles = withSourcePrompt(initial.files, body);
     const draftFiles = withSourcePrompt(initial.files, "Previous draft.");
     await drafts.save({ presetId, name: initial.name, files: appliedFiles });
+    await drafts.apply(presetId);
     const { preset: applied } = await drafts.select(presetId);
     const { preset: saved } = await drafts.save({
       presetId,
@@ -927,7 +933,7 @@ test("model previews report equal-length saved text changes without exposing eit
     name: f.initial.name,
     files: appliedFiles,
   });
-  const current = (await f.drafts.select(f.presetId)).preset.revision;
+  const current = (await f.drafts.apply(f.presetId)).preset.revision;
   const candidate = structuredClone(applied);
   candidate.playPrompts = candidate.playPrompts.map((entry) => {
     if (entry.kind !== "user") return entry;
@@ -1501,6 +1507,7 @@ test("later edits block old undo even if the bytes return; discard cleans preima
     name: f.initial.name,
     files: target.files,
   });
+  await f.drafts.apply(f.presetId);
   await f.drafts.select(f.presetId);
   expect((await f.drafts.bindCurrent()).revision).toBe(target.revision);
   expect(

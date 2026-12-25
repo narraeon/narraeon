@@ -289,10 +289,10 @@ test.each(
         zh ? "遵守明确的禁改要求" : "respect explicit prohibitions",
       );
       if (authorTarget === "setting") {
+        expect(guidance).toContain(zh ? "数值尺度" : "numeric scale");
         expect(guidance).toContain(
-          zh ? "初始属性值" : "initial character values",
+          zh ? "为判定准备依据" : "Prepare the grounds for checks",
         );
-        expect(guidance).toContain(zh ? "开场正反例" : "Opening examples");
       } else {
         expect(guidance).toContain(zh ? "已结算" : "resolved checks");
         const body = production.logicalMessages
@@ -311,7 +311,7 @@ test.each(
           zh ? "未受影响的资源余量" : "unaffected resource balances",
         );
         expect(body).not.toMatch(
-          /开场与整理|Opening and consolidation|开场正反例|Opening examples|走私犯|smuggler|初始属性值|initial character values/u,
+          /开场与整理|Opening and consolidation|走私犯|smuggler|初始属性值|initial character values/u,
         );
       }
       for (const message of production.logicalMessages) {

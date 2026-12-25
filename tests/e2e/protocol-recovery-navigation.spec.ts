@@ -314,19 +314,19 @@ for (const surface of surfaces) {
         page.getByRole("button", { name, exact: true });
       await button("保存修改").click();
       await expect(button("保存修改")).toBeDisabled();
-      await button("应用为当前编排方案").click();
+      await button("应用方案修改").click();
       await expect(
         page.getByText("已应用此编排方案；游玩修改将在下一次正常发送时生效。", {
           exact: true,
         }),
       ).toBeVisible();
-      expect(
-        (
-          await runtime<FileNativePlayPresetLibrary>(page, {
-            type: "play.read",
-          })
-        ).currentPresetId,
-      ).toBe(scheme.id);
+      const updated = await runtime<FileNativePlayPresetLibrary>(page, {
+        type: "play.read",
+      });
+      expect(updated.currentPresetId).toBe(decoy.id);
+      const applied = updated.presets.find(({ id }) => id === scheme.id)!;
+      expect(applied.revision).not.toBe(scheme.revision);
+      expect(applied.draft).toBeUndefined();
     }
     expect(providerCalls).toEqual([]);
   });
@@ -557,6 +557,7 @@ async function applyPromptOrder(
       [key]: ordered,
     },
   });
+  await runtime(page, { type: "play.apply", presetId: preset.id });
   await runtime(page, { type: "play.select", presetId: preset.id });
   const { presets } = await runtime<FileNativePlayPresetLibrary>(page, {
     type: "play.read",
@@ -579,6 +580,14 @@ async function openSurface(
   const { localId: packageId } = await runtime<{ localId: string }>(page, {
     type: "content.create-sample",
     locale: "zh-CN",
+  });
+  const { currentPresetId } = await runtime<FileNativePlayPresetLibrary>(page, {
+    type: "play.read",
+  });
+  await runtime(page, {
+    type: "object-preferences.set",
+    target: { kind: "package", id: packageId },
+    change: { kind: "preset", id: currentPresetId },
   });
   const {
     world: { worldId },

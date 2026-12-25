@@ -7,6 +7,66 @@ import {
 let activeLocale: AppLocale = defaultAppLocale;
 
 const englishMessages: Record<string, string> = {
+  其他编排方案: "Other orchestration",
+  "选择此方案的世界或内容包将在下次正常发送使用已应用修改。":
+    "Worlds and content packages using this orchestration will use its applied changes on their next normal send.",
+  "请应用已保存的草稿以使其在选择此方案的对象中生效。":
+    "Apply the saved draft to use it in objects that select this orchestration.",
+  "请修复草稿后再应用；已应用方案不变。":
+    "Repair the draft before applying it. The applied orchestration is unchanged.",
+
+  "内置编排随应用更新。复制后可独立编辑，不影响内置模板。":
+    "Built-in orchestration follows app updates. Copy it to customize independently.",
+  设为工作区默认: "Set as workspace default",
+  应用方案修改: "Apply orchestration changes",
+  内容包推荐编排: "Content package recommendation",
+  "随内容包分享；仅影响设定完善和新建世界，不改变已有世界。":
+    "Shared with the package, used for setting improvement and new worlds. Existing worlds are unaffected.",
+  推荐内置模板: "Recommended built-in template",
+  使用玩法默认: "Use gameplay default",
+  未知模板: "Unknown template",
+  跟随内容包推荐: "Follow package recommendation",
+  内容包推荐: "Package recommendation",
+  玩法默认: "Gameplay default",
+  "未知模板 {name}": "Unknown template {name}",
+  "指定的编排方案已删除。请选择其他方案，或使用默认方案。":
+    "The selected orchestration was deleted. Choose another orchestration or use the default.",
+
+  常用玩法设置: "Common play settings",
+  "角色扮演 · 散文": "Roleplay · Prose",
+  "导演沙盒 · 散文": "Director sandbox · Prose",
+  "角色扮演 · 对话剧": "Roleplay · Dialogue",
+  "导演沙盒 · 对话剧": "Director sandbox · Dialogue",
+  叙事人称: "Narrative person",
+  镜头范围: "Viewpoint range",
+  呈现形式: "Presentation form",
+  角色控制: "Character control",
+  承接玩家输入: "Input continuation",
+  停笔时机: "Stopping point",
+  "对话剧先演玩家行动时，AI 可能重复呈现玩家台词；可改为直接推进。":
+    "Staging the player's action in dialogue drama may repeat their lines. Consider advancing directly.",
+  "导演模式与角色行动承接混用时，纯场外事件可能被当作角色行动。":
+    "Combining director mode with character-action continuation may interpret out-of-character events as character actions.",
+  "角色控制与导演承接混用时，事件推进可能与玩家角色的选择边界混淆。":
+    "Combining character control with director continuation may blur event progression and the player's choices.",
+  "切换为 {name}": "Switch to {name}",
+  "其他提示词（{count}项，其中{enabled}项已启用）":
+    "Other prompts ({count}, {enabled} enabled)",
+  "折叠仅影响显示，不改变实际生效的提示词。":
+    "Collapsing only changes the display, not the effective prompts.",
+  游玩组合: "Play combination",
+  不指定: "Not specified",
+  "切换组合保留高级自定义内容与顺序。":
+    "Switching combinations preserves advanced custom content and order.",
+  "保留自定义设置，实际效果以完整编排为准。":
+    "Custom settings are preserved; the full orchestration determines behavior.",
+  更多玩法选项: "More play options",
+  "文风（已选 {count} 项）": "Styles ({count} selected)",
+  "自定义/混合": "Custom/mixed",
+  "关闭 {name}": "Disable {name}",
+  提示词编辑视图: "Prompt editor view",
+  普通配置: "Standard configuration",
+  高级编排: "Advanced arrangement",
   生图连接: "Image connections",
   返回文本模型连接: "Back to text model connections",
   "正在读取生图连接…": "Loading image connections…",

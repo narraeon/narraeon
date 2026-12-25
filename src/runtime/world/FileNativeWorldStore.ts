@@ -1,3 +1,4 @@
+import { packageOrchestrationPath } from "../../shared/package-orchestration.ts";
 import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import {
   readObjectPreferences,
@@ -332,6 +333,10 @@ export interface FileNativeWorldDerivationInput {
   targetWorldRoot?: string;
   identityPrefix?: "import";
   resetPackageScriptPermissions?: boolean;
+  /** Explicit portable binding, without machine-local model or preset IDs. */
+  importedPreferences?: ObjectPreferences;
+  /** Bind legacy same-device source at its first actual fork. */
+  fallbackPresetId?: string;
   retainCompleteTimeline?: true;
   /** Additional idempotency identity for a higher-level branch request. */
   requestDiscriminator?: string;
@@ -782,12 +787,15 @@ export class FileNativeWorldStore {
           .join("；")}`,
       );
     }
-    const packageFiles = inspection.worldDocumentSnapshot.files.map(
+    const sourceFiles = inspection.worldDocumentSnapshot.files.map(
       ({ path, contents, encoding }) => ({
         path,
         contents,
         ...(encoding === undefined ? {} : { encoding }),
       }),
+    );
+    const packageFiles = sourceFiles.filter(
+      ({ path }) => path !== packageOrchestrationPath,
     );
     const stateSnapshot = WorldDocumentStore.open({
       layout: "world_state",
@@ -803,10 +811,10 @@ export class FileNativeWorldStore {
     const state = selectSurface(stateSnapshot.files, "state/");
     const control = selectSurface(packageFiles, "control/");
 
-    const legacySourceFingerprint = fingerprint(packageFiles);
+    const legacySourceFingerprint = fingerprint(sourceFiles);
     const sourceFingerprint = contentPackageCreationFingerprint(
       input.sourcePackageTitle,
-      packageFiles,
+      sourceFiles,
     );
     const previous = await this.#readPublication(input.operationId);
     if (previous !== null) {
@@ -1793,8 +1801,21 @@ export class FileNativeWorldStore {
             : await PackageScriptPermissions.read(sourceRoot),
         );
         await WorldExtensionControls.copy(sourceRoot, staging);
-        if (input.publish !== false && !input.resetPackageScriptPermissions) {
-          const preferences = await readObjectPreferences(sourceRoot);
+        if (
+          input.publish !== false &&
+          (input.importedPreferences !== undefined ||
+            !input.resetPackageScriptPermissions)
+        ) {
+          const preferences =
+            input.importedPreferences ??
+            (await readObjectPreferences(sourceRoot));
+          if (
+            preferences.presetId === undefined &&
+            input.fallbackPresetId !== undefined
+          ) {
+            preferences.presetId = input.fallbackPresetId;
+            await writeObjectPreferences(sourceRoot, preferences);
+          }
           if (Object.keys(preferences).length > 0)
             await writeObjectPreferences(staging, preferences);
         }

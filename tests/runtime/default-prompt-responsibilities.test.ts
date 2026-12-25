@@ -170,7 +170,7 @@ describe("旧格式默认提示词职责", () => {
           "其余能从玩家原文和故事正文还原的变化",
           "`world_checkpoint` 只用于事件之间的自然空档",
           "随时可以整理文档，但整理不等于检查点",
-          "活动还在进行、或眼前正等着玩家表态和做决定时",
+          "活动还在进行、或眼前事件仍有未完成的关键回应时",
           "按“事情”建档而非按回合记流水账",
           "先按停笔规则确定本轮故事写到哪里",
         ],
@@ -403,7 +403,9 @@ describe("旧格式提示块启用清单", () => {
       ),
     };
     expect(authorBlockSources(disabled)).not.toContain("host:blocks/npc.md");
-    expect(disabled["blocks/npc.md"]).toContain("NPCs have lives of their own");
+    expect(disabled["blocks/npc.md"]).toContain(
+      "Characters have lives of their own",
+    );
   });
 });
 
@@ -412,6 +414,7 @@ const defaultPolicySources = [
   "host:blocks/prose.md",
   "host:blocks/scene.md",
   "host:blocks/agency-default.md",
+  "host:blocks/viewpoint-limited.md",
   "host:blocks/facts.md",
   "host:blocks/npc.md",
   "host:blocks/save-timing.md",
@@ -456,16 +459,13 @@ describe("旧格式文风块库", () => {
     // The prose block requires active detail, quiet unchanged backdrops, and weighted pacing.
     expect(prose).toContain("Give this moment its own detail");
     expect(prose).toContain("leave them in the background");
-    expect(prose).toContain("Slow down where it matters");
+    expect(prose).toContain("Match the length to the weight of the moment");
     expect(prose).toContain(
       "A direct reply or a routine movement transition can take just a few lines",
     );
     // Sensation lives with the agency rule it must not override.
     expect(defaultPresetHostFiles["blocks/agency-default.md"]).toContain(
       "objective sensory details and involuntary physical reactions grounded in the scene",
-    );
-    expect(defaultNarrationPrompt).toContain(
-      "Match length to the weight of the scene",
     );
 
     const styles = Object.keys(defaultPresetHostFiles)
@@ -628,6 +628,16 @@ describe("Default policy block independence with adjacent blocks disabled", () =
         "play.save-timing",
       ]);
 
+      expect(situation).toContain(
+        locale === "zh-CN"
+          ? "遵守作者定义的展示语义"
+          : "respect the author-defined display semantics",
+      );
+      expect(situation).toContain(
+        locale === "zh-CN"
+          ? "不要把非公开事实或未公开角色认知写入标为公开的节点"
+          : "do not put non-public facts or hidden character knowledge into nodes designated public",
+      );
       expect(saveTiming).toContain("`背景`");
       expect(saveTiming).toContain("`background`");
 
@@ -662,13 +672,13 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 output,
                 [
-                  "世界内叙事只写故事正文",
-                  "不要求把允许写的部分写得潦草",
-                  "界面数值不能代替场面描写",
+                  "世界内回复呈现故事内容",
+                  "不限制该写部分的表达质量",
+                  "界面数值不能代替场面的呈现",
                   "补录旧事、去重或整理文档时不要重演已经发生过的场景",
                   "故事里的用词和原话照常保留",
                   "幕后读取失败不代表角色失忆",
-                  "直接简洁作答，不推进剧情或时间",
+                  "简洁作答，不推进剧情或时间",
                 ],
               ],
               [
@@ -680,10 +690,8 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "转述带旧时点的记录时，按当前世界时间换算",
                   "直接引语保留原话，在引号外说明原时点",
                   "角色的声称和猜测不等于事实",
-                  "及时交代玩家角色已知的前提",
-                  "把行动所需的前提说清楚",
                   "后台文档和工具读取不算“已经告诉玩家”",
-                  "角色不知道的幕后真相留待发现，不提前剧透，也不硬造任务",
+                  "揭示范围由选定镜头决定",
                   "也不倒改已确立的现状与边界",
                 ],
               ],
@@ -693,7 +701,6 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "当前状态归对应主体",
                   "优先写明稳定的世界日期或天数",
                   "未核实的声称或争议保留归属与待核状态，不写成已成立的客观事实",
-                  "玩家角色的感情只写玩家自己表达过的部分",
                   "按“事情”建档而非按回合记流水账",
                   "当时的结果",
                   "不要在每份人物文档里重复抄一遍经过",
@@ -707,8 +714,6 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "细节要做事",
                   "仍在原样持续时让它留在背景",
                   "多人对话靠人自己分开",
-                  "给出证据能支撑的结论，保持对应的确定程度",
-                  "除非玩家表示要说出口，不写成台词",
                   "一句直接回应或普通走动衔接，可以只占几行",
                 ],
               ],
@@ -759,10 +764,10 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 output,
                 [
-                  "In-world replies contain story prose only",
-                  "stopping rules limit how far you advance, not the care you give the moment",
+                  "In-world replies present story content",
+                  "Stopping rules limit how far you advance, not the care you give the moment",
                   "UI stats never replace a scene",
-                  "Backfilling, deduplicating, or tidying records never replays past events",
+                  "Backfilling, deduplicating or tidying records never replays past events",
                   "Preserve in-world vocabulary and quotations",
                   "A failed backstage read does not mean a character forgot",
                   "answer briefly without advancing time or story",
@@ -777,10 +782,8 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "When summarizing a dated record, interpret relative timing against the current in-world time",
                   "preserve direct quotes verbatim and note their original time outside the quotes",
                   "a character's claim is not a fact",
-                  "Surface what the player character already knows",
-                  "surface the actionable premise through dialogue, an observable object, or grounded memory",
                   "Backend files and tool reads do not count as disclosure",
-                  "Keep unknown backstage truths discoverable without spoiling solutions or inventing tasks",
+                  "The chosen viewpoint governs disclosure",
                   "retroactively alter established states or boundaries",
                 ],
               ],
@@ -790,7 +793,6 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "Current state lives with its owner",
                   "Prefer stable in-world dates or day numbers",
                   "keeping unverified claims and disputes attributed and unconfirmed rather than recording them as settled facts",
-                  "Record only feelings the player has actually expressed",
                   "organized by what happened—not turn by turn",
                   "outcomes at that time",
                   "copying the account across every character sheet",
@@ -804,8 +806,6 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "Every detail should do real work",
                   "leave them in the background",
                   "let speakers separate themselves",
-                  "Deliver what the evidence supports",
-                  "Turn it into spoken dialogue only if the player means to say it aloud",
                   "A direct reply or a routine movement transition can take just a few lines",
                 ],
               ],

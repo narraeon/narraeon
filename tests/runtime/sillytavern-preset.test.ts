@@ -331,7 +331,11 @@ it("keeps complete source order independently of the library and deduplicates co
     await expect(
       reopened.importSillyTavern({ ...request, name: "Changed" }),
     ).rejects.toThrow("different selection");
-    expect((await reopened.list()).presets).toHaveLength(2);
+    expect(
+      (await reopened.list()).presets.filter(
+        ({ builtinKey }) => builtinKey === undefined,
+      ),
+    ).toHaveLength(2);
     expect(await reopened.readSillyTavernSource(first.preset.id)).toEqual({
       kind: "snapshot",
       snapshot,
@@ -375,7 +379,11 @@ it("keeps complete source order independently of the library and deduplicates co
     await expect(afterDeletion.importSillyTavern(request)).rejects.toThrow(
       "not found",
     );
-    expect((await afterDeletion.list()).presets).toHaveLength(1);
+    expect(
+      (await afterDeletion.list()).presets.filter(
+        ({ builtinKey }) => builtinKey === undefined,
+      ),
+    ).toHaveLength(1);
     expect(await readdir(path)).toEqual([]);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -418,7 +426,11 @@ it("rolls back a staged source if library publication fails and sweeps interrupt
       await rm(libraryPath, { recursive: true });
       await rename(backupPath, libraryPath);
     }
-    expect((await store.list()).presets).toHaveLength(1);
+    expect(
+      (await store.list()).presets.filter(
+        ({ builtinKey }) => builtinKey === undefined,
+      ),
+    ).toHaveLength(1);
     const imported = await store.importSillyTavern(request);
     await new SillyTavernSourceStore(root).save(
       "interrupted-before-library-publish",
@@ -474,6 +486,7 @@ it("reconnects matching original source to an old report even after an author ed
         ),
       },
     });
+    await store.apply(preset.id);
     await store.select(preset.id);
     expect(
       (await store.bindRevision(preset.id)).files["orchestration.yaml"],

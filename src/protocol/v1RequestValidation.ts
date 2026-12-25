@@ -126,6 +126,10 @@ const requiredFields = {
   "content.scripts.set": { packageId: text, enabled: boolean },
   "world.package-scripts.read": { worldId: text },
   "world.package-scripts.set": { worldId: text, enabled: boolean },
+  "content.orchestration.set": {
+    packageId: text,
+    templateKey: { type: ["string", "null"] },
+  },
   "content.gameplay.set": { packageId: text, scheme: text },
   "content.read": { packageId: text },
   "content.replace": {
@@ -224,6 +228,7 @@ const requiredFields = {
   "play.enable": { presetId: text, enabled: boolean },
   "play.scripts": { presetId: text, enabled: boolean },
   "play.select": { presetId: text },
+  "play.apply": { presetId: text },
   "play.export": { presetId: text },
   "play.import": { name: text, files: array },
   "content.sillytavern.inspect": { source: text },

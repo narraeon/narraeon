@@ -1,3 +1,7 @@
+import {
+  packageOrchestrationPath,
+  readPackageOrchestrationRecommendation,
+} from "../../shared/package-orchestration.ts";
 import { gameplayPath, readGameplay } from "../../protocol/gameplay.ts";
 import { readPackageFollowups } from "./PackageFollowups.ts";
 import {
@@ -14,6 +18,7 @@ import {
 } from "../world/WorldDocumentStore.ts";
 
 export type FileNativeContentIssueCode =
+  | "invalid_package_orchestration"
   | "invalid_gameplay"
   | "invalid_package_followups"
   | "binary_world_file"
@@ -160,6 +165,21 @@ export function inspectContentPackageCurrentTree(
         worldDocumentIssue(diagnostic, worldDocumentSnapshot.logicalRoot),
       ),
   );
+
+  if (worldDocumentSnapshot.layout === "content_package") {
+    try {
+      readPackageOrchestrationRecommendation(snapshotFiles);
+    } catch (error) {
+      issue(
+        issues,
+        "invalid_package_orchestration",
+        packageOrchestrationPath,
+        error instanceof Error
+          ? error.message
+          : "Invalid orchestration recommendation",
+      );
+    }
+  }
 
   const index = documentIndex(documents);
 

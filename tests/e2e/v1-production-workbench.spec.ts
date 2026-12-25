@@ -8,6 +8,25 @@ import { test } from "../support/isolatedRuntimeTest.ts";
 import { createServer, type Server } from "node:http";
 
 import { createZip } from "../support/createZip.ts";
+import type { V1Request } from "../../src/protocol/v1.ts";
+import type { FileNativePlayPresetLibrary } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
+import type { ObjectPreferencesView } from "../../src/protocol/objectPreferences.ts";
+
+async function runtime<T = unknown>(
+  page: Page,
+  request: V1Request,
+): Promise<T> {
+  const response = await page.request.post("/api/runtime/v1", {
+    data: { protocol: "narraeon.runtime/v1", request },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  return ((await response.json()) as { result: T }).result;
+}
+
+async function advanced(page: Page) {
+  const button = page.getByRole("button", { name: "高级编排", exact: true });
+  await button.click();
+}
 
 let provider: Server;
 let providerUrl = "";
@@ -253,7 +272,20 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   await expect(page.locator(".model-active-summary")).toContainText("默认模型");
   await page.getByRole("button", { name: "返回工作区" }).click();
 
+  const { preset: editablePreset } = await runtime<{ preset: { id: string } }>(
+    page,
+    { type: "play.copy", presetId: "builtin-template-interactive-fiction" },
+  );
+  await runtime(page, { type: "play.select", presetId: editablePreset.id });
+  await page.reload();
   await openWorkspaceCreationTool(page);
+  await page
+    .getByRole("combobox", { name: "切换编排方案", exact: true })
+    .selectOption(editablePreset.id);
+  await expect(
+    page.getByRole("combobox", { name: "切换编排方案", exact: true }),
+  ).toHaveValue(editablePreset.id);
+  await advanced(page);
   await expect(
     page.getByRole("combobox", { name: "切换编排方案", exact: true }),
   ).toBeVisible();
@@ -322,11 +354,32 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     .press("Alt+ArrowUp");
   await page.getByRole("tab", { name: /^游玩/u }).click();
   await page.getByRole("button", { name: "保存修改", exact: true }).click();
-  await page
-    .getByRole("button", { name: "应用为当前编排方案", exact: true })
-    .click();
+  await page.getByRole("button", { name: "应用方案修改", exact: true }).click();
+  await expect
+    .poll(async () => {
+      const entry = (
+        await runtime<FileNativePlayPresetLibrary>(page, { type: "play.read" })
+      ).presets.find(({ id }) => id === editablePreset.id);
+      return {
+        draft: entry?.draft !== undefined,
+        play: JSON.stringify(entry?.structure?.playPrompts).includes(
+          "ORDERED_BEFORE_WORLD",
+        ),
+        author: JSON.stringify(entry?.structure?.authorPrompts).includes(
+          "ORDERED_AUTHOR_RULE",
+        ),
+      };
+    })
+    .toEqual({ draft: false, play: true, author: true });
   await page.reload();
   await openWorkspaceCreationTool(page);
+  await page
+    .getByRole("combobox", { name: "切换编排方案", exact: true })
+    .selectOption(editablePreset.id);
+  await expect(
+    page.getByRole("combobox", { name: "切换编排方案", exact: true }),
+  ).toHaveValue(editablePreset.id);
+  await advanced(page);
   await page.getByRole("button", { name: "Before world", exact: true }).click();
   await expect(page.getByLabel("提示词正文", { exact: true })).toHaveValue(
     "ORDERED_BEFORE_WORLD",
@@ -339,6 +392,33 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     .getByRole("dialog", { name: "新建内容包" })
     .getByRole("button", { name: "创建", exact: true })
     .click();
+  const localSettings = page
+    .getByRole("region", { name: "设定完善对话" })
+    .locator(".object-preferences");
+  await localSettings
+    .locator("summary")
+    .filter({ hasText: "编排与模型偏好" })
+    .click();
+  await localSettings
+    .getByLabel("编排方案", { exact: true })
+    .selectOption(editablePreset.id);
+  await expect(
+    localSettings.getByLabel("编排方案", { exact: true }),
+  ).toHaveValue(editablePreset.id);
+  const packageId = decodeURIComponent(
+    new URL(page.url()).hash.split("/").at(-1)!,
+  );
+  await expect
+    .poll(
+      async () =>
+        (
+          await runtime<ObjectPreferencesView>(page, {
+            type: "object-preferences.read",
+            target: { kind: "package", id: packageId },
+          })
+        ).preset.id,
+    )
+    .toBe(editablePreset.id);
   await page
     .getByRole("navigation", { name: "设定完善工具" })
     .getByRole("button", { name: "编辑", exact: true })
@@ -403,6 +483,17 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   });
   await expect(contentPreview).toContainText(damagedPath);
   await expect(contentPreview).toContainText("not: [valid");
+  await expect
+    .poll(
+      async () =>
+        (
+          await runtime<ObjectPreferencesView>(page, {
+            type: "object-preferences.read",
+            target: { kind: "package", id: packageId },
+          })
+        ).preset.id,
+    )
+    .toBe(editablePreset.id);
 
   responses.push(
     chatTools(
@@ -1053,14 +1144,31 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
 
   await returnToWorkspaceFromWorld(page);
   await openWorkspaceCreationTool(page);
+  await page
+    .getByRole("combobox", { name: "切换编排方案", exact: true })
+    .selectOption(editablePreset.id);
+  await expect(
+    page.getByRole("combobox", { name: "切换编排方案", exact: true }),
+  ).toHaveValue(editablePreset.id);
+  await advanced(page);
   await page.getByRole("button", { name: "Before world", exact: true }).click();
   await page
     .getByLabel("提示词正文", { exact: true })
     .fill("LIVE_NEXT_SEND_RULE");
   await page.getByRole("button", { name: "保存修改", exact: true }).click();
-  await page
-    .getByRole("button", { name: "应用为当前编排方案", exact: true })
-    .click();
+  await page.getByRole("button", { name: "应用方案修改", exact: true }).click();
+  await expect
+    .poll(async () =>
+      JSON.stringify(
+        (
+          await runtime<FileNativePlayPresetLibrary>(page, {
+            type: "play.read",
+          })
+        ).presets.find(({ id }) => id === editablePreset.id)?.structure
+          ?.playPrompts,
+      ),
+    )
+    .toContain("LIVE_NEXT_SEND_RULE");
   await page.getByRole("button", { name: "返回工作区" }).click();
   await page
     .getByRole("button", { name: "打开世界：Dormitory World", exact: true })

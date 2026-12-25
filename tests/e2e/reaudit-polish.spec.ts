@@ -275,7 +275,17 @@ for (const locale of ["zh-CN", "en"] as const) {
       "muted model card",
     );
 
-    await page.goto("/#/orchestrations");
+    const { preset } = await runtime<{ preset: { id: string } }>(page, {
+      type: "play.create",
+      name: `Contrast fixture ${locale}`,
+    });
+    await page.goto(`/#/orchestrations/${preset.id}`);
+    await page
+      .getByRole("button", {
+        name: label("高级编排", "Advanced arrangement"),
+        exact: true,
+      })
+      .click();
     const playPrompt = page
       .locator(".ordered-play-editor li")
       .filter({

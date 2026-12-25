@@ -27,14 +27,14 @@ const contracts = {
       "可以多线并行，也可以只是日常相处，不规定必经路线或结局",
       "这里只写给主持人看，不复制开场原文、当前事实、谜底或秘密",
     ],
-    focus: "顺着玩家此刻最投入的事推进",
+    focus: "顺着玩家当前关注的事推进",
     selection: [
-      "明确要求优先",
+      "尊重玩家明确的详写",
       "结合近几轮上下文",
-      "自然、可观察的现场反馈",
+      "自然反馈",
       "给出证据能支撑的结论，保持对应的确定程度",
       "除非玩家表示要说出口，不写成台词",
-      "当场可见的后果",
+      "按选定镜头具体呈现新发生的变化",
     ],
   },
   en: {
@@ -44,14 +44,14 @@ const contracts = {
       "Multiple threads or quiet everyday companionship are equally valid, with no forced routes or endings",
       "Address the GM only—do not copy opening prose, current facts, solutions, or secrets into this note",
     ],
-    focus: "Follow what the player is invested in right now",
+    focus: "Follow the player's current focus",
     selection: [
-      "Honor explicit pacing",
+      "Honor explicit requests to linger",
       "recent turns",
-      "natural, observable feedback",
-      "Deliver what the evidence supports",
+      "natural feedback",
+      "deliver what the evidence supports",
       "Turn it into spoken dialogue only if the player means to say it aloud",
-      "visible consequences",
+      "Depict newly established outcomes concretely",
     ],
   },
 };
@@ -87,12 +87,21 @@ test.each(["en", "zh-CN"] as const)(
     const blocks = preview.compilation.logicalMessages.flatMap(
       ({ blocks }) => blocks,
     );
-    const prose = blocks.find(
-      ({ source }) => source === "runtime:ordered/play.prose",
-    )!.markdown;
-    expect(prose).toContain(contracts[locale].focus);
-    for (const phrase of contracts[locale].selection)
-      expect(prose).toContain(phrase);
+    const choice = (id: string) =>
+      blocks.find(({ source }) => source === `runtime:ordered/play.${id}`)!
+        .markdown;
+    expect(choice("agency-default")).toContain(contracts[locale].focus);
+    for (const [index, phrase] of contracts[locale].selection.entries()) {
+      const owner = [
+        "stop-beat",
+        "agency-default",
+        "agency-default",
+        "viewpoint-limited",
+        "viewpoint-limited",
+        "output",
+      ][index]!;
+      expect(choice(owner)).toContain(phrase);
+    }
     expect(
       blocks.filter(({ markdown }) =>
         markdown.includes(contracts[locale].focus),
@@ -198,7 +207,7 @@ test.each(["en", "zh-CN"] as const)(
     // The user's policy switch removes its body and any tail contribution.
     preset.definition.playPrompts = preset.definition.playPrompts!.map(
       (entry) =>
-        entry.kind === "builtin" && entry.builtin === "play.prose"
+        entry.kind === "builtin" && entry.builtin === "play.agency-default"
           ? { ...entry, enabled: false }
           : entry,
     );
@@ -208,7 +217,7 @@ test.each(["en", "zh-CN"] as const)(
     expect(disabledText).not.toContain(contracts[locale].focus);
     expect(
       disabled.compilation.turnGuide?.lines.some(({ source }) =>
-        source.includes("play.prose"),
+        source.includes("play.agency-default"),
       ),
     ).toBe(false);
     const author = compiler.compileSettingImprovement({
@@ -267,13 +276,9 @@ test.each(["en", "zh-CN"] as const)(
             ],
             "agency-strict": ["可替玩家写出的行为", "NPC 当轮可以接信并回应"],
             "agency-open": ["具体推进到哪里由停笔规则决定"],
-            "stop-beat": [
-              "明确要求略过的普通来回",
-              "一旦出现新条件",
-              "不必每遇到一个停顿就强行收手",
-            ],
+            "stop-beat": ["尊重玩家明确的详写", "不必每遇到一个停顿就强行收手"],
             "stop-scene": [
-              "玩家特意留给自己的判断",
+              "尊重玩家明确指定的停笔位置",
               "不必因为一个小停顿或新细节就过早切停",
             ],
             "style-intimate": ["距离和已经发生的触感", "没有接触时"],
@@ -281,7 +286,7 @@ test.each(["en", "zh-CN"] as const)(
             "style-action": ["已经成立的代价"],
             "style-literary": ["实际经过的时间"],
             "save-timing": ["其余能从玩家原文和故事正文还原的变化"],
-            situation: ["移出当前待办或标为过去", "臆测玩家的长期偏好"],
+            situation: ["移出当前待办或标为过去", "臆测任何人的长期偏好"],
             "person-third": ["台词保留说话人原本的人称"],
           }
         : {
@@ -307,12 +312,11 @@ test.each(["en", "zh-CN"] as const)(
             ],
             "agency-open": ["advancing as far as the stopping rule allows"],
             "stop-beat": [
-              "Skip routine back-and-forth when the player asks to compress it",
-              "hand back new conditions or consequential choices",
+              "Honor explicit requests to linger",
               "do not cut off on an empty pause",
             ],
             "stop-scene": [
-              "stop before a judgment the player reserved",
+              "Honor explicit requests to stop at a specific point",
               "Do not cut off early over a small pause or minor detail",
             ],
             "style-intimate": [
@@ -327,7 +331,7 @@ test.each(["en", "zh-CN"] as const)(
             ],
             situation: [
               "remove or mark past tracked items resolved this turn",
-              "a guess at the player's long-term preferences",
+              "a guess at anyone's long-term preferences",
             ],
             "person-third": [
               "keep direct dialogue in each speaker's own voice",
@@ -406,12 +410,14 @@ test.each(["en", "zh-CN"] as const)(
 );
 
 test.each(["en", "zh-CN"] as const)(
-  "%s tabletop keeps strict + scene and open + beat independent of continuation and the generic focus policy",
+  "%s tabletop keeps agency authorization, continuation, and stopping independent of each other and the generic focus policy",
   (locale) => {
     const compiler = new FileNativePromptCompiler({ locale });
     for (const selected of [
       ["continue-stage", "agency-strict", "stop-scene"],
+      ["continue-advance", "agency-strict", "stop-scene"],
       ["continue-advance", "agency-open", "stop-beat"],
+      ["continue-advance", "agency-open", "stop-scene"],
     ]) {
       const input = previewInputWithGameplay(
         { mode: "tabletop", scheme: "d20" },
@@ -452,18 +458,49 @@ test.each(["en", "zh-CN"] as const)(
           )
           .map(({ source }) => source),
       ).toEqual(selected.map((name) => `preset:builtin/play.${name}`));
+      if (selected.includes("agency-strict")) {
+        const strict = blocks.find(
+          ({ source }) => source === "runtime:ordered/play.agency-strict",
+        )!.markdown;
+        expect(strict).toContain(
+          locale === "zh-CN"
+            ? "连带动作不越过原文停下的地方：说‘去找他’最多到门口，不替玩家敲门或开口；说‘把信递过去’不替玩家补解释或附加动作。是否重演玩家本轮动作由承接规则决定。"
+            : 'Supporting moves never go past where the input stops: "go find him" goes no further than the door, without knocking or speaking; "hand over the letter" adds no extra explanation or follow-up action. Whether to stage this turn’s player action follows the continuation rule.',
+        );
+        const strictTail = preview.compilation.turnGuide!.lines.find(
+          ({ source }) => source === "preset:builtin/play.agency-strict",
+        )!.text;
+        expect(strictTail).toContain(
+          locale === "zh-CN"
+            ? "是否重演本轮动作由承接规则决定"
+            : "Continuation decides staging",
+        );
+        expect(strictTail).not.toMatch(
+          /只演玩家|Perform only what the player's text states/u,
+        );
+      }
+      if (selected.includes("continue-advance")) {
+        const advance = blocks.find(
+          ({ source }) => source === "runtime:ordered/play.continue-advance",
+        )!.markdown;
+        expect(advance).toContain(
+          locale === "zh-CN"
+            ? "真实结果或回应起笔"
+            : "actual result or reaction",
+        );
+      }
       const tabletop = blocks.find(
         ({ source }) => source === "runtime:ordered/play.tabletop",
       )!.markdown;
       expect(tabletop).toContain(
         locale === "zh-CN"
-          ? "承接、停笔与结尾遵循已启用的叙事规则"
-          : "Follow the enabled continuation, stopping, and ending rules",
+          ? "按选定编排呈现成果与后果"
+          : "Present accomplishments and consequences under the chosen orchestration",
       );
       expect(tabletop).toContain(
         locale === "zh-CN"
-          ? "按约定目标交付可用的成果"
-          : "Deliver usable accomplishments",
+          ? "完整兑现其目标和后果"
+          : "honor the declared goal and consequences fully",
       );
       expect(tabletop).not.toMatch(
         /可以提示眼前可行的办法|Suggested approaches are possibilities|不替玩家补行动和台词|or invent the player's actions and dialogue/u,

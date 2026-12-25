@@ -24,14 +24,27 @@ afterEach(async () => {
 });
 
 describe("continuation blocks", () => {
-  test("the catalog offers staging and direct advancement after the person group, staging on by default", () => {
+  test("the catalog offers staging and direct advancement after the viewpoint group, staging on by default", () => {
     for (const locale of ["en", "zh-CN"] as const) {
-      const ids = builtinPlayPrompts(locale).map(({ id }) => id);
-      const person = ids.indexOf("play.person-third");
-      expect(ids.slice(person, person + 3)).toEqual([
+      const catalog = builtinPlayPrompts(locale);
+      const ids = catalog.map(({ id }) => id);
+      const previousOrder = [
         "play.person-third",
+        "play.viewpoint-limited",
         "play.continue-stage",
         "play.continue-advance",
+      ];
+      // Adding opt-in alternatives may insert entries in each group, but
+      // the previously supported choices retain order and group ownership.
+      expect(ids.filter((id) => previousOrder.includes(id))).toEqual(
+        previousOrder,
+      );
+      expect(
+        catalog.filter(({ group }) => group === "continue").map(({ id }) => id),
+      ).toEqual([
+        "play.continue-stage",
+        "play.continue-advance",
+        "play.continue-director",
       ]);
       // The legacy v1 narration prompt carries the default staging choice as
       // its own block text instead of a reference to it.
@@ -59,6 +72,18 @@ describe("continuation blocks", () => {
     );
     expect(enabled["play.continue-stage"]).toBe(true);
     expect(enabled["play.continue-advance"]).toBe(false);
+    for (const id of [
+      "play.person-ensemble",
+      "play.viewpoint-omniscient",
+      "play.continue-director",
+      "play.agency-director",
+      "play.stop-ensemble",
+      "play.stop-dialogue",
+      "play.format-dialogue",
+      "play.host-tabletop",
+    ]) {
+      expect(enabled[id], id).toBe(false);
+    }
   });
 
   test("only the enabled continuation block reaches a fiction request, and swapping them swaps the prose rule", async () => {
@@ -84,6 +109,7 @@ describe("continuation blocks", () => {
     const staged = sources(await store.bindCurrent());
     expect(staged).toContain("runtime:ordered/play.continue-stage");
     expect(staged).not.toContain("runtime:ordered/play.continue-advance");
+    expect(staged).not.toContain("runtime:ordered/play.continue-director");
 
     const preset = (await store.list()).presets[0]!;
     const structure = preset.structure!;
@@ -98,9 +124,11 @@ describe("continuation blocks", () => {
       files: preset.files,
       structure,
     });
+    await store.apply(preset.id);
     await store.select(preset.id);
     const advanced = sources(await store.bindCurrent());
     expect(advanced).toContain("runtime:ordered/play.continue-advance");
     expect(advanced).not.toContain("runtime:ordered/play.continue-stage");
+    expect(advanced).not.toContain("runtime:ordered/play.continue-director");
   });
 });

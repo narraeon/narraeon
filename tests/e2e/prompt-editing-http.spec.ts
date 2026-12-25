@@ -1,3 +1,4 @@
+import { openAdvancedPromptEditor } from "../support/openAdvancedPromptEditor.ts";
 import { openWorkspaceCreationTool } from "../support/workspaceNavigation.ts";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import type { V1Request } from "../../src/protocol/v1.ts";
@@ -51,6 +52,7 @@ for (const tab of ["游玩", "设定完善"]) {
       );
       await openWorkspaceCreationTool(page);
       await page.getByRole("tab", { name: new RegExp(tab, "u") }).click();
+      if (tab === "游玩") await openAdvancedPromptEditor(page);
       const order = page.getByRole("list", { name: "提示词顺序", exact: true });
       const count = await order.getByRole("listitem").count();
       const originalBody = await page
@@ -93,6 +95,7 @@ for (const tab of ["游玩", "设定完善"]) {
       await page.reload();
       await openWorkspaceCreationTool(page);
       await page.getByRole("tab", { name: new RegExp(tab, "u") }).click();
+      if (tab === "游玩") await openAdvancedPromptEditor(page);
       await page.getByRole("button", { name, exact: true }).click();
       await expect(page.getByLabel("提示词正文", { exact: true })).toHaveValue(
         `独立正文：${name}`,

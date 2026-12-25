@@ -72,6 +72,7 @@ test("preset conflict preserves edits and rejection while a bounded offline read
     .filter({ hasText: /^编排方案操作$/u })
     .click();
   await page.getByLabel("编排方案名称", { exact: true }).fill("我的名称草稿");
+  await page.getByRole("button", { name: "高级编排", exact: true }).click();
   await page.getByRole("button", { name: "新增提示词", exact: true }).click();
   await page.getByLabel("提示词正文", { exact: true }).fill("保留我的正文编辑");
   await page.getByRole("button", { name: "保存修改", exact: true }).click();
@@ -286,7 +287,7 @@ test("preset enabled and script flags and selection reconcile lost receipts", as
   ).toBeVisible();
   await page.getByRole("button", { name: "启用编排方案", exact: true }).click();
   await page
-    .getByRole("button", { name: "应用为当前编排方案", exact: true })
+    .getByRole("button", { name: "设为工作区默认", exact: true })
     .click();
   await expect(page.locator(".play-preset-header-fact strong")).toHaveText(
     "同步启停编排方案",
@@ -337,6 +338,7 @@ test("draft output and interface preview have independent bounded reads and keep
     await route.continue();
   });
   await page.goto(`/#/orchestrations/${created.preset.id}`);
+  await page.getByRole("button", { name: "高级编排", exact: true }).click();
   await page.getByRole("button", { name: "新增后置请求", exact: true }).click();
   await page.getByRole("button", { name: "界面产物", exact: true }).click();
   await page.getByText("游玩效果预览 · 就地展开", { exact: true }).click();

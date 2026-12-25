@@ -631,6 +631,25 @@
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
+  /* Keep both creation actions on one row without taking space from the editor. */
+  .play-preset-screen
+    .ordered-play-editor
+    > aside:has(> button + button)
+    > button {
+    width: calc(50% - 4px);
+    min-height: 36px;
+    vertical-align: top;
+    text-align: center;
+  }
+  .play-preset-screen
+    .ordered-play-editor
+    > aside:has(> button + button)
+    > button:first-child {
+    margin-inline-end: 8px;
+  }
+  .play-preset-screen .ordered-play-editor > aside > ol {
+    margin-block-start: 4px;
+  }
   .play-preset-screen .ordered-play-content,
   .play-preset-screen .preset-object-detail {
     height: auto;
@@ -1041,5 +1060,93 @@
 
   .play-preset-screen .play-preset-source-editor textarea {
     min-height: 24rem;
+  }
+}
+
+.play-prompt-view-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.play-prompt-view-nav button[aria-pressed="true"] {
+  background: #eae7dd;
+  border-color: #796347;
+}
+.play-prompt-modes {
+  display: grid;
+  gap: 16px;
+  padding: 16px 20px;
+  min-width: 0;
+}
+.play-prompt-modes p {
+  margin: 0;
+}
+.play-prompt-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+}
+.play-prompt-mode-grid label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.play-prompt-mode-grid select {
+  width: 100%;
+  min-width: 0;
+}
+.play-prompt-style-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+.play-prompt-style-list label,
+.play-prompt-soft-conflict {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.play-preset-screen .ordered-play-editor[hidden] {
+  display: none;
+}
+.play-preset-screen .play-prompt-modes label {
+  margin: 0;
+}
+.play-preset-screen
+  .play-prompt-modes
+  details:not(:where(.model-call-details, .model-call-details *)) {
+  padding: 0;
+}
+.play-prompt-modes details > summary {
+  margin-bottom: 8px;
+}
+.play-preset-screen .play-preset-readonly-header {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.play-preset-screen .play-preset-readonly-header > p {
+  flex: 1 0 100%;
+  margin: 0;
+}
+@container orchestration-editor (max-width: 640px) {
+  .play-prompt-view-nav {
+    padding: 0 12px;
+    gap: 4px;
+  }
+  .play-prompt-view-nav button {
+    padding: 6px 10px;
+    min-height: 36px;
+  }
+}
+
+@container orchestration-workbench (max-width: 640px) {
+  .play-preset-screen
+    .play-preset-editor-header:not(.play-preset-readonly-header) {
+    padding-block: 4px;
   }
 }

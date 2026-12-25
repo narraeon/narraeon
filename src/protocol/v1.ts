@@ -144,6 +144,11 @@ export type V1Request =
   | { type: "model.test"; connection: TestModelConnectionInput }
   | { type: "content.create"; gameplay?: Gameplay }
   | {
+      type: "content.orchestration.set";
+      packageId: string;
+      templateKey: string | null;
+    }
+  | {
       type: "content.gameplay.set";
       packageId: string;
       scheme: ResolutionScheme;
@@ -248,6 +253,7 @@ export type V1Request =
   | { type: "play.enable"; presetId: string; enabled: boolean }
   | { type: "play.scripts"; presetId: string; enabled: boolean }
   | { type: "play.select"; presetId: string }
+  | { type: "play.apply"; presetId: string }
   | { type: "play.export"; presetId: string }
   | {
       type: "play.import";

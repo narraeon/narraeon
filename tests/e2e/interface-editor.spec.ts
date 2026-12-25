@@ -85,6 +85,7 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     await page
       .getByRole("button", { name: "新建空白编排方案", exact: true })
       .click();
+    await page.getByRole("button", { name: "高级编排", exact: true }).click();
     const statusStyle = page.getByRole("checkbox", { name: "启用 状态栏样式" });
     await expect(statusStyle).not.toBeChecked();
     await statusStyle.check();
@@ -134,6 +135,7 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     )!;
     expect(authorPreset).toBeDefined();
     await page.getByRole("tab", { name: /游玩/u }).click();
+    await page.getByRole("button", { name: "高级编排", exact: true }).click();
     await page
       .locator(".preset-directory-group")
       .last()
@@ -231,8 +233,27 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
       page.getByRole("button", { name: "保存修改", exact: true }),
     ).toBeDisabled();
     await page
-      .getByRole("button", { name: "应用为当前编排方案", exact: true })
+      .getByRole("button", { name: "应用方案修改", exact: true })
       .click();
+    await expect(
+      page.getByText("已应用此编排方案；游玩修改将在下一次正常发送时生效。", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    const appliedLibrary = await runtime<FileNativePlayPresetLibrary>(page, {
+      type: "play.read",
+    });
+    expect(appliedLibrary.currentPresetId).toBe(
+      interfaceLibrary.currentPresetId,
+    );
+    expect(
+      appliedLibrary.presets.find(({ id }) => id === interfacePreset.id)?.draft,
+    ).toBeUndefined();
+    await runtime(page, {
+      type: "object-preferences.set",
+      target: { kind: "world", id: worldId },
+      change: { kind: "preset", id: interfacePreset.id },
+    });
     await page.goto("/");
     await page
       .getByRole("button", { name: `打开世界：${worldTitle}`, exact: true })
