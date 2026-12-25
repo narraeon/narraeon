@@ -12,7 +12,7 @@ import { continuationPrompt } from "./AssistantPrefill.ts";
 import type { FileNativeModelConnection } from "./FileNativeModelConnection.ts";
 import {
   ModelHostContinuationError,
-  worldRevisionTransitionText,
+  worldRevisionBoundaryEncoding,
   type ModelHostAppendItem,
   type ModelHostExchange,
 } from "./ModelHost.ts";
@@ -177,7 +177,9 @@ function worldRevisionBoundaryForItem(
   return boundary;
 }
 
-export function currentWorldRevisionBoundary(request: ModelHostExchange) {
+export function currentPromotedWorldRevisionBoundary(
+  request: ModelHostExchange,
+) {
   const boundaries = request.worldRevisionBoundaries;
   const current = boundaries?.entries.findLast(
     ({ epochId }) => epochId === boundaries.currentEpochId,
@@ -186,7 +188,14 @@ export function currentWorldRevisionBoundary(request: ModelHostExchange) {
   const item = request.appended[current.itemIndex];
   if (item === undefined)
     throw new Error("Invalid Runtime world-revision epoch boundary");
-  return worldRevisionBoundaryForItem(request, item);
+  const boundary = worldRevisionBoundaryForItem(request, item);
+  return boundary !== undefined &&
+    worldRevisionBoundaryEncoding(
+      request.bootstrap.provider.protocol,
+      boundary.markdown,
+    ).promoteToSystem
+    ? boundary
+    : undefined;
 }
 
 export function worldRevisionDeltaMessage(
@@ -195,18 +204,10 @@ export function worldRevisionDeltaMessage(
 ) {
   const boundary = worldRevisionBoundaryForItem(request, item);
   if (boundary === undefined) return undefined;
-  switch (request.bootstrap.provider.protocol) {
-    case "chat_completions":
-      return { role: "system" as const, content: boundary.markdown };
-    case "openai_responses":
-      return { role: "developer" as const, content: boundary.markdown };
-    case "anthropic_messages":
-    case "google_interactions":
-      return {
-        role: "user" as const,
-        content: worldRevisionTransitionText(boundary.markdown),
-      };
-  }
+  return worldRevisionBoundaryEncoding(
+    request.bootstrap.provider.protocol,
+    boundary.markdown,
+  ).message;
 }
 
 export function promptDeltaProviderMessages(

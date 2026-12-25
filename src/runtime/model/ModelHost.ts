@@ -562,8 +562,35 @@ export function worldRevisionSystemBoundaryText(boundary: {
   return `# Runtime world-revision epoch boundary\n\nThe current epoch is ${boundary.epochId}, based on ${boundary.baseHead}. All prior search cursors and read authorizations are invalid. Re-read before writing, except for materials legitimately preloaded in the current revision.`;
 }
 
-export function worldRevisionTransitionText(markdown: string): string {
-  return `# Runtime notice: world-revision epoch transition\n\n${markdown}`;
+/** Encoding and request-context display use the same four-protocol mapping. */
+export function worldRevisionBoundaryEncoding(
+  protocol: ModelProviderKind,
+  markdown: string,
+): {
+  message: { role: "system" | "developer" | "user"; content: string };
+  promoteToSystem: boolean;
+} {
+  switch (protocol) {
+    case "chat_completions":
+      return {
+        message: { role: "system", content: markdown },
+        promoteToSystem: false,
+      };
+    case "openai_responses":
+      return {
+        message: { role: "developer", content: markdown },
+        promoteToSystem: false,
+      };
+    case "anthropic_messages":
+    case "google_interactions":
+      return {
+        message: {
+          role: "user",
+          content: `# Runtime notice: world-revision epoch transition\n\n${markdown}`,
+        },
+        promoteToSystem: true,
+      };
+  }
 }
 
 /** Preserve released requests without a model-facing projection byte for byte. */

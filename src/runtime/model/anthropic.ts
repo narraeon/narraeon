@@ -28,7 +28,7 @@ import {
 import {
   continuationError,
   continuationInput,
-  currentWorldRevisionBoundary,
+  currentPromotedWorldRevisionBoundary,
   hasFrozenToolPolicy,
   initialWorldContext,
   promptDeltaProviderMessages,
@@ -88,7 +88,7 @@ function anthropicRequestBody(
   let system = request.bootstrap.provider.system?.map((block) =>
     applyBootstrapCacheControl(block, cacheControl),
   );
-  const currentBoundary = currentWorldRevisionBoundary(request);
+  const currentBoundary = currentPromotedWorldRevisionBoundary(request);
   if (currentBoundary !== undefined)
     system = [
       ...(system ?? []),

@@ -2,7 +2,7 @@ import { continuationPrompt } from "../model/AssistantPrefill.ts";
 import {
   modelHostInputText,
   worldRevisionSystemBoundaryText,
-  worldRevisionTransitionText,
+  worldRevisionBoundaryEncoding,
 } from "../model/ModelHost.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -191,9 +191,11 @@ export function projectRequestContext(
     ({ epochId }) => epochId === boundaries.currentEpochId,
   );
   const protocol = bootstrap.provider.protocol;
-  const promotesRevisionBoundary =
-    protocol === "anthropic_messages" || protocol === "google_interactions";
-  if (currentBoundary !== undefined && promotesRevisionBoundary)
+  if (
+    currentBoundary !== undefined &&
+    worldRevisionBoundaryEncoding(protocol, currentBoundary.markdown)
+      .promoteToSystem
+  )
     messages.push({
       role: "system · world_revision_epoch",
       text: worldRevisionSystemBoundaryText(currentBoundary),
@@ -211,11 +213,13 @@ export function projectRequestContext(
       ({ itemIndex }) => itemIndex === index,
     );
     if (item.kind === "prompt_delta" && boundary !== undefined) {
+      const { message } = worldRevisionBoundaryEncoding(
+        protocol,
+        boundary.markdown,
+      );
       messages.push({
-        role: `${promotesRevisionBoundary ? "user" : protocol === "openai_responses" ? "developer" : "system"} · world_revision_epoch`,
-        text: promotesRevisionBoundary
-          ? worldRevisionTransitionText(boundary.markdown)
-          : boundary.markdown,
+        role: `${message.role} · world_revision_epoch`,
+        text: message.content,
       });
       continue;
     }

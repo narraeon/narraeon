@@ -46,7 +46,7 @@ import { readProviderRejectionBody } from "./ProviderRejection.ts";
 import {
   continuationError,
   continuationInput,
-  currentWorldRevisionBoundary,
+  currentPromotedWorldRevisionBoundary,
   hasFrozenToolPolicy,
   initialWorldContext,
   isProperToolSubset,
@@ -93,7 +93,7 @@ function googleSystemSources(
     ...(message.promptId === undefined ? {} : { promptId: message.promptId }),
     sources: message.blocks.map(({ source }) => source),
   }));
-  const current = currentWorldRevisionBoundary(request);
+  const current = currentPromotedWorldRevisionBoundary(request);
   if (current !== undefined)
     sources.push({
       sources: [
@@ -229,7 +229,7 @@ function googleRequestBody(
   if (bootstrapPrefixEnd(request.bootstrap) === messages.length)
     appendPreload();
   const calls = new Map<string, string>();
-  const currentBoundary = currentWorldRevisionBoundary(request);
+  const currentBoundary = currentPromotedWorldRevisionBoundary(request);
   if (currentBoundary !== undefined)
     system.push(worldRevisionSystemBoundaryText(currentBoundary));
   for (const item of request.appended) {

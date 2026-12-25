@@ -179,10 +179,13 @@ test("Google world revision keeps changes in its epoch and requires rereading af
     first.sessionId,
   );
   const compilation = stored.requests![0]!.bootstrap;
-  expect(
-    (await service().readRequestPreviews(worldId, first.sessionId))[0]!
-      .compilation,
-  ).toEqual(compilation);
+  const firstPreview = (
+    await service().readRequestPreviews(worldId, first.sessionId)
+  )[0]!;
+  expect(firstPreview.compilation).toEqual(compilation);
+  expect(firstPreview.wireRequest?.body).toMatchObject({
+    system_instruction: sent[0]?.system_instruction,
+  });
   expect(
     host.previewRequest({
       bootstrap: compilation,

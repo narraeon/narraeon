@@ -509,8 +509,7 @@ export class WorldRevisionSession {
         preload: preload.record,
       });
       const boundaries = await this.#validatedEpochBoundaries(session);
-      if (boundaries !== undefined)
-        captureAuthoringRequestPreview(session, host, requestId, boundaries);
+      captureAuthoringRequestPreview(session, host, requestId, boundaries);
       await this.#store.saveSession(session);
       return {
         session,
@@ -620,8 +619,7 @@ export class WorldRevisionSession {
         preload: preload.record,
       });
       const boundaries = await this.#validatedEpochBoundaries(next);
-      if (boundaries !== undefined)
-        captureAuthoringRequestPreview(next, host, requestId, boundaries);
+      captureAuthoringRequestPreview(next, host, requestId, boundaries);
       await this.#workspace.publishEdit({
         worldId: input.worldId,
         epochId: epoch.epochId,
@@ -952,9 +950,7 @@ export class WorldRevisionSession {
       throw new Error(
         "World-revision epoch boundary does not match the current epoch",
       );
-    // Empty boundary metadata is only needed for the existing Google preview.
-    return entries.length === 0 &&
-      session.modelBinding.provider !== "google_interactions"
+    return entries.length === 0
       ? undefined
       : { currentEpochId: session.epochId, entries };
   }

@@ -520,7 +520,7 @@ export class ModelToolConversation<
           modelItemCount: session.modelItems.length,
         };
         delete session.partialResponse.request.assistantPrefill;
-        // Google revision boundaries are revalidated against the active epoch on resume.
+        // Revision boundaries are revalidated against the active epoch on resume.
         delete session.partialResponse.request.worldRevisionBoundaries;
       }
       failAuthoringDispatch(session, error, phase);

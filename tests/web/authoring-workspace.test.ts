@@ -1561,3 +1561,40 @@ test.each(["setting", "revision"] as const)(
     f.workspace.close();
   },
 );
+
+test.each(["apply", "discard"] as const)(
+  "world %s with a lost response and failed recovery preserves both errors",
+  async (action) => {
+    const f = fixture("revision");
+    await f.workspace.open();
+    const original = f.request.getMockImplementation()!;
+    let failed = false;
+    f.request.mockImplementation(async (input) => {
+      if (input.type === `world.revision.${action}`) {
+        failed = true;
+        throw new RuntimeRequestError("Lost finish response", {
+          kind: "connection",
+        });
+      }
+      if (failed && input.type === "world.revision.overview") {
+        throw new RuntimeRequestError("Recovery read failed", {
+          kind: "connection",
+        });
+      }
+      return original(input);
+    });
+    expect(await f.workspace.finish(action)).toBeNull();
+    expect(f.workspace.getSnapshot()).toMatchObject({
+      applying: false,
+      requestFailure: "Lost finish response",
+      syncFailed: true,
+    });
+    expect(await f.workspace.finish(action)).toBeNull();
+    expect(
+      f.request.mock.calls.filter(
+        ([input]) => input.type === `world.revision.${action}`,
+      ),
+    ).toHaveLength(1);
+    f.workspace.close();
+  },
+);

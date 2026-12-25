@@ -2247,3 +2247,71 @@ async function prepare(
   }
   return target;
 }
+
+for (const action of ["apply", "discard"] as const) {
+  test(`world revision ${action} preserves an unconfirmed outcome when recovery also fails`, async ({
+    page,
+  }) => {
+    const target = await prepare(page, "revision");
+    const editor = await openEditor(page, "revision");
+    await editor.fill(
+      (await editor.inputValue()) +
+        "\n\nA revision edit with an unconfirmed finish.\n",
+    );
+    await expect(
+      page.getByText("世界游玩已锁定", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "保存到修订", exact: true }).click();
+    await expect(
+      page.getByText("修订工作树已保存", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "收起文件面板", exact: true })
+      .click();
+    const tools = page.getByRole("navigation", { name: "世界修订工具" });
+    await silenceObservation(page);
+    let failed = false;
+    let attempts = 0;
+    await page.route(authoringReadPattern, (route) =>
+      failed && isAuthoringRead(route.request(), "revision")
+        ? route.abort("failed")
+        : route.continue(),
+    );
+    await page.route("**/api/runtime/v1", async (route) => {
+      if (runtimeInput(route)?.type !== `world.revision.${action}`)
+        return route.continue();
+      attempts++;
+      const response = await route.fetch();
+      expect(response.ok(), await response.text()).toBe(true);
+      failed = true;
+      await route.abort("failed");
+    });
+    if (action === "apply") {
+      await tools
+        .getByRole("button", { name: "应用并解锁", exact: true })
+        .click();
+    } else {
+      await tools.getByRole("button", { name: "放弃", exact: true }).click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "放弃", exact: true })
+        .click();
+    }
+    await expect(syncNotice(page)).toBeVisible();
+    await expect(page.getByText(/尚无法确认这次操作的结果/)).toBeVisible();
+    await expect(
+      tools.getByRole("button", { name: "应用并解锁", exact: true }),
+    ).toBeDisabled();
+    await expect(
+      tools.getByRole("button", { name: "放弃", exact: true }),
+    ).toBeDisabled();
+    expect(attempts).toBe(1);
+    const overview = await runtime<V1WorldRevisionOverview>(page, {
+      type: "world.revision.overview",
+      worldId: target.id,
+    });
+    expect(overview.sealedEpochs).toMatchObject([
+      { lifecycle: action === "apply" ? "applied" : "discarded" },
+    ]);
+  });
+}
