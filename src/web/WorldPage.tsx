@@ -2435,11 +2435,7 @@ export function WorldPage({
                       ? { ...failureRecovery, chainId: activeChainId }
                       : undefined
                   }
-                  restartDisabled={
-                    pending !== null ||
-                    activeStatus === "running" ||
-                    worldRevisionLocked
-                  }
+                  restartDisabled={!playIdle}
                   freshContextDisabled={!modelConfigured}
                   showTechnicalInfo={readingPreferences.showTechnicalInfo}
                   regenerationTriggerRef={regenerationTriggerRef}

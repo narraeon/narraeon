@@ -5077,6 +5077,76 @@ describe("世界游玩页面", () => {
     );
   });
 
+  test("重推菜单在等待新配置的权威投影时禁用，投影就绪后可打开确认", async () => {
+    const chain = replayableChain("replay-sync", "send", "原玩家输入");
+    const initial = fixturePlayState(worldView(chain), 1);
+    const settled = fixturePlayState(worldView(chain), 2);
+    const publication = Promise.withResolvers<typeof initial>();
+    const readConversation = vi
+      .fn<() => Promise<typeof initial>>()
+      .mockResolvedValueOnce(initial)
+      .mockReturnValue(publication.promise);
+    const client = {
+      readConversation,
+      request: vi.fn((request: V1Request) =>
+        request.type === "world.play-decorations.read"
+          ? Promise.resolve(
+              playDecorations(null, "world-one", chain.parentHead),
+            )
+          : Promise.resolve([]),
+      ),
+    };
+    const props = {
+      client,
+      worldId: "world-one",
+      worldTitle: "宿舍世界",
+      modelConfigured: true,
+      onBack: vi.fn(),
+      onConfigureModel: vi.fn(),
+      onRenameWorld: () => Promise.resolve(),
+      onOpenWorld: () => Promise.resolve(),
+    };
+    const { rerender } = render(createElement(WorldPage, props));
+    const timeline = await screen.findByLabelText("模型调用链");
+    const trigger = latestNarratorActions(timeline)!;
+    fireEvent.click(trigger);
+    const redo = screen.getByRole("button", { name: "从这里重推" });
+    expect(redo.getAttribute("aria-disabled")).toBe("false");
+
+    // A locale/configuration save may update labels before the new world
+    // projection is observed. Keep the old history visible, but not actionable.
+    rerender(
+      createElement(WorldPage, {
+        ...props,
+        configurationPublication: settled.workspace!.stamp,
+      }),
+    );
+    await screen.findByText("正在同步世界…");
+    expect(redo.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(redo);
+    expect(screen.queryByRole("dialog", { name: "从这里重推" })).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+
+    await act(async () => {
+      publication.resolve(settled);
+      await publication.promise;
+    });
+    await waitFor(() =>
+      expect(redo.getAttribute("aria-disabled")).toBe("false"),
+    );
+    expect(screen.queryByText("正在同步世界…")).toBeNull();
+    fireEvent.click(redo);
+    const dialog = screen.getByRole("dialog", { name: "从这里重推" });
+    expect(within(dialog).getByRole("button", { name: "取消" })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(document.activeElement).toBe(trigger);
+    expect(
+      client.request.mock.calls.some(
+        ([request]) => request.type === "play.chain.replay-generation",
+      ),
+    ).toBe(false);
+  });
+
   test.each([
     "legacy",
     "pagination",

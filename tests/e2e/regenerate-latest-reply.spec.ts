@@ -566,6 +566,7 @@ test("#547 导入后的重推可在 512px 两侧取消或确认，并显示小�
       if (height <= 512)
         await expect(playStatus).toHaveAttribute("aria-expanded", "false");
       await actions.click();
+      await expect(redo).toBeEnabled();
       await redo.click();
       await expect(explanation).toBeInViewport({ ratio: 1 });
       await expect(fallback).toBeInViewport({ ratio: 1 });
@@ -597,6 +598,7 @@ test("#547 导入后的重推可在 512px 两侧取消或确认，并显示小�
     await page.setViewportSize({ width: 375, height: 440 });
     await expect(playStatus).toHaveAttribute("aria-expanded", "false");
     await actions.click();
+    await expect(redo).toBeEnabled();
     await redo.click();
     await expect(explanation).toBeInViewport({ ratio: 1 });
     await expect(fallback).toBeInViewport({ ratio: 1 });
@@ -610,8 +612,10 @@ test("#547 导入后的重推可在 512px 两侧取消或确认，并显示小�
     await localePicker.selectOption("zh-CN");
     await expect(actions).toHaveAccessibleName("主持消息操作");
     await actions.click();
+    await expect(redo).toBeEnabled();
     await redo.click();
     expect(requests).toHaveLength(0);
+    await expect(cancel).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(fallback).toBeFocused();
     await page.keyboard.press("Enter");
