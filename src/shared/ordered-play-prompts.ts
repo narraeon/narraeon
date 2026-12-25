@@ -454,11 +454,11 @@ ${historyUseGuidance(locale)}`,
       defaultEnabled: false,
       group: "format",
       authorSummary: zh
-        ? "以可辨识说话人的高频对白为主，动作神态用括号或短旁白，实际结果写清；少长段散文，不硬凑台词。"
-        : "Use dialogue with recognizable speakers, concise stage directions, and clear outcomes; limit long prose without forcing every character to speak.",
+        ? "对白用 “[角色名]：台词”，人物纯动作写 “[角色名]：（动作）”；无归属的动作或短旁白不标人，实际结果写清；可加世界时间与独立频道／事件标记。"
+        : "Use “[Speaker]: speech” or “[Speaker]: (action)” on separate lines; unowned actions or narration stay unmarked; clear outcomes and optional world time and channel/event markers.",
       turnGuide: zh
-        ? "对白为主，换行标清说话者；短动作与神态用括号或短旁白，实际变化写清。"
-        : "Lead with dialogue; separate speakers, use brief stage directions, and make actual changes clear.",
+        ? "对白逐行 “[角色名]：台词”，人物纯动作写 “[角色名]：（动作）”，无归属动作或短旁白不标人；频道切换另行 “[频道：名称]”。实际变化写清。"
+        : "“[Speaker]: speech” or “[Speaker]: (action)”; unowned action/narration is bare; [Channel: name] changes; show outcomes.",
     }),
     // Independent identity-neutral policies.
     block("scene", {

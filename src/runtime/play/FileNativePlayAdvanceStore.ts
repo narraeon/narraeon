@@ -6,6 +6,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
+import type {
+  V1PlayerActionIdentity,
+  V1NarrativeTextFormat,
+} from "../../protocol/v1.ts";
 import type { ModelHostExchange } from "../model/ModelHost.ts";
 
 /**
@@ -28,6 +32,8 @@ export type PlayAdvanceBase =
       eventId: number;
       exchangeId: string;
       playerText: string;
+      action?: V1PlayerActionIdentity;
+      textFormat?: V1NarrativeTextFormat;
       context: "fresh" | "append";
       transcriptStart: number;
       exchange: number;

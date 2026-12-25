@@ -13,6 +13,12 @@ import {
 import { turnGuideLineSoftLimit } from "../shared/ordered-play-prompts.ts";
 import { ArtifactExtensionMount } from "./ArtifactExtensionHost.tsx";
 import { uiText } from "./i18n.ts";
+import type { V1PlayerActionInput } from "../protocol/v1.ts";
+import {
+  isDefaultPlayerAction,
+  type ReadActorChoices,
+} from "./player-action.ts";
+import { PlayerActionSelector } from "./PlayerActionSelector.tsx";
 import {
   PlayContextUsageSummary,
   PlayContextUsageWarning,
@@ -24,6 +30,7 @@ const primaryLabels = {
   fresh: "从全新上下文发送行动",
   append: "追加行动",
   continue: "继续故事",
+  observe: "推演一拍",
   retry: "重试本轮",
   resume: "继续本轮",
 } as const;
@@ -57,6 +64,7 @@ export function PlayComposer({
   compactStatus,
   dockRef,
   action,
+  identity,
   note,
   submission,
   disabled,
@@ -76,6 +84,13 @@ export function PlayComposer({
     onChange: (text: string) => void;
     attach: (node: HTMLTextAreaElement | null) => void;
     ref: RefObject<HTMLTextAreaElement | null>;
+  };
+  identity: {
+    action: V1PlayerActionInput;
+    onChange: (action: V1PlayerActionInput) => void;
+    readChoices: ReadActorChoices;
+    prominent: boolean;
+    note?: string | undefined;
   };
   note: {
     text: string;
@@ -123,10 +138,19 @@ export function PlayComposer({
   const submissionModeId = useId();
   const statusId = submissionModeId + "-status";
   const [shortStatusOpen, setShortStatusOpen] = useState(false);
+  const [identityOpen, setIdentityOpen] = useState(false);
+  const identityVisible =
+    identity.prominent ||
+    !isDefaultPlayerAction(identity.action) ||
+    identityOpen;
   const statusRef = useRef<HTMLDivElement>(null);
   const statusContentRef = useRef<HTMLDivElement>(null);
   const composerMoreRef = useRef<HTMLDetailsElement>(null);
-  const primaryLabel = uiText(primaryLabels[primaryAction]);
+  const primaryLabel = uiText(
+    primaryAction === "observe" && playerText.trim() !== ""
+      ? "按止点推演"
+      : primaryLabels[primaryAction],
+  );
   const iconOnly = primaryAction === "fresh" || primaryAction === "append";
   const [currentLabel, currentDescription] =
     currentActionCopy[currentAction ?? "current"];
@@ -285,6 +309,15 @@ export function PlayComposer({
           ) : null}
         </div>
       ) : null}
+      {identityVisible ? (
+        <PlayerActionSelector
+          value={identity.action}
+          onChange={identity.onChange}
+          readChoices={identity.readChoices}
+          disabled={disabled}
+          note={identity.note}
+        />
+      ) : null}
       <div className={`world-composer-row ${styles.row}`}>
         <details
           ref={composerMoreRef}
@@ -304,6 +337,22 @@ export function PlayComposer({
               aria-labelledby={submissionModeId + "-edit-group"}
             >
               <p id={submissionModeId + "-edit-group"}>{uiText("编辑本轮")}</p>
+              {!identity.prominent &&
+                isDefaultPlayerAction(identity.action) && (
+                  <button
+                    type="button"
+                    aria-pressed={identityOpen}
+                    disabled={disabled}
+                    onClick={() => {
+                      if (composerMoreRef.current)
+                        composerMoreRef.current.open = false;
+                      setIdentityOpen((open) => !open);
+                    }}
+                  >
+                    <strong>{uiText("行动身份")}</strong>
+                    <span>{uiText("选择扮演角色、导演、旁观或场外")}</span>
+                  </button>
+                )}
               <button
                 type="button"
                 aria-labelledby={submissionModeId + "-note"}
@@ -411,7 +460,15 @@ export function PlayComposer({
             ref={composerTextareaAttach}
             aria-label={uiText("你的行动")}
             rows={1}
-            placeholder={uiText("接下来，你要做什么？")}
+            placeholder={uiText(
+              identity.action.intent === "observe"
+                ? "可填写止点，也可直接推演"
+                : identity.action.intent === "director_event"
+                  ? "想投放什么事件或推动什么行动？"
+                  : identity.action.intent === "ooc"
+                    ? "想向主持询问什么？"
+                    : "接下来，你要做什么？",
+            )}
             value={playerText}
             disabled={disabled}
             onChange={(event) => setPlayerText(event.target.value)}

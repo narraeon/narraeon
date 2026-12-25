@@ -28,6 +28,7 @@ import { screeningNightEnglish } from "./screening-night-en.ts";
 import { screeningNightChinese } from "./screening-night-zh.ts";
 import { tideVaultEnglish } from "./tide-vault-en.ts";
 import { tideVaultChinese } from "./tide-vault-zh.ts";
+import { riversideMarketFiles } from "./riverside-market.ts";
 import { treasureIslandEnglish } from "./treasure-island-en.ts";
 import { treasureIslandChinese } from "./treasure-island-zh.ts";
 
@@ -63,6 +64,10 @@ const stories = {
   "driftline-echoes": {
     en: driftlineEchoesEnglish,
     "zh-CN": driftlineEchoesChinese,
+  },
+  "riverside-market": {
+    en: riversideMarketFiles("en"),
+    "zh-CN": riversideMarketFiles("zh-CN"),
   },
 } satisfies Record<
   SampleContentPackageId,

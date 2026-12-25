@@ -1,3 +1,6 @@
+import type { V1PlayerActionInput } from "../protocol/v1.ts";
+import { readPlayerAction } from "./player-action.ts";
+import type { StoryPresentationItem } from "./story-presentation.ts";
 import type { FrontendArtifactExtensionSummary } from "./ArtifactDebugger.tsx";
 import { BuiltinPlayerViewPanel } from "./BuiltinPlayerViewPanel.tsx";
 import { assistantResponseKind } from "./WorldPlayStore.ts";
@@ -652,6 +655,7 @@ export type { ArtifactMountName } from "./playPresetEditorLabels.ts";
 export type ExtensionBridgeCommand =
   | "read_channel"
   | "read_player_view"
+  | "read_story"
   | "composer.set_draft"
   | "panel.close"
   | "panel.refresh"
@@ -702,6 +706,7 @@ export function isExtensionBridgeMessage(
   const requestCommands = [
     "read_channel",
     "read_player_view",
+    "read_story",
     "composer.set_draft",
     "panel.close",
     "panel.refresh",
@@ -712,6 +717,7 @@ export function isExtensionBridgeMessage(
     [
       "read_channel",
       "read_player_view",
+      "read_story",
       "composer.set_draft",
       "panel.close",
       "panel.refresh",
@@ -780,7 +786,8 @@ export interface ArtifactExtensionHostProps {
   showTechnicalInfo?: boolean;
   /** Generic interaction gate used while the owning composer is submitting. */
   interactionDisabled?: boolean;
-  onSetComposerDraft: (text: string) => void;
+  onSetComposerDraft: (text: string, action?: V1PlayerActionInput) => void;
+  readStory?: (() => readonly StoryPresentationItem[]) | undefined;
   onRefresh: () => void | Promise<void>;
   onBridgeEvent?: (recordId: string, event: string) => void;
   children?: ReactNode;
@@ -816,6 +823,7 @@ export function ArtifactExtensionHost({
   showTechnicalInfo = true,
   interactionDisabled = false,
   onSetComposerDraft,
+  readStory,
   onRefresh,
   onBridgeEvent,
   children,
@@ -884,6 +892,7 @@ export function ArtifactExtensionHost({
       showTechnicalInfo,
       interactionDisabled,
       onSetComposerDraft,
+      readStory,
       onRefresh,
       ...(onBridgeEvent === undefined ? {} : { onBridgeEvent }),
       children,
@@ -932,6 +941,7 @@ export function ArtifactExtensionHost({
       onBridgeEvent,
       onRefresh,
       onSetComposerDraft,
+      readStory,
       playerViews,
       playerViewPanels,
       showTechnicalInfo,
@@ -1223,6 +1233,7 @@ export function ArtifactExtensionMount({
           context.bridgeEvent(key, artifact.recordId, event)
         }
         onSetComposerDraft={context.onSetComposerDraft}
+        readStory={context.readStory}
         onRefresh={context.onRefresh}
       />
     );
@@ -1447,6 +1458,7 @@ function ArtifactExtensionInstance({
   onError,
   onBridgeEvent,
   onSetComposerDraft,
+  readStory,
   onRefresh,
 }: {
   artifact: FrontendArtifactProjection;
@@ -1462,7 +1474,8 @@ function ArtifactExtensionInstance({
   onEnable: () => void;
   onError: (message: string) => void;
   onBridgeEvent: (message: string) => void;
-  onSetComposerDraft: (text: string) => void;
+  onSetComposerDraft: (text: string, action?: V1PlayerActionInput) => void;
+  readStory?: (() => readonly StoryPresentationItem[]) | undefined;
   onRefresh: () => void | Promise<void>;
 }): React.JSX.Element {
   const bodyId = useId();
@@ -1638,6 +1651,8 @@ function ArtifactExtensionInstance({
             (view) => isRecord(view) && view.id === viewId,
           ),
         });
+      } else if (event.data.command === "read_story") {
+        respond(event, event.data, { messages: readStory?.() ?? [] });
       } else if (event.data.command === "composer.set_draft") {
         if (interactionDisabled) {
           respondError(
@@ -1652,8 +1667,17 @@ function ArtifactExtensionInstance({
             uiText("composer.set_draft.text 必须是字符串"),
           );
         } else {
-          onSetComposerDraft(payload.text);
-          respondSuccess(event, event.data, { accepted: true });
+          const action =
+            payload.action === undefined
+              ? undefined
+              : readPlayerAction(payload.action);
+          if (action === null) {
+            respondError(event, event.data, uiText("无效的草稿行动身份"));
+          } else {
+            if (action === undefined) onSetComposerDraft(payload.text);
+            else onSetComposerDraft(payload.text, action);
+            respondSuccess(event, event.data, { accepted: true });
+          }
         }
       } else if (event.data.command === "panel.close") {
         onDisable();
@@ -1680,6 +1704,7 @@ function ArtifactExtensionInstance({
     onError,
     onRefresh,
     onSetComposerDraft,
+    readStory,
     interactionDisabled,
     playerViews,
     refreshPanel,

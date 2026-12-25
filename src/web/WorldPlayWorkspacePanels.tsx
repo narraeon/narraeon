@@ -455,6 +455,7 @@ export function ReadingPreferencesPopover({
   value,
   saving,
   backgrounds,
+  storySkinControl,
   syncNotice,
   onChange,
   onClose,
@@ -465,6 +466,7 @@ export function ReadingPreferencesPopover({
   value: AppReadingPreferences;
   saving: boolean;
   backgrounds: WorldBackgrounds;
+  storySkinControl?: ReactNode;
   syncNotice: ReactNode;
   onChange: (value: AppReadingPreferences) => void;
   onClose: () => void;
@@ -532,6 +534,7 @@ export function ReadingPreferencesPopover({
       </header>
       {syncNotice}
       <WorldBackgroundPicker backgrounds={backgrounds} />
+      {storySkinControl}
       <ReadingRange
         label={uiText("字号")}
         value={value.fontSize}

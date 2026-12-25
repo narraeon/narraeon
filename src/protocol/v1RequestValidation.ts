@@ -1,5 +1,6 @@
 import { Ajv, type SchemaObject, type ValidateFunction } from "ajv";
 
+import { isPlayerActionInput } from "../shared/action-identity.ts";
 import { appLocales, isAppReadingPreferences } from "./appPreferences.ts";
 import { maxPortableContentArchiveBase64Characters } from "./contentTree.ts";
 import { sampleContentPackageIds } from "./sampleContentPackages.ts";
@@ -360,7 +361,7 @@ const requiredFields = {
     chainId: text,
     eventId: number,
     replacementExchangeId: text,
-    replacementText: text,
+    replacementText: string,
     continuation: text,
   },
   "play.chain.replay-generation": {
@@ -391,7 +392,7 @@ const requiredFields = {
     worldId: text,
     chainId: text,
     exchangeId: text,
-    playerText: text,
+    playerText: string,
   },
   "play.chain.append": {
     worldId: text,
@@ -902,9 +903,26 @@ const authoringChecks: Partial<Record<Command, readonly Check[]>> = {
 const turnNote = field("turnNote", string, "turnNote is invalid");
 
 // The shared turnNote check came after basic fields and before these refinements.
+const actionInput: Check = (request, command) => {
+  if (request.action !== undefined && !isPlayerActionInput(request.action))
+    return { message: command + ".action is invalid" };
+  if (
+    command === "play.chain.start" &&
+    request.playerText === "" &&
+    (!isPlayerActionInput(request.action) ||
+      request.action.intent !== "observe")
+  )
+    return { message: command + ".playerText is invalid" };
+};
 const afterTurnNote: Partial<Record<Command, readonly Check[]>> = {
-  "play.chain.replay-generation": [field("replacementText", text)],
+  "play.chain.start": [actionInput],
+  "play.chain.append": [actionInput],
+  "play.chain.replay-generation": [
+    field("replacementText", string),
+    actionInput,
+  ],
   "play.chain.revise-player": [
+    actionInput,
     field("sendAfterRevision", boolean),
     field("requireCompatible", boolean),
     field("continuation", {

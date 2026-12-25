@@ -428,6 +428,7 @@ export type V1Request =
       eventId: number;
       replacementExchangeId: string;
       replacementText: string;
+      action?: V1PlayerActionInput;
       turnNote?: string;
       continuation: "auto" | "continue_context" | "fresh_context";
       requireCompatible?: boolean;
@@ -441,6 +442,7 @@ export type V1Request =
       eventId: number;
       expectedHead: string;
       replacementText?: string;
+      action?: V1PlayerActionInput;
       turnNote?: string;
     }
   | {
@@ -469,6 +471,7 @@ export type V1Request =
       chainId: string;
       exchangeId: string;
       playerText: string;
+      action?: V1PlayerActionInput;
       turnNote?: string;
     }
   | {
@@ -478,6 +481,7 @@ export type V1Request =
       chainId: string;
       exchangeId: string;
       playerText: string;
+      action?: V1PlayerActionInput;
       turnNote?: string;
     }
   | {
@@ -917,6 +921,24 @@ export interface V1PlayRunProgress {
 export type V1AssistantResponseKind =
   "pending" | "narrative" | "tool_step" | "empty";
 
+/** The player's chosen source of input; display names are intentionally free-form. */
+export interface V1PlayerActionInput {
+  intent: "roleplay" | "director_event" | "observe" | "ooc";
+  actorRef?: string;
+  actorName?: string;
+  channel?: string;
+}
+
+/** Frozen at submission, independently of later roster and orchestration edits. */
+export interface V1PlayerActionIdentity extends V1PlayerActionInput {
+  presentation: "direct" | "staged";
+  locale: AppLocale;
+  version: 1;
+}
+
+/** Absent in ordinary prose and historical records without a format contract. */
+export type V1NarrativeTextFormat = "dialogue-v1";
+
 /** A genuine generation boundary recorded before the first dispatch. */
 export interface V1PlayGenerationStart {
   parentHead: string;
@@ -924,6 +946,8 @@ export interface V1PlayGenerationStart {
   transcriptLength: number;
   exchangeId: string;
   trigger: "player" | "continue";
+  action?: V1PlayerActionIdentity;
+  textFormat?: V1NarrativeTextFormat;
   turnNote?: string;
 }
 
@@ -934,6 +958,8 @@ export type V1PlayCallChainEvent =
       exchangeId: string;
       text: string;
       context: "fresh" | "append";
+      action?: V1PlayerActionIdentity;
+      textFormat?: V1NarrativeTextFormat;
       committedHead?: string;
     }
   | {
@@ -946,6 +972,7 @@ export type V1PlayCallChainEvent =
        * only for timelines written before this classification was persisted.
        */
       responseKind?: V1AssistantResponseKind;
+      textFormat?: V1NarrativeTextFormat;
       /** Provider explicitly rejected the output; it cannot be adopted as prose. */
       providerRefused?: true;
       generationStart?: V1PlayGenerationStart;

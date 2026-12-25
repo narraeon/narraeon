@@ -1,4 +1,6 @@
 import type { ModelRetryEvidence } from "../../protocol/modelRetry.ts";
+import type { V1PlayerActionIdentity } from "../../protocol/v1.ts";
+import { actionModelText } from "../../shared/action-identity.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import { playerInputText } from "../../shared/turn-guide.ts";
 import type {
@@ -132,6 +134,7 @@ export type ModelHostAppendItem =
       text: string;
       /** Locale of the v1 input boundary; absent in released transcripts and requests. */
       inputBoundary?: AppLocale;
+      action?: V1PlayerActionIdentity;
     }
   | {
       /** A non-play user turn, such as an authoring conversation message. */
@@ -571,6 +574,9 @@ export function modelHostInputText(
   >,
 ): string {
   return item.kind === "player" && item.inputBoundary !== undefined
-    ? playerInputText(item.inputBoundary, item.text)
+    ? playerInputText(
+        item.inputBoundary,
+        actionModelText(item.text, item.action),
+      )
     : item.text;
 }

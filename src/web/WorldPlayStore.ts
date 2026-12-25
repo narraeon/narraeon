@@ -9,6 +9,8 @@ import {
 import type {
   ContentTreeFile,
   V1PlayCallChainEvent,
+  V1PlayerActionIdentity,
+  V1NarrativeTextFormat,
   V1PlayCallChainView,
   V1PlayTimelineEventSummary,
   V1PlayTimelineItem,
@@ -50,6 +52,8 @@ export interface WorldMessage {
   exactText: string;
   messageId?: string;
   head?: string;
+  action?: V1PlayerActionIdentity;
+  textFormat?: V1NarrativeTextFormat;
 }
 
 export interface WorldReadView {

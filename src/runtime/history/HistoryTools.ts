@@ -1,3 +1,7 @@
+import {
+  playHistoryMetadata,
+  type PlayHistoryMetadata,
+} from "../../shared/action-identity.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { ModelHostAppendItem } from "../model/ModelHost.ts";
 import type { HistoryBackground } from "./HistoryBackground.ts";
@@ -17,7 +21,7 @@ export const historyToolNames = [
   "history_read",
 ] as const;
 
-export interface HistoryEntry {
+export interface HistoryEntry extends PlayHistoryMetadata {
   path: string;
   contents: string;
   background?: HistoryBackground;
@@ -30,10 +34,12 @@ export function isHistoryToolName(name: string): boolean {
 export function historyEntries(
   history: Readonly<Record<string, string>>,
   backgrounds: Readonly<Record<string, HistoryBackground>> = {},
+  metadata: Readonly<Record<string, PlayHistoryMetadata>> = {},
 ): HistoryEntry[] {
   return Object.entries(history).map(([path, contents]) => ({
     path,
     contents,
+    ...playHistoryMetadata(metadata[path] ?? {}),
     ...(backgrounds[path] === undefined
       ? {}
       : { background: structuredClone(backgrounds[path]) }),

@@ -1,3 +1,4 @@
+import { actionStoryLabel } from "../../shared/action-identity.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { V1StoryExport, V1StoryExportFormat } from "../../protocol/v1.ts";
 import type { HistoryMessageInput } from "./HistoryQuery.ts";
@@ -8,10 +9,16 @@ export function exportStory(
   format: V1StoryExportFormat,
   locale: AppLocale,
 ): V1StoryExport {
-  const player = locale === "zh-CN" ? "我" : "Me";
   const separator = locale === "zh-CN" ? "：" : ": ";
-  const blocks = messages.map(({ role, text }) => {
+  const blocks = messages.map(({ role, text, action }) => {
     if (role === "narrator") return text;
+    const player =
+      actionStoryLabel(action, locale) +
+      (action?.channel === undefined
+        ? ""
+        : (locale === "zh-CN" ? " · 频道：" : " · Channel: ") + action.channel);
+    if (action?.intent === "observe" && text.trim() === "")
+      return format === "markdown" ? `> **${player}**` : player;
     if (format === "text") return `${player}${separator}${text}`;
     return text
       .split("\n")

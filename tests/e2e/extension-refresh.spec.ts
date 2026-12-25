@@ -406,6 +406,34 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
       .getByRole("button", { name: "敲门询问" })
       .click();
     await expect(page.getByLabel("你的行动")).toHaveValue("I knock and ask.");
+
+    const card = page.frameLocator('iframe[title="suggestions"]');
+    await card.getByRole("button", { name: "扮演 Alex" }).click();
+    const composer = page.locator(".world-composer-dock");
+    await expect(page.getByLabel("你的行动")).toHaveValue("Alex waves.");
+    await expect(composer.getByLabel("行动身份", { exact: true })).toHaveValue(
+      "roleplay",
+    );
+    await expect(
+      composer.getByRole("button", { name: "Alex", exact: true }),
+    ).toBeVisible();
+    await card.getByRole("button", { name: "Malformed role card" }).click();
+    await expect(card.locator("#role-result")).toHaveText("rejected");
+    await expect(page.getByLabel("你的行动")).toHaveValue("Alex waves.");
+    await expect(
+      composer.getByRole("button", { name: "Alex", exact: true }),
+    ).toBeVisible();
+    await card.getByRole("button", { name: "敲门询问" }).click();
+    await expect(page.getByLabel("你的行动")).toHaveValue("I knock and ask.");
+    await expect(
+      composer.getByRole("button", { name: "Alex", exact: true }),
+    ).toBeVisible();
+    await card.getByRole("button", { name: "读取故事" }).click();
+    await expect(card.locator("#story-result")).toContainText("narrator");
+    await composer.getByRole("button", { name: "Alex", exact: true }).click();
+    await composer
+      .getByRole("button", { name: "不指定角色", exact: true })
+      .click();
     expect(await head()).toBe(settledHead);
     expect(requests).toBe(3);
     await expect(
@@ -596,7 +624,7 @@ ${
 }`,
   )
   .join("")}`,
-    "renderers/actions.html": `<button id="suggest">敲门询问</button><script>document.getElementById("suggest").onclick=()=>parent.postMessage({namespace:"narraeon.extension.v1",command:"composer.set_draft",instanceId:document.documentElement.dataset.narraeonInstance,nonce:document.documentElement.dataset.narraeonNonce,requestId:"suggestion",payload:{text:"I knock and ask."}},"*");</script>`,
+    "renderers/actions.html": `<button id="suggest">敲门询问</button><button id="role-card">扮演 Alex</button><button id="bad-role">Malformed role card</button><output id="role-result"></output><button id="read-story">读取故事</button><output id="story-result"></output><script>function ask(command,requestId,payload){parent.postMessage({namespace:"narraeon.extension.v1",command,instanceId:document.documentElement.dataset.narraeonInstance,nonce:document.documentElement.dataset.narraeonNonce,requestId,payload},"*");}document.getElementById("suggest").onclick=()=>ask("composer.set_draft","suggestion",{text:"I knock and ask."});document.getElementById("role-card").onclick=()=>ask("composer.set_draft","role",{text:"Alex waves.",action:{intent:"roleplay",actorName:"Alex"}});document.getElementById("bad-role").onclick=()=>ask("composer.set_draft","bad-role",{text:"Invalid draft",action:{intent:"roleplay",actorName:"   "}});document.getElementById("read-story").onclick=()=>ask("read_story","story",{});window.addEventListener("message",e=>{if(e.data?.type==="bridge.response"&&e.data.requestId==="bad-role")document.getElementById("role-result").textContent=e.data.ok?"accepted":"rejected";if(e.data?.type==="bridge.response"&&e.data.requestId==="story"&&e.data.ok)document.getElementById("story-result").textContent=JSON.stringify(e.data.payload.messages.map(m=>({role:m.role,text:m.text,kind:m.nodes[0]?.kind})));});</script>`,
     "prompts/first.md": "Write the panel.\n",
     "prompts/second.md": "Write the second panel.\n",
     "prompts/narrate.md": "Continue the story.\n",

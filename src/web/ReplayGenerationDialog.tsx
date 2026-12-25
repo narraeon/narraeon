@@ -1,3 +1,12 @@
+import type { V1PlayerActionInput } from "../protocol/v1.ts";
+import {
+  defaultPlayerAction,
+  playerActionLabel,
+  playerActionInput,
+  isDefaultPlayerAction,
+  type ReadActorChoices,
+} from "./player-action.ts";
+import { PlayerActionSelector } from "./PlayerActionSelector.tsx";
 import { useId, useRef, useState } from "react";
 import type { ReplayableNarrative } from "./PlayTimeline.tsx";
 import { uiText } from "./i18n.ts";
@@ -6,6 +15,7 @@ import { useModalDialog } from "./useModalDialog.ts";
 export interface GenerationReplacement {
   replacementText?: string;
   turnNote?: string;
+  action?: V1PlayerActionInput;
 }
 
 /** Confirm a destructive rewind independently of the ordinary composer draft. */
@@ -14,6 +24,8 @@ export function ReplayGenerationDialog({
   opener,
   disabled,
   readOriginalPlayerText,
+  readActorChoices,
+  defaultAction = defaultPlayerAction,
   onDismiss,
   onConfirm,
 }: {
@@ -21,6 +33,8 @@ export function ReplayGenerationDialog({
   opener: HTMLButtonElement | null;
   disabled: boolean;
   readOriginalPlayerText: () => Promise<string>;
+  readActorChoices?: ReadActorChoices | undefined;
+  defaultAction?: V1PlayerActionInput;
   onDismiss: () => void;
   onConfirm: (replacement: GenerationReplacement) => void;
 }): React.JSX.Element {
@@ -32,6 +46,13 @@ export function ReplayGenerationDialog({
   const playerTriggered = start.trigger === "player";
   const [mode, setMode] = useState<"replay" | "replace">("replay");
   const [text, setText] = useState("");
+  const [action, setAction] = useState<V1PlayerActionInput>(
+    start.action !== undefined
+      ? playerActionInput(start.action)
+      : playerTriggered
+        ? defaultPlayerAction
+        : defaultAction,
+  );
   const [originalRead, setOriginalRead] = useState<
     "unread" | "loading" | "loaded" | "failed"
   >(playerTriggered ? "unread" : "loaded");
@@ -39,7 +60,9 @@ export function ReplayGenerationDialog({
   const characters = Array.from(event.text.trim());
   const excerpt = characters.slice(0, 120).join("");
   const valid =
-    mode === "replay" || (originalRead === "loaded" && text.trim().length > 0);
+    mode === "replay" ||
+    (originalRead === "loaded" &&
+      (text.trim().length > 0 || action.intent === "observe"));
   async function readOriginal(): Promise<void> {
     if (originalRead === "loading" || originalRead === "loaded") return;
     setOriginalRead("loading");
@@ -76,6 +99,10 @@ export function ReplayGenerationDialog({
               ? {}
               : {
                   replacementText: text,
+                  ...(start.action === undefined &&
+                  isDefaultPlayerAction(action)
+                    ? {}
+                    : { action: playerActionInput(action) }),
                   ...(note.trim() === "" ? {} : { turnNote: note.trim() }),
                 },
           );
@@ -107,6 +134,9 @@ export function ReplayGenerationDialog({
               {uiText(playerTriggered ? "原样重推玩家行动" : "原样重推续写")}
             </span>
           </label>
+          {mode === "replay" && start.action !== undefined ? (
+            <p className="field-note">{playerActionLabel(start.action)}</p>
+          ) : null}
           {mode === "replay" && start.turnNote !== undefined ? (
             <p className="field-note">
               {uiText("沿用原来的本轮临时要求：{note}", {
@@ -142,6 +172,12 @@ export function ReplayGenerationDialog({
         ) : null}
         {mode === "replace" && originalRead === "loaded" ? (
           <>
+            <PlayerActionSelector
+              value={action}
+              onChange={setAction}
+              readChoices={readActorChoices}
+              disabled={disabled}
+            />
             <label>
               {uiText("玩家行动")}
               <textarea

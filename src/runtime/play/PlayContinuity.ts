@@ -8,7 +8,10 @@ import {
   historyRefsInToolResults,
   type HistoryEntry,
 } from "../history/HistoryTools.ts";
-import type { V1PlayCallChainEvent } from "../../protocol/v1.ts";
+import type {
+  V1PlayCallChainEvent,
+  V1PlayerActionIdentity,
+} from "../../protocol/v1.ts";
 import {
   renderHistoryMessage,
   renderHistoryInjectionNotice,
@@ -37,9 +40,9 @@ export function completedPlayerRounds(
 ): number {
   let pending = false;
   let completed = 0;
-  for (const [id, text] of Object.entries(history)) {
+  for (const id of Object.keys(history)) {
     if (id.includes("message.genesis")) continue;
-    if (id.endsWith(".player")) pending = text.trim().length > 0;
+    if (id.endsWith(".player")) pending = true;
     else if (id.endsWith(".narrator") && pending) {
       completed += 1;
       pending = false;
@@ -232,8 +235,16 @@ export function toolStepNotice(
 export function playerInputAppend(
   text: string,
   locale: AppLocale,
+  action?: V1PlayerActionIdentity,
 ): ModelHostAppendItem[] {
-  return [{ kind: "player", text, inputBoundary: locale }];
+  return [
+    {
+      kind: "player",
+      text,
+      inputBoundary: action?.locale ?? locale,
+      ...(action === undefined ? {} : { action: structuredClone(action) }),
+    },
+  ];
 }
 
 export function checkpointReplayBlocks(

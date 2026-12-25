@@ -23,7 +23,7 @@ test("retains focus while creating, retries, and focuses the new world page (#46
   expect(response.ok()).toBe(true);
   await page.goto("/");
   const early = page.getByRole("button", {
-    name: "Browse all 12 built-in stories",
+    name: "Browse all 13 built-in stories",
   });
   const library = page.getByRole("button", {
     name: "Create from a built-in story",

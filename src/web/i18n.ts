@@ -7,6 +7,43 @@ import {
 let activeLocale: AppLocale = defaultAppLocale;
 
 const englishMessages: Record<string, string> = {
+  "频道：{name}": "Channel: {name}",
+  扮演角色: "Play a character",
+  "导演 / 事件": "Director / event",
+  旁观推演: "Observe",
+  场外: "Out of character",
+  "扮演：{name}": "Playing: {name}",
+  行动身份: "Action identity",
+  "选择角色（可选）": "Choose character (optional)",
+  频道: "Channel",
+  频道名称: "Channel name",
+  "频道名称（可选）": "Channel name (optional)",
+  选择角色: "Choose character",
+  搜索角色或填写临时名字: "Search or enter a temporary name",
+  不指定角色: "No specific character",
+  "使用临时角色：{name}": "Use temporary character: {name}",
+  "正在读取角色候选…": "Loading character choices…",
+  "无法读取角色候选，仍可填写临时名字。":
+    "Could not load character choices. You can still enter a temporary name.",
+  推演一拍: "Advance one beat",
+  按止点推演: "Observe to this point",
+  "选择扮演角色、导演、旁观或场外":
+    "Choose roleplay, director, observe or out of character",
+  "可填写止点，也可直接推演": "Optional stopping point, or advance one beat",
+  "想投放什么事件或推动什么行动？":
+    "What event or direction would you like to introduce?",
+  "想向主持询问什么？": "What would you like to ask the host?",
+  "点击旁观推演，观察世界如何发展。":
+    "Advance one beat to see how the world develops.",
+  "当前编排可能侧重角色扮演；可在世界编排中调整主持方式。":
+    "This orchestration may focus on roleplay. Adjust the world's host guidance if desired.",
+  无效的草稿行动身份: "Invalid draft action identity",
+  对话呈现: "Dialogue display",
+  原文: "Original text",
+  轻剧场: "Stage",
+  聊天气泡: "Chat bubbles",
+  事件: "Event",
+  导演事件: "Director event",
   其他编排方案: "Other orchestration",
   "选择此方案的世界或内容包将在下次正常发送使用已应用修改。":
     "Worlds and content packages using this orchestration will use its applied changes on their next normal send.",

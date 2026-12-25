@@ -86,7 +86,9 @@ async function scene(
     .getByRole("button", { name: "Reading settings", exact: true })
     .click();
   const panel = page.getByRole("complementary", { name: "Reading settings" });
-  await panel.getByRole("combobox").selectOption({ label: title });
+  await panel
+    .getByRole("combobox", { name: "Story background", exact: true })
+    .selectOption({ label: title });
   await panel
     .getByRole("slider", { name: "Image opacity" })
     .press(image === 100 ? "End" : "Home");

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { parse } from "yaml";
 
 import { appLocales } from "../../src/protocol/appPreferences.ts";
 import { readGameplay, type Gameplay } from "../../src/protocol/gameplay.ts";
@@ -79,6 +80,7 @@ const backgroundScenes: Record<SampleContentPackageId, string[]> = {
   "baker-street-fog": ["parlor"],
   "canal-escort": ["wharf"],
   "driftline-echoes": ["gravelport"],
+  "riverside-market": [],
 };
 
 const expectedSampleGameplay: Record<SampleContentPackageId, Gameplay> = {
@@ -94,6 +96,7 @@ const expectedSampleGameplay: Record<SampleContentPackageId, Gameplay> = {
   "baker-street-fog": { mode: "interactive-fiction" },
   "canal-escort": { mode: "interactive-fiction" },
   "driftline-echoes": { mode: "interactive-fiction" },
+  "riverside-market": { mode: "interactive-fiction" },
 };
 
 describe.each(appLocales)(
@@ -198,6 +201,55 @@ describe.each(appLocales)(
       expect(distinctImages.size).toBe(16);
       expect(network).not.toHaveBeenCalled();
     });
+  },
+);
+
+test.each(appLocales)(
+  "Riverside Market starts with independent goals, and only each owner knows their secret (%s)",
+  (locale) => {
+    const { files } = sampleContentPackageForLocale(locale, "riverside-market");
+    const secretOwners = [
+      ["aya", "donation", locale === "zh-CN" ? "红色茶叶罐" : "red tea tin"],
+      ["bo", "crack", locale === "zh-CN" ? "细裂缝" : "hairline crack"],
+    ] as const;
+    for (const [who, key, secret] of secretOwners) {
+      const path = `world/characters/${who}.yaml`;
+      expect(
+        files
+          .filter(({ contents }) =>
+            contents.replace(/\s+/gu, " ").includes(secret),
+          )
+          .map(({ path }) => path),
+      ).toEqual([path]);
+      const owner: unknown = parse(
+        files.find((file) => file.path === path)!.contents,
+      );
+      expect(owner).toMatchObject({
+        knowledge: {
+          private: { [key]: expect.stringContaining(secret) as unknown },
+        },
+      });
+    }
+    const goals = ["aya", "bo", "lin"].map((who) => {
+      const person = parse(
+        files.find(({ path }) => path === `world/characters/${who}.yaml`)!
+          .contents,
+      ) as { goal: string };
+      expect(person).toMatchObject({
+        personality: expect.any(String) as unknown,
+        relationships: expect.any(Object) as unknown,
+        knowledge: expect.any(Object) as unknown,
+        goal: expect.any(String) as unknown,
+      });
+      return person.goal;
+    });
+    expect(new Set(goals).size).toBe(3);
+    expect(files.some(({ path }) => path.includes("protagonist"))).toBe(false);
+    expect(
+      parse(
+        files.find(({ path }) => path === "control/frame.yaml")!.contents,
+      ) as unknown,
+    ).toMatchObject({ bindings: { currentSituation: "@current-situation" } });
   },
 );
 

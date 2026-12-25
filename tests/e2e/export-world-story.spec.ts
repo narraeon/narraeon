@@ -179,6 +179,41 @@ for (const locale of ["zh-CN", "en"] as const) {
       })
       .click();
     await expect(page.locator(".call-chain-assistant em")).toHaveText("鸟鸣");
+    const composer = page.locator(".world-composer-dock");
+    await composer
+      .getByLabel(locale === "zh-CN" ? "更多" : "More", { exact: true })
+      .click();
+    await composer
+      .getByRole("button", {
+        name: locale === "zh-CN" ? /行动身份/u : /Action identity/u,
+      })
+      .click();
+    await composer
+      .getByLabel(locale === "zh-CN" ? "行动身份" : "Action identity", {
+        exact: true,
+      })
+      .selectOption("observe");
+    await composer
+      .getByRole("button", {
+        name: locale === "zh-CN" ? "频道" : "Channel",
+        exact: true,
+      })
+      .click();
+    await composer
+      .getByLabel(locale === "zh-CN" ? "频道名称" : "Channel name", {
+        exact: true,
+      })
+      .fill("集市");
+    await composer
+      .getByRole("button", {
+        name: locale === "zh-CN" ? "推演一拍" : "Advance one beat",
+        exact: true,
+      })
+      .click();
+    await expect(page.locator(".call-chain-assistant em")).toHaveText([
+      "鸟鸣",
+      "鸟鸣",
+    ]);
     await page
       .getByRole("button", {
         name: locale === "zh-CN" ? "世界管理" : "World management",
@@ -208,8 +243,14 @@ for (const locale of ["zh-CN", "en"] as const) {
         format === "markdown"
           ? `> **${playerLabel}**${colon}我推开门。\n> \n> 再停下来。`
           : `${playerLabel}${colon}${player}`;
+      const observeLabel =
+        locale === "zh-CN"
+          ? "旁观推演 · 频道：集市"
+          : "Observe · Channel: 集市";
+      const observeBlock =
+        format === "markdown" ? `> **${observeLabel}**` : observeLabel;
       expect(await readFile(await file.path(), "utf8")).toBe(
-        `${format === "markdown" ? "# " : ""}${title}\n\n${opening}\n\n${playerBlock}\n\n${narrator}`,
+        `${format === "markdown" ? "# " : ""}${title}\n\n${opening}\n\n${playerBlock}\n\n${narrator}\n\n${observeBlock}\n\n${narrator}`,
       );
     }
     expect(exportedRequests).toHaveLength(3);

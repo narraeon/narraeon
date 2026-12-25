@@ -1,3 +1,9 @@
+import type { V1PlayerActionInput } from "../protocol/v1.ts";
+import {
+  defaultPlayerAction,
+  playerActionEqual,
+  readPlayerAction,
+} from "./player-action.ts";
 import { useCallback, useSyncExternalStore, type SetStateAction } from "react";
 
 type Surface = "play" | "content-package" | "world-revision" | "orchestration";
@@ -79,4 +85,95 @@ export function useLocalInputDraft(
     [key],
   );
   return [text, setText, clearSubmitted] as const;
+}
+
+/** One unsent play draft includes both its raw text and its chosen sender.
+ * The separate key lets old plain-text drafts be restored without interpreting
+ * arbitrary user text as JSON. No Runtime command identity lives here. */
+export function useLocalPlayDraft(
+  worldId: string,
+  fallbackAction: V1PlayerActionInput,
+) {
+  const key = storageKey("play", worldId, "action-draft");
+  const legacy = storageKey("play", worldId, "message");
+  const serialized = useSyncExternalStore(
+    useCallback((listener) => subscribe(key, listener), [key]),
+    useCallback(() => read(key), [key]),
+    () => "",
+  );
+  const legacyText = useSyncExternalStore(
+    useCallback((listener) => subscribe(legacy, listener), [legacy]),
+    useCallback(() => read(legacy), [legacy]),
+    () => "",
+  );
+  const decode = useCallback(
+    (raw: string, text: string): LocalPlayDraft =>
+      decodePlayDraft(raw) ?? {
+        text,
+        action: text === "" ? fallbackAction : defaultPlayerAction,
+      },
+    [fallbackAction],
+  );
+  const draft = decode(serialized, legacyText);
+  const update = useCallback(
+    (change: (previous: LocalPlayDraft) => LocalPlayDraft) => {
+      const next = change(decode(read(key), read(legacy)));
+      write(key, JSON.stringify(next));
+      write(legacy, "");
+    },
+    [decode, key, legacy],
+  );
+  const setText = useCallback(
+    (text: string) => update((current) => ({ ...current, text })),
+    [update],
+  );
+  const setAction = useCallback(
+    (action: V1PlayerActionInput) =>
+      update((current) => ({ ...current, action })),
+    [update],
+  );
+  const setDraft = useCallback(
+    (text: string, action?: V1PlayerActionInput) =>
+      update((current) => ({ text, action: action ?? current.action })),
+    [update],
+  );
+  const clearSubmitted = useCallback(
+    (text: string, action?: V1PlayerActionInput) => {
+      const legacyText = read(legacy);
+      const current = decodePlayDraft(read(key)) ?? {
+        text: legacyText,
+        action: legacyText === "" ? fallbackAction : defaultPlayerAction,
+      };
+      if (
+        current.text !== text ||
+        !playerActionEqual(current.action, action ?? defaultPlayerAction)
+      )
+        return false;
+      write(key, JSON.stringify({ ...current, text: "" }));
+      write(legacy, "");
+      return true;
+    },
+    [key, legacy, fallbackAction],
+  );
+  return { ...draft, setText, setAction, setDraft, clearSubmitted };
+}
+
+interface LocalPlayDraft {
+  text: string;
+  action: V1PlayerActionInput;
+}
+
+function decodePlayDraft(raw: string): LocalPlayDraft | null {
+  if (raw === "") return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const record = parsed as Record<string, unknown>;
+    const action = readPlayerAction(record.action);
+    return typeof record.text === "string" && action !== null
+      ? { text: record.text, action }
+      : null;
+  } catch {
+    return null;
+  }
 }

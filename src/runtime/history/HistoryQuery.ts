@@ -1,3 +1,7 @@
+import {
+  playHistoryMetadata,
+  type PlayHistoryMetadata,
+} from "../../shared/action-identity.ts";
 import type { HistoryBackground } from "./HistoryBackground.ts";
 import { appendHistoryVersion } from "./HistorySnapshotVersion.ts";
 import {
@@ -13,7 +17,7 @@ import {
   type OriginalRange,
 } from "../LiteralSearch.ts";
 
-export interface HistoryMessageInput {
+export interface HistoryMessageInput extends PlayHistoryMetadata {
   readonly id: string;
   readonly role: "player" | "narrator";
   readonly isOpening?: boolean;
@@ -528,17 +532,18 @@ export function historyMessageRef(id: string): string {
 
 /** Decode storage identity once at the boundary; never infer order from it. */
 export function historyInputs(
-  entries: readonly {
+  entries: readonly ({
     path: string;
     contents: string;
     background?: HistoryBackground;
-  }[],
+  } & PlayHistoryMetadata)[],
 ): HistoryMessageInput[] {
-  return entries.map(({ path, contents, background }) => {
+  return entries.map(({ path, contents, background, ...metadata }) => {
     const id = path.replace(/\.md$/u, "");
     return {
       id,
       text: contents,
+      ...playHistoryMetadata(metadata),
       ...(background === undefined ? {} : { background }),
       role: /(?:\.|-)player(?:-|$)/u.test(id) ? "player" : "narrator",
       isOpening: id.endsWith("message.genesis.narrator"),
