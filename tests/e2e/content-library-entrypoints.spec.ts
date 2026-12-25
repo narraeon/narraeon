@@ -137,6 +137,9 @@ for (const { locale, route, width } of [
     page,
   }) => {
     const en = locale === "en";
+    // Keep Playwright's asynchronous native chooser interception subscribed
+    // across all three activations, rather than toggling it for each waiter.
+    page.on("filechooser", () => undefined);
     await runtime(page, { type: "preferences.save", locale });
     const { localId } = await runtime<{ localId: string }>(page, {
       type: "content.create-sample",

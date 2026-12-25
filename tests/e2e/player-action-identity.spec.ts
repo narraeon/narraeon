@@ -189,7 +189,22 @@ test("身份随草稿与实际派发冻结，首次空旁观、角色选择、�
     await composer
       .getByRole("button", { name: "追加行动", exact: true })
       .click();
-    await expect.poll(async () => (await inspect()).status).toBe("interrupted");
+    // The crash-safe checkpoint can already be interrupted while preparing
+    // the provider request. Wait for the actual rejection to settle.
+    await expect
+      .poll(async () => {
+        const view = await inspect();
+        return {
+          status: view.status,
+          active: view.activeInvocation !== undefined,
+          failure: view.lastFailure,
+        };
+      })
+      .toMatchObject({
+        status: "interrupted",
+        active: false,
+        failure: expect.stringContaining("Fixture rejected once"),
+      });
     expect(calls[2]).toContain("扮演 哈德森太太（@hudson）");
     await expect(draft).toHaveValue("");
     // Select another role while the failed request is still outstanding.
