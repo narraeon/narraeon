@@ -1135,12 +1135,15 @@
 }
 @container orchestration-editor (max-width: 640px) {
   .play-prompt-view-nav {
-    padding: 0 12px;
+    padding: 0 8px;
     gap: 4px;
+    flex-wrap: nowrap;
   }
   .play-prompt-view-nav button {
-    padding: 6px 10px;
+    min-width: 0;
+    padding: 6px;
     min-height: 36px;
+    overflow-wrap: anywhere;
   }
 }
 

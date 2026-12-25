@@ -32,16 +32,34 @@ test("clean current orchestration leaves room for both prompt editors", async ({
   ]) {
     await page.setViewportSize({ width, height });
     await page.goto("/#/orchestrations");
-    // Exercise wrapping without depending on the fonts installed on the host.
+    // Exercise text wrapping and the measured footprint of wider navigation
+    // labels without depending on the fonts installed on the host.
     const textSpacing = widerText
-      ? await page.addStyleTag({ content: ":root { letter-spacing: 0.04em; }" })
+      ? await page.addStyleTag({
+          content:
+            ":root { letter-spacing: 0.04em; } .play-prompt-view-nav > button { min-inline-size: 182px; }",
+        })
       : undefined;
     for (const name of ["Play", "Setting improvement"]) {
       await page.getByRole("tab", { name, exact: true }).click();
-      if (name === "Play")
-        await page
-          .getByRole("button", { name: "Advanced arrangement", exact: true })
-          .click();
+      if (name === "Play") {
+        const standard = page.getByRole("button", {
+          name: "Standard configuration",
+          exact: true,
+        });
+        const advanced = page.getByRole("button", {
+          name: "Advanced arrangement",
+          exact: true,
+        });
+        await advanced.click();
+        if (width === 390) {
+          const standardBounds = (await standard.boundingBox())!;
+          const advancedBounds = (await advanced.boundingBox())!;
+          expect(standardBounds.y).toBe(advancedBounds.y);
+          expect(standardBounds.height).toBeGreaterThanOrEqual(36);
+          expect(advancedBounds.height).toBeGreaterThanOrEqual(36);
+        }
+      }
       const panel = page.getByRole("tabpanel", { name, exact: true });
       const prompt = panel.getByLabel("Prompt text", { exact: true });
       const status = page.locator(".play-preset-editor-actions details");

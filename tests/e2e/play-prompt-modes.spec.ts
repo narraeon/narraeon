@@ -73,6 +73,11 @@ test("guided combination preserves the advanced draft and real compilation, buil
   // On a narrow screen the two add operations share a row; the first two
   // prompt targets remain visible without taking more height from the editor.
   await page.setViewportSize({ width: 390, height: 844 });
+  const standardBounds = (await standard.boundingBox())!;
+  const advancedBounds = (await advanced.boundingBox())!;
+  expect(standardBounds.y).toBe(advancedBounds.y);
+  expect(standardBounds.height).toBeGreaterThanOrEqual(36);
+  expect(advancedBounds.height).toBeGreaterThanOrEqual(36);
   const oocSwitch = list.getByRole("checkbox", {
     name: "启用 严重违背人设缓冲",
     exact: true,
