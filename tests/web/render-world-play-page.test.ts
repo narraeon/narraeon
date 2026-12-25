@@ -7653,6 +7653,128 @@ test("a confirmed play receipt does not fabricate a timeline when canonical read
   ).toHaveLength(1);
 });
 
+test("provider-completed dialogue stays pending and mounted until its core settles", async () => {
+  const initial = playChainView(
+    "settling-chain",
+    "settling-exchange",
+    "Hello.",
+  );
+  const placeholder = {
+    id: 4,
+    kind: "assistant",
+    text: "",
+    textFormat: "dialogue-v1",
+    status: "streaming",
+    responseKind: "pending",
+    exchange: 1,
+    attempt: 1,
+  } satisfies V1PlayCallChainEvent;
+  const running: V1PlayCallChainView = {
+    ...initial,
+    parentHead: "commit:2",
+    status: "running",
+    activeInvocation: createObservedProgress(
+      initial.chainId,
+      "settling-exchange",
+    ),
+    events: [initial.events[0]!, placeholder],
+  };
+  const core = fixturePlayState(worldView(running), 8);
+  const firstText = "[Alex]: Hello.\n[Alex]: Wel";
+  const finalText = firstText + "come.";
+  const streaming: V1PlayCallChainView = {
+    ...running,
+    events: [initial.events[0]!, { ...placeholder, text: firstText }],
+  };
+  const completedAssistant = {
+    ...placeholder,
+    status: "completed",
+    responseKind: "narrative",
+    text: finalText,
+    committedHead: "commit:3",
+  } satisfies V1PlayCallChainEvent;
+  const terminalLive: V1PlayCallChainView = {
+    ...running,
+    events: [initial.events[0]!, completedAssistant],
+  };
+  const settled = fixturePlayState(
+    worldView({
+      ...initial,
+      events: [initial.events[0]!, completedAssistant],
+    }),
+    11,
+  );
+  let receive!: Parameters<ObserveConversation>[1];
+  const page = render(
+    createElement(WorldPage, {
+      client: {
+        readConversation: () => Promise.resolve(core),
+        observeConversation: (_target, callback) => {
+          receive = callback;
+          return () => undefined;
+        },
+        request: vi.fn((request: V1Request) =>
+          request.type === "world.play-decorations.read"
+            ? Promise.resolve(playDecorations(null, "world-one", "commit:2"))
+            : Promise.resolve([]),
+        ),
+      },
+      worldId: "world-one",
+      worldTitle: "宿舍世界",
+      modelConfigured: true,
+      onBack: vi.fn(),
+      onConfigureModel: vi.fn(),
+      onRenameWorld: () => Promise.resolve(),
+      onOpenWorld: () => Promise.resolve(),
+    }),
+  );
+  await screen.findByText("正在接收模型输出…");
+  await act(async () => {
+    await receive({ ...core, value: streaming }, true);
+  });
+  const row = page.container.querySelector<HTMLElement>(
+    ".call-chain-assistant.is-streaming",
+  )!;
+  expect(row).not.toBeNull();
+  const firstLine = row.querySelector('[data-dialogue-kind="speech"]');
+  expect(firstLine?.textContent).toContain("Hello.");
+  expect(firstLine).not.toBeNull();
+
+  // The Provider finishes first. This snapshot still has the same durable
+  // core revision, whose assistant is an empty streaming placeholder.
+  await act(async () => {
+    await receive(
+      {
+        ...core,
+        value: terminalLive,
+        workspace: {
+          ...core.workspace!,
+          stamp: { ...core.workspace!.stamp, version: 9 },
+        },
+      },
+      true,
+    );
+  });
+  expect(row.querySelector('[data-dialogue-kind="speech"]')).toBe(firstLine);
+  expect(row.textContent).toContain("Welcome.");
+  expect(row.classList.contains("is-streaming")).toBe(true);
+  expect(
+    within(row).queryByRole("button", { name: "主持消息操作" }),
+  ).toBeNull();
+  expect(screen.queryByText("正在接收模型输出…")).toBeNull();
+
+  // The newer core is the only publication that commits the narrative.
+  await act(async () => {
+    await receive(settled, true);
+  });
+  expect(row.querySelector('[data-dialogue-kind="speech"]')).toBe(firstLine);
+  expect(row.classList.contains("is-completed")).toBe(true);
+  expect(row.querySelectorAll('[data-dialogue-kind="speech"]')).toHaveLength(2);
+  expect(
+    within(row).getByRole("button", { name: "主持消息操作" }),
+  ).toBeTruthy();
+});
+
 test("streaming text stays visible while an older complete projection read is blocked", async () => {
   const initial = playChainView("live-chain", "live-exchange", "Look outside.");
   const running: V1PlayCallChainView = {

@@ -255,21 +255,34 @@ export function useWorldPlayStore({
       setSynchronizing(false);
       const timeline = snapshot.core.playTimeline;
       if (source === "stream" || !observationActive.current) {
-        // Store only the current live provider events; the paged timeline owns
-        // durable events. A first-party HTTP read never appends to this base.
+        // The paged timeline owns durable events. Keep the final Provider
+        // text for a matching pending assistant until its core settles.
+        // A first-party HTTP read never appends to this base.
         const chain = next.value;
         const active =
           chain !== null &&
           chain.chainId === timeline.activeChainId &&
           timeline.activeStatus === "running";
+        const pendingAssistantIds = new Set(
+          timeline.items.flatMap((item) =>
+            item.kind === "event" &&
+            item.chainId === timeline.activeChainId &&
+            item.event.kind === "assistant" &&
+            item.event.status === "streaming"
+              ? [item.event.id]
+              : [],
+          ),
+        );
         const liveChain = active
           ? {
               ...chain,
               previousContexts: [],
               events: chain.events.filter(
                 (event) =>
-                  (event.kind === "assistant" || event.kind === "followup") &&
-                  event.status === "streaming",
+                  ((event.kind === "assistant" || event.kind === "followup") &&
+                    event.status === "streaming") ||
+                  (event.kind === "assistant" &&
+                    pendingAssistantIds.has(event.id)),
               ),
             }
           : null;
@@ -279,6 +292,7 @@ export function useWorldPlayStore({
       } else {
         setLive((current) =>
           timeline.activeStatus === "running" &&
+          prior?.core.playTimeline.generation === timeline.generation &&
           current?.chainId === timeline.activeChainId &&
           current.activeInvocation?.exchangeId ===
             timeline.activeInvocationExchangeId
@@ -472,9 +486,17 @@ export function useWorldPlayStore({
         )
           return item;
         const event = events.get(item.event.id);
-        return event === undefined
-          ? item
-          : { ...item, event: summarizeTimelineEvent(event) };
+        if (event === undefined) return item;
+        if (
+          event.kind === "assistant" &&
+          event.status !== "streaming" &&
+          item.event.kind === "assistant"
+        ) {
+          // The Provider has finished, but the core may not have committed
+          // yet. Only overlay its text; keep the pending status and metadata.
+          return { ...item, event: { ...item.event, text: event.text } };
+        }
+        return { ...item, event: summarizeTimelineEvent(event) };
       }),
     };
   }, [page, live]);
