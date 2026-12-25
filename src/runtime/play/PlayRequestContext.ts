@@ -190,7 +190,10 @@ export function projectRequestContext(
   const currentBoundary = boundaries?.entries.findLast(
     ({ epochId }) => epochId === boundaries.currentEpochId,
   );
-  if (currentBoundary !== undefined)
+  const protocol = bootstrap.provider.protocol;
+  const promotesRevisionBoundary =
+    protocol === "anthropic_messages" || protocol === "google_interactions";
+  if (currentBoundary !== undefined && promotesRevisionBoundary)
     messages.push({
       role: "system · world_revision_epoch",
       text: worldRevisionSystemBoundaryText(currentBoundary),
@@ -209,8 +212,10 @@ export function projectRequestContext(
     );
     if (item.kind === "prompt_delta" && boundary !== undefined) {
       messages.push({
-        role: "user · world_revision_epoch",
-        text: worldRevisionTransitionText(boundary.markdown),
+        role: `${promotesRevisionBoundary ? "user" : protocol === "openai_responses" ? "developer" : "system"} · world_revision_epoch`,
+        text: promotesRevisionBoundary
+          ? worldRevisionTransitionText(boundary.markdown)
+          : boundary.markdown,
       });
       continue;
     }

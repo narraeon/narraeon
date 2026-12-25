@@ -269,7 +269,9 @@ export class V1Runtime {
             endpoint: {
               id: `${epoch.worldId}:${epoch.baseHead}:revision`,
               commit: `worktree:${contentTreeFingerprint(snapshot.files)}`,
-              operationId: epoch.epochId,
+              ...(epoch.epochId === undefined
+                ? {}
+                : { operationId: epoch.epochId }),
             },
             hostBinding: presetHostBinding(playPreset),
             world: {

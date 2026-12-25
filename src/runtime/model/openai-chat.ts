@@ -170,12 +170,15 @@ function chatAppend(
   return appendWithSuffixBreakpoint(
     connection,
     request,
-    chatItems,
+    (items) => chatItems(request, items),
     markLastMessage,
   );
 }
 
-function chatItems(items: readonly ModelHostAppendItem[]): unknown[] {
+function chatItems(
+  request: ModelHostExchange,
+  items: readonly ModelHostAppendItem[],
+): unknown[] {
   return items.flatMap((item): unknown[] => {
     if (
       item.kind === "player" ||
@@ -184,7 +187,7 @@ function chatItems(items: readonly ModelHostAppendItem[]): unknown[] {
     )
       return [{ role: "user", content: modelHostInputText(item) }];
     if (item.kind === "prompt_delta")
-      return promptDeltaProviderMessages(item.logicalMessages);
+      return promptDeltaProviderMessages(request, item);
     if (item.kind === "tool")
       return [
         {

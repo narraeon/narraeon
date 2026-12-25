@@ -14,7 +14,7 @@
 
 ### 1.1 OpenAI 兼容 Chat Completions
 
-- 保留有序前部编码为 system 前缀；工具结果编码为逐项 `tool` message。
+- 保留有序前部编码为 system 前缀；工具结果编码为逐项 `tool` message。世界修订经持久 epoch 与来源校验的边界保留在原历史位置，编码为 `system` message。
 - 支持标准端点与 CLIProxyAPI 方言。
 - 收到有效的 `finish_reason: stop` 时，已有非空普通正文且没有工具调用的回复可以正常结算。之后连接断开或缺少 `[DONE]` 时，保留该次回复和原生续传。尾部用量按实收字段记录。工具请求和其他结束原因仍按各自规则处理。[Chat Completions 流事件](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events/)
 - 模型列表与生成请求默认使用 API Key，旧连接缺少鉴权字段时沿用此默认值。只有 HTTP(S) 回环端点（`localhost`、IPv4 `127.0.0.0/8` 或 IPv6 `[::1]`）可显式选择「无需 API Key」。保存时记录鉴权方式并移除该连接原有的 Key；克隆和重新打开保持已保存的选择。免 Key 的模型列表、流式生成和工具续传均省略鉴权头，并继续限制重定向只能留在同源。切回 Key 模式时须提供新凭据。局域网端点和其他协议仍须配置 API Key。
@@ -24,7 +24,7 @@
 ### 1.2 OpenAI Responses
 
 - 保留编排方案的条目顺序，将「工具与响应结算（必选）」等 System 正文编码为 `input` 中的 `developer` 消息；显式 User／Assistant 编排条目收到各自角色。
-- 预加载的世界材料编码为原生工具调用与结果；后续玩家行动、作者消息、原生模型输出及逐项 `function_call_output` 按原顺序进入 `input`。
+- 预加载的世界材料编码为原生工具调用与结果；后续玩家行动、作者消息、原生模型输出及逐项 `function_call_output` 按原顺序进入 `input`。世界修订经持久 epoch 与来源校验的边界（含旧版编码路径）保留在原历史位置，编码为 `developer` message。
 - 游玩编排方案与世界 frame 的固定本轮提示进入顶层 `instructions`（仅在存在内容时发送）。
 - 连接高级选项中的 **GPT-6.2 开关**默认关闭：
   - 关闭时，玩家「本轮临时要求」作为 `input` 最后一条带来源标注的 `user` 消息；后置请求自己的任务与产物规则进入末尾 `developer` 消息。
@@ -49,6 +49,7 @@ Android App 的模型设置在手机系统浏览器发起授权，回调仅监�
 
 - 有序前部编码为有序 text blocks。
 - 当前适配器要求编排中的所有 System 项位于 User／Assistant 之前；不支持的排列在编译／编码阶段明确报错。
+- 世界修订的可信当前 epoch 边界可经与 Google Interactions 相同的持久 epoch 与来源校验追加到 `system`，每个历史边界在原位置保留明确标注 Runtime 来源的通知；不提升旧边界或其他中途 System。
 - 同一 assistant 响应触发的并行工具调用结果，全部合并在紧随其后的同一个 `user` message 的 `tool_result` blocks 中，并对失败结果显式标注 `is_error`。该协议分组不改变 Runtime 中逐调用的工具记录、执行顺序或 Authority 边界。
 
 ### 1.4 Google Interactions

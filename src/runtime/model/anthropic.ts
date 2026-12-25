@@ -5,6 +5,7 @@ import type { ResolvedFileNativeModelConnection } from "./FileNativeModelConnect
 import {
   assertModelOutputComplete,
   modelHostInputText,
+  worldRevisionSystemBoundaryText,
   type ModelHostAppendItem,
   type ModelHostExchange,
   type ModelHostExchangeObserver,
@@ -27,6 +28,7 @@ import {
 import {
   continuationError,
   continuationInput,
+  currentWorldRevisionBoundary,
   hasFrozenToolPolicy,
   initialWorldContext,
   promptDeltaProviderMessages,
@@ -83,15 +85,21 @@ function anthropicRequestBody(
     type: "ephemeral",
     ...(connection.anthropicPromptCacheTtl === "1h" ? { ttl: "1h" } : {}),
   };
-  const system = request.bootstrap.provider.system?.map((block) =>
+  let system = request.bootstrap.provider.system?.map((block) =>
     applyBootstrapCacheControl(block, cacheControl),
   );
+  const currentBoundary = currentWorldRevisionBoundary(request);
+  if (currentBoundary !== undefined)
+    system = [
+      ...(system ?? []),
+      { type: "text", text: worldRevisionSystemBoundaryText(currentBoundary) },
+    ];
   const messages = [
     ...anthropicBootstrapMessages(request, cacheControl),
     ...appendWithSuffixBreakpoint(
       connection,
       request,
-      anthropicItems,
+      (items) => anthropicItems(request, items),
       (items) => markLastAnthropicBlock(items, cacheControl),
     ),
     ...prefillMessage(request, true),
@@ -223,7 +231,10 @@ function markLastAnthropicBlock(
   ];
 }
 
-function anthropicItems(items: readonly ModelHostAppendItem[]): unknown[] {
+function anthropicItems(
+  request: ModelHostExchange,
+  items: readonly ModelHostAppendItem[],
+): unknown[] {
   const messages: unknown[] = [];
   let toolResults: Record<string, unknown>[] = [];
   const flushToolResults = () => {
@@ -251,7 +262,7 @@ function anthropicItems(items: readonly ModelHostAppendItem[]): unknown[] {
       continue;
     }
     if (item.kind === "prompt_delta") {
-      messages.push(...promptDeltaProviderMessages(item.logicalMessages));
+      messages.push(...promptDeltaProviderMessages(request, item));
       continue;
     }
     if (
