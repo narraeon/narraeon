@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type {
   ContentTreeFile,
+  V1PlayCallChainEvent,
   V1PlayCallChainStreamFrame,
   V1PlayCallChainView,
   V1PlayContextReadingView,
