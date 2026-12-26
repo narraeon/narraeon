@@ -336,6 +336,17 @@ for (const locale of ["zh-CN", "en"] as const)
     await recoveryExpect(input).toHaveValue("Keep this draft for later.");
     expect(providerRequests).toHaveLength(2);
     expect(providerRequests[1]).toBe(providerRequests[0]);
+    // Retrying the frozen request did not submit this edited next-turn draft.
+    await expect(note).toHaveValue(
+      "This edited draft must not replace the frozen request.",
+    );
+    await page
+      .getByRole("button", {
+        name: english
+          ? "Clear and close the one-turn request"
+          : "清空并收起本轮临时要求",
+      })
+      .click();
     await expect(note).toHaveCount(0);
     await openTurnNote();
     await expect(note).toHaveValue("");
