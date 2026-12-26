@@ -69,9 +69,7 @@ export function projectPlayerViewPanels(
     coveredViewIds?: ReadonlySet<string>;
   },
 ): FrontendPlayerViewPanelProjection[] {
-  const panels = input.binding.definition.playerViewPanels.map((panel) =>
-    projectPanel(panel, input),
-  );
+  const panels: FrontendPlayerViewPanelProjection[] = [];
   if (statusStyle !== undefined) {
     const view = builtinStatusPanelView(
       input.binding,

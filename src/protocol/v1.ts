@@ -284,9 +284,8 @@ export type V1Request =
     }
   | {
       type: "play.workbench.read";
-      presetId?: string;
+      presetId: string;
       revision?: string;
-      worldId?: string;
       draft?: {
         files: Record<string, string>;
         structure?: Record<string, unknown>;

@@ -270,7 +270,7 @@ const requiredFields = {
   },
   "play.sillytavern.source.read": { presetId: text },
   "play.sillytavern.source.associate": { presetId: text, source: text },
-  "play.workbench.read": {},
+  "play.workbench.read": { presetId: text },
   "play.orchestration.provenance.read": {
     presetId: text,
     revision: text,
@@ -773,7 +773,6 @@ const playChecks: Partial<Record<Command, readonly Check[]>> = {
       },
       "play.workbench.read.draft requires presetId, text files and an optional structured map",
     ),
-    field("worldId", text),
     field("presetId", text),
     field("revision", text),
     dependency(
