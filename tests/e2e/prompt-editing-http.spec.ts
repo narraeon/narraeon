@@ -3,24 +3,17 @@ import { openWorkspaceCreationTool } from "../support/workspaceNavigation.ts";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import type { V1Request } from "../../src/protocol/v1.ts";
 
-let previousPresetId: string;
 let presetId: string;
 test.beforeEach(async ({ request }) => {
-  const library = await runtime<{ currentPresetId: string }>(request, {
-    type: "play.read",
-  });
-  previousPresetId = library.currentPresetId;
   const created = await runtime<{ preset: { id: string } }>(request, {
     type: "play.create",
     name: `HTTP prompt editing ${Date.now()}`,
   });
   presetId = created.preset.id;
-  await runtime(request, { type: "play.select", presetId });
 });
 
 test.afterEach(async ({ page, request }) => {
   await page.unrouteAll({ behavior: "ignoreErrors" });
-  await runtime(request, { type: "play.select", presetId: previousPresetId });
   await runtime(request, { type: "play.delete", presetId });
 });
 
@@ -51,6 +44,9 @@ for (const tab of ["游玩", "设定完善"]) {
         "undefined",
       );
       await openWorkspaceCreationTool(page);
+      await page
+        .getByRole("combobox", { name: "切换编排方案", exact: true })
+        .selectOption(presetId);
       await page.getByRole("tab", { name: new RegExp(tab, "u") }).click();
       if (tab === "游玩") await openAdvancedPromptEditor(page);
       const order = page.getByRole("list", { name: "提示词顺序", exact: true });
@@ -88,12 +84,17 @@ for (const tab of ["游玩", "设定完善"]) {
         copyName,
       );
       await body.fill(`副本正文：${name}`);
-      await page.getByRole("button", { name: "保存修改", exact: true }).click();
+      await page
+        .getByRole("button", { name: "仅保存草稿", exact: true })
+        .click();
       await expect(
         page.getByText("编排方案已保存。", { exact: true }),
       ).toBeVisible();
       await page.reload();
       await openWorkspaceCreationTool(page);
+      await page
+        .getByRole("combobox", { name: "切换编排方案", exact: true })
+        .selectOption(presetId);
       await page.getByRole("tab", { name: new RegExp(tab, "u") }).click();
       if (tab === "游玩") await openAdvancedPromptEditor(page);
       await page.getByRole("button", { name, exact: true }).click();

@@ -88,9 +88,8 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
   });
   const alternative = await runtime<{ preset: { id: string } }>(page, {
     type: "play.create",
-    name: "Separate active orchestration",
+    name: "Separate orchestration",
   });
-  await runtime(page, { type: "play.select", presetId: alternative.preset.id });
   await page.goto(`/#/orchestrations/${preset.id}`);
   await page.getByRole("button", { name: "高级编排", exact: true }).click();
   await page
@@ -128,7 +127,10 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
   const refreshed = await runtime<FileNativePlayPresetLibrary>(page, {
     type: "play.read",
   });
-  expect(refreshed.currentPresetId).toBe(alternative.preset.id);
+  expect(refreshed).not.toHaveProperty("currentPresetId");
+  expect(
+    refreshed.presets.find(({ id }) => id === alternative.preset.id)?.name,
+  ).toBe("Separate orchestration");
   const refreshedPreset = refreshed.presets.find(({ id }) => id === preset.id);
   const localizedSeed = refreshed.presets.find(({ id }) => id === seed.id);
   expect(localizedSeed?.revision).not.toBe(seed.revision);
@@ -138,7 +140,9 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
   expect(refreshedPreset?.draft).toBeUndefined();
 
   const localizedSave = observePresetSave(page, preset.id);
-  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Save draft only", exact: true })
+    .click();
   expect((await localizedSave).expectedRevision).toBe(
     refreshedPreset?.revision,
   );
@@ -176,7 +180,7 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
     await switchLanguage(page, "zh-CN");
     await expect(prompt).toHaveValue("My next unsaved edit.");
     const staleSave = observePresetSave(page, preset.id);
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     expect((await staleSave).expectedRevision).toBe(durable.revision);
     await expect(
       page.getByText("编排草稿已更新。请核对最新草稿后再试。", { exact: true }),

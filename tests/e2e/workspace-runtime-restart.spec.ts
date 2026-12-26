@@ -49,10 +49,11 @@ for (const kind of ["setting", "orchestration"] as const) {
         });
         await page.goto(`${url}/#/content/${pack.localId}`);
       } else {
-        const presets = await rpc<{ currentPresetId: string }>(page, url, {
-          type: "play.read",
+        const { preset } = await rpc<{ preset: { id: string } }>(page, url, {
+          type: "play.create",
+          name: "Restart fixture",
         });
-        await page.goto(`${url}/#/orchestrations/${presets.currentPresetId}`);
+        await page.goto(`${url}/#/orchestrations/${preset.id}`);
         await page
           .getByRole("button", { name: "AI 编辑", exact: true })
           .click();

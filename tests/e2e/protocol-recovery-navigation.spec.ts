@@ -31,6 +31,7 @@ let providerUrl: string;
 const providerCalls: string[] = [];
 let providerBody = "";
 let rejectAtProvider = false;
+let fixturePresetId: string;
 
 test.beforeAll(async () => {
   provider = createServer((request, response) => {
@@ -91,7 +92,7 @@ test.beforeEach(async ({ page }) => {
   rejectAtProvider = false;
   await runtime(page, { type: "preferences.save", locale: "zh-CN" });
   const { preset } = await createScheme(page, "Compatible fixture scheme");
-  await runtime(page, { type: "play.select", presetId: preset.id });
+  fixturePresetId = preset.id;
 });
 
 for (const surface of surfaces) {
@@ -218,8 +219,8 @@ for (const surface of surfaces) {
       page,
     }) => {
       await configure(page, "anthropic_messages");
-      await applyPromptOrder(page, surface, "user-last");
-      await openSurface(page, surface);
+      const scheme = await applyPromptOrder(page, surface, "user-last");
+      await openSurface(page, surface, scheme.id);
       const response = await send(
         page,
         surface,
@@ -245,7 +246,7 @@ for (const surface of surfaces) {
     );
     const { preset: decoy } = await createScheme(page, "Other scheme");
     const scheme = await applyPromptOrder(page, surface, "late-system");
-    const target = await openSurface(page, surface);
+    const target = await openSurface(page, surface, scheme.id);
     const rejected = await send(page, surface, "Read the harbor ledger.", true);
     const receipt: unknown = await rejected.json();
     expect(providerCalls).toEqual([]);
@@ -267,9 +268,16 @@ for (const surface of surfaces) {
         details: { orchestration },
       },
     });
-    // The failure points to the scheme used for the request even after the
-    // workspace applies a different scheme.
-    await runtime(page, { type: "play.select", presetId: decoy.id });
+    // The reported error identifies the captured scheme even if this object's binding changes.
+    const object =
+      surface === "setting"
+        ? { kind: "package" as const, id: target.packageId }
+        : { kind: "world" as const, id: target.worldId };
+    await runtime(page, {
+      type: "object-preferences.set",
+      target: object,
+      change: { kind: "preset", id: decoy.id },
+    });
     await viewOrchestration(page).click();
     await expect(page).toHaveURL(
       new RegExp(`/#/orchestrations/${scheme.id}(?:[/?#]|$)`, "u"),
@@ -312,9 +320,7 @@ for (const surface of surfaces) {
       );
       const button = (name: string) =>
         page.getByRole("button", { name, exact: true });
-      await button("保存修改").click();
-      await expect(button("保存修改")).toBeDisabled();
-      await button("应用方案修改").click();
+      await button("保存并应用").click();
       await expect(
         page.getByText("已应用此编排方案；游玩修改将在下一次正常发送时生效。", {
           exact: true,
@@ -323,7 +329,12 @@ for (const surface of surfaces) {
       const updated = await runtime<FileNativePlayPresetLibrary>(page, {
         type: "play.read",
       });
-      expect(updated.currentPresetId).toBe(decoy.id);
+      expect(updated).not.toHaveProperty("currentPresetId");
+      const current = await runtime<{ preset: { id: string } }>(page, {
+        type: "object-preferences.read",
+        target: object,
+      });
+      expect(current.preset.id).toBe(decoy.id);
       const applied = updated.presets.find(({ id }) => id === scheme.id)!;
       expect(applied.revision).not.toBe(scheme.revision);
       expect(applied.draft).toBeUndefined();
@@ -357,7 +368,7 @@ test("revision: a late System play reference opens the list without selecting an
 }) => {
   await configure(page, "anthropic_messages");
   const scheme = await applyPromptOrder(page, "revision", "late-reference");
-  await openSurface(page, "revision");
+  await openSurface(page, "revision", scheme.id);
   const rejected = await send(
     page,
     "revision",
@@ -558,7 +569,6 @@ async function applyPromptOrder(
     },
   });
   await runtime(page, { type: "play.apply", presetId: preset.id });
-  await runtime(page, { type: "play.select", presetId: preset.id });
   const { presets } = await runtime<FileNativePlayPresetLibrary>(page, {
     type: "play.read",
   });
@@ -576,18 +586,16 @@ interface SurfaceTarget {
 async function openSurface(
   page: Page,
   surface: Surface,
+  presetId = fixturePresetId,
 ): Promise<SurfaceTarget> {
   const { localId: packageId } = await runtime<{ localId: string }>(page, {
     type: "content.create-sample",
     locale: "zh-CN",
   });
-  const { currentPresetId } = await runtime<FileNativePlayPresetLibrary>(page, {
-    type: "play.read",
-  });
   await runtime(page, {
     type: "object-preferences.set",
     target: { kind: "package", id: packageId },
-    change: { kind: "preset", id: currentPresetId },
+    change: { kind: "preset", id: presetId },
   });
   const {
     world: { worldId },

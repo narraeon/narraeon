@@ -276,7 +276,6 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     page,
     { type: "play.copy", presetId: "builtin-template-interactive-fiction" },
   );
-  await runtime(page, { type: "play.select", presetId: editablePreset.id });
   await page.reload();
   await openWorkspaceCreationTool(page);
   await page
@@ -353,8 +352,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     .getByRole("button", { name: "Author rule", exact: true })
     .press("Alt+ArrowUp");
   await page.getByRole("tab", { name: /^游玩/u }).click();
-  await page.getByRole("button", { name: "保存修改", exact: true }).click();
-  await page.getByRole("button", { name: "应用方案修改", exact: true }).click();
+  await page.getByRole("button", { name: "保存并应用", exact: true }).click();
   await expect
     .poll(async () => {
       const entry = (
@@ -1155,8 +1153,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   await page
     .getByLabel("提示词正文", { exact: true })
     .fill("LIVE_NEXT_SEND_RULE");
-  await page.getByRole("button", { name: "保存修改", exact: true }).click();
-  await page.getByRole("button", { name: "应用方案修改", exact: true }).click();
+  await page.getByRole("button", { name: "保存并应用", exact: true }).click();
   await expect
     .poll(async () =>
       JSON.stringify(
