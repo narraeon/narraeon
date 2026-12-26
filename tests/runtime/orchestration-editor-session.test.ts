@@ -12,7 +12,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { parseDocument } from "yaml";
 import type { CompiledOrchestrationPreview } from "../../src/protocol/orchestrationPreview.ts";
 import type { AppLocale } from "../../src/protocol/appPreferences.ts";
 import type {
@@ -59,8 +58,7 @@ test("a source draft can coexist with an applied version containing identical fi
   const { drafts, initial, presetId } = await setup();
   const appliedFiles = withSourcePrompt(initial.files, "Original body.");
   await drafts.save({ presetId, name: initial.name, files: appliedFiles });
-  await drafts.apply(presetId);
-  const applied = await drafts.select(presetId);
+  const applied = await drafts.apply(presetId);
   const preceding = await drafts.save({
     presetId,
     name: initial.name,
@@ -106,8 +104,7 @@ test("a repeated file revision restores both an explicit empty preimage and a di
   await publishSourceDraft(drafts, presetId, files, {
     provenance: [{ ...original, value: original.source }],
   });
-  await drafts.apply(presetId);
-  const first = await drafts.select(presetId);
+  const first = await drafts.apply(presetId);
   const revision = first.preset.revision;
   const alternate = sourceAnnotation("Original body.", "Later extraction");
   await publishSourceDraft(drafts, presetId, files, {
@@ -146,15 +143,14 @@ test("a repeated file revision restores both an explicit empty preimage and a di
   await publishSourceDraft(reopened, presetId, files, {
     restoreProvenance: [alternate],
   });
-  await reopened.apply(presetId);
-  const sameFiles = await reopened.select(presetId);
+  const sameFiles = await reopened.apply(presetId);
   expect(sameFiles.preset.revision).toBe(revision);
   expect(
     await reopened.readOrchestrationProvenance(presetId, revision, "current"),
   ).toEqual([alternate]);
   await reopened.save({ presetId, name: initial.name, files: initial.files });
   await reopened.apply(presetId);
-  await reopened.select(presetId);
+
   await publishSourceDraft(reopened, presetId, files, {
     restoreProvenance: [alternate],
   });
@@ -174,8 +170,7 @@ test("an unpublished provenance variant cannot replace the current or historical
   await publishSourceDraft(drafts, presetId, files, {
     restoreProvenance: [original],
   });
-  await drafts.apply(presetId);
-  const { preset } = await drafts.select(presetId);
+  const { preset } = await drafts.apply(presetId);
   const variant = sourceAnnotation("Original body.", "Unpublished extraction");
   const library = join(root, "file-native-orchestrations.json");
   const backup = join(root, "library-backup");
@@ -241,8 +236,7 @@ test.each(["before", "after"] as const)(
     const appliedFiles = withSourcePrompt(initial.files, body);
     const draftFiles = withSourcePrompt(initial.files, "Previous draft.");
     await drafts.save({ presetId, name: initial.name, files: appliedFiles });
-    await drafts.apply(presetId);
-    const { preset: applied } = await drafts.select(presetId);
+    const { preset: applied } = await drafts.apply(presetId);
     const { preset: saved } = await drafts.save({
       presetId,
       name: initial.name,
@@ -684,6 +678,7 @@ test("writes require an earlier complete read and reject a full batch atomically
         return reply(
           "",
           play("read-same-response"),
+          play("read-required", { entryId: "play.mechanics" }),
           edit("same-response", initial, [
             {
               op: "update",
@@ -701,8 +696,8 @@ test("writes require an earlier complete read and reject a full batch atomically
           edit("invalid-part", initial, [
             {
               op: "delete",
-              operationId: "delete-builtin",
-              entryId: "play.prose",
+              operationId: "delete-required-builtin",
+              entryId: "play.mechanics",
             },
           ]),
         );
@@ -779,7 +774,7 @@ test("writes require an earlier complete read and reject a full batch atomically
     view.changes[0]!.entries.find(({ entryId }) => entryId === "play.prose")
       ?.after,
   ).toMatchObject({ turnGuideOverride: "", turnGuide: null });
-  expect((await f.drafts.bindCurrent()).revision).toBe(initial);
+  expect((await f.drafts.bindApplied(f.presetId)).revision).toBe(initial);
   expect((await f.drafts.copy(f.presetId)).preset.revision).toBe(view.revision);
   const files = await f.drafts.exportPortable(f.presetId);
   expect(
@@ -797,30 +792,35 @@ test("writes require an earlier complete read and reject a full batch atomically
   expect(f.requests).toHaveLength(5);
 });
 
-test("the model catalog combines effective ordering with builtin defaults on either surface", async () => {
+test("the model catalog exposes only explicit ordered members with builtin metadata on either surface", async () => {
   const f = await setup();
   const catalog = builtinPlayPrompts("en");
   const facts = catalog.find(({ id }) => id === "play.facts")!;
   const tabletopDefault = catalog.find(
     ({ id }) => id === "play.tabletop",
   )!.turnGuide!;
-  const manifest = parseDocument(f.initial.files[orchestrationManifest]!);
-  manifest.set("playPrompts", {
-    overrides: [
-      {
-        builtin: "play.facts",
-        id: "facts-anchor",
-        enabled: false,
-        messageRole: "assistant",
-        turnGuide: "",
-      },
-      { builtin: "play.tabletop", turnGuide: tabletopDefault },
-    ],
-  });
-  manifest.delete("authorPrompts");
+  const before = readEditorEntries(f.initial.files);
+  const members = structuredClone(before);
+  members.playPrompts = members.playPrompts
+    .map((entry): OrderedPlayPrompt => {
+      if (entry.kind !== "builtin") return entry;
+      if (entry.id === "play.facts")
+        return {
+          ...entry,
+          id: "facts-anchor",
+          enabled: false,
+          messageRole: "assistant",
+          turnGuide: "",
+        };
+      if (entry.id === "play.tabletop")
+        return { ...entry, turnGuide: tabletopDefault };
+      return entry;
+    })
+    .filter(({ id }) => id !== "play.style-horror");
+  const files = writeEditorEntries(f.initial.files, before, members);
   const { preset } = await f.drafts.importPortable({
     name: "Sparse arrangements",
-    files: { ...f.initial.files, [orchestrationManifest]: manifest.toString() },
+    files,
   });
   const { id: presetId, revision } = preset;
   f.respond((request) =>
@@ -854,6 +854,7 @@ test("the model catalog combines effective ordering with builtin defaults on eit
   ]);
   expect(toolReceipt(request, "author").data.surfaces).toEqual([author]);
   expect(play).not.toHaveProperty("catalog");
+  expect(play!.entries.map(({ id }) => id)).not.toContain("play.style-horror");
   expect(author).not.toHaveProperty("catalog");
   expect(play!.entries.map(({ id }) => id)).toEqual(
     readEditorEntries(preset.files).playPrompts.map(({ id }) => id),
@@ -1068,7 +1069,7 @@ test("model previews report equal-length saved text changes without exposing eit
   );
   expect(JSON.stringify(author)).not.toMatch(/SEALED_|SCOPED_/u);
   expect(view.changes).toEqual([]);
-  expect((await f.drafts.bindCurrent()).revision).toBe(current);
+  expect((await f.drafts.bindApplied(f.presetId)).revision).toBe(current);
 });
 
 test("a front insertion keeps the persisted and model receipts proportional to the actual edit", async () => {
@@ -1458,7 +1459,7 @@ test.each(["before", "after"] as const)(
   },
 );
 
-test("later edits block old undo even if the bytes return; discard cleans preimages; selection retains published history", async () => {
+test("later edits block old undo even if the bytes return; discard cleans preimages; apply retains published history", async () => {
   const f = await setup();
   f.respond((request) =>
     request.exchange === 1
@@ -1508,8 +1509,10 @@ test("later edits block old undo even if the bytes return; discard cleans preima
     files: target.files,
   });
   await f.drafts.apply(f.presetId);
-  await f.drafts.select(f.presetId);
-  expect((await f.drafts.bindCurrent()).revision).toBe(target.revision);
+
+  expect((await f.drafts.bindApplied(f.presetId)).revision).toBe(
+    target.revision,
+  );
   expect(
     (await f.drafts.bindRevision(f.presetId, f.initial.revision)).files,
   ).toEqual(f.initial.files);
