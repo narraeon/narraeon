@@ -204,7 +204,7 @@ async function runCase(scratch, staticRoot, sample) {
     );
     const { playPresets } = await request({ type: "workspace.read" });
     const preset = playPresets.presets.find(
-      ({ id }) => id === playPresets.currentPresetId,
+      ({ name, builtinKey }) => name === "default" && !builtinKey,
     );
     assert.equal(preset.name, "default");
     assert.equal(
@@ -213,6 +213,11 @@ async function runCase(scratch, staticRoot, sample) {
     );
     result.preset = { id: preset.id, revision: preset.revision };
     const { localId: packageId } = await request({ type: "content.create" });
+    await request({
+      type: "object-preferences.set",
+      target: { kind: "package", id: packageId },
+      change: { kind: "preset", id: preset.id },
+    });
     const { treeRevision } = await request({ type: "content.read", packageId });
     await request({
       type: "content.replace",
