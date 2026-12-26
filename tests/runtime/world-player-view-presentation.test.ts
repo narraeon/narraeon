@@ -261,7 +261,20 @@ test("legacy migration moves only a complete exact declaration and preserves old
   ).toEqual(conflict);
 });
 
-test("startup migrates a legacy world exactly once, archives original files, never transfers grants and rewind stays ordinary", async () => {
+test.each([
+  { label: "unrestricted", itemIds: undefined, exact: true },
+  { label: "full same-order", itemIds: ["current", "other"], exact: true },
+  { label: "partial", itemIds: ["current"], exact: false },
+  { label: "reordered", itemIds: ["other", "current"], exact: false },
+])(
+  "startup migrates $label legacy panel without changing view scope, archives originals, preserves visibility and grants",
+  ({ itemIds, exact }) => assertLegacyMigration(itemIds, exact),
+);
+
+async function assertLegacyMigration(
+  itemIds: string[] | undefined,
+  exact: boolean,
+): Promise<void> {
   const { mkdtemp, readFile, writeFile, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { V1Runtime } = await import("../../src/runtime/V1Runtime.ts");
@@ -298,6 +311,11 @@ test("startup migrates a legacy world exactly once, archives original files, nev
                       label: "Situation",
                       select: { document: "@current-situation" },
                     },
+                    {
+                      id: "other",
+                      label: "Other",
+                      select: { document: "@current-situation" },
+                    },
                   ],
                 },
               ],
@@ -329,7 +347,19 @@ test("startup migrates a legacy world exactly once, archives original files, nev
     });
     const worldId = created.world.worldId;
     const oldHead = await worlds.currentHead(worldId);
+    const oldViews = await worlds.renderPlayerViewsAtHead(worldId, oldHead);
+    expect(oldViews.views[0]?.items.map(({ id }) => id)).toEqual([
+      "current",
+      "other",
+    ]);
     const legacyFiles = firstPartyStatusPanelPresetFilesForLocale("en");
+    if (itemIds !== undefined) {
+      const manifest = parse(legacyFiles["orchestration.yaml"]!) as {
+        playerViewPanels: PlayPresetPlayerViewPanel[];
+      };
+      manifest.playerViewPanels[0]!.source.itemIds = itemIds;
+      legacyFiles["orchestration.yaml"] = stringify(manifest);
+    }
     const presetId = "legacy-view-preset";
     const revision = revisionForPlayPresetFiles(legacyFiles);
     const libraryPath = join(
@@ -372,7 +402,11 @@ test("startup migrates a legacy world exactly once, archives original files, nev
     const cold = new V1Runtime(options);
     await cold.initialize();
     const afterHead = await worlds.currentHead(worldId);
-    expect(afterHead).not.toBe(oldHead);
+    expect(await worlds.renderPlayerViewsAtHead(worldId, afterHead)).toEqual(
+      oldViews,
+    );
+    if (exact) expect(afterHead).not.toBe(oldHead);
+    else expect(afterHead).toBe(oldHead);
     const read = async (rt: InstanceType<typeof V1Runtime>) => {
       const answer = await rt.handle({
         type: "world.play-decorations.read",
@@ -422,14 +456,39 @@ test("startup migrates a legacy world exactly once, archives original files, nev
     ).toEqual(legacyFiles);
     const restarted = new V1Runtime(options);
     await restarted.initialize();
-    expect((await read(restarted)).head).toBe(afterHead);
+    const stillHidden = await read(restarted);
+    expect(stillHidden.head).toBe(afterHead);
+    expect(stillHidden.suppressedPlayerViewIds).toContain("status");
     await restarted.handle({
       type: "world.extensions.set",
       worldId,
       key: "view:status",
       value: "on",
     });
-    expect((await read(restarted)).playerViewPanels[0]).toMatchObject({
+    expect(await worlds.renderPlayerViewsAtHead(worldId, afterHead)).toEqual(
+      oldViews,
+    );
+    const shown = await read(restarted);
+    expect(shown).toMatchObject({ playerViews: oldViews });
+    expect(
+      (await restarted.handle({ type: "world.read", worldId })).result,
+    ).toMatchObject({ playerViews: oldViews });
+    if (!exact) {
+      expect(shown.playerViewPanels).toEqual([]);
+      expect(shown.suppressedPlayerViewIds).not.toContain("status");
+      expect(shown.head).toBe(oldHead);
+      const latest = new V1Runtime(options);
+      await latest.initialize();
+      const ordinary = await read(latest);
+      expect(ordinary.head).toBe(oldHead);
+      expect(ordinary.playerViewPanels).toEqual([]);
+      expect(ordinary.suppressedPlayerViewIds).not.toContain("status");
+      expect(await worlds.renderPlayerViewsAtHead(worldId, oldHead)).toEqual(
+        oldViews,
+      );
+      return;
+    }
+    expect(shown.playerViewPanels[0]).toMatchObject({
       lifecycle: "current_view",
       head: afterHead,
       frontend: { trustedLocalCode: false },
@@ -465,4 +524,4 @@ test("startup migrates a legacy world exactly once, archives original files, nev
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
+}

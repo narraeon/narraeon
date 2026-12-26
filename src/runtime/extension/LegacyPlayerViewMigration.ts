@@ -59,18 +59,24 @@ export function migrateLegacyPlayerViews(
     );
     if (candidates.length !== 1 || view.presentation !== undefined) continue;
     const panel = candidates[0]!.panel;
-    const byId = new Map<string, Record<string, unknown>>();
-    for (const item of view.items) {
-      if (record(item) && typeof item.id === "string") byId.set(item.id, item);
-    }
-    if (byId.size !== view.items.length) continue;
-    const itemIds = panel.source.itemIds ?? [...byId.keys()];
+    const itemIds = view.items.flatMap((item: unknown) =>
+      record(item) && typeof item.id === "string" ? [item.id] : [],
+    );
     if (
-      new Set(itemIds).size !== itemIds.length ||
-      itemIds.some((id) => !byId.has(id))
+      itemIds.length !== view.items.length ||
+      itemIds.length === 0 ||
+      new Set(itemIds).size !== itemIds.length
     )
       continue;
-    if (itemIds.length === 0) continue;
+    // Presentation ownership never changes the data selected by a view.
+    // A legacy subset or a different item order cannot be moved exactly.
+    const oldSelection = panel.source.itemIds;
+    if (
+      oldSelection !== undefined &&
+      (oldSelection.length !== itemIds.length ||
+        oldSelection.some((id, index) => id !== itemIds[index]))
+    )
+      continue;
     try {
       const presentation = parsePlayerViewPresentation(
         {
@@ -96,11 +102,6 @@ export function migrateLegacyPlayerViews(
         )
       )
         continue;
-      // Recreate the old exact selector scope and item order on the view itself.
-      document.setIn(
-        ["views", index, "items"],
-        itemIds.map((id) => byId.get(id)!),
-      );
       document.setIn(["views", index, "presentation"], presentation);
       changed = true;
       for (const [path, contents] of Object.entries(closure)) {
