@@ -653,6 +653,7 @@ test("an incompatible retry waits for an explicit fresh orchestration conversati
   try {
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: {
         name: "Replacement connection",
         presetId: "custom",
@@ -930,6 +931,7 @@ async function fixtureProvider(
 async function configure(page: Page, url: string): Promise<void> {
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "Orchestration browser fixture",
       presetId: "custom",

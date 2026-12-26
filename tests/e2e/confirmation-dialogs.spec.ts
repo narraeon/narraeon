@@ -47,6 +47,7 @@ const model = {
 async function configureModel(page: Page): Promise<void> {
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       ...model,
       name: "Confirmation fixture",

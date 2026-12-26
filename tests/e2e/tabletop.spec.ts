@@ -26,6 +26,7 @@ test("跑团内容包在对话框选择判定方案，改方案后世界卡片�
     await runtime(page, { type: "preferences.save", locale: "zh-CN" });
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: {
         name: "Tabletop browser fixture",
         presetId: "custom",
