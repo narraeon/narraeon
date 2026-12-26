@@ -120,6 +120,7 @@ export function PlayTimeline({
     eventId: number,
     editedText: string,
     continuation: PlayerRevisionContinuation,
+    turnNote: string,
     action?: V1PlayerActionInput,
   ) => void;
   onRegenerateNarrative: (chainId: string, eventId: number) => void;
@@ -539,6 +540,7 @@ function TimelineEvent({
     eventId: number,
     editedText: string,
     continuation: PlayerRevisionContinuation,
+    turnNote: string,
     action?: V1PlayerActionInput,
   ) => void;
   onReplay?:
@@ -552,6 +554,7 @@ function TimelineEvent({
   const [detail, setDetail] = useState<V1PlayCallChainEvent | null>(null);
   const [detailPending, setDetailPending] = useState(false);
   const [editedText, setEditedText] = useState<string | null>(null);
+  const [editedTurnNote, setEditedTurnNote] = useState("");
   const [editedAction, setEditedAction] =
     useState<V1PlayerActionInput>(defaultPlayerAction);
   const [revisionContinuation, setRevisionContinuation] =
@@ -611,6 +614,7 @@ function TimelineEvent({
                     data-close-message-menu
                     onClick={() => {
                       setEditedText(event.text);
+                      setEditedTurnNote("");
                       setEditedAction(
                         event.action === undefined
                           ? defaultPlayerAction
@@ -661,6 +665,28 @@ function TimelineEvent({
                   onChange={(change) => setEditedText(change.target.value)}
                 />
               </label>
+              {!freshContextDisabled ? (
+                <details className="history-player-edit-options">
+                  <summary>{uiText("本轮临时要求")}</summary>
+                  <label>
+                    <span>{uiText("本轮临时要求内容")}</span>
+                    <input
+                      type="text"
+                      value={editedTurnNote}
+                      maxLength={1000}
+                      disabled={restartDisabled}
+                      onChange={(change) =>
+                        setEditedTurnNote(
+                          change.currentTarget.value.replace(/[\r\n]/gu, ""),
+                        )
+                      }
+                    />
+                  </label>
+                  <p className="field-note">
+                    {uiText("仅使用此次明确填写的临时要求，留空则不附加。")}
+                  </p>
+                </details>
+              ) : null}
               <p>
                 {uiText(
                   "保存修改会永久删除这条原消息及之后的故事、模型对话和产物，并撤销从这条消息起的世界改动。此前的历史会保留。",
@@ -752,6 +778,7 @@ function TimelineEvent({
                       event.id,
                       editedText,
                       revisionContinuation,
+                      freshContextDisabled ? "" : editedTurnNote,
                       event.action === undefined &&
                         isDefaultPlayerAction(editedAction)
                         ? undefined
