@@ -102,7 +102,6 @@ export class WorldCommands {
         playerViewPanels,
         extensionControls,
         suppressedPlayerViewIds: await this.#suppressedPlayerViewIds(
-          worldId,
           extensionControls,
           playerViewPanels,
         ),
@@ -263,7 +262,6 @@ export class WorldCommands {
               extensionControls,
             );
             const suppressedPlayerViewIds = await this.#suppressedPlayerViewIds(
-              request.worldId,
               extensionControls,
               playerViewPanels,
             );
@@ -462,20 +460,11 @@ export class WorldCommands {
   }
 
   async #suppressedPlayerViewIds(
-    worldId: string,
     controls: WorldExtensionsView,
     panels: FrontendPlayerViewPanelProjection[],
   ): Promise<string[]> {
-    const binding = await this.#worldPresetOrNull(worldId);
     return [
       ...new Set([
-        ...(binding?.definition.playerViewPanels ?? [])
-          .filter((panel) =>
-            controls.items.some(
-              (item) => item.kind === "panel" && item.id === panel.id,
-            ),
-          )
-          .map((panel) => panel.source.view),
         ...panels.map((panel) => panel.source.viewId),
         ...controls.items
           .filter((item) => item.kind === "view" && !item.enabled)

@@ -1,9 +1,6 @@
 import { parse } from "yaml";
 import { orchestrationManifest } from "../shared/application-preset-files.ts";
-import {
-  builtinExtensionTemplateForLocale,
-  builtinStatusPanelId,
-} from "../shared/first-party-play-preset-templates.ts";
+import { builtinExtensionTemplateForLocale } from "../shared/first-party-play-preset-templates.ts";
 import { browserUUID } from "./browser-uuid.ts";
 import {
   builtinFollowupExample,
@@ -17,15 +14,16 @@ import type {
   PlayPresetStructuredEditor,
 } from "./PlayPresetScreen.tsx";
 import type { DisplayDefinition } from "./PresetDisplayEditor.tsx";
-import type { PlayPresetPlayerViewPanel } from "./PlayerViewPanelsEditor.tsx";
 
 export interface PresetResourceDraft {
   files: Record<string, string>;
   structure: PlayPresetStructuredEditor;
 }
-export type PresetDisplayTarget =
-  | { kind: "artifact"; requestId: string; output: string }
-  | { kind: "panel"; id: string };
+export type PresetDisplayTarget = {
+  kind: "artifact";
+  requestId: string;
+  output: string;
+};
 type ResourceKind = "renderer" | "regex" | "scripts" | "assets";
 export type PresetDisplayEdit =
   | { type: "bind" | "unbind"; kind: ResourceKind; path: string }
@@ -44,9 +42,6 @@ export type PresetResourceEdit =
       edit: PresetDisplayEdit;
     }
   | { type: "delete-resource"; path: string }
-  | { type: "create-panel"; id: string; title: string; emptyMessage: string }
-  | { type: "clone-status-panel"; id: string }
-  | { type: "remove-panel"; id: string }
   | { type: "remove-followup"; id: string }
   | { type: "remove-artifact"; requestId: string; output: string }
   | {
@@ -150,48 +145,6 @@ export function editPresetResources(
       throw new Error(`Request or prompt already exists: ${action.id}`);
   }
   const next = structuredClone(draft);
-  if (action.type === "create-panel") {
-    next.structure.playerViewPanels.push({
-      id: action.id,
-      source: { kind: "player_view", view: "status" },
-      channel: `player.view.${action.id}`,
-      key: "current",
-      mount: "sidebar",
-      rendererMode: "document",
-      config: {
-        title: action.title,
-        layout: "stack",
-        theme: "default",
-        empty: "message",
-        emptyMessage: action.emptyMessage,
-        groups: [],
-      },
-    });
-    return next;
-  }
-  if (action.type === "clone-status-panel") {
-    const { files, entryId } = builtinExtensionTemplateForLocale(
-      builtinStatusPanelId,
-      getWebLocale(),
-    );
-    const { playerViewPanels } = parse(files[orchestrationManifest]!) as {
-      playerViewPanels: PlayPresetPlayerViewPanel[];
-    };
-    const source = playerViewPanels.find((panel) => panel.id === entryId)!;
-    const { refs } = copyResourceClosure(next, files, displayPaths(source));
-    next.structure.playerViewPanels.push({
-      ...rewriteDisplayResources(source, refs),
-      id: action.id,
-      channel: `player.view.${action.id}`,
-    });
-    return next;
-  }
-  if (action.type === "remove-panel") {
-    next.structure.playerViewPanels = next.structure.playerViewPanels.filter(
-      (panel) => panel.id !== action.id,
-    );
-    return next;
-  }
   if (action.type === "remove-followup" || action.type === "remove-artifact") {
     const id = action.type === "remove-followup" ? action.id : action.requestId;
     const request = next.structure.followups.find(
@@ -221,7 +174,6 @@ export function editPresetResources(
       ...next.structure.followups.flatMap((request) =>
         request.artifacts.map((artifact) => artifact.channel),
       ),
-      ...next.structure.playerViewPanels.map((panel) => panel.channel),
     ]);
     next.structure.mounts = next.structure.mounts.filter(
       (mount) => !channels.has(mount.channel) || used.has(mount.channel),
@@ -323,12 +275,9 @@ export function editPresetResources(
     return next;
   }
   const target = action.target;
-  const display: DisplayDefinition | undefined =
-    target.kind === "panel"
-      ? next.structure.playerViewPanels.find((panel) => panel.id === target.id)
-      : next.structure.followups
-          .find((request) => request.id === target.requestId)
-          ?.artifacts.find((artifact) => artifact.name === target.output);
+  const display: DisplayDefinition | undefined = next.structure.followups
+    .find((request) => request.id === target.requestId)
+    ?.artifacts.find((artifact) => artifact.name === target.output);
   if (!display) throw new Error("Display declaration does not exist");
   const edit = action.edit;
   if (edit.type === "mode") {
@@ -454,7 +403,6 @@ export function presetResourceUsage(
       request.prompt.path,
       ...request.artifacts.flatMap(displayPaths),
     ]),
-    ...structure.playerViewPanels.flatMap(displayPaths),
   ];
   for (const path of declared)
     if (path !== undefined) entry(path).declared = true;

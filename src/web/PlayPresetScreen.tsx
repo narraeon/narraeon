@@ -32,8 +32,6 @@ import {
   type ConfirmationRequest,
 } from "./ConfirmationDialog.tsx";
 import { type FollowupItem } from "../shared/ordered-followups.ts";
-import { type PlayPresetPlayerViewPanel } from "./PlayerViewPanelsEditor.tsx";
-import { InterfaceExtensionPreview } from "./InterfaceExtensionPreview.tsx";
 import type { ArtifactMountName } from "./ArtifactExtensionHost.tsx";
 import { PathChecklist } from "./PlayPresetEditorControls.tsx";
 import {
@@ -201,7 +199,6 @@ export interface PlayPresetStructuredEditor {
   callChainPath: string;
   settingImprovementPrompt?: PlayPresetPromptRef;
   mounts: PlayPresetMount[];
-  playerViewPanels: PlayPresetPlayerViewPanel[];
   statusPanelEnabled?: boolean;
   extensionRefs: string[];
   narrativePrompts: PlayPresetPromptRef[];
@@ -1520,22 +1517,7 @@ export function PlayPresetScreen({
                               requestId={requestId}
                               output={output}
                             />
-                          ) : (
-                            <InterfaceExtensionPreview
-                              client={client}
-                              presetId={draft.id}
-                              revision={draft.revision}
-                              files={draft.files}
-                              structure={
-                                draft.structure as unknown as Record<
-                                  string,
-                                  unknown
-                                >
-                              }
-                              conflict={structuralConflict}
-                              scriptsEnabled={draft.scriptsEnabled === true}
-                            />
-                          )
+                          ) : null
                         }
                       />
                     </div>

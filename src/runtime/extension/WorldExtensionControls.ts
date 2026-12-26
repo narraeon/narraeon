@@ -19,7 +19,6 @@ import {
   builtinStatusPanelId,
 } from "../../shared/first-party-play-preset-templates.ts";
 import { readPackageFollowups } from "../content/PackageFollowups.ts";
-import { readPlayerViewPresentations } from "../../shared/player-view-presentation.ts";
 import type { ContentTreeFile } from "../content/ContentTreeFile.ts";
 import type { RenderedPlayerView } from "../../protocol/playerViews.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
@@ -164,7 +163,6 @@ export function extensionDefinitions(
   locale: AppLocale,
 ): Definition[] {
   const items: Definition[] = [];
-  const { presentations } = readPlayerViewPresentations(files);
   if (binding !== null) {
     for (const item of withBuiltinExtensionFollowups(
       binding.definition.followupItems ??
@@ -206,19 +204,6 @@ export function extensionDefinitions(
             defaultEnabled: child.enabled,
           });
     }
-    for (const panel of binding.definition.playerViewPanels)
-      if (!presentations.has(panel.source.view))
-        items.push({
-          key: `preset:${binding.id}:panel:${panel.id}`,
-          id: panel.id,
-          name:
-            panel.config.title ??
-            views.find((view) => view.id === panel.source.view)?.title ??
-            panel.source.view,
-          kind: "panel",
-          source: "preset",
-          defaultEnabled: true,
-        });
     items.push({
       key: `preset:${binding.id}:panel:${builtinStatusPanelId}`,
       id: builtinStatusPanelId,
@@ -228,21 +213,15 @@ export function extensionDefinitions(
       defaultEnabled: binding.definition.statusPanelEnabled ?? false,
     });
   }
-  const covered = new Set(
-    (binding?.definition.playerViewPanels ?? [])
-      .filter((panel) => !presentations.has(panel.source.view))
-      .map((panel) => panel.source.view),
-  );
   for (const view of views)
-    if (!covered.has(view.id))
-      items.push({
-        key: `view:${view.id}`,
-        id: view.id,
-        name: view.title,
-        kind: "view",
-        source: "world",
-        defaultEnabled: true,
-      });
+    items.push({
+      key: `view:${view.id}`,
+      id: view.id,
+      name: view.title,
+      kind: "view",
+      source: "world",
+      defaultEnabled: true,
+    });
   return items;
 }
 function isState(value: unknown): value is State {

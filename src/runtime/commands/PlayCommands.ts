@@ -38,7 +38,7 @@ import type { FileNativePromptCompiler } from "../prompt/FileNativePromptCompile
 import { comparePromptPrefixes } from "../prompt/WorldPromptDiagnostics.ts";
 import type { FileNativeWorldStore } from "../world/FileNativeWorldStore.ts";
 import { WorldDocumentStore } from "../world/WorldDocumentStore.ts";
-import { readPlayTimeline, readingCurrentEndpoint } from "./CommandQueries.ts";
+import { readPlayTimeline } from "./CommandQueries.ts";
 import type { CommandFor } from "./Command.ts";
 
 interface PlayCommandsServices {
@@ -203,41 +203,15 @@ export class PlayCommands {
           request,
         );
       case "play.workbench.read": {
-        let binding;
-        if (request.presetId !== undefined)
-          binding = await this.#services.playPresets.bindRevision(
-            request.presetId,
-            request.revision,
-          );
-        else if (request.worldId !== undefined)
-          binding = await this.#services.objectConfiguration.preset({
-            kind: "world",
-            id: request.worldId,
-          });
-        else
-          throw new V1ProtocolError(
-            "invalid_request",
-            "Choose an orchestration before reading its workbench",
-          );
-        if (request.worldId === undefined)
-          return buildPlayPresetWorkbenchSnapshot(
-            binding,
-            undefined,
-            request.draft,
-            this.#services.locale(),
-          );
-        const { worldId } = request;
-        return readingCurrentEndpoint(async () => {
-          const head = await this.#services.worlds.currentHead(worldId);
-          const playerViews =
-            await this.#services.worlds.renderPlayerViewsAtHead(worldId, head);
-          return buildPlayPresetWorkbenchSnapshot(
-            binding,
-            { worldId, head, playerViews },
-            request.draft,
-            this.#services.locale(),
-          );
-        });
+        const binding = await this.#services.playPresets.bindRevision(
+          request.presetId,
+          request.revision,
+        );
+        return buildPlayPresetWorkbenchSnapshot(
+          binding,
+          request.draft,
+          this.#services.locale(),
+        );
       }
       case "prompt.preview": {
         const settings = await this.#services.objectConfiguration.preferences({

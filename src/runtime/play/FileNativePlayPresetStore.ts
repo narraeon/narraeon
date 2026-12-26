@@ -341,7 +341,6 @@ export interface PlayPresetStructuredEditor {
   callChainPath: string;
   settingImprovementPrompt?: PlayPresetPromptBlock;
   mounts: PlayPresetMount[];
-  playerViewPanels: PlayPresetPlayerViewPanel[];
   extensionRefs: string[];
   narrativePrompts: PlayPresetPromptBlock[];
   followups: PlayPresetFollowupDefinition[];
@@ -686,7 +685,8 @@ export class OrchestrationDraftConflict extends RuntimeDomainError {
 }
 
 interface StoredDocument {
-  schemaVersion: 1 | 2;
+  schemaVersion: 1 | 2 | 3;
+  legacyCurrentPresetId?: string;
   presets: StoredPreset[];
   sillyTavernImports?: Record<
     string,
@@ -723,6 +723,12 @@ export class FileNativePlayPresetStore {
     (() => Promise<Map<string, PromptSwitch[]>>) | undefined;
   readonly #reconcileMembers:
     ((members: Map<string, PlayPresetDefinition>) => Promise<void>) | undefined;
+  readonly #migratePanels:
+    | ((
+        definitions: Map<string, PlayPresetDefinition>,
+        legacyCurrentPresetId?: string,
+      ) => Promise<void>)
+    | undefined;
   readonly #sillyTavernSources: SillyTavernSourceStore;
   readonly #orchestrationProvenance: OrchestrationProvenanceStore;
   #tail: Promise<void> = Promise.resolve();
@@ -739,6 +745,10 @@ export class FileNativePlayPresetStore {
       limits?: Partial<PortableContentTreeLimits>;
       locale?: () => AppLocale;
       usedMembers?: () => Promise<Map<string, PromptSwitch[]>>;
+      migratePanels?: (
+        definitions: Map<string, PlayPresetDefinition>,
+        legacyCurrentPresetId?: string,
+      ) => Promise<void>;
       reconcileMembers?: (
         members: Map<string, PlayPresetDefinition>,
       ) => Promise<void>;
@@ -754,6 +764,7 @@ export class FileNativePlayPresetStore {
     };
     this.#locale = options.locale ?? (() => defaultAppLocale);
     this.#usedMembers = options.usedMembers;
+    this.#migratePanels = options.migratePanels;
     this.#reconcileMembers = options.reconcileMembers;
   }
 
@@ -764,13 +775,18 @@ export class FileNativePlayPresetStore {
   async initialize(): Promise<void> {
     await this.#change(async () => {
       const document = await this.#read();
+      const panelsMigrated = document.schemaVersion !== 3;
+      if (panelsMigrated) await this.#migrateLegacyPanels(document);
       const migrated =
         document.schemaVersion === 1
           ? await this.#migrateMembers(document)
           : false;
+      document.schemaVersion = 3;
+      delete document.legacyCurrentPresetId;
       const changed = this.#synchronizeBuiltinDefault(document);
       const templatesChanged = this.#synchronizeBuiltinTemplates(document);
       if (
+        panelsMigrated ||
         migrated ||
         changed ||
         templatesChanged ||
@@ -1829,6 +1845,82 @@ export class FileNativePlayPresetStore {
     return definitions;
   }
 
+  async #migrateLegacyPanels(document: StoredDocument): Promise<void> {
+    const definitions = this.#memberDefinitions(document.presets);
+    await this.#migratePanels?.(definitions, document.legacyCurrentPresetId);
+    for (const stored of document.presets) {
+      for (const field of ["currentRevision", "draftRevision"] as const) {
+        const previous = stored[field];
+        if (previous === undefined) continue;
+        const files = stored.revisions[previous]!;
+        const manifestPath = presetManifest(files);
+        const manifest = parseDocument(files[manifestPath] ?? "");
+        if (manifest.errors.length || !manifest.has("playerViewPanels"))
+          continue;
+        const panels = manifest.toJS().playerViewPanels;
+        if (panels !== undefined && JSON.stringify(panels) !== "[]") {
+          const folder = join(
+            this.#root,
+            "migration-backups",
+            "player-view-panels",
+            stored.id,
+          );
+          await mkdir(folder, { recursive: true, mode: 0o700 });
+          const backup = join(folder, previous + ".json");
+          const temporary = backup + "." + randomUUID() + ".tmp";
+          try {
+            await writeFile(
+              temporary,
+              JSON.stringify(
+                {
+                  name: stored.name,
+                  files: Object.entries(files).map(([path, contents]) => ({
+                    path,
+                    contents,
+                  })),
+                },
+                null,
+                2,
+              ) + "\n",
+              { mode: 0o600, flag: "wx" },
+            );
+            await rename(temporary, backup);
+          } finally {
+            await rm(temporary, { force: true });
+          }
+        }
+        manifest.delete("playerViewPanels");
+        const converted = { ...files, [manifestPath]: manifest.toString() };
+        const revision = revisionForFiles(converted, this.#limits);
+        const provenanceField =
+          field === "currentRevision" ? "currentProvenance" : "draftProvenance";
+        const provenance = stored[provenanceField];
+        const rows = await this.#orchestrationProvenance.read(
+          stored.id,
+          previous,
+          provenance,
+        );
+        await this.#archiveRevision(stored.id, previous, files, provenance);
+        if (rows.length && provenance !== undefined)
+          await this.#orchestrationProvenance.write(
+            stored.id,
+            revision,
+            provenance,
+            rows,
+          );
+        stored.revisions[revision] = converted;
+        stored[field] = revision;
+      }
+      if (
+        stored.draftRevision === stored.currentRevision &&
+        stored.draftProvenance === stored.currentProvenance
+      ) {
+        delete stored.draftRevision;
+        delete stored.draftProvenance;
+      }
+    }
+  }
+
   async #migrateMembers(document: StoredDocument): Promise<boolean> {
     const usage = await this.#usedMembers?.();
     for (const stored of document.presets) {
@@ -1897,7 +1989,7 @@ export class FileNativePlayPresetStore {
     );
     stored.builtinDefault = true;
     const document: StoredDocument = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       presets: [stored],
     };
     this.#synchronizeBuiltinTemplates(document);
@@ -2125,7 +2217,7 @@ export class FileNativePlayPresetStore {
     const temporary = `${this.#path}.${randomUUID()}.tmp`;
     const raw = `${JSON.stringify(
       {
-        schemaVersion: 2,
+        schemaVersion: 3,
         orchestrations: document.presets,
         sillyTavernImports: document.sillyTavernImports,
       },
@@ -2239,7 +2331,6 @@ export function toPlayPresetStructuredEditor(
           ),
         }),
     mounts: structuredClone(definition.mounts),
-    playerViewPanels: structuredClone(definition.playerViewPanels),
     extensionRefs: [...definition.extensionRefs],
     narrativePrompts: structuredClone(definition.narrativePrompts),
     followups: structuredClone(definition.followups),
@@ -2315,10 +2406,7 @@ export function applyPlayPresetStructuredEditor(
       preset.set("statusPanelEnabled", true);
     else preset.delete("statusPanelEnabled");
   }
-  preset.set(
-    "playerViewPanels",
-    input.playerViewPanels.map((panel) => structuredClone(panel)),
-  );
+  preset.delete("playerViewPanels");
   callChain.set(
     "narrative",
     input.narrativePrompts.map(({ role, path }) => ({
@@ -2458,15 +2546,6 @@ export function parsePlayPresetStructuredEditor(
       "structured_editor_invalid",
       "Structured play follow-up id is invalid or duplicated",
     );
-  if (
-    value.playerViewPanels !== undefined &&
-    (!Array.isArray(value.playerViewPanels) ||
-      value.playerViewPanels.some((panel) => !isRecord(panel)))
-  )
-    throw new FileNativePlayPresetError(
-      "structured_editor_invalid",
-      "Structured play playerViewPanels must be an array of maps",
-    );
   return {
     ...(value.followupItems === undefined
       ? {}
@@ -2498,8 +2577,6 @@ export function parsePlayPresetStructuredEditor(
             settingImprovementPrompt as PlayPresetPromptBlock,
         }),
     mounts,
-    playerViewPanels: (value.playerViewPanels ??
-      []) as PlayPresetPlayerViewPanel[],
     extensionRefs: strings("extensionRefs"),
     narrativePrompts: narrativePrompts as PlayPresetPromptBlock[],
     followups,
@@ -4411,6 +4488,15 @@ function assertWritableFormat(
   locale: AppLocale,
 ): void {
   if (Object.hasOwn(files, legacyManifest)) throw preOneUpgradeRequired(locale);
+  const manifest = files[orchestrationManifest];
+  if (manifest !== undefined && parseDocument(manifest).has("playerViewPanels"))
+    throw new FileNativePlayPresetError(
+      "player_view_migration_required",
+      locale === "zh-CN"
+        ? "玩家视图呈现已移入世界包或世界的玩家视图。请在该对象中配置，旧编排不能再绑定具体视图。"
+        : "Player-view presentation now belongs to the package or world. Configure it on that view, not in an orchestration.",
+    );
+
   const source = files["call-chain.yaml"];
   if (
     source !== undefined &&
@@ -4433,7 +4519,9 @@ function parseStoredDocument(
         ...(value.schemaVersion === 1 ? ["currentOrchestrationId"] : []),
       ],
     ) ||
-    (value.schemaVersion !== 1 && value.schemaVersion !== 2)
+    (value.schemaVersion !== 1 &&
+      value.schemaVersion !== 2 &&
+      value.schemaVersion !== 3)
   )
     throw new FileNativePlayPresetError(
       "store_invalid",
@@ -4592,6 +4680,10 @@ function parseStoredDocument(
   });
   const document: StoredDocument = {
     schemaVersion: value.schemaVersion,
+    ...(value.schemaVersion === 1 &&
+    typeof value.currentOrchestrationId === "string"
+      ? { legacyCurrentPresetId: value.currentOrchestrationId }
+      : {}),
     presets,
   };
   if (value.sillyTavernImports !== undefined) {

@@ -9,11 +9,6 @@ import {
 } from "../extension/BuiltinExtensions.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import {
-  projectPlayerViewPanels,
-  type PlayerViewPanelProjectionInput,
-  type FrontendPlayerViewPanelProjection,
-} from "../extension/PlayerViewPanelProjector.ts";
-import {
   parsePlayPresetRegexAsset,
   applyPlayPresetStructuredEditor,
   parsePlayPresetStructuredEditor,
@@ -78,9 +73,6 @@ export interface PlayPresetWorkbenchSnapshot {
   revision: string;
   structure: PlayPresetStructuredEditor;
   artifactPreviews: PlayPresetWorkbenchArtifactPreview[];
-  playerViewPreview?: Omit<PlayerViewPanelProjectionInput, "binding"> & {
-    panels: FrontendPlayerViewPanelProjection[];
-  };
   staticErrors: { code: string; message: string; location: string }[];
   trustedLocalCode: boolean;
   scriptsEnabled: boolean;
@@ -93,7 +85,6 @@ export interface PlayPresetWorkbenchSnapshot {
  */
 export function buildPlayPresetWorkbenchSnapshot(
   binding: PlayPresetBinding,
-  playerViewContext?: Omit<PlayerViewPanelProjectionInput, "binding">,
   draft?: { files: Record<string, string>; structure?: unknown },
   locale: AppLocale = "en",
 ): PlayPresetWorkbenchSnapshot {
@@ -234,17 +225,6 @@ export function buildPlayPresetWorkbenchSnapshot(
     revision: binding.revision,
     structure,
     artifactPreviews,
-    ...(playerViewContext === undefined
-      ? {}
-      : {
-          playerViewPreview: {
-            ...playerViewContext,
-            panels: projectPlayerViewPanels(
-              { ...playerViewContext, binding },
-              binding.definition.statusPanelEnabled ? { locale } : undefined,
-            ),
-          },
-        }),
     staticErrors,
     trustedLocalCode: artifactPreviews.some(
       ({ renderer }) => renderer?.trustedLocalCode === true,

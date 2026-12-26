@@ -126,6 +126,21 @@ export class V1Runtime {
     });
     this.#playPresets = new FileNativePlayPresetStore(input.configRoot, {
       locale: () => this.#locale,
+      migratePanels: async (definitions, legacyCurrentPresetId) => {
+        for (const worldId of await this.#worlds.listPreferenceWorldIds()) {
+          const presetId =
+            (await this.#worlds.readPreferences(worldId)).presetId ??
+            legacyCurrentPresetId;
+          const definition =
+            presetId === undefined ? undefined : definitions.get(presetId);
+          if (definition && presetId)
+            await this.#worlds.migrateLegacyPlayerViewPresentation(
+              worldId,
+              presetId,
+              definition,
+            );
+        }
+      },
       usedMembers: () => this.#objectConfiguration.usedPromptMembers(),
       reconcileMembers: (members) =>
         this.#objectConfiguration.reconcilePromptMembers(members),
