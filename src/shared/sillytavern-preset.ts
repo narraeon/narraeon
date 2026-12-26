@@ -535,6 +535,18 @@ export function prepareSillyTavernPresetImport(
       enabled: item.enabled === true && item.reasons.length === 0,
     });
   }
+  // These six disabled candidates are deliberate import choices: the
+  // workbench's source-review flow compares them against imported prose.
+  // Other optional catalog members are not implicitly inserted.
+  for (const builtin of [
+    "play.facts",
+    "play.npc",
+    "play.save-timing",
+    "play.ownership",
+    "play.situation",
+    "play.checkpoint-policy",
+  ])
+    entries.push({ id: builtin, kind: "builtin", builtin, enabled: false });
   entries.push({ id: "world", kind: "world" });
   const files = applicationPresetFilesForLocale(options.locale);
   files[orchestrationManifest] = stringify({

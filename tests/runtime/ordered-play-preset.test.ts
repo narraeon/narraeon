@@ -78,7 +78,11 @@ test("portable ordered play preserves identities, disabled text, and protects re
     effective
       .filter((entry) => entry.kind === "builtin")
       .map((entry) => entry.builtin),
-  ).toEqual(builtinPlayPrompts("en").map((entry) => entry.id));
+  ).toEqual(
+    defaultOrderedPlayPrompts().flatMap((entry) =>
+      entry.kind === "builtin" && entry.enabled ? [entry.builtin] : [],
+    ),
+  );
   await expect(
     store.importPortable({
       name: "Tampered",
@@ -308,8 +312,8 @@ test("current builtin resolution, fixed clones and saved request text have separ
     structure,
   });
   await store.apply(preset.id);
-  await store.select(preset.id);
-  const binding = await store.bindCurrent();
+
+  const binding = await store.bindApplied(preset.id);
   const input = createMinimalFileNativePreviewInput({
     provider: "chat_completions",
     modelId: "test",
@@ -352,11 +356,11 @@ test("save rejects removal, source substitution, downgrade and required-disable 
     const structure = structuredClone(preset.structure!);
     if (mode === "remove")
       structure.playPrompts = structure.playPrompts!.filter(
-        (entry) => entry.id !== "play.save-timing",
+        (entry) => entry.id !== "play.mechanics",
       );
     if (mode === "substitute")
       structure.playPrompts = structure.playPrompts!.map((entry) =>
-        entry.id === "play.save-timing"
+        entry.id === "play.mechanics"
           ? {
               id: entry.id,
               kind: "user",
@@ -386,7 +390,7 @@ test("save rejects removal, source substitution, downgrade and required-disable 
       files: legacyDefaultPlayPresetFilesForLocale("en"),
     }),
   ).rejects.toThrow();
-  expect((await store.bindCurrent()).revision).toBe(preset.revision);
+  expect((await store.bindApplied(preset.id)).revision).toBe(preset.revision);
 });
 
 test.each(["en", "zh-CN"] as const)(
@@ -417,10 +421,10 @@ test.each(["en", "zh-CN"] as const)(
       structure,
     });
     await store.apply(preset.id);
-    await store.select(preset.id);
+
     const compiler = new FileNativePromptCompiler({ locale });
     const common = {
-      playPreset: await store.bindCurrent(),
+      playPreset: await store.bindApplied(preset.id),
       modelBinding: {
         provider: "chat_completions" as const,
         modelId: "test",
@@ -565,7 +569,7 @@ test("disabled author recommendations do not fall back and author saves preserve
   roots.push(root);
   const store = new FileNativePlayPresetStore(root);
   await store.initialize();
-  const original = await store.bindCurrent();
+  const original = await store.bindApplied((await store.list()).presets[0]!.id);
   const library = await store.list();
   const structure = library.presets[0]!.structure!;
   const originalPlay = structuredClone(structure.playPrompts);
@@ -589,8 +593,8 @@ test("disabled author recommendations do not fall back and author saves preserve
     structure,
   });
   await store.apply(original.id);
-  await store.select(original.id);
-  const binding = await store.bindCurrent();
+
+  const binding = await store.bindApplied(original.id);
   expect(binding.definition.playPrompts).toEqual(originalPlay);
   expect(binding.definition.followups).toEqual(original.definition.followups);
   expect(binding.definition.playerViewPanels).toEqual(
@@ -618,14 +622,17 @@ test("disabled author recommendations do not fall back and author saves preserve
       (item) => item.id !== "author.guidance",
     ),
   };
-  await expect(
-    store.save({
-      presetId: original.id,
-      name: original.name,
-      files: binding.files,
-      structure: removed,
-    }),
-  ).rejects.toThrow("cannot be deleted");
+  const saved = await store.save({
+    presetId: original.id,
+    name: original.name,
+    files: binding.files,
+    structure: removed,
+  });
+  expect(
+    saved.preset.draft!.structure!.authorPrompts!.some(
+      ({ id }) => id === "author.guidance",
+    ),
+  ).toBe(false);
 });
 
 test.each(["zh-CN", "en"] as const)(

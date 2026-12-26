@@ -13,6 +13,7 @@ import {
   orchestrationFormat,
   legacyOrchestrationFormat,
   orchestrationManifest,
+  defaultPresetMembers,
 } from "../../shared/application-preset-files.ts";
 import {
   parseDisplayRegex,
@@ -1860,6 +1861,22 @@ export class FileNativePlayPresetStore {
         stored.revisions[revision] = converted;
         stored[field] = revision;
       }
+      // A legacy local seed with an explicitly used member outside the
+      // new default scope is already a user-customized solution, even if
+      // its shared asset has not been edited. Keep its members on upgrade.
+      if (
+        stored.builtinDefault &&
+        usage?.get(stored.id)?.some((item) => {
+          if (!item.enabled) return false;
+          const defaults = defaultPresetMembers();
+          return !(
+            item.surface === "play"
+              ? defaults.playPrompts
+              : defaults.authorPrompts
+          ).some((entry) => promptArrangementKey(entry) === item.entry);
+        })
+      )
+        delete stored.builtinDefault;
       if (
         stored.draftRevision === stored.currentRevision &&
         stored.draftProvenance === stored.currentProvenance

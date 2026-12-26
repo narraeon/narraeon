@@ -498,7 +498,20 @@ export class FileNativeWorldStore {
   }
 
   async listPreferenceWorldIds(): Promise<string[]> {
-    return (await this.#listWorldDirectories()).map((entry) => entry.name);
+    const result: string[] = [];
+    for (const entry of await this.#listWorldDirectories()) {
+      const root = join(this.#worldsRoot, entry.name);
+      // No ledger/history reads or migrations while pruning local metadata.
+      if (
+        (await hasCurrentWorldStorage(root)) &&
+        (await stat(join(root, "local-preferences.json")).then(
+          () => true,
+          () => false,
+        ))
+      )
+        result.push(entry.name);
+    }
+    return result;
   }
 
   async #listWorldDirectories() {

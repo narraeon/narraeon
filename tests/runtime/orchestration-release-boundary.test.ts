@@ -112,7 +112,7 @@ test("the library published by v1.0.0 opens with its drafts, immutable archives 
   const store = new FileNativePlayPresetStore(root, { locale: () => "en" });
   await store.initialize();
   const library = await store.list();
-  expect(library.currentPresetId).toBe(release.id);
+  expect(library).not.toHaveProperty("currentPresetId");
   expect(
     library.presets.find(({ id }) => id === release.repairId)?.draft?.validation
       .status,
@@ -125,24 +125,29 @@ test("the library published by v1.0.0 opens with its drafts, immutable archives 
       store.importPortable({ name: "historical input", files: frozen.files }),
     ).rejects.toThrow(/v1\.0\.0/u);
   }
-  const before: unknown = JSON.parse(release.files[published]!);
   const initialized = JSON.parse(
     await fs.readFile(join(root, published), "utf8"),
-  ) as { orchestrations: { id: string }[] };
-  expect({
-    ...initialized,
-    orchestrations: initialized.orchestrations.filter(
-      ({ id }) => !id.startsWith("builtin-template-"),
-    ),
-  }).toEqual(before);
-  await store.apply(release.id);
-  const { preset } = await store.select(release.id);
+  ) as {
+    schemaVersion: number;
+    orchestrations: { id: string; enabled?: boolean }[];
+  };
+  expect(initialized.schemaVersion).toBe(2);
+  expect(initialized).not.toHaveProperty("currentOrchestrationId");
+  expect(
+    initialized.orchestrations.every((item) => !Object.hasOwn(item, "enabled")),
+  ).toBe(true);
+  expect(initialized.orchestrations.some(({ id }) => id === release.id)).toBe(
+    true,
+  );
+  const { preset } = await store.apply(release.id);
   const copy = await store.copy(preset.id);
   const roundTrip = await store.importPortable({
     name: "round trip",
     files: await store.exportPortable(copy.preset.id),
   });
-  expect(roundTrip.preset.files).toEqual((await store.bindCurrent()).files);
+  expect(roundTrip.preset.files).toEqual(
+    (await store.bindApplied(preset.id)).files,
+  );
   expect(await fs.readFile(join(root, original), "utf8")).toBe(
     previous.library,
   );
@@ -156,7 +161,10 @@ test("a frame-based endpoint retained by v1.0.0 remains usable and can be shorte
     limits: { maxFileBytes: 8000 },
   });
   await store.initialize();
-  const binding = await store.bindCurrent();
+  const binding = await store.bindApplied(
+    (await store.list()).presets.find(({ name }) => name === "Released custom")!
+      .id,
+  );
   expect(isPlayPresetBinding(binding)).toBe(true);
   expect(binding.files["preset.yaml"]).toBeDefined();
   const preset = (await store.list()).presets.find(
@@ -173,8 +181,8 @@ test("a frame-based endpoint retained by v1.0.0 remains usable and can be shorte
     structure,
   });
   await store.apply(binding.id);
-  await store.select(binding.id);
-  const current = await store.bindCurrent();
+
+  const current = await store.bindApplied(binding.id);
   expect(current.files["orchestration.yaml"]).toContain("Shortened prompt.");
   expect(
     (await store.readRevision(binding.id, binding.revision)).files,

@@ -100,13 +100,15 @@ describe("continuation blocks", () => {
       playerInput: "I push the door.",
       playerInputPlacement: "append",
     });
-    const sources = (files: Awaited<ReturnType<typeof store.bindCurrent>>) =>
+    const sources = (files: Awaited<ReturnType<typeof store.bindApplied>>) =>
       compiler
         .compilePlayCallChain(input, files)
         .bootstrap.logicalMessages.flatMap(({ blocks }) =>
           blocks.map(({ source }) => source),
         );
-    const staged = sources(await store.bindCurrent());
+    const staged = sources(
+      await store.bindApplied((await store.list()).presets[0]!.id),
+    );
     expect(staged).toContain("runtime:ordered/play.continue-stage");
     expect(staged).not.toContain("runtime:ordered/play.continue-advance");
     expect(staged).not.toContain("runtime:ordered/play.continue-director");
@@ -125,8 +127,8 @@ describe("continuation blocks", () => {
       structure,
     });
     await store.apply(preset.id);
-    await store.select(preset.id);
-    const advanced = sources(await store.bindCurrent());
+
+    const advanced = sources(await store.bindApplied(preset.id));
     expect(advanced).toContain("runtime:ordered/play.continue-advance");
     expect(advanced).not.toContain("runtime:ordered/play.continue-stage");
     expect(advanced).not.toContain("runtime:ordered/play.continue-director");

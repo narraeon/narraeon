@@ -194,7 +194,7 @@ test("关闭在途请求中止独立信号，迟到产物只留诊断；重开�
   const { root, options, runtime, worlds, worldId } = await setup();
   const preset = await new FileNativePlayPresetStore(
     options.configRoot,
-  ).bindCurrent();
+  ).bindApplied("builtin-template-interactive-fiction");
   await runtime.handle({
     type: "world.extensions.set",
     worldId,
@@ -331,13 +331,15 @@ test("旧世界可组合打开内置扩展，选择仅影响当前世界，状�
     })
   ).world.worldId;
   const store = new FileNativePlayPresetStore(options.configRoot);
-  await store.select("builtin-template-interactive-fiction");
+
   await runtime.handle({
     type: "object-preferences.set",
     target: { kind: "world", id: worldId },
     change: { kind: "preset", id: "builtin-template-interactive-fiction" },
   });
-  const preset = await store.bindCurrent();
+  const preset = await store.bindApplied(
+    "builtin-template-interactive-fiction",
+  );
   const originalHead = await worlds.currentHead(worldId);
   const ids = [...builtinExtensionFollowupIds, builtinStatusPanelId];
   const readControls = async (id: string) =>
@@ -373,7 +375,7 @@ test("旧世界可组合打开内置扩展，选择仅影响当前世界，状�
       .every((item) => !item.enabled),
   ).toBe(true);
   expect(await worlds.currentHead(worldId)).toBe(originalHead);
-  expect(await store.bindCurrent()).toEqual(preset);
+  expect(await store.bindApplied(preset.id)).toEqual(preset);
   const status = await readDecorations(new V1Runtime(options));
   expect(status.suppressedPlayerViewIds).toEqual(["scene-status"]);
   expect(status.playerViewPanels).toHaveLength(1);
@@ -663,7 +665,15 @@ test("旧世界可组合打开内置扩展，选择仅影响当前世界，状�
 test("纯界面关闭抑制 fallback，重开读取当前字段；同端点通知、重启及 fork 偏好独立且零模型请求", async () => {
   const { runtime, options, worlds, worldId } = await setup();
   const store = new FileNativePlayPresetStore(options.configRoot);
-  const preset = await store.bindCurrent();
+  const { preset: localPreset } = await store.copy(
+    "builtin-template-interactive-fiction",
+  );
+  const preset = await store.bindApplied(localPreset.id);
+  await runtime.handle({
+    type: "object-preferences.set",
+    target: { kind: "world", id: worldId },
+    change: { kind: "preset", id: preset.id },
+  });
   const files = { ...preset.files };
   const manifest = parse(files["orchestration.yaml"]!) as Record<
     string,
@@ -689,10 +699,10 @@ test("纯界面关闭抑制 fallback，重开读取当前字段；同端点通�
   files["orchestration.yaml"] = stringify(manifest);
   await store.save({ presetId: preset.id, name: preset.name, files });
   await store.apply(preset.id);
-  await store.select(preset.id);
-  expect((await store.bindCurrent()).definition.playerViewPanels).toHaveLength(
-    1,
-  );
+
+  expect(
+    (await store.bindApplied(preset.id)).definition.playerViewPanels,
+  ).toHaveLength(1);
   interface Decorations {
     head: string;
     playerViews: { views: RenderedPlayerView[]; diagnostics: [] };
@@ -827,7 +837,7 @@ test("关闭再开未派发项不补跑本轮，其他请求继续并保留已�
   ]);
   const preset = await new FileNativePlayPresetStore(
     options.configRoot,
-  ).bindCurrent();
+  ).bindApplied("builtin-template-interactive-fiction");
   await worlds.extensionControls(worldId, preset, "en", {
     key: "package:stable-one",
     value: "on",
@@ -987,7 +997,7 @@ test("世界关闭与产物清除共享接受顺序，关闭后的旧 clear 不�
   });
   const preset = await new FileNativePlayPresetStore(
     options.configRoot,
-  ).bindCurrent();
+  ).bindApplied("builtin-template-interactive-fiction");
   const controls = (
     await runtime.handle({ type: "world.extensions.read", worldId })
   ).result as WorldExtensionsView;
@@ -1319,7 +1329,7 @@ test.each(["absent", "cleared", "superseded", "late"] as const)(
     const { root, runtime, options, worldId } = await setup();
     const preset = await new FileNativePlayPresetStore(
       options.configRoot,
-    ).bindCurrent();
+    ).bindApplied("builtin-template-interactive-fiction");
     const controls = (
       await runtime.handle({ type: "world.extensions.read", worldId })
     ).result as WorldExtensionsView;

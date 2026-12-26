@@ -125,7 +125,7 @@ test("各领域命令经 HTTP 返回原回执，并保持通知与修订锁边�
       }
 
       await reject(
-        { type: "play.select", presetId: "missing" },
+        { type: "play.apply", presetId: "missing" },
         400,
         "invalid_request",
         "Requested orchestration was not found",

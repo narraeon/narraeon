@@ -114,9 +114,8 @@ test("scoped source receipts, condition review and revision provenance round tri
         maxOutputTokens: 4_096,
       },
     });
-    const { preset, currentPresetId } = await send<{
+    const { preset } = await send<{
       preset: FileNativePlayPresetLibrary["presets"][number];
-      currentPresetId: string;
     }>({
       type: importType,
       source,
@@ -396,9 +395,8 @@ test("scoped source receipts, condition review and revision provenance round tri
     ).presets.find(({ id }) => id === presetId)!;
     const authoredFiles = authoredPreset.draft!.files;
     expect(
-      (await send<FileNativePlayPresetLibrary>({ type: "play.read" }))
-        .currentPresetId,
-    ).toBe(currentPresetId);
+      await send<FileNativePlayPresetLibrary>({ type: "play.read" }),
+    ).not.toHaveProperty("currentPresetId");
     respond.push(
       () => [
         tool("read-editable-clues", "orchestration_read", {
@@ -467,7 +465,6 @@ test("scoped source receipts, condition review and revision provenance round tri
       await readProvenance(presetId, authored.revision, "review-clues"),
     ).toEqual(original);
     await send({ type: "play.apply", presetId });
-    await send({ type: "play.select", presetId });
     const manual = await send<{ preset: typeof preset }>({
       type: "play.save",
       presetId,

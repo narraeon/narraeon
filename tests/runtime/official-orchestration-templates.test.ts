@@ -112,10 +112,18 @@ test.each(["en", "zh-CN"] as const)(
       );
       expect(block.turnGuide?.trim().length, id).toBeGreaterThan(0);
       expect([...block.turnGuide!].length, id).toBeLessThanOrEqual(120);
-      expect(
-        def.definition.playPrompts!.find((e) => e.id === id),
-        id,
-      ).toMatchObject({ enabled: false });
+      const selected = def.definition.playPrompts!.find((e) => e.id === id);
+      if (
+        [
+          "play.person-ensemble",
+          "play.continue-director",
+          "play.agency-director",
+          "play.stop-ensemble",
+          "play.host-tabletop",
+        ].includes(id)
+      )
+        expect(selected, id).toBeUndefined();
+      else expect(selected, id).toMatchObject({ enabled: false });
     }
   },
 );

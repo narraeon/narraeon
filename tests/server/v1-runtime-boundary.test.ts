@@ -120,7 +120,7 @@ test("写入前拒绝返回协议错误，存储故障仍返回服务错误", as
         message: "A new model configuration requires an API key",
       },
       {
-        request: { type: "play.select", presetId: "missing" },
+        request: { type: "play.apply", presetId: "missing" },
         message: "Requested orchestration was not found",
       },
     ];

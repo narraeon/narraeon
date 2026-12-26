@@ -212,7 +212,6 @@ test("play uses the selected connection in preset order, freezing the tool loop,
     files,
   });
   expect(imported.structure?.playPrompts).toEqual(moved);
-  await request({ type: "play.select", presetId: imported.id });
 
   const { packageId, worldId } = await createWorld(request, imported.id);
   const preview = () =>
@@ -340,7 +339,6 @@ test("setting improvement and world revision use independent author placement wi
     structure: { ...preset.structure, authorPrompts: authorOrder },
   });
   await request({ type: "play.apply", presetId: preset.id });
-  await request({ type: "play.select", presetId: preset.id });
   const { packageId, worldId } = await createWorld(request, preset.id);
   const sent: ProviderRequest[] = [];
   const playPreviews = vi.spyOn(FileNativePromptCompiler.prototype, "preview");

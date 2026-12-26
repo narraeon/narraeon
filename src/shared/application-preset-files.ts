@@ -1,52 +1,81 @@
 import type { AppLocale } from "../protocol/appPreferences.ts";
 import { stringify } from "yaml";
-import {
-  defaultOrderedPlayPrompts,
-  builtinPlayPrompts,
-} from "./ordered-play-prompts.ts";
-import { defaultOrderedAuthorPrompts } from "./ordered-author-prompts.ts";
+import type { OrderedPlayPrompt } from "./ordered-play-prompts.ts";
 import { defaultFollowupItems } from "./ordered-followups.ts";
 
 export const orchestrationManifest = "orchestration.yaml";
 export const legacyOrchestrationFormat = "narraeon.orchestration/v1";
 export const orchestrationFormat = "narraeon.orchestration/v2";
 
-/** A recommendation owns its candidate range independently from the catalog. */
+/** A recommendation explicitly owns its scope, order and defaults.
+ * Catalog order/defaults are not consulted; new optional catalog entries
+ * become candidates only through an application template edit or author choice. */
 export function defaultPresetMembers(director = false, tabletop = false) {
-  const irrelevant = new Set(
-    director
-      ? [
-          "play.person-first",
-          "play.person-second",
-          "play.person-third",
-          "play.continue-stage",
-          "play.continue-advance",
-          "play.agency-default",
-          "play.agency-strict",
-          "play.agency-open",
-        ]
+  const member = (builtin: string, enabled = true): OrderedPlayPrompt => ({
+    id: builtin,
+    kind: "builtin",
+    builtin,
+    enabled,
+  });
+  const playPrompts: OrderedPlayPrompt[] = [
+    member("play.mechanics"),
+    member("play.model-prompt"),
+    ...(director
+      ? [member("play.person-ensemble")]
       : [
-          "play.person-ensemble",
-          "play.continue-director",
-          "play.agency-director",
-          "play.stop-ensemble",
-        ],
-  );
-  const catalog = builtinPlayPrompts("en");
-  const playPrompts = defaultOrderedPlayPrompts().filter(
-    (entry) =>
-      entry.kind !== "builtin" ||
-      (!irrelevant.has(entry.builtin) &&
-        (tabletop ||
-          (!catalog.find((item) => item.id === entry.builtin)?.gameplay &&
-            entry.builtin !== "play.host-tabletop"))),
-  );
-  const authorPrompts = defaultOrderedAuthorPrompts().filter(
-    (entry) =>
-      entry.kind !== "builtin" ||
-      tabletop ||
-      entry.builtin !== "author.tabletop",
-  );
+          member("play.person-second"),
+          member("play.person-first", false),
+          member("play.person-third", false),
+        ]),
+    member("play.viewpoint-limited", !director),
+    member("play.viewpoint-omniscient", director),
+    ...(director
+      ? [member("play.continue-director")]
+      : [
+          member("play.continue-stage"),
+          member("play.continue-advance", false),
+        ]),
+    ...(director
+      ? [member("play.agency-director")]
+      : [
+          member("play.agency-default"),
+          member("play.agency-strict", false),
+          member("play.agency-open", false),
+        ]),
+    member("play.ooc-buffer", false),
+    member("play.stop-beat", !director),
+    member("play.stop-scene", false),
+    ...(director ? [member("play.stop-ensemble")] : []),
+    member("play.stop-dialogue", false),
+    member("play.prose"),
+    member("play.format-dialogue", false),
+    member("play.scene"),
+    member("play.ending"),
+    member("play.output"),
+    member("play.facts"),
+    member("play.npc"),
+    member("play.save-timing"),
+    member("play.ownership"),
+    member("play.situation"),
+    member("play.checkpoint-policy"),
+    ...(tabletop ? [member("play.host-tabletop")] : []),
+    member("play.style-intimate", false),
+    member("play.style-noir", false),
+    member("play.style-wuxia", false),
+    member("play.style-horror", false),
+    member("play.style-action", false),
+    member("play.style-literary", false),
+    member("play.tabletop"),
+    { id: "world", kind: "world" },
+  ];
+  const authorPrompts = [
+    member("author.mechanics"),
+    member("author.model-prompt"),
+    member("author.guidance"),
+    member("author.tabletop"),
+    member("author.target"),
+    member("author.play-reference"),
+  ];
   return { playPrompts, authorPrompts };
 }
 

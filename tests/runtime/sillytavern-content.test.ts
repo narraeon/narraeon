@@ -438,7 +438,9 @@ it("real world index and prompt compilation exclude attachment-only content", as
   try {
     const presets = new FileNativePlayPresetStore(root);
     await presets.initialize();
-    const binding = await presets.bindCurrent();
+    const binding = await presets.bindApplied(
+      "builtin-template-interactive-fiction",
+    );
     const input = createMinimalFileNativePreviewInput({
       provider: "chat_completions",
       modelId: "test",
