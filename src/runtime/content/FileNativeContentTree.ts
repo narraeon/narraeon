@@ -517,6 +517,7 @@ function playerViewProblems(
 ): string[] {
   if (!Array.isArray(value)) return ["views must be a list of views"];
   const problems: string[] = [];
+  const viewIds = new Set<string>();
   for (const [viewIndex, view] of value.entries()) {
     const at = `View ${viewIndex + 1} `;
     if (!isRecord(view)) {
@@ -530,6 +531,11 @@ function playerViewProblems(
       problems.push(`${at}does not accept fields ${unknownKeys.join(", ")}`);
     if (typeof view.id !== "string")
       problems.push(`${at}is missing a string id`);
+    else {
+      if (viewIds.has(view.id))
+        problems.push(`${at}duplicates view ID ${view.id}`);
+      viewIds.add(view.id);
+    }
     if (typeof view.title !== "string")
       problems.push(`${at}is missing a string title`);
     const named = typeof view.id === "string" ? `View ${view.id} ` : at;
@@ -541,7 +547,13 @@ function playerViewProblems(
       problems.push(
         `${named}may contain at most 128 items; found ${view.items.length}`,
       );
-    for (const [itemIndex, item] of view.items.entries())
+    const itemIds = new Set<string>();
+    for (const [itemIndex, item] of view.items.entries()) {
+      if (isRecord(item) && typeof item.id === "string") {
+        if (itemIds.has(item.id))
+          problems.push(`${named}duplicates item ID ${item.id}`);
+        itemIds.add(item.id);
+      }
       problems.push(
         ...playerViewItemProblems(
           item,
@@ -549,6 +561,7 @@ function playerViewProblems(
           index,
         ),
       );
+    }
   }
   return problems;
 }

@@ -6,7 +6,7 @@ import {
   projectWorldPlayerViewPanels,
 } from "../../src/runtime/extension/PlayerViewPanelProjector.ts";
 import { describe, expect, test } from "vitest";
-import { stringify } from "yaml";
+import { parse, stringify } from "yaml";
 import {
   presentationResourceClosure,
   readPlayerViewPresentations,
@@ -148,6 +148,19 @@ describe("world-owned view presentation declarations", () => {
       projectWorldPlayerViewPanels(input, changed, grants)[0]?.frontend
         .trustedLocalCode,
     ).toBe(false);
+  });
+  test("duplicate view identity cannot create two custom projections", () => {
+    const files = fixture(custom);
+    const source = files[0]!;
+    const value = parse(source.contents) as {
+      views: Record<string, unknown>[];
+    };
+    value.views.push({ id: "status", title: "Duplicate", items: [] });
+    source.contents = stringify(value);
+    const result = readPlayerViewPresentations(files);
+    expect(result.presentations.size).toBe(0);
+    expect(result.errors.get("status")).toMatch(/Duplicate/u);
+    expect(PackageScriptPermissions.currentGrants(files)).toEqual([]);
   });
   test("references outside selected view and missing resources do not render/authorize", () => {
     for (const bad of [

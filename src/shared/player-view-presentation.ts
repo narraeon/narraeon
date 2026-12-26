@@ -243,6 +243,10 @@ export function readPlayerViewPresentations(files: readonly ControlFile[]): {
     !Array.isArray(control.views)
   )
     return { presentations, errors, resources };
+  const counts = new Map<string, number>();
+  for (const view of control.views)
+    if (record(view) && typeof view.id === "string")
+      counts.set(view.id, (counts.get(view.id) ?? 0) + 1);
   for (const view of control.views) {
     if (
       !record(view) ||
@@ -252,7 +256,7 @@ export function readPlayerViewPresentations(files: readonly ControlFile[]): {
     )
       continue;
     const id = view.id;
-    if (presentations.has(id) || errors.has(id)) {
+    if (counts.get(id)! > 1) {
       presentations.delete(id);
       errors.set(id, "Duplicate player-view presentation identity");
       continue;

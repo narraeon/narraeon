@@ -298,6 +298,39 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
       expectedRevision: epoch.revision,
       files: revisionFiles,
     });
+    await page.reload();
+    await page.getByRole("button", { name: "世界", exact: true }).click();
+    await page
+      .getByRole("button", { name: "修订当前世界", exact: true })
+      .click();
+    await page
+      .getByRole("navigation", { name: "世界修订工具" })
+      .getByRole("button", { name: "编辑", exact: true })
+      .click();
+    const revisionEditor = page.getByRole("complementary", {
+      name: "世界修订文件编辑",
+    });
+    await revisionEditor
+      .getByRole("button", {
+        name: "打开 control/player-views.yaml",
+        exact: true,
+      })
+      .click();
+    const revisionPreview = revisionEditor.getByRole("region", {
+      name: "玩家视图草稿预览",
+    });
+    await revisionPreview
+      .getByRole("button", { name: "预览自定义呈现", exact: true })
+      .click();
+    await expect(
+      revisionPreview.getByText(
+        "自定义玩家界面需要脚本授权，当前显示普通视图。",
+      ),
+    ).toBeVisible();
+    await expect(
+      revisionPreview.getByText("Updated saved field 42", { exact: true }),
+    ).toBeVisible();
+    expect((await read()).head).toBe(updated.head);
     await runtime(page, {
       type: "world.revision.apply",
       worldId,
