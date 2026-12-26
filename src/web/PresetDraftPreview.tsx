@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useReadTarget } from "./useReadTarget.ts";
 import { SyncNotice } from "./SyncNotice.tsx";
 import type { V1Request } from "../protocol/v1.ts";
@@ -36,15 +36,19 @@ export function PresetDraftPreview({
   requestId: string;
   output: string;
 }) {
-  const key = JSON.stringify({
-    presetId,
-    revision,
-    files,
-    structure,
-    scriptsEnabled,
-    requestId,
-    output,
-  });
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  const key = open
+    ? JSON.stringify({
+        presetId,
+        revision,
+        files,
+        structure,
+        scriptsEnabled,
+        requestId,
+        output,
+      })
+    : "";
   const [result, setResult] = useState<{
     context: object;
     snapshot: PlayPresetWorkbenchSnapshot;
@@ -55,6 +59,8 @@ export function PresetDraftPreview({
   const context = useMemo(() => ({ key }), [key]);
   const { target, syncFailed, syncError } = useReadTarget(
     useCallback(() => {
+      if (!context.key || !disclosure.current?.open)
+        return Promise.resolve(null);
       const input = JSON.parse(context.key) as {
         presetId: string;
         revision: string;
@@ -69,18 +75,22 @@ export function PresetDraftPreview({
       });
     }, [client, context]),
     useCallback(
-      (snapshot: PlayPresetWorkbenchSnapshot) =>
-        setResult({ context, snapshot }),
+      (snapshot: PlayPresetWorkbenchSnapshot | null) => {
+        if (snapshot !== null && disclosure.current?.open)
+          setResult({ context, snapshot });
+      },
       [context],
     ),
   );
   useEffect(() => {
+    if (!open) return;
     const timer = setTimeout(() => {
       void target.read();
     }, 250);
     return () => clearTimeout(timer);
-  }, [target]);
-  const snapshot = result?.context === context ? result.snapshot : undefined;
+  }, [open, target]);
+  const snapshot =
+    open && result?.context === context ? result.snapshot : undefined;
   const artifact = snapshot?.artifactPreviews.find(
     (a) => a.requestId === requestId && a.output === output,
   );
@@ -152,109 +162,119 @@ export function PresetDraftPreview({
       })
     : undefined;
   return (
-    <details className="preset-draft-preview">
+    <details
+      className="preset-draft-preview"
+      ref={disclosure}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>{uiText("游玩效果预览 · 就地展开")}</summary>
-      <p>
-        {uiText(
-          "预览当前修改与本页样例，不调用模型，也不改变世界。自定义脚本沿用此编排方案的脚本设置。",
-        )}
-      </p>
-      <SyncNotice
-        failed={syncFailed}
-        reason={syncError}
-        onRead={() => target.recover()}
-      />
-      {!snapshot && !syncFailed ? (
-        <p role="status">{uiText("正在解析当前草稿…")}</p>
-      ) : null}
-      {artifact && (
+      {open && (
         <>
-          <label>
-            {uiText("示例输入")}
-            <textarea
-              aria-label={uiText("示例输入")}
-              rows={6}
-              value={
-                sample ??
-                (artifact.declaration.contentType === "application/json"
-                  ? JSON.stringify(artifact.rawPayload, null, 2)
-                  : artifact.rawText)
-              }
-              onChange={(e) => setSample(e.target.value)}
-            />
-          </label>
-          {artifact.declaration.contentType === "application/json" && (
-            <div className="preset-inline">
-              <button
-                type="button"
-                onClick={() =>
-                  setSample(JSON.stringify(artifact.rawPayload, null, 2))
-                }
-              >
-                {uiText("载入当前格式样例")}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const sample: unknown = structuredClone(artifact.rawPayload);
-                  const contract = artifact.declaration.payloadContract as
-                    PlayPresetArtifactPayloadContract | undefined;
-                  const target: unknown = Array.isArray(sample)
-                    ? sample[0]
-                    : sample;
-                  const required = (
-                    Array.isArray(sample) ? contract?.items : contract
-                  )?.required?.[0];
-                  if (required && target && typeof target === "object")
-                    delete (target as Record<string, unknown>)[required];
-                  setSample(JSON.stringify(sample, null, 2));
-                }}
-              >
-                {uiText("移除首个必填字段")}
-              </button>
-            </div>
+          <p>
+            {uiText(
+              "预览当前修改与本页样例，不调用模型，也不改变世界。自定义脚本沿用此编排方案的脚本设置。",
+            )}
+          </p>
+          <SyncNotice
+            failed={syncFailed}
+            reason={syncError}
+            onRead={() => target.recover()}
+          />
+          {!snapshot && !syncFailed ? (
+            <p role="status">{uiText("正在解析当前草稿…")}</p>
+          ) : null}
+          {artifact && (
+            <>
+              <label>
+                {uiText("示例输入")}
+                <textarea
+                  aria-label={uiText("示例输入")}
+                  rows={6}
+                  value={
+                    sample ??
+                    (artifact.declaration.contentType === "application/json"
+                      ? JSON.stringify(artifact.rawPayload, null, 2)
+                      : artifact.rawText)
+                  }
+                  onChange={(e) => setSample(e.target.value)}
+                />
+              </label>
+              {artifact.declaration.contentType === "application/json" && (
+                <div className="preset-inline">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSample(JSON.stringify(artifact.rawPayload, null, 2))
+                    }
+                  >
+                    {uiText("载入当前格式样例")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sample: unknown = structuredClone(
+                        artifact.rawPayload,
+                      );
+                      const contract = artifact.declaration.payloadContract as
+                        PlayPresetArtifactPayloadContract | undefined;
+                      const target: unknown = Array.isArray(sample)
+                        ? sample[0]
+                        : sample;
+                      const required = (
+                        Array.isArray(sample) ? contract?.items : contract
+                      )?.required?.[0];
+                      if (required && target && typeof target === "object")
+                        delete (target as Record<string, unknown>)[required];
+                      setSample(JSON.stringify(sample, null, 2));
+                    }}
+                  >
+                    {uiText("移除首个必填字段")}
+                  </button>
+                </div>
+              )}
+              {validation && <p role="status">{validation}</p>}
+              <details>
+                <summary>{uiText("处理后显示文本")}</summary>
+                <pre>{processed?.final}</pre>
+              </details>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={disabled}
+                  onChange={(e) => setDisabled(e.target.checked)}
+                />
+                {uiText("预览禁交互状态")}
+              </label>
+            </>
           )}
-          {validation && <p role="status">{validation}</p>}
-          <details>
-            <summary>{uiText("处理后显示文本")}</summary>
-            <pre>{processed?.final}</pre>
-          </details>
+          {projection ? (
+            <section className={`preset-preview-position position-${mount}`}>
+              <h4>{mountLabel(mount!)}</h4>
+              <ArtifactExtensionHost
+                key={key}
+                worldId="preview"
+                artifacts={[projection]}
+                playerViews={{ views: [] }}
+                interactionDisabled={disabled}
+                onSetComposerDraft={setDraft}
+                onRefresh={() => setSample(sample)}
+              >
+                <ArtifactExtensionMount mount={mount!} preview />
+              </ArtifactExtensionHost>
+            </section>
+          ) : artifact ? (
+            <p>{uiText("此产物未设置显示位置。")}</p>
+          ) : null}
           <label>
-            <input
-              type="checkbox"
-              checked={disabled}
-              onChange={(e) => setDisabled(e.target.checked)}
+            {uiText("本页输入草稿（尚未发送）")}
+            <textarea
+              aria-label={uiText("本页输入草稿（尚未发送）")}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
             />
-            {uiText("预览禁交互状态")}
           </label>
         </>
       )}
-      {projection ? (
-        <section className={`preset-preview-position position-${mount}`}>
-          <h4>{mountLabel(mount!)}</h4>
-          <ArtifactExtensionHost
-            key={key}
-            worldId="preview"
-            artifacts={[projection]}
-            playerViews={{ views: [] }}
-            interactionDisabled={disabled}
-            onSetComposerDraft={setDraft}
-            onRefresh={() => setSample(sample)}
-          >
-            <ArtifactExtensionMount mount={mount!} preview />
-          </ArtifactExtensionHost>
-        </section>
-      ) : artifact ? (
-        <p>{uiText("此产物未设置显示位置。")}</p>
-      ) : null}
-      <label>
-        {uiText("本页输入草稿（尚未发送）")}
-        <textarea
-          aria-label={uiText("本页输入草稿（尚未发送）")}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-        />
-      </label>
     </details>
   );
 }
