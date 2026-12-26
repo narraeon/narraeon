@@ -239,6 +239,8 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   } | null>(null);
   const clearNewProtagonist = useCallback(() => setNewProtagonist(null), []);
   const [notice, setNotice] = useState(uiText("正在读取工作区…"));
+  const [playerViewPermissionRevision, setPlayerViewPermissionRevision] =
+    useState(0);
   const [modelNotice, setModelNotice] = useState("");
   const [localeSaving, setLocaleSaving] = useState(false);
   const [localeRejection, setLocaleRejection] = useState<string | null>(null);
@@ -1665,6 +1667,13 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         notice={notice || authoring.notice}
         savedFiles={authoring.serverFiles}
         contentEditor={{
+          previewPlayerViews: (files) =>
+            client.request({
+              type: "player-view.preview",
+              target: { kind: "package", id: selected },
+              files,
+            }),
+          permissionRevision: playerViewPermissionRevision,
           scriptPermission: (
             <PackageScriptPermissionControl
               key={selected}
@@ -1672,6 +1681,9 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
               kind="content"
               id={selected}
               dirty={filesDirty}
+              onChange={() =>
+                setPlayerViewPermissionRevision((revision) => revision + 1)
+              }
             />
           ),
           files,

@@ -4,6 +4,8 @@ import {
 } from "../../shared/package-orchestration.ts";
 import { gameplayPath, readGameplay } from "../../protocol/gameplay.ts";
 import { readPackageFollowups } from "./PackageFollowups.ts";
+import { readPlayerViewPresentations } from "../../shared/player-view-presentation.ts";
+import { parsePlayPresetRegexAsset } from "../play/FileNativePlayPresetStore.ts";
 import {
   exceedsRestrictedYamlShape,
   parseRestrictedYamlDocument,
@@ -271,6 +273,23 @@ export function inspectContentPackageCurrentTree(
       isRecord(player) && player.format === "narraeon.player-views/v1"
         ? playerViewProblems(player.views, index)
         : ["The file must begin with format: narraeon.player-views/v1"];
+    const { presentations, errors, resources } =
+      readPlayerViewPresentations(snapshotFiles);
+    for (const [id, message] of errors)
+      formatProblems.push(`View ${id}: ${message}`);
+    for (const [id, presentation] of presentations) {
+      if (presentation.regex === undefined) continue;
+      try {
+        parsePlayPresetRegexAsset(
+          resources[presentation.regex]!,
+          presentation.regex,
+        );
+      } catch (error) {
+        formatProblems.push(
+          `View ${id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     if (formatProblems.length === 0) {
       playerView = "valid";
     } else {
@@ -505,7 +524,7 @@ function playerViewProblems(
       continue;
     }
     const unknownKeys = Object.keys(view).filter(
-      (key) => !["id", "title", "items"].includes(key),
+      (key) => !["id", "title", "items", "presentation"].includes(key),
     );
     if (unknownKeys.length > 0)
       problems.push(`${at}does not accept fields ${unknownKeys.join(", ")}`);

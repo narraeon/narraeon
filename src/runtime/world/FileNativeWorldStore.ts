@@ -679,12 +679,13 @@ export class FileNativeWorldStore {
 
   async extensionControls(
     worldId: string,
-    binding: PlayPresetBinding,
+    binding: PlayPresetBinding | null,
     locale: AppLocale,
     change?: { key: string; value: WorldExtensionChoice },
+    expectedHead?: string,
   ) {
     assertIdentity(worldId, "World ID");
-    const head = await this.currentHead(worldId);
+    const head = expectedHead ?? (await this.currentHead(worldId));
     const [control, playerViews] = await Promise.all([
       this.readSurface(worldId, "control", head),
       this.renderPlayerViewsAtHead(worldId, head),
@@ -706,7 +707,7 @@ export class FileNativeWorldStore {
           const view = await WorldExtensionControls.resolve(
             join(this.#worldsRoot, worldId),
             definitions,
-            binding.id,
+            binding?.id,
             change,
           );
           await this.extensionRequests.changed(worldId);

@@ -147,10 +147,12 @@ export function ArtifactDebugger({
                 })}
               </span>
               <span>
-                {uiText("玩家视图 ID：{view} · 当前编排方案：{preset}", {
-                  view: panel.source.viewId,
-                  preset: `${panel.preset.id}/${panel.preset.revision}`,
-                })}
+                {panel.preset === undefined
+                  ? uiText("玩家视图 ID：{view}", { view: panel.source.viewId })
+                  : uiText("玩家视图 ID：{view} · 当前编排方案：{preset}", {
+                      view: panel.source.viewId,
+                      preset: `${panel.preset.id}/${panel.preset.revision}`,
+                    })}
               </span>
               {panel.diagnostics.length === 0 ? null : (
                 <ul>

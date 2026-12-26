@@ -7,6 +7,20 @@ import {
 let activeLocale: AppLocale = defaultAppLocale;
 
 const englishMessages: Record<string, string> = {
+  玩家视图呈现: "Player view presentation",
+  跟随通用显示: "Use shared presentation",
+  普通卡片: "Ordinary card",
+  "自定义 HTML（不运行脚本）": "Custom HTML (no scripts)",
+  "自定义界面（需要脚本授权）": "Custom interface (script permission required)",
+  "先在控制文件中添加 renderers/ 下的 HTML 文件，即可使用自定义呈现。":
+    "Add an HTML file under renderers/ in the control files to customize the presentation.",
+  显示分组: "Display groups",
+  分组名称: "Group name",
+  预览自定义呈现: "Preview custom presentation",
+  脚本资源: "Script resources",
+  正则资源: "Regex resource",
+  网格: "Grid",
+  渲染器: "Renderer",
   "频道：{name}": "Channel: {name}",
   扮演角色: "Play a character",
   "导演 / 事件": "Director / event",
@@ -987,6 +1001,9 @@ const englishMessages: Record<string, string> = {
   稳定请求身份: "Stable request identity",
   产物字节上限: "Artifact byte limit",
   内容包脚本权限: "Package script permissions",
+  "自定义玩家界面需要脚本授权，当前显示普通视图。":
+    "Custom player interface needs script permission; showing the ordinary view.",
+  "玩家视图 ID：{view}": "Player view ID: {view}",
   "仅授权此处已保存的资源代码。导入不会授权，资源修改后需要重新授权；关闭立即停止此来源脚本，HTML 和样式仍可显示。":
     "Authorize only the saved resource code here. Imports do not grant permission, and changed resources require authorization again. Revoking permission stops scripts from this source; HTML and styles remain visible.",
   允许运行内容包脚本: "Allow package scripts",

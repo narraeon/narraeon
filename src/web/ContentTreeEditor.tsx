@@ -1,6 +1,7 @@
 import { PackageFollowupsEditor } from "./PackageFollowupsEditor.tsx";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
+import type { PreviewLocalPlayerViews } from "./PlayerViewEditor.tsx";
 import type { ContentTreeFile } from "../protocol/v1.ts";
 import {
   DocumentWorkbench,
@@ -14,6 +15,8 @@ export type ContentTreeIssue = DocumentWorkbenchIssue;
 
 export interface ContentTreeEditorProps {
   scriptPermission?: ReactNode;
+  previewPlayerViews?: PreviewLocalPlayerViews | undefined;
+  permissionRevision?: number | undefined;
   mode?: "content-package" | "world-revision";
   revisionBase?: RevisionDocumentBase;
   revisionLocked?: boolean;
@@ -70,6 +73,8 @@ export function ContentFileDraftActions({
 
 export function ContentTreeEditor({
   scriptPermission,
+  previewPlayerViews,
+  permissionRevision,
   files,
   status,
   issues,
@@ -94,6 +99,7 @@ export function ContentTreeEditor({
 }: ContentTreeEditorProps & {
   fileView: AuthoringFileView;
 }): React.JSX.Element {
+  const permissionDisclosure = useRef<HTMLDetailsElement>(null);
   const [titleDraft, setTitleDraft] = useState(title);
   const [lastTitle, setLastTitle] = useState(title);
   if (lastTitle !== title) {
@@ -160,7 +166,10 @@ export function ContentTreeEditor({
 
       <div className="content-tree-tools">
         {scriptPermission && (
-          <details className="content-permission-disclosure">
+          <details
+            className="content-permission-disclosure"
+            ref={permissionDisclosure}
+          >
             <summary>{uiText("内容包脚本权限")}</summary>
             {scriptPermission}
           </details>
@@ -193,6 +202,18 @@ export function ContentTreeEditor({
       </div>
 
       <DocumentWorkbench
+        previewPlayerViews={previewPlayerViews}
+        permissionRevision={permissionRevision}
+        onOpenScriptPermissions={
+          scriptPermission === undefined
+            ? undefined
+            : () => {
+                const details = permissionDisclosure.current;
+                if (!details) return;
+                details.open = true;
+                details.querySelector("summary")?.focus();
+              }
+        }
         {...(revisionBase === undefined ? {} : { revisionBase })}
         fileView={fileView}
         workspace={{

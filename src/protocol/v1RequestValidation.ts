@@ -139,6 +139,7 @@ const requiredFields = {
   "model.test": { connection: object },
   "content.create-sample": { locale: text },
   "content.scripts.read": { packageId: text },
+  "player-view.preview": { target: preferenceTarget, files: array },
   "content.scripts.set": { packageId: text, enabled: boolean },
   "world.package-scripts.read": { worldId: text },
   "world.package-scripts.set": { worldId: text, enabled: boolean },
@@ -603,6 +604,20 @@ const contentChecks: Partial<Record<Command, readonly Check[]>> = {
     },
   ],
   "content.gameplay.set": [field("scheme", { enum: resolutionSchemes })],
+  "player-view.preview": [
+    field("files", {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["path", "contents"],
+        properties: {
+          path: text,
+          contents: string,
+          encoding: { const: "base64" },
+        },
+      },
+    }),
+  ],
   "content.replace": [
     field("files", {
       type: "array",

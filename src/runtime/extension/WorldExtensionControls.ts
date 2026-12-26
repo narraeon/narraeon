@@ -19,6 +19,7 @@ import {
   builtinStatusPanelId,
 } from "../../shared/first-party-play-preset-templates.ts";
 import { readPackageFollowups } from "../content/PackageFollowups.ts";
+import { readPlayerViewPresentations } from "../../shared/player-view-presentation.ts";
 import type { ContentTreeFile } from "../content/ContentTreeFile.ts";
 import type { RenderedPlayerView } from "../../protocol/playerViews.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
@@ -75,7 +76,7 @@ export class WorldExtensionControls {
   static async resolve(
     root: string,
     definitions: Definition[],
-    _presetId: string,
+    _presetId: string | undefined,
     change?: { key: string; value: WorldExtensionChoice },
     preview = false,
   ): Promise<WorldExtensionsView> {
@@ -157,74 +158,80 @@ export class WorldExtensionControls {
 }
 
 export function extensionDefinitions(
-  binding: PlayPresetBinding,
+  binding: PlayPresetBinding | null,
   files: readonly ContentTreeFile[],
   views: readonly RenderedPlayerView[],
   locale: AppLocale,
 ): Definition[] {
   const items: Definition[] = [];
-  for (const item of withBuiltinExtensionFollowups(
-    binding.definition.followupItems ??
-      defaultFollowupItems(binding.definition.followups),
-  )) {
-    const group = item.kind === "content-package";
-    const request = binding.definition.followups.find(
-      (def) => def.id === item.id,
-    );
-    items.push({
-      key: group ? "group:package" : requestControlKey(binding.id, item.id),
-      id: item.id,
-      name: group
-        ? locale === "zh-CN"
-          ? "内容包后置请求"
-          : "Content package requests"
-        : item.kind === "builtin"
-          ? isBuiltinExtensionFollowupId(item.id)
-            ? builtinExtensionLabel(item.id, locale)
-            : builtinFollowupExample(locale).definition.displayName
-          : request!.displayName,
-      kind: group ? "group" : "request",
-      source: group
-        ? "package"
-        : item.kind === "builtin"
-          ? "builtin"
-          : "preset",
-      defaultEnabled: item.enabled,
-    });
-    if (group)
-      for (const child of readPackageFollowups(files).followups)
+  const { presentations } = readPlayerViewPresentations(files);
+  if (binding !== null) {
+    for (const item of withBuiltinExtensionFollowups(
+      binding.definition.followupItems ??
+        defaultFollowupItems(binding.definition.followups),
+    )) {
+      const group = item.kind === "content-package";
+      const request = binding.definition.followups.find(
+        (def) => def.id === item.id,
+      );
+      items.push({
+        key: group ? "group:package" : requestControlKey(binding.id, item.id),
+        id: item.id,
+        name: group
+          ? locale === "zh-CN"
+            ? "内容包后置请求"
+            : "Content package requests"
+          : item.kind === "builtin"
+            ? isBuiltinExtensionFollowupId(item.id)
+              ? builtinExtensionLabel(item.id, locale)
+              : builtinFollowupExample(locale).definition.displayName
+            : request!.displayName,
+        kind: group ? "group" : "request",
+        source: group
+          ? "package"
+          : item.kind === "builtin"
+            ? "builtin"
+            : "preset",
+        defaultEnabled: item.enabled,
+      });
+      if (group)
+        for (const child of readPackageFollowups(files).followups)
+          items.push({
+            key: `package:${child.definition.id}`,
+            id: `package:${child.definition.id}`,
+            name: child.definition.displayName,
+            kind: "request",
+            source: "package",
+            group: "group:package",
+            defaultEnabled: child.enabled,
+          });
+    }
+    for (const panel of binding.definition.playerViewPanels)
+      if (!presentations.has(panel.source.view))
         items.push({
-          key: `package:${child.definition.id}`,
-          id: `package:${child.definition.id}`,
-          name: child.definition.displayName,
-          kind: "request",
-          source: "package",
-          group: "group:package",
-          defaultEnabled: child.enabled,
+          key: `preset:${binding.id}:panel:${panel.id}`,
+          id: panel.id,
+          name:
+            panel.config.title ??
+            views.find((view) => view.id === panel.source.view)?.title ??
+            panel.source.view,
+          kind: "panel",
+          source: "preset",
+          defaultEnabled: true,
         });
-  }
-  for (const panel of binding.definition.playerViewPanels)
     items.push({
-      key: `preset:${binding.id}:panel:${panel.id}`,
-      id: panel.id,
-      name:
-        panel.config.title ??
-        views.find((view) => view.id === panel.source.view)?.title ??
-        panel.source.view,
+      key: `preset:${binding.id}:panel:${builtinStatusPanelId}`,
+      id: builtinStatusPanelId,
+      name: builtinExtensionLabel(builtinStatusPanelId, locale),
       kind: "panel",
-      source: "preset",
-      defaultEnabled: true,
+      source: "builtin",
+      defaultEnabled: binding.definition.statusPanelEnabled ?? false,
     });
-  items.push({
-    key: `preset:${binding.id}:panel:${builtinStatusPanelId}`,
-    id: builtinStatusPanelId,
-    name: builtinExtensionLabel(builtinStatusPanelId, locale),
-    kind: "panel",
-    source: "builtin",
-    defaultEnabled: binding.definition.statusPanelEnabled ?? false,
-  });
+  }
   const covered = new Set(
-    binding.definition.playerViewPanels.map((panel) => panel.source.view),
+    (binding?.definition.playerViewPanels ?? [])
+      .filter((panel) => !presentations.has(panel.source.view))
+      .map((panel) => panel.source.view),
   );
   for (const view of views)
     if (!covered.has(view.id))

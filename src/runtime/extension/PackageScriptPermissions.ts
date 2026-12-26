@@ -5,6 +5,10 @@ import {
   readPackageFollowups,
   packageFollowupResources,
 } from "../content/PackageFollowups.ts";
+import {
+  readPlayerViewPresentations,
+  presentationResourceClosure,
+} from "../../shared/player-view-presentation.ts";
 import type { ContentTreeFile } from "../content/ContentTreeFile.ts";
 
 const fileName = "package-script-permissions.json";
@@ -68,12 +72,20 @@ export class PackageScriptPermissions {
   }
   static currentGrants(files: readonly ContentTreeFile[]): string[] {
     const source = readPackageFollowups(files);
+    const { presentations, resources } = readPlayerViewPresentations(files);
     return [
-      ...new Set(
-        source.followups.map(({ definition }) =>
+      ...new Set([
+        ...source.followups.map(({ definition }) =>
           this.fingerprint(packageFollowupResources(definition, source.files)),
         ),
-      ),
+        ...[...presentations.values()]
+          .filter(({ rendererMode }) => rendererMode === "app")
+          .map((presentation) =>
+            this.fingerprint(
+              presentationResourceClosure(presentation, resources),
+            ),
+          ),
+      ]),
     ];
   }
   static status(

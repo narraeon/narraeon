@@ -1,3 +1,10 @@
+import { LocalPlayerViewPresentationEditor } from "./LocalPlayerViewPresentationEditor.tsx";
+import {
+  ArtifactExtensionHost,
+  ArtifactExtensionMount,
+  type FrontendPlayerViewPanelProjection,
+} from "./ArtifactExtensionHost.tsx";
+import type { RenderedPlayerView } from "../protocol/playerViews.ts";
 import { FileEditorMode, FileSourceEditor } from "./FileSourceEditor.tsx";
 import { useId, useMemo, useState } from "react";
 
@@ -34,22 +41,52 @@ const scopeOptionsByList = new WeakMap<
   { whole: boolean; nodes: ReadonlyMap<string, PlayerViewControlLocator> }
 >();
 
+export interface LocalPlayerViewPreview {
+  worldId: string;
+  playerViews: {
+    views: RenderedPlayerView[];
+    diagnostics: PlayerViewDiagnostic[];
+  };
+  panels: FrontendPlayerViewPanelProjection[];
+}
+export type PreviewLocalPlayerViews = (
+  files: ContentTreeFile[],
+) => Promise<LocalPlayerViewPreview>;
+
 export function PlayerViewEditor({
   contents,
   files,
   layout,
   onChange,
   onSave,
+  previewPresentation,
+  permissionRevision,
+  onOpenScriptPermissions,
 }: {
   contents: string;
   files: readonly ContentTreeFile[];
   layout: "content_package" | "world_revision";
   onChange: (contents: string) => void;
   onSave: () => void;
+  previewPresentation?: PreviewLocalPlayerViews | undefined;
+  permissionRevision?: number | undefined;
+  onOpenScriptPermissions?: ((opener: HTMLButtonElement) => void) | undefined;
 }): React.JSX.Element {
   const titleId = useId();
   const [sourceRequested, setSourceRequested] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
+  const [customPreview, setCustomPreview] = useState<{
+    key: string;
+    result?: LocalPlayerViewPreview;
+    error?: string;
+  }>();
+  const [pendingPreview, setPendingPreview] = useState<string>();
+  const previewKey = useMemo(
+    () => JSON.stringify([files, contents, permissionRevision, selectedId]),
+    [files, contents, permissionRevision, selectedId],
+  );
+  const visibleCustom =
+    customPreview?.key === previewKey ? customPreview : undefined;
   const control = useMemo(() => readPlayerViewControl(contents), [contents]);
   const showSource = sourceRequested || control.views === undefined;
   const draft = useMemo(
@@ -69,6 +106,37 @@ export function PlayerViewEditor({
   const selectedPreview = preview?.views.find(({ id }) => id === selected?.id);
   const diagnostics =
     preview?.diagnostics.filter(({ viewId }) => viewId === selected?.id) ?? [];
+
+  async function previewSelectedPresentation() {
+    if (previewPresentation === undefined) return;
+    const key = previewKey;
+    setPendingPreview(key);
+    try {
+      const result = await previewPresentation(
+        files.flatMap((file) =>
+          file.encoding === undefined
+            ? [
+                {
+                  ...file,
+                  contents:
+                    file.path === playerViewControlPath
+                      ? contents
+                      : file.contents,
+                },
+              ]
+            : [],
+        ),
+      );
+      setCustomPreview({ key, result });
+    } catch (error) {
+      setCustomPreview({
+        key,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setPendingPreview((current) => (current === key ? undefined : current));
+    }
+  }
 
   function edit(change: FormEdit): void {
     onChange(editPlayerViewControl(contents, change));
@@ -245,30 +313,90 @@ export function PlayerViewEditor({
                 >
                   {uiText("新增显示项")}
                 </button>
+                <LocalPlayerViewPresentationEditor
+                  files={files}
+                  presentation={selected.presentation}
+                  items={selected.items}
+                  onChange={(presentation) =>
+                    edit(
+                      presentation === undefined
+                        ? {
+                            kind: "delete",
+                            path: ["views", selectedIndex, "presentation"],
+                          }
+                        : {
+                            kind: "set",
+                            path: ["views", selectedIndex, "presentation"],
+                            value: presentation,
+                          },
+                    )
+                  }
+                />
               </div>
               <section
                 className={styles.preview}
                 aria-label={uiText("玩家视图草稿预览")}
               >
                 <h6>{uiText("草稿预览")}</h6>
-                <h5>{selected.title || uiText("未命名视图")}</h5>
-                {selectedPreview === undefined ||
-                selectedPreview.items.length === 0 ? (
-                  <p className={styles.empty}>
-                    {uiText("当前没有可显示项目。")}
-                  </p>
-                ) : (
-                  <dl className={styles.values}>
-                    {selectedPreview.items.map(({ id, label, value }) => (
-                      <Entry
-                        key={JSON.stringify([selected.id, id])}
-                        path={JSON.stringify([selected.id, id])}
-                        label={label}
-                        value={value}
-                        defaultOpen
-                      />
-                    ))}
-                  </dl>
+                {selected.presentation !== undefined &&
+                  previewPresentation !== undefined && (
+                    <>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={pendingPreview === previewKey}
+                        onClick={() => void previewSelectedPresentation()}
+                      >
+                        {uiText("预览自定义呈现")}
+                      </button>
+                      {visibleCustom?.error !== undefined && (
+                        <p role="alert">{visibleCustom.error}</p>
+                      )}
+                      {visibleCustom?.result && (
+                        <ArtifactExtensionHost
+                          worldId={visibleCustom.result.worldId}
+                          artifacts={[]}
+                          playerViews={visibleCustom.result.playerViews}
+                          playerViewPanels={visibleCustom.result.panels.filter(
+                            ({ source }) => source.viewId === selected.id,
+                          )}
+                          interactionDisabled
+                          onSetComposerDraft={() => undefined}
+                          onRefresh={previewSelectedPresentation}
+                          onOpenScriptPermissions={onOpenScriptPermissions}
+                        >
+                          <ArtifactExtensionMount
+                            mount={selected.presentation.mount}
+                            preview
+                          />
+                        </ArtifactExtensionHost>
+                      )}
+                    </>
+                  )}
+                {visibleCustom?.result?.panels.some(
+                  ({ source }) => source.viewId === selected.id,
+                ) ? null : (
+                  <>
+                    <h5>{selected.title || uiText("未命名视图")}</h5>
+                    {selectedPreview === undefined ||
+                    selectedPreview.items.length === 0 ? (
+                      <p className={styles.empty}>
+                        {uiText("当前没有可显示项目。")}
+                      </p>
+                    ) : (
+                      <dl className={styles.values}>
+                        {selectedPreview.items.map(({ id, label, value }) => (
+                          <Entry
+                            key={JSON.stringify([selected.id, id])}
+                            path={JSON.stringify([selected.id, id])}
+                            label={label}
+                            value={value}
+                            defaultOpen
+                          />
+                        ))}
+                      </dl>
+                    )}
+                  </>
                 )}
                 {diagnostics.some(
                   ({ code }) => code === "capacity_exceeded",

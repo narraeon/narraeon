@@ -1,3 +1,7 @@
+import {
+  parsePlayerViewPresentation,
+  type PlayerViewPresentation,
+} from "../shared/player-view-presentation.ts";
 import { isMap, isScalar, isSeq } from "yaml";
 
 import {
@@ -24,6 +28,7 @@ interface PlayerViewControlView {
   id: string;
   title: string;
   items: PlayerViewControlItem[];
+  presentation?: PlayerViewPresentation;
 }
 
 type ParsedControl =
@@ -46,7 +51,20 @@ export function readPlayerViewControl(source: string): ParsedControl {
       value.views.every(isControlView) &&
       uniqueIds(value.views)
     ) {
-      return { views: value.views };
+      return {
+        views: value.views.map((view: PlayerViewControlView) => {
+          const presentation = parsePlayerViewPresentation(
+            view.presentation,
+            view.items.map(({ id }) => id),
+          );
+          return {
+            id: view.id,
+            title: view.title,
+            items: view.items,
+            ...(presentation === undefined ? {} : { presentation }),
+          };
+        }),
+      };
     }
   } catch (error) {
     if (error instanceof Error) return { error: error.message };
@@ -56,7 +74,7 @@ export function readPlayerViewControl(source: string): ParsedControl {
 
 type YamlPath = readonly (string | number)[];
 type ControlEdit =
-  | { kind: "set"; path: YamlPath; value: string }
+  | { kind: "set"; path: YamlPath; value: unknown }
   | {
       kind: "set-locator";
       path: YamlPath;
@@ -95,9 +113,33 @@ export function editPlayerViewControl(
       sequence.items.length = parts.length;
       break;
     }
-    case "delete":
+    case "delete": {
+      // A group's members are its view's own item identities. Removing an
+      // item also removes that reference, leaving the other YAML intact.
+      if (
+        edit.path.length === 4 &&
+        edit.path[0] === "views" &&
+        edit.path[2] === "items"
+      ) {
+        const itemId = document.getIn([...edit.path, "id"]);
+        const groups = document.getIn(
+          ["views", edit.path[1]!, "presentation", "config", "groups"],
+          true,
+        );
+        if (isSeq(groups) && typeof itemId === "string") {
+          for (const group of groups.items) {
+            if (!isMap(group)) continue;
+            const ids = group.get("itemIds", true);
+            if (isSeq(ids))
+              ids.items = ids.items.filter(
+                (entry) => !isScalar(entry) || entry.value !== itemId,
+              );
+          }
+        }
+      }
       document.deleteIn(edit.path);
       break;
+    }
     case "append":
       document.addIn(edit.path, edit.value);
       break;

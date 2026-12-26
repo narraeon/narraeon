@@ -1,3 +1,4 @@
+import type { LocalPlayerViewPreview } from "./PlayerViewEditor.tsx";
 import { ChatGptUsageLink } from "./ChatGptConnectionFields.tsx";
 import {
   ReplayGenerationDialog,
@@ -2184,6 +2185,12 @@ export function WorldPage({
         notice={authoring.notice}
         savedFiles={authoring.serverFiles}
         contentEditor={{
+          previewPlayerViews: async (files) =>
+            (await client.request({
+              type: "player-view.preview",
+              target: { kind: "world", id: worldId },
+              files,
+            })) as LocalPlayerViewPreview,
           mode: "world-revision",
           files: revisionFiles,
           revisionBase: epoch ?? { files: authoring.serverFiles },
@@ -2349,6 +2356,7 @@ export function WorldPage({
         interactionDisabled={pending !== null || worldRevisionLocked}
         onSetComposerDraft={setPlayerDraft}
         readStory={readExtensionStory}
+        onOpenScriptPermissions={(opener) => openPlayDialog("manage", opener)}
         onRefresh={async () => {
           await refreshWorld();
         }}
