@@ -1134,6 +1134,7 @@ for (const kind of ["setting", "revision"] as const) {
         }),
       ).toBeVisible();
     let writes = 0;
+    const receiptLost = Promise.withResolvers<void>();
     await page.route("**/api/runtime/v1", async (route) => {
       const input = runtimeInput(route);
       if (
@@ -1144,9 +1145,14 @@ for (const kind of ["setting", "revision"] as const) {
       )
         return route.continue();
       writes++;
-      const response = await route.fetch();
-      expect(response.ok()).toBe(true);
-      await route.abort("failed");
+      try {
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        await route.abort("failed");
+        receiptLost.resolve();
+      } catch (error) {
+        receiptLost.reject(error);
+      }
     });
     const closeFiles = page.getByRole("button", {
       name: "收起文件面板",
@@ -1154,7 +1160,9 @@ for (const kind of ["setting", "revision"] as const) {
     });
     await closeFiles.click();
     const { save } = fileDraftActions(page, kind);
-    await save.click();
+    // The Runtime may expose the saved files before the intercepted HTTP
+    // response finishes. Wait for the simulated receipt loss itself.
+    await Promise.all([save.click(), receiptLost.promise]);
     await expect(composer(page)).toBeEnabled();
     await openEditor(page, kind);
     await expect(editor).toHaveValue(
@@ -1165,6 +1173,7 @@ for (const kind of ["setting", "revision"] as const) {
       saved.find((file) => file.path === "control/blocks/world.md")?.contents,
     ).toBe("Saved authoring file with a lost receipt.\n");
     await closeFiles.click();
+    await expect(save).toHaveCount(0);
     await expect(composer(page)).toBeEnabled();
     expect(writes).toBe(1);
     expect(providerCalls).toBe(0);
