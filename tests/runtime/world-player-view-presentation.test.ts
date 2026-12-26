@@ -1,3 +1,5 @@
+import { migrateLegacyPlayerViews } from "../../src/runtime/extension/LegacyPlayerViewMigration.ts";
+import type { PlayPresetPlayerViewPanel } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import {
   previewLocalPlayerViews,
   projectWorldPlayerViewPanels,
@@ -165,4 +167,82 @@ describe("world-owned view presentation declarations", () => {
       expect(PackageScriptPermissions.currentGrants(files)).toEqual([]);
     }
   });
+});
+
+test("legacy migration moves only a complete exact declaration and preserves old visibility without grants", () => {
+  const files = fixture(undefined).filter(
+    ({ path }) => path === "control/player-views.yaml",
+  );
+  const panel: PlayPresetPlayerViewPanel = {
+    id: "old-panel",
+    channel: "old",
+    key: "old",
+    source: { kind: "player_view", view: "status", itemIds: ["hp"] },
+    ...custom,
+    mount: "sidebar",
+    rendererMode: "app",
+    config: {
+      layout: "grid",
+      theme: "default",
+      empty: "show",
+      emptyMessage: "",
+      groups: [],
+    },
+  };
+  const resources = Object.fromEntries(
+    fixture(undefined)
+      .slice(1)
+      .map(({ path, contents }) => [path.slice(8), contents]),
+  );
+  const migrated = migrateLegacyPlayerViews(
+    files,
+    [{ panel, enabled: false }],
+    resources,
+  );
+  expect(migrated.visibility.get("status")).toBe(false);
+  expect(
+    readPlayerViewPresentations(migrated.files).presentations.has("status"),
+  ).toBe(true);
+  expect(PackageScriptPermissions.status(migrated.files, []).enabled).toBe(
+    false,
+  );
+  const second = migrateLegacyPlayerViews(
+    migrated.files,
+    [{ panel, enabled: false }],
+    resources,
+  );
+  expect(second.files).toEqual(migrated.files);
+  for (const legacy of [
+    [
+      {
+        panel: { ...panel, source: { ...panel.source, itemIds: ["unknown"] } },
+        enabled: false,
+      },
+    ],
+    [
+      { panel, enabled: false },
+      { panel: { ...panel, id: "other-panel" }, enabled: false },
+    ],
+    [
+      {
+        panel: { ...panel, renderer: "renderers/unknown.html" },
+        enabled: false,
+      },
+    ],
+  ]) {
+    const notMigrated = migrateLegacyPlayerViews(files, legacy, resources);
+    expect(notMigrated.files).toEqual(files);
+    expect(notMigrated.visibility.get("status")).toBe(false);
+  }
+  const conflict = [
+    ...files,
+    {
+      path: "control/renderers/status.html",
+      contents: "different local renderer",
+    },
+  ];
+  expect(
+    migrateLegacyPlayerViews(conflict, [{ panel, enabled: true }], resources)
+      .files,
+  ).toEqual(conflict);
 });
