@@ -227,8 +227,9 @@
   text-align: left;
   border: 0;
 }
-.ordered-play-create-actions > details {
+.play-preset-screen .ordered-play-create-actions > details {
   min-width: 0;
+  padding: 0;
 }
 .ordered-play-create-actions > details > summary {
   padding: 8px;
