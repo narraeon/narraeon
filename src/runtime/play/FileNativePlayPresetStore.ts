@@ -67,7 +67,7 @@ import {
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { parseDocument, visit, isAlias } from "yaml";
+import { parseDocument, visit, isAlias, isSeq } from "yaml";
 
 import {
   defaultPortableContentTreeLimits,
@@ -1857,8 +1857,8 @@ export class FileNativePlayPresetStore {
         const manifest = parseDocument(files[manifestPath] ?? "");
         if (manifest.errors.length || !manifest.has("playerViewPanels"))
           continue;
-        const panels = manifest.toJS().playerViewPanels;
-        if (panels !== undefined && JSON.stringify(panels) !== "[]") {
+        const panels = manifest.get("playerViewPanels", true);
+        if (!isSeq(panels) || panels.items.length !== 0) {
           const folder = join(
             this.#root,
             "migration-backups",
@@ -1872,13 +1872,10 @@ export class FileNativePlayPresetStore {
             await writeFile(
               temporary,
               JSON.stringify(
-                {
-                  name: stored.name,
-                  files: Object.entries(files).map(([path, contents]) => ({
-                    path,
-                    contents,
-                  })),
-                },
+                Object.entries(files).map(([path, contents]) => ({
+                  path,
+                  contents,
+                })),
                 null,
                 2,
               ) + "\n",
@@ -2624,6 +2621,15 @@ function migratePresetMembers(
   const source = files[orchestrationManifest];
   if (source === undefined) return files;
   const document = parseDocument(source);
+  const panels = document.get("playerViewPanels", true);
+  if (
+    document.errors.length === 0 &&
+    isSeq(panels) &&
+    panels.items.length === 0
+  ) {
+    document.delete("playerViewPanels");
+    files = { ...files, [orchestrationManifest]: document.toString() };
+  }
   if (document.get("format") !== legacyOrchestrationFormat) return files;
   const parsed = parsePlayPresetFiles(files);
   // An invalid draft remains inspectable. Do not invent an effective state.
@@ -4489,7 +4495,14 @@ function assertWritableFormat(
 ): void {
   if (Object.hasOwn(files, legacyManifest)) throw preOneUpgradeRequired(locale);
   const manifest = files[orchestrationManifest];
-  if (manifest !== undefined && parseDocument(manifest).has("playerViewPanels"))
+  const legacyPanels =
+    manifest === undefined
+      ? undefined
+      : parseDocument(manifest).get("playerViewPanels", true);
+  if (
+    legacyPanels !== undefined &&
+    (!isSeq(legacyPanels) || legacyPanels.items.length !== 0)
+  )
     throw new FileNativePlayPresetError(
       "player_view_migration_required",
       locale === "zh-CN"

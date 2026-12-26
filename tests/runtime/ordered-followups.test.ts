@@ -1,5 +1,5 @@
 import { parseDocument } from "yaml";
-import { firstPartyStatusPanelPresetFilesForLocale } from "../../src/shared/first-party-player-view.ts";
+import { firstPartyStatusPanelPresetFilesForLocale } from "../support/legacyStatusPanelFiles.ts";
 import { validPlayFollowup } from "../../src/runtime/prompt/PromptCompilationCodec.ts";
 import { buildPlayPresetWorkbenchSnapshot } from "../../src/runtime/play/PlayPresetWorkbench.ts";
 import { FileNativeArtifactStore } from "../../src/runtime/artifact/FileNativeArtifactStore.ts";

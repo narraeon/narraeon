@@ -7,7 +7,10 @@ import {
 } from "../../shared/player-view-presentation.ts";
 import { parseRestrictedYamlDocument } from "../../shared/restricted-yaml.ts";
 
-type LegacyPanel = { panel: PlayPresetPlayerViewPanel; enabled: boolean };
+interface LegacyPanel {
+  panel: PlayPresetPlayerViewPanel;
+  enabled: boolean;
+}
 
 /** Only exact, unambiguous declarations can move. The caller retains the old
  * preset archive even for successful moves; no grant follows the declaration. */

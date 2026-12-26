@@ -502,17 +502,18 @@ export class FileNativeWorldStore {
     return worlds.sort(compareWorldActivity);
   }
 
-  async listPreferenceWorldIds(): Promise<string[]> {
+  async listPreferenceWorldIds(includeUnbound = false): Promise<string[]> {
     const result: string[] = [];
     for (const entry of await this.#listWorldDirectories()) {
       const root = join(this.#worldsRoot, entry.name);
       // No ledger/history reads or migrations while pruning local metadata.
       if (
         (await hasCurrentWorldStorage(root)) &&
-        (await stat(join(root, "local-preferences.json")).then(
-          () => true,
-          () => false,
-        ))
+        (includeUnbound ||
+          (await stat(join(root, "local-preferences.json")).then(
+            () => true,
+            () => false,
+          )))
       )
         result.push(entry.name);
     }
@@ -735,6 +736,7 @@ export class FileNativeWorldStore {
           if (
             (this.#activeControlUsers.get(worldId)?.size ?? 0) > 0 ||
             (await this.#controlCandidate(root)) !== null ||
+            (await this.readPlayerRevisionIntent(worldId)) !== null ||
             timeline.activeStatus === "running" ||
             timeline.activeCanRetry ||
             timeline.activeCanContinuePartial ||
