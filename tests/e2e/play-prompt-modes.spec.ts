@@ -70,8 +70,8 @@ test("guided combination preserves the advanced draft and real compilation, buil
     page.getByLabel("切换编排方案").locator("option:checked"),
   ).toHaveText("上帝视角 · 群像沙盒（副本）");
   await advanced.click();
-  // On a narrow screen the two add operations share a row; the first two
-  // prompt targets remain visible without taking more height from the editor.
+  // On a narrow screen collapsed creation controls share a row; the
+  // first two prompt targets remain visible without taking extra list height.
   await page.setViewportSize({ width: 390, height: 844 });
   const standardBounds = (await standard.boundingBox())!;
   const advancedBounds = (await advanced.boundingBox())!;
@@ -88,9 +88,13 @@ test("guided combination preserves the advanced draft and real compilation, buil
     exact: true,
   });
   const addTail = page.getByRole("button", { name: "新增尾部行", exact: true });
+  const directory = page.getByText("从内置目录添加", { exact: true });
   const firstAdd = (await addPrompt.boundingBox())!;
   const secondAdd = (await addTail.boundingBox())!;
+  const catalogAdd = (await directory.boundingBox())!;
   expect(firstAdd.y).toBe(secondAdd.y);
+  expect(firstAdd.y).toBe(catalogAdd.y);
+  expect(catalogAdd.height).toBeGreaterThanOrEqual(36);
   expect(firstAdd.height).toBeGreaterThanOrEqual(36);
   expect(secondAdd.height).toBeGreaterThanOrEqual(36);
   await expect(list.getByRole("button").nth(1)).toBeInViewport({ ratio: 0.5 });
@@ -117,6 +121,32 @@ test("guided combination preserves the advanced draft and real compilation, buil
       .evaluateAll((buttons) =>
         buttons.map((button) => button.getAttribute("aria-label")),
       );
+  await standard.click();
+  await expect(combo).toHaveValue("director-prose");
+  // A director scheme cannot activate roleplay-only candidates outside
+  // its own membership. Expand the scheme deliberately in the workbench.
+  await expect(combo.locator('option[value="roleplay-dialogue"]')).toHaveCount(
+    0,
+  );
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await advanced.click();
+  await directory.click();
+  const candidate = page.getByRole("combobox", {
+    name: "尚未加入的提示词",
+    exact: true,
+  });
+  for (const id of [
+    "play.person-second",
+    "play.continue-stage",
+    "play.continue-advance",
+    "play.agency-default",
+    "play.agency-strict",
+    "play.agency-open",
+  ]) {
+    await candidate.selectOption(id);
+    await page.getByRole("button", { name: "添加到方案", exact: true }).click();
+  }
+  await directory.click();
   const order = await positions();
   await standard.click();
   await expect(combo).toHaveValue("director-prose");
@@ -172,10 +202,7 @@ test("guided combination preserves the advanced draft and real compilation, buil
   await advanced.click();
   expect(await positions()).toEqual(beforeSave);
   await capture(page, info, "advanced-config");
-  await page.getByRole("button", { name: "保存修改", exact: true }).click();
-  const apply = page.getByRole("button", { name: "应用方案修改", exact: true });
-  await expect(apply).toBeEnabled();
-  await apply.click();
+  await page.getByRole("button", { name: "保存并应用", exact: true }).click();
   await expect(
     page.getByText("编排方案检查通过", { exact: true }),
   ).toBeVisible();
@@ -323,8 +350,12 @@ test("guided combination preserves the advanced draft and real compilation, buil
       target,
     });
     await capture(page, info, "local-switches");
-    await preferences.getByText(/^其他提示词/).click();
-    await capture(page, info, "local-switches-expanded");
+    await expect(
+      preferences.getByRole("combobox", { name: "叙事人称", exact: true }),
+    ).toBeVisible();
+    await expect(
+      preferences.getByLabel("保留我的提示", { exact: true }),
+    ).toBeVisible();
     expect(
       (
         await command<ObjectPreferencesView>(page, {
