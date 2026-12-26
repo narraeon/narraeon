@@ -3,7 +3,6 @@ import {
   bootstrapPrefixEnd,
   providerPrefixMessages,
   leadingSystemOrder,
-  renderPromptDeltaMessage,
 } from "../prompt/FileNativePromptCompiler.ts";
 import { PromptRoleOrderError } from "../prompt/PromptRoleOrderError.ts";
 import { RuntimeRequestRejection } from "../RuntimeRequestRejection.ts";
@@ -23,7 +22,6 @@ import {
   modelHostInputText,
   ModelHostOutcomeUnknownError,
   worldRevisionSystemBoundaryText,
-  worldRevisionTransitionText,
   type GoogleHopEvidence,
   type ModelHostExchange,
   type ModelHostExchangeObserver,
@@ -48,9 +46,11 @@ import { readProviderRejectionBody } from "./ProviderRejection.ts";
 import {
   continuationError,
   continuationInput,
+  currentPromotedWorldRevisionBoundary,
   hasFrozenToolPolicy,
   initialWorldContext,
   isProperToolSubset,
+  promptDeltaProviderMessages,
   providerAllowedTools,
   providerToolDefinitions,
 } from "./ProviderRequest.ts";
@@ -93,10 +93,7 @@ function googleSystemSources(
     ...(message.promptId === undefined ? {} : { promptId: message.promptId }),
     sources: message.blocks.map(({ source }) => source),
   }));
-  const current = request.worldRevisionBoundaries?.entries.findLast(
-    ({ epochId }) =>
-      epochId === request.worldRevisionBoundaries?.currentEpochId,
-  );
+  const current = currentPromotedWorldRevisionBoundary(request);
   if (current !== undefined)
     sources.push({
       sources: [
@@ -232,13 +229,10 @@ function googleRequestBody(
   if (bootstrapPrefixEnd(request.bootstrap) === messages.length)
     appendPreload();
   const calls = new Map<string, string>();
-  const boundaries = request.worldRevisionBoundaries;
-  const currentBoundary = boundaries?.entries.findLast(
-    ({ epochId }) => epochId === boundaries.currentEpochId,
-  );
+  const currentBoundary = currentPromotedWorldRevisionBoundary(request);
   if (currentBoundary !== undefined)
     system.push(worldRevisionSystemBoundaryText(currentBoundary));
-  for (const [itemIndex, item] of request.appended.entries()) {
+  for (const item of request.appended) {
     if (item.kind === "assistant") {
       if (
         item.providerState?.protocol !== "google_interactions" ||
@@ -275,33 +269,10 @@ function googleRequestBody(
         ...(item.isError === true ? { is_error: true } : {}),
       });
     } else if (item.kind === "prompt_delta") {
-      const boundary = boundaries?.entries.find(
-        (entry) => entry.itemIndex === itemIndex,
-      );
-      if (boundary !== undefined) {
-        const message = item.logicalMessages[0];
-        if (
-          item.logicalMessages.length !== 1 ||
-          message?.role !== "runtime_system" ||
-          message.markdown !== boundary.markdown ||
-          message.blocks.length !== 1 ||
-          message.blocks[0]?.source !==
-            `runtime:world-revision-epoch:${boundary.epochId}` ||
-          message.blocks[0]?.markdown !== boundary.markdown
-        )
-          throw new Error("Invalid Runtime world-revision epoch boundary");
+      for (const message of promptDeltaProviderMessages(request, item))
         input.push({
           type: "user_input",
-          content: text(worldRevisionTransitionText(boundary.markdown)),
-        });
-        continue;
-      }
-      for (const message of item.logicalMessages)
-        input.push({
-          type: "user_input",
-          content: text(
-            renderPromptDeltaMessage(message.role, message.markdown),
-          ),
+          content: text(message.content),
         });
     } else
       input.push({

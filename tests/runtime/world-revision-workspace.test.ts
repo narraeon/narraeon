@@ -2,6 +2,7 @@ import { authoringTargetContract } from "./support/authoring-target-contract.ts"
 import type * as FileSystem from "node:fs/promises";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { fictionGameplay } from "../../src/protocol/gameplay.ts";
+import type { V1WorldRevisionView } from "../../src/protocol/v1.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -33,8 +34,14 @@ import {
   presetHostBinding,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { fingerprintControl } from "../../src/runtime/play/PlayDocumentTools.ts";
-import type { PromptPreview } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
-import { FileNativePromptCompiler } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
+import type {
+  PromptCompilation,
+  PromptPreview,
+} from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
+import {
+  FileNativePromptCompiler,
+  PromptCompilationError,
+} from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
 import { FileNativeWorldRevisionStore } from "../../src/runtime/world-revision/FileNativeWorldRevisionStore.ts";
 import {
   WorldRevisionAuthoringTransaction,
@@ -133,7 +140,9 @@ test("Google world revision keeps changes in its epoch and requires rereading af
             endpoint: {
               id: `${epoch.worldId}:${epoch.baseHead}:revision`,
               commit: `worktree:${contentTreeFingerprint(snapshot.files)}`,
-              operationId: epoch.epochId,
+              ...(epoch.epochId === undefined
+                ? {}
+                : { operationId: epoch.epochId }),
             },
             hostBinding: presetHostBinding(playPreset),
             world: {
@@ -170,10 +179,13 @@ test("Google world revision keeps changes in its epoch and requires rereading af
     first.sessionId,
   );
   const compilation = stored.requests![0]!.bootstrap;
-  expect(
-    (await service().readRequestPreviews(worldId, first.sessionId))[0]!
-      .compilation,
-  ).toEqual(compilation);
+  const firstPreview = (
+    await service().readRequestPreviews(worldId, first.sessionId)
+  )[0]!;
+  expect(firstPreview.compilation).toEqual(compilation);
+  expect(firstPreview.wireRequest?.body).toMatchObject({
+    system_instruction: sent[0]?.system_instruction,
+  });
   expect(
     host.previewRequest({
       bootstrap: compilation,
@@ -4600,3 +4612,451 @@ test("world revision retries its frozen authoring step inside the same epoch", a
   const reopened = await service().readSession(worldId, result.sessionId);
   expect(reopened.turns).toEqual(result.turns);
 }, 10000);
+
+test.each([
+  "chat_completions",
+  "anthropic_messages",
+  "openai_responses",
+] as const)(
+  "%s resumes the same conversation after applying and discarding a world revision",
+  async (provider) => {
+    const { root, worldId, workspace, worlds } = await createdWorld();
+    const sent: Record<string, unknown>[] = [];
+    const firstNative = {
+      role: "assistant",
+      ...(provider === "chat_completions"
+        ? { content: "Revision reply 1." }
+        : {
+            content:
+              provider === "anthropic_messages"
+                ? [{ type: "text", text: "Revision reply 1." }]
+                : [{ type: "output_text", text: "Revision reply 1." }],
+            ...(provider === "openai_responses" ? { type: "message" } : {}),
+          }),
+    };
+    const modelFetch: typeof fetch = (_url, init) => {
+      if (typeof init?.body !== "string")
+        throw new Error("Expected a JSON request body");
+      sent.push(JSON.parse(init.body) as Record<string, unknown>);
+      const text = `Revision reply ${sent.length}.`;
+      return Promise.resolve(
+        Response.json(
+          provider === "chat_completions"
+            ? {
+                choices: [
+                  {
+                    message: { role: "assistant", content: text },
+                    finish_reason: "stop",
+                  },
+                ],
+              }
+            : provider === "anthropic_messages"
+              ? {
+                  id: `response-${sent.length}`,
+                  role: "assistant",
+                  content: [{ type: "text", text }],
+                  stop_reason: "end_turn",
+                }
+              : {
+                  id: `response-${sent.length}`,
+                  status: "completed",
+                  output: [
+                    {
+                      type: "message",
+                      role: "assistant",
+                      content: [{ type: "output_text", text }],
+                    },
+                  ],
+                },
+        ),
+      );
+    };
+    const reopen = async () => {
+      const runtime = new V1Runtime({
+        dataRoot: root,
+        configRoot: join(root, "config"),
+        modelFetch,
+      });
+      await runtime.initialize();
+      return runtime;
+    };
+    let runtime = await reopen();
+    await runtime.handle({
+      type: "model.save",
+      connection: {
+        name: "World revision regression model",
+        presetId: "custom",
+        provider,
+        baseUrl: "https://provider.invalid/v1",
+        apiKey: "synthetic-test-key",
+        modelId: "test-model",
+        contextWindowTokens: 64_000,
+        maxOutputTokens: 2_048,
+      },
+    });
+    const first = (
+      await runtime.handle({
+        type: "world.revision.message",
+        worldId,
+        requestId: "first",
+        message: "First revision.",
+        continuation: { kind: "fresh_context" },
+      })
+    ).result as V1WorldRevisionView;
+    expect(first.runStatus).toBe("ready");
+    const epoch = (await workspace.active(worldId))!;
+    await runtime.handle({
+      type: "world.revision.apply",
+      worldId,
+      epochId: epoch.epochId,
+      expectedRevision: epoch.revision,
+    });
+    expect(await worlds.readWorldRevisionLock(worldId)).toBeNull();
+
+    runtime = await reopen();
+    const next = (
+      await runtime.handle({
+        type: "world.revision.message",
+        worldId,
+        requestId: "second",
+        message: "Second revision.",
+        continuation: { kind: "continue_context", sessionId: first.sessionId },
+      })
+    ).result;
+    expect(next).toMatchObject({
+      runStatus: "ready",
+      sessionId: first.sessionId,
+    });
+    expect(sent).toHaveLength(2);
+    const secondEpoch = (await workspace.active(worldId))!;
+    expect(secondEpoch.epochId).not.toBe(epoch.epochId);
+    expect(
+      provider === "openai_responses" ? sent[1]!.input : sent[1]!.messages,
+    ).toContainEqual(firstNative);
+    expect(JSON.stringify(sent[1])).toContain(secondEpoch.epochId);
+    await runtime.handle({
+      type: "world.revision.discard",
+      worldId,
+      epochId: secondEpoch.epochId,
+      expectedRevision: secondEpoch.revision,
+    });
+
+    runtime = await reopen();
+    const thirdRequest = {
+      type: "world.revision.message" as const,
+      worldId,
+      requestId: "third",
+      message: "Third revision.",
+      continuation: {
+        kind: "continue_context" as const,
+        sessionId: first.sessionId,
+      },
+    };
+    // An already-interrupted preview.3 request must also be recoverable on
+    // upgrade, without repeating the epoch transition or losing the user input.
+    if (provider === "chat_completions") {
+      const legacyFailure = vi
+        .spyOn(FileNativeModelHost.prototype, "exchange")
+        .mockRejectedValueOnce(
+          new PromptCompilationError(
+            "prompt_delta_role_invalid",
+            "Runtime constructed an invalid appended role: runtime_system",
+          ),
+        );
+      try {
+        const interrupted = (await runtime.handle(thirdRequest))
+          .result as V1WorldRevisionView;
+        expect(interrupted).toMatchObject({
+          runStatus: "interrupted",
+          canRetry: true,
+        });
+        expect(interrupted.lastFailure).toContain("invalid appended role");
+        expect(sent).toHaveLength(2);
+      } finally {
+        legacyFailure.mockRestore();
+      }
+      runtime = await reopen();
+    }
+    const third = (
+      provider === "chat_completions"
+        ? await runtime.handle({
+            type: "world.revision.resume",
+            worldId,
+            sessionId: first.sessionId,
+            requestId: "retry-third",
+          })
+        : await runtime.handle(thirdRequest)
+    ).result;
+    expect(third).toMatchObject({
+      runStatus: "ready",
+      sessionId: first.sessionId,
+    });
+    expect(sent).toHaveLength(3);
+    const thirdEpoch = (await workspace.active(worldId))!;
+    const transcript = (
+      provider === "openai_responses" ? sent[2]!.input : sent[2]!.messages
+    ) as { role?: string; content?: unknown }[];
+    const transitions = transcript.filter(
+      ({ content }) =>
+        typeof content === "string" &&
+        /previous revision was applied or discarded|上一轮修订已经应用或放弃/u.test(
+          content,
+        ),
+    );
+    expect(transitions).toHaveLength(2);
+    expect(transitions.map(({ content }) => content)).toEqual([
+      expect.stringContaining(secondEpoch.epochId),
+      expect.stringContaining(thirdEpoch.epochId),
+    ]);
+    const roles = transitions.map(({ role }) => role);
+    expect(roles).toEqual([
+      provider === "anthropic_messages"
+        ? "user"
+        : provider === "openai_responses"
+          ? "developer"
+          : "system",
+      provider === "anthropic_messages"
+        ? "user"
+        : provider === "openai_responses"
+          ? "developer"
+          : "system",
+    ]);
+    expect(transcript.at(-1)).toMatchObject({
+      role: "user",
+      content: "Third revision.",
+    });
+    if (provider === "anthropic_messages") {
+      expect(JSON.stringify(sent[2]!.system)).toContain(thirdEpoch.epochId);
+      expect(JSON.stringify(sent[2]!.system)).not.toContain(
+        secondEpoch.epochId,
+      );
+      expect(transitions[1]!.content).toContain("Runtime notice");
+    }
+    // Continuing within the same active epoch replays its existing boundary,
+    // without adding a new synthetic transition.
+    const fourth = (
+      await runtime.handle({
+        type: "world.revision.message",
+        worldId,
+        requestId: "fourth",
+        message: "More discussion.",
+        continuation: { kind: "continue_context", sessionId: first.sessionId },
+      })
+    ).result;
+    expect(fourth).toMatchObject({
+      runStatus: "ready",
+      sessionId: first.sessionId,
+    });
+    expect(await workspace.active(worldId)).toMatchObject({
+      epochId: thirdEpoch.epochId,
+    });
+    expect(sent).toHaveLength(4);
+    const sameEpochTranscript = (
+      provider === "openai_responses" ? sent[3]!.input : sent[3]!.messages
+    ) as { role?: string; content?: unknown }[];
+    expect(
+      sameEpochTranscript.filter(
+        ({ content }) =>
+          typeof content === "string" &&
+          /previous revision was applied or discarded|上一轮修订已经应用或放弃/u.test(
+            content,
+          ),
+      ),
+    ).toEqual(transitions);
+  },
+);
+
+test("first revision preview uses the actual readonly Authority preload without opening or sending", async () => {
+  const { root, worldId, workspace, worlds } = await createdWorld();
+  const sent: {
+    messages: { role?: string; content?: string; tool_call_id?: string }[];
+  }[] = [];
+  const runtime = new V1Runtime({
+    dataRoot: root,
+    configRoot: join(root, "config"),
+    modelFetch: (_url, init) => {
+      if (typeof init?.body !== "string")
+        throw new Error("Expected a JSON request body");
+      sent.push(JSON.parse(init.body) as (typeof sent)[number]);
+      return Promise.resolve(
+        Response.json({
+          choices: [
+            {
+              message: { role: "assistant", content: "Ready." },
+              finish_reason: "stop",
+            },
+          ],
+        }),
+      );
+    },
+  });
+  await runtime.initialize();
+  await runtime.handle({
+    type: "model.save",
+    connection: {
+      name: "Revision preview fixture",
+      presetId: "custom",
+      provider: "chat_completions",
+      baseUrl: "https://provider.invalid/v1",
+      apiKey: "synthetic-test-key",
+      modelId: "test-model",
+      contextWindowTokens: 64_000,
+      maxOutputTokens: 2_048,
+    },
+  });
+  const before = await worlds.bindPlayCallChain(worldId);
+  const candidate = (
+    await runtime.handle({ type: "world.revision.preview", worldId })
+  ).result as PromptCompilation;
+  const preload = candidate.provider.preload;
+  expect(preload?.markdown).toContain("control/frame.yaml");
+  expect(preload?.markdown).toContain("state/current-situation.yaml");
+  expect(
+    candidate.logicalMessages
+      .flatMap(({ blocks }) => blocks)
+      .map(({ source }) => source),
+  ).toEqual(
+    expect.arrayContaining([
+      "world-revision:preload/directory",
+      "world-revision:preload/control/frame.yaml",
+      "world-revision:preload/state/current-situation.yaml",
+    ]),
+  );
+  expect(await workspace.active(worldId)).toBeNull();
+  expect(await worlds.readWorldRevisionLock(worldId)).toBeNull();
+  expect(
+    await new FileNativeWorldRevisionStore(root).listEpochs(worldId),
+  ).toEqual([]);
+  expect(await worlds.bindPlayCallChain(worldId)).toEqual(before);
+  expect(sent).toHaveLength(0);
+  await runtime.handle({
+    type: "world.revision.message",
+    worldId,
+    requestId: "first",
+    message: "Review.",
+    continuation: { kind: "fresh_context" },
+  });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.messages).toContainEqual(
+    expect.objectContaining({
+      role: "tool",
+      tool_call_id: preload?.callId,
+      content: preload?.markdown,
+    }),
+  );
+});
+
+test.each(["apply", "discard"] as const)(
+  "sealed epoch keeps the precise content revision for %s",
+  async (action) => {
+    const { root, worldId, worlds, workspace } = await createdWorld();
+    const r1 = await workspace.open(worldId);
+    const r2 = await workspace.replace({
+      worldId,
+      epochId: r1.epochId,
+      expectedRevision: r1.revision,
+      files: replaceContents(
+        r1.files,
+        "control/blocks/world.md",
+        (s) => s + "\nA new control note.\n",
+      ),
+    });
+    expect(r2.revision).not.toBe(r1.revision);
+    const runtime = await revisionRuntime(root);
+    const args = {
+      type:
+        action === "apply"
+          ? ("world.revision.apply" as const)
+          : ("world.revision.discard" as const),
+      worldId,
+      epochId: r1.epochId,
+    };
+    await runtime.handle({ ...args, expectedRevision: r2.revision });
+    for (const expectedRevision of [r1.revision, r2.revision]) {
+      await expect(
+        runtime.handle({ ...args, expectedRevision }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+    }
+    const got = await runtime.handle({
+      type: "world.revision.overview",
+      worldId,
+    });
+    expect(got.result).toMatchObject({
+      epoch: {
+        epochId: r2.epochId,
+        revision: r2.revision,
+        lifecycle: action === "apply" ? "applied" : "discarded",
+        locked: false,
+      },
+      sealedEpochs: [
+        {
+          epochId: r2.epochId,
+          lifecycle: action === "apply" ? "applied" : "discarded",
+        },
+      ],
+    });
+    expect(await worlds.readWorldRevisionLock(worldId)).toBeNull();
+  },
+);
+
+test("retry after interrupted apply returns a Runtime rejection after recovering the exact revision", async () => {
+  const { root, worldId, worlds, workspace } = await createdWorld();
+  const r1 = await workspace.open(worldId);
+  const r2 = await workspace.replace({
+    worldId,
+    epochId: r1.epochId,
+    expectedRevision: r1.revision,
+    files: replaceContents(
+      r1.files,
+      "control/blocks/world.md",
+      (s) => s + "\nCommit before interrupted response.\n",
+    ),
+  });
+  const runtime = await revisionRuntime(root);
+  const args = {
+    type: "world.revision.apply" as const,
+    worldId,
+    epochId: r2.epochId,
+    expectedRevision: r2.revision,
+  };
+  const epochPath = join(
+    root,
+    "world-revisions",
+    "epochs",
+    `${r2.epochId}.json`,
+  );
+  const publish = vi.mocked(rename).getMockImplementation()!;
+  vi.mocked(rename).mockImplementation(async (source, target) => {
+    if (
+      target === epochPath &&
+      (await readFile(source, "utf8")).includes('"phase": "committed"')
+    )
+      throw Object.assign(new Error("Apply receipt write failed"), {
+        code: "EIO",
+      });
+    return publish(source, target);
+  });
+  try {
+    await expect(runtime.handle(args)).rejects.toThrow(
+      "Apply receipt write failed",
+    );
+    expect(await worlds.currentHead(worldId)).toBe("commit:1");
+  } finally {
+    vi.mocked(rename).mockReset();
+  }
+  await expect(runtime.handle(args)).rejects.toMatchObject({
+    code: "invalid_request",
+    message: "The world-revision epoch is no longer active",
+  });
+  expect(
+    (await runtime.handle({ type: "world.revision.overview", worldId })).result,
+  ).toMatchObject({
+    epoch: {
+      epochId: r2.epochId,
+      revision: r2.revision,
+      lifecycle: "applied",
+      locked: false,
+    },
+  });
+  expect(await worlds.currentHead(worldId)).toBe("commit:1");
+});

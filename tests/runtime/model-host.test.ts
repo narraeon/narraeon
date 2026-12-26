@@ -3331,6 +3331,17 @@ test("Responses scopes a followup task to its dispatch and keeps world revision 
       { kind: "prompt_delta", logicalMessages: [epoch] },
       { kind: "user", text: "New edit" },
     ];
+    request.worldRevisionBoundaries = {
+      currentEpochId: "old",
+      entries: [
+        {
+          itemIndex: 0,
+          epochId: "old",
+          baseHead: "genesis",
+          markdown: epoch.markdown,
+        },
+      ],
+    };
     const revision = host.previewAuthoringRequest(request).body as {
       input: unknown[];
     };
@@ -3749,3 +3760,136 @@ test("Google connection timeout after continuation progress is unknown and recor
     status: "interrupted",
   });
 });
+
+test("legacy Responses encodes the validated world-revision boundary in its original position", async () => {
+  const provider = "openai_responses";
+  const modelId = "alias";
+  const fetch_ = vi.fn<typeof fetch>().mockResolvedValue(
+    Response.json({
+      id: "response",
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "Ready." }],
+        },
+      ],
+    }),
+  );
+  // Historical Responses encoder from before the request-scoped instructions switch.
+  const host = new FileNativeModelHost(
+    {
+      provider,
+      baseUrl: "https://provider.invalid/v1",
+      apiKey: "synthetic-key",
+      modelId,
+      contextWindowTokens: 64_000,
+      maxOutputTokens: 2_048,
+    },
+    fetch_,
+    undefined,
+    true,
+  );
+  const request = exchangeFor(provider, modelId, host.binding().cacheStrategy);
+  const markdown = "The previous revision was applied or discarded.";
+  request.appended = [
+    {
+      kind: "prompt_delta",
+      logicalMessages: [
+        {
+          role: "runtime_system",
+          markdown,
+          blocks: [{ source: "runtime:world-revision-epoch:next", markdown }],
+        },
+      ],
+    },
+    { kind: "user", text: "Continue." },
+  ];
+  request.worldRevisionBoundaries = {
+    currentEpochId: "next",
+    entries: [{ itemIndex: 0, epochId: "next", baseHead: "genesis", markdown }],
+  };
+  const expected = [
+    { role: "developer", content: markdown },
+    { role: "user", content: "Continue." },
+  ];
+  const preview = host.previewRequest(request).body as { input: unknown[] };
+  expect(preview.input.slice(-2)).toEqual(expected);
+  expect(await host.exchange(request)).toMatchObject({ text: "Ready." });
+  expect(fetch_).toHaveBeenCalledTimes(1);
+  const body = fetch_.mock.calls[0]![1]?.body;
+  if (typeof body !== "string") throw new Error("Expected a JSON request body");
+  const wire = JSON.parse(body) as { input: unknown[] };
+  expect(wire.input.slice(-2)).toEqual(expected);
+});
+
+test.each([
+  "chat_completions",
+  "anthropic_messages",
+  "openai_responses",
+  "google_interactions",
+] as const)(
+  "%s refuses arbitrary or mismatched Runtime-system deltas",
+  async (provider) => {
+    const fetch_ = vi.fn<typeof fetch>();
+    const host = new FileNativeModelHost(
+      {
+        provider,
+        baseUrl: "https://provider.invalid/v1",
+        apiKey: "synthetic-key",
+        modelId: "test-model",
+        contextWindowTokens: 64_000,
+        maxOutputTokens: 2_048,
+      },
+      fetch_,
+    );
+    const request = exchangeFor(
+      provider,
+      host.binding().modelId,
+      host.binding().cacheStrategy,
+    );
+    request.appended = [
+      {
+        kind: "prompt_delta",
+        logicalMessages: [
+          {
+            role: "runtime_system",
+            markdown: "Unvalidated Runtime instruction",
+            blocks: [
+              {
+                source: "runtime:world-revision-epoch:next",
+                markdown: "Unvalidated Runtime instruction",
+              },
+            ],
+          },
+        ],
+      },
+      { kind: "user", text: "Continue." },
+    ];
+    expect(() => host.previewRequest(request)).toThrow(
+      /invalid appended role/u,
+    );
+    await expect(host.exchange(request)).rejects.toThrow(
+      /invalid appended role/u,
+    );
+    request.worldRevisionBoundaries = {
+      currentEpochId: "next",
+      entries: [
+        {
+          itemIndex: 0,
+          epochId: "next",
+          baseHead: "genesis",
+          markdown: "A different validated boundary",
+        },
+      ],
+    };
+    expect(() => host.previewRequest(request)).toThrow(
+      /Invalid Runtime world-revision epoch boundary/u,
+    );
+    await expect(host.exchange(request)).rejects.toThrow(
+      /Invalid Runtime world-revision epoch boundary/u,
+    );
+    expect(fetch_).not.toHaveBeenCalled();
+  },
+);

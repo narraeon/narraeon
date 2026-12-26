@@ -2,7 +2,7 @@ import { continuationPrompt } from "../model/AssistantPrefill.ts";
 import {
   modelHostInputText,
   worldRevisionSystemBoundaryText,
-  worldRevisionTransitionText,
+  worldRevisionBoundaryEncoding,
 } from "../model/ModelHost.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -190,7 +190,12 @@ export function projectRequestContext(
   const currentBoundary = boundaries?.entries.findLast(
     ({ epochId }) => epochId === boundaries.currentEpochId,
   );
-  if (currentBoundary !== undefined)
+  const protocol = bootstrap.provider.protocol;
+  if (
+    currentBoundary !== undefined &&
+    worldRevisionBoundaryEncoding(protocol, currentBoundary.markdown)
+      .promoteToSystem
+  )
     messages.push({
       role: "system · world_revision_epoch",
       text: worldRevisionSystemBoundaryText(currentBoundary),
@@ -208,9 +213,13 @@ export function projectRequestContext(
       ({ itemIndex }) => itemIndex === index,
     );
     if (item.kind === "prompt_delta" && boundary !== undefined) {
+      const { message } = worldRevisionBoundaryEncoding(
+        protocol,
+        boundary.markdown,
+      );
       messages.push({
-        role: "user · world_revision_epoch",
-        text: worldRevisionTransitionText(boundary.markdown),
+        role: `${message.role} · world_revision_epoch`,
+        text: message.content,
       });
       continue;
     }

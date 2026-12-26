@@ -9,6 +9,7 @@ import type {
   V1Request,
   V1AuthoringRequestPreview,
   V1SettingImprovementOverview,
+  V1SettingImprovementHistoryItem,
   V1SettingImprovementView,
   V1SettingImprovementRollbackResult,
   V1SettingPromptPreview,
@@ -24,6 +25,20 @@ export type AuthoringConversationView = Omit<
 > & {
   legacyDraft?: V1SettingImprovementView["legacyDraft"];
 };
+
+/** The selected conversation is not necessarily the one generating a reply. */
+export function runningAuthoringSessionId(
+  view: AuthoringConversationView | null,
+  history: readonly V1SettingImprovementHistoryItem[],
+): string | null {
+  if (view?.runStatus === "running") return view.sessionId;
+  return (
+    history.find(
+      (item) =>
+        item.runStatus === "running" && item.sessionId !== view?.sessionId,
+    )?.sessionId ?? null
+  );
+}
 
 export function confirmsAuthoringRequest(
   view: AuthoringConversationView | null,

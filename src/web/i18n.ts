@@ -2159,6 +2159,7 @@ const settingImprovementEnglishMessages: Record<string, string> = {
   停止回复: "Stop response",
   发送: "Send",
   "AI 正在处理…": "The model is working…",
+  "正在生成另一段对话的回复。": "Generating a reply in another conversation.",
   "第 {exchange} 次模型交换 · {tools} 次工具调用 · 已接收 {chars} 字":
     "Model exchange {exchange} · {tools} tool calls · {chars} characters received",
   "第 {exchange} 次模型交换": "Model exchange {exchange}",

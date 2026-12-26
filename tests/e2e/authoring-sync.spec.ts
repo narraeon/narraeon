@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import type { AuthoringConversationView } from "../../src/web/AuthoringTarget.ts";
+import type { ModelConnectionLibraryView } from "../../src/protocol/modelConnections.ts";
 import type {
   V1Request,
   V1WorldRevisionOverview,
@@ -18,6 +19,7 @@ test.use({ runtimeScope: "authoring-sync" });
 type Kind = "setting" | "revision";
 let provider: Server;
 let providerUrl = "";
+let modelConnectionId: string | null = null;
 let providerCalls = 0;
 let rejectModel = false;
 let holdText: Promise<void> | null = null;
@@ -1513,6 +1515,325 @@ test("world revision reflects the lock before and after a discarded epoch", asyn
   expect(providerCalls).toBe(0);
 });
 
+test("world revision hides unconfirmed finish actions until a successful reread", async ({
+  page,
+}) => {
+  const target = await prepare(page, "revision");
+  await send(page, "Existing revision conversation before disconnect.");
+  const old = (await target.overview()).latest!;
+  expect(old.runStatus).toBe("ready");
+  await page.getByRole("button", { name: "返回游玩", exact: true }).click();
+  let offline = true;
+  let writes = 0;
+  await page.route(authoringReadPattern, (route) =>
+    offline && isAuthoringRead(route.request(), "revision")
+      ? route.abort("failed")
+      : route.continue(),
+  );
+  await page.route("**/api/runtime/v1/events?*", (route) =>
+    offline && route.request().url().includes("kind=revision")
+      ? route.fulfill({ status: 403, body: "Fixture offline" })
+      : route.continue(),
+  );
+  await page.route("**/api/runtime/v1", async (route) => {
+    const type = runtimeInput(route)?.type;
+    if (type === "world.revision.apply" || type === "world.revision.discard")
+      writes++;
+    await route.continue();
+  });
+  await target.open();
+  await expect(syncNotice(page)).toBeVisible();
+  await expect(
+    userText(page, "Existing revision conversation before disconnect."),
+  ).toHaveCount(0);
+  const tools = page.getByRole("navigation", { name: "世界修订工具" });
+  const apply = tools.getByRole("button", { name: "应用并解锁", exact: true });
+  const discard = tools.getByRole("button", { name: "放弃", exact: true });
+  await expect(apply).toHaveCount(0);
+  await expect(discard).toHaveCount(0);
+  await expect(page.getByText("世界游玩未锁定", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText("世界游玩已锁定", { exact: true })).toHaveCount(
+    0,
+  );
+  offline = false;
+  await page.getByRole("button", { name: "重新加载", exact: true }).click();
+  await expect(syncNotice(page)).toHaveCount(0);
+  await expect(apply).toBeEnabled();
+  await expect(discard).toBeEnabled();
+  await expect(page.getByText("世界游玩已锁定", { exact: true })).toBeVisible();
+  await expect(
+    userText(page, "Existing revision conversation before disconnect."),
+  ).toBeVisible();
+  expect(writes).toBe(0);
+});
+
+for (const [action, responseKind] of [
+  ["apply", "lost response"],
+  ["discard", "lost response"],
+  ["apply", "Runtime rejection after same revision"],
+  ["discard", "Runtime rejection after same revision"],
+  ["apply", "Runtime rejection after another revision"],
+  ["discard", "Runtime rejection after another revision"],
+] as const) {
+  test(`world revision reconciles ${action} with ${responseKind}`, async ({
+    page,
+  }) => {
+    const target = await prepare(page, "revision");
+    const editor = await openEditor(page, "revision");
+    const source = await editor.inputValue();
+    const edit = source + "\n\nA revision edit with a lost finish response.\n";
+    await editor.fill(edit);
+    await expect(
+      page.getByText("世界游玩已锁定", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "保存到修订", exact: true }).click();
+    await expect(
+      page.getByText("修订工作树已保存", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "收起文件面板", exact: true })
+      .click();
+    const overview = () =>
+      runtime<V1WorldRevisionOverview>(page, {
+        type: "world.revision.overview",
+        worldId: target.id,
+      });
+    const epoch = (await overview()).epoch!;
+    const tools = page.getByRole("navigation", { name: "世界修订工具" });
+    let attempts = 0;
+    let finalEdit = edit;
+    let finalRevision = epoch.revision;
+    const sameRevision =
+      responseKind !== "Runtime rejection after another revision";
+    // Exercise real Runtime outcomes while withholding SSE. An already sealed
+    // worktree rejects a repeated request, even if its requested revision committed.
+    await silenceObservation(page);
+    await page.route("**/api/runtime/v1", async (route) => {
+      const input = runtimeInput(route);
+      if (
+        (input?.type !== "world.revision.apply" &&
+          input?.type !== "world.revision.discard") ||
+        input.type !== `world.revision.${action}`
+      )
+        return route.continue();
+      attempts++;
+      expect(input).toMatchObject({
+        epochId: epoch.epochId,
+        expectedRevision: epoch.revision,
+      });
+      if (responseKind === "lost response") {
+        const response = await route.fetch();
+        expect(response.ok(), await response.text()).toBe(true);
+        await route.abort("failed");
+        return;
+      }
+      if (!sameRevision) {
+        finalEdit += "\nAnother operation changed this worktree.\n";
+        const changed = await runtime<V1WorldRevisionOverview>(page, {
+          type: "world.revision.files.replace",
+          worldId: target.id,
+          epochId: epoch.epochId,
+          expectedRevision: epoch.revision,
+          files: epoch.files.map((file) =>
+            file.path === "control/blocks/world.md"
+              ? { ...file, contents: finalEdit }
+              : file,
+          ),
+        });
+        finalRevision = changed.epoch!.revision;
+        expect(finalRevision).not.toBe(epoch.revision);
+      }
+      await runtime(page, { ...input, expectedRevision: finalRevision });
+      // The browser's original command receives a genuine structured Runtime
+      // rejection, not a fabricated transport error or mocked worktree.
+      const response = await route.fetch();
+      expect(response.ok()).toBe(false);
+      expect(await response.json()).toMatchObject({
+        protocol: "narraeon.runtime/v1",
+        error: { code: "invalid_request" },
+      });
+      await route.fulfill({ response });
+    });
+    if (action === "apply") {
+      await tools
+        .getByRole("button", { name: "应用并解锁", exact: true })
+        .click();
+    } else {
+      await tools.getByRole("button", { name: "放弃", exact: true }).click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "放弃", exact: true })
+        .click();
+    }
+    const success = page.getByText(
+      action === "apply"
+        ? "世界修订已应用并解锁。再次继续原对话时，AI 会先重新读取当前世界。"
+        : "这次世界修订已放弃，原世界保持不变并已解锁。",
+      { exact: true },
+    );
+    if (sameRevision) {
+      await expect(success).toBeVisible();
+      await expect(tools).toHaveCount(0);
+    } else {
+      await expect(page.locator(".setting-conversation-failure")).toBeVisible();
+      await expect(success).toHaveCount(0);
+      await expect(tools).toBeVisible();
+      // Recovery adopted the authoritative unlocked epoch, but did not
+      // pretend that this browser submitted its now sealed newer revision.
+      await expect(
+        tools.getByRole("button", { name: "应用并解锁", exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        tools.getByRole("button", { name: "放弃", exact: true }),
+      ).toHaveCount(0);
+      await expect(syncNotice(page)).toHaveCount(0);
+    }
+    const sealed = await overview();
+    expect(sealed.epoch).toMatchObject({
+      epochId: epoch.epochId,
+      revision: finalRevision,
+      lifecycle: action === "apply" ? "applied" : "discarded",
+      locked: false,
+    });
+    expect(sealed.sealedEpochs).toMatchObject([
+      {
+        epochId: epoch.epochId,
+        lifecycle: action === "apply" ? "applied" : "discarded",
+      },
+    ]);
+    const authority = await runtime<{ path: string; contents: string }[]>(
+      page,
+      {
+        type: "world.surface.read",
+        worldId: target.id,
+        surface: "revision",
+        head: sealed.sealedEpochs[0]!.appliedHead ?? epoch.baseHead,
+      },
+    );
+    expect(
+      authority.find(({ path }) => path === "control/blocks/world.md")
+        ?.contents,
+    ).toBe(action === "apply" ? finalEdit : source);
+    expect(attempts).toBe(1);
+    expect(providerCalls).toBe(0);
+  });
+}
+
+test("world revision stops the running conversation while reading another", async ({
+  page,
+}) => {
+  const target = await prepare(page, "revision");
+  await send(page, "Earlier revision discussion.");
+  const old = (await target.overview()).latest!;
+  await page.getByRole("button", { name: "全新上下文", exact: true }).click();
+  const gate = Promise.withResolvers<void>();
+  holdText = gate.promise;
+  try {
+    await composer(page).fill("Running long revision.");
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await expect(
+      page.getByText("Visible before files synchronize.", { exact: true }),
+    ).toBeVisible();
+    const latest = (await target.overview()).latest!;
+    expect(latest.sessionId).not.toBe(old.sessionId);
+    expect(latest.runStatus).toBe("running");
+    await page.getByRole("button", { name: "历史", exact: true }).click();
+    await page
+      .locator(".setting-history-select")
+      .filter({ hasText: "Earlier revision discussion." })
+      .click();
+    await expect(userText(page, "Earlier revision discussion.")).toBeVisible();
+    await expect(composer(page)).toBeDisabled();
+    const stop = page.getByRole("button", { name: "停止回复", exact: true });
+    await expect(stop).toBeEnabled();
+    const cancelled = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/runtime/v1") &&
+        (response.request().postDataJSON() as { request?: V1Request }).request
+          ?.type === "world.revision.cancel",
+    );
+    await stop.click();
+    const response = await cancelled;
+    expect(response.ok()).toBe(true);
+    const { request } = response.request().postDataJSON() as {
+      request: V1Request;
+    };
+    expect(request).toMatchObject({
+      type: "world.revision.cancel",
+      sessionId: latest.sessionId,
+    });
+    expect((await target.readSession(latest.sessionId)).runStatus).not.toBe(
+      "running",
+    );
+    expect((await target.readSession(old.sessionId)).runStatus).toBe("ready");
+    await expect(stop).toHaveCount(0);
+    await expect(composer(page)).toBeEnabled();
+    await expect(userText(page, "Earlier revision discussion.")).toBeVisible();
+    expect(providerCalls).toBe(2);
+  } finally {
+    holdText = null;
+    gate.resolve();
+  }
+});
+
+test("world revision cannot cancel a historical conversation before a new request is accepted", async ({
+  page,
+}) => {
+  const target = await prepare(page, "revision");
+  await send(page, "Earlier revision discussion.");
+  const old = (await target.overview()).latest!;
+  await page.getByRole("button", { name: "全新上下文", exact: true }).click();
+  const requestHeld = Promise.withResolvers<void>();
+  const acceptRequest = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  holdText = gate.promise;
+  let cancellations = 0;
+  await page.route("**/api/runtime/v1", async (route) => {
+    const input = runtimeInput(route);
+    if (input?.type === "world.revision.message") {
+      requestHeld.resolve();
+      await acceptRequest.promise;
+    }
+    if (input?.type === "world.revision.cancel") cancellations++;
+    await route.continue();
+  });
+  try {
+    await composer(page).fill("Not accepted yet.");
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await requestHeld.promise;
+    await page.getByRole("button", { name: "历史", exact: true }).click();
+    await page
+      .locator(".setting-history-select")
+      .filter({ hasText: "Earlier revision discussion." })
+      .click();
+    await expect(userText(page, "Earlier revision discussion.")).toBeVisible();
+    await expect(composer(page)).toBeDisabled();
+    const stop = page.getByRole("button", { name: "停止回复", exact: true });
+    await expect(stop).toHaveCount(0);
+    expect((await target.overview()).latest?.sessionId).toBe(old.sessionId);
+    expect(cancellations).toBe(0);
+
+    acceptRequest.resolve();
+    await expect(stop).toBeEnabled();
+    const latest = (await target.overview()).latest!;
+    expect(latest.sessionId).not.toBe(old.sessionId);
+    expect(latest.runStatus).toBe("running");
+    await stop.click();
+    await expect(stop).toHaveCount(0);
+    expect(cancellations).toBe(1);
+    expect((await target.readSession(latest.sessionId)).runStatus).not.toBe(
+      "running",
+    );
+    expect((await target.readSession(old.sessionId)).runStatus).toBe("ready");
+  } finally {
+    acceptRequest.resolve();
+    holdText = null;
+    gate.resolve();
+  }
+});
+
 test("world revision first-edit lock receipt is never replayed during read recovery", async ({
   page,
 }) => {
@@ -1870,9 +2191,14 @@ async function prepare(
 ) {
   const chinese = locale === "zh-CN";
   await runtime(page, { type: "preferences.save", locale });
-  await runtime(page, {
+  // Every test uses the same provider and model on this isolated worker;
+  // reuse its connection instead of exhausting the stored-connection limit.
+  const library = await runtime<ModelConnectionLibraryView>(page, {
     type: "model.save",
     connection: {
+      ...(modelConnectionId === null
+        ? {}
+        : { connectionId: modelConnectionId }),
       name: "Authoring fixture",
       presetId: "custom",
       provider: "chat_completions",
@@ -1883,6 +2209,7 @@ async function prepare(
       maxOutputTokens: 8192,
     },
   });
+  modelConnectionId = library.activeConnectionId;
   const pack = await runtime<{ localId: string }>(page, {
     type: "content.create-sample",
     locale: "zh-CN",
@@ -1995,4 +2322,72 @@ async function prepare(
     await expectObservation(page);
   }
   return target;
+}
+
+for (const action of ["apply", "discard"] as const) {
+  test(`world revision ${action} preserves an unconfirmed outcome when recovery also fails`, async ({
+    page,
+  }) => {
+    const target = await prepare(page, "revision");
+    const editor = await openEditor(page, "revision");
+    await editor.fill(
+      (await editor.inputValue()) +
+        "\n\nA revision edit with an unconfirmed finish.\n",
+    );
+    await expect(
+      page.getByText("世界游玩已锁定", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "保存到修订", exact: true }).click();
+    await expect(
+      page.getByText("修订工作树已保存", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "收起文件面板", exact: true })
+      .click();
+    const tools = page.getByRole("navigation", { name: "世界修订工具" });
+    await silenceObservation(page);
+    let failed = false;
+    let attempts = 0;
+    await page.route(authoringReadPattern, (route) =>
+      failed && isAuthoringRead(route.request(), "revision")
+        ? route.abort("failed")
+        : route.continue(),
+    );
+    await page.route("**/api/runtime/v1", async (route) => {
+      if (runtimeInput(route)?.type !== `world.revision.${action}`)
+        return route.continue();
+      attempts++;
+      const response = await route.fetch();
+      expect(response.ok(), await response.text()).toBe(true);
+      failed = true;
+      await route.abort("failed");
+    });
+    if (action === "apply") {
+      await tools
+        .getByRole("button", { name: "应用并解锁", exact: true })
+        .click();
+    } else {
+      await tools.getByRole("button", { name: "放弃", exact: true }).click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "放弃", exact: true })
+        .click();
+    }
+    await expect(syncNotice(page)).toBeVisible();
+    await expect(page.getByText(/尚无法确认这次操作的结果/)).toBeVisible();
+    await expect(
+      tools.getByRole("button", { name: "应用并解锁", exact: true }),
+    ).toBeDisabled();
+    await expect(
+      tools.getByRole("button", { name: "放弃", exact: true }),
+    ).toBeDisabled();
+    expect(attempts).toBe(1);
+    const overview = await runtime<V1WorldRevisionOverview>(page, {
+      type: "world.revision.overview",
+      worldId: target.id,
+    });
+    expect(overview.sealedEpochs).toMatchObject([
+      { lifecycle: action === "apply" ? "applied" : "discarded" },
+    ]);
+  });
 }

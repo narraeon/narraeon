@@ -22,6 +22,7 @@ import {
 } from "./ModelCallDetails.tsx";
 import {
   confirmsAuthoringRequest,
+  runningAuthoringSessionId,
   type AuthoringConversationView,
 } from "./AuthoringTarget.ts";
 import { AuthoringPromptPreview } from "./AuthoringPromptPreview.tsx";
@@ -375,7 +376,10 @@ export function SettingImprovementPanel({
       ? null
       : commandFailure;
   const fileSaveConflict = !rightRailOpen && contentEditor.conflict === true;
-  const running = view?.runStatus === "running" || submitting;
+  const runningSessionId = runningAuthoringSessionId(view, history);
+  const running = runningSessionId !== null || submitting;
+  const runningElsewhere =
+    runningSessionId !== null && runningSessionId !== view?.sessionId;
   const rollbackRunning = rollingBackFile !== null;
   const finishingRevision = revisionActions?.applying === true;
   const editBusy =
@@ -519,6 +523,7 @@ export function SettingImprovementPanel({
   const revisionLocked = discardTarget !== null;
   const revisionWritePending = contentEditor.saving === true || draftsLocked;
   const discardLocked =
+    syncFailed ||
     revisionWritePending ||
     interactionLocked ||
     hasUnsavedFileDraft ||
@@ -1048,6 +1053,7 @@ export function SettingImprovementPanel({
                 type="button"
                 disabled={
                   interactionLocked ||
+                  syncFailed ||
                   revisionWritePending ||
                   hasUnsavedFileDraft ||
                   !revisionActions.canApply ||
@@ -1343,7 +1349,15 @@ export function SettingImprovementPanel({
                 ))
               )}
 
-              {running ? (
+              {runningElsewhere ? (
+                <div className="setting-conversation-running" role="status">
+                  <span
+                    className="setting-conversation-spinner"
+                    aria-hidden="true"
+                  />
+                  <strong>{uiText("正在生成另一段对话的回复。")}</strong>
+                </div>
+              ) : running ? (
                 <SettingConversationProgress view={view} now={now} />
               ) : null}
               {view?.legacyDraft !== null && view?.legacyDraft !== undefined ? (
@@ -1601,7 +1615,7 @@ export function SettingImprovementPanel({
               onKeyDown={composer.onKeyDown}
               enterKeyHint="enter"
             />
-            {running && view !== null ? (
+            {runningSessionId !== null ? (
               <button
                 type="button"
                 className="secondary-button"

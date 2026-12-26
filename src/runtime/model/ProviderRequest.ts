@@ -12,6 +12,7 @@ import { continuationPrompt } from "./AssistantPrefill.ts";
 import type { FileNativeModelConnection } from "./FileNativeModelConnection.ts";
 import {
   ModelHostContinuationError,
+  worldRevisionBoundaryEncoding,
   type ModelHostAppendItem,
   type ModelHostExchange,
 } from "./ModelHost.ts";
@@ -150,10 +151,72 @@ export function continuationError(
   );
 }
 
-export function promptDeltaProviderMessages(
-  messages: PromptCompilation["logicalMessages"],
+/** Only the revision service's validated durable epoch boundaries may carry
+ * Runtime-system instructions into the existing conversation. */
+function worldRevisionBoundaryForItem(
+  request: ModelHostExchange,
+  item: ModelHostAppendItem,
 ) {
-  return messages.map((message) => ({
+  const boundary = request.worldRevisionBoundaries?.entries.find(
+    ({ itemIndex }) => request.appended[itemIndex] === item,
+  );
+  if (boundary === undefined) return undefined;
+  if (item.kind !== "prompt_delta" || item.requestScoped === true)
+    throw new Error("Invalid Runtime world-revision epoch boundary");
+  const message = item.logicalMessages[0];
+  if (
+    item.logicalMessages.length !== 1 ||
+    message?.role !== "runtime_system" ||
+    message.markdown !== boundary.markdown ||
+    message.blocks.length !== 1 ||
+    message.blocks[0]?.source !==
+      `runtime:world-revision-epoch:${boundary.epochId}` ||
+    message.blocks[0]?.markdown !== boundary.markdown
+  )
+    throw new Error("Invalid Runtime world-revision epoch boundary");
+  return boundary;
+}
+
+export function currentPromotedWorldRevisionBoundary(
+  request: ModelHostExchange,
+) {
+  const boundaries = request.worldRevisionBoundaries;
+  const current = boundaries?.entries.findLast(
+    ({ epochId }) => epochId === boundaries.currentEpochId,
+  );
+  if (current === undefined) return undefined;
+  const item = request.appended[current.itemIndex];
+  if (item === undefined)
+    throw new Error("Invalid Runtime world-revision epoch boundary");
+  const boundary = worldRevisionBoundaryForItem(request, item);
+  return boundary !== undefined &&
+    worldRevisionBoundaryEncoding(
+      request.bootstrap.provider.protocol,
+      boundary.markdown,
+    ).promoteToSystem
+    ? boundary
+    : undefined;
+}
+
+export function worldRevisionDeltaMessage(
+  request: ModelHostExchange,
+  item: Extract<ModelHostAppendItem, { kind: "prompt_delta" }>,
+) {
+  const boundary = worldRevisionBoundaryForItem(request, item);
+  if (boundary === undefined) return undefined;
+  return worldRevisionBoundaryEncoding(
+    request.bootstrap.provider.protocol,
+    boundary.markdown,
+  ).message;
+}
+
+export function promptDeltaProviderMessages(
+  request: ModelHostExchange,
+  item: Extract<ModelHostAppendItem, { kind: "prompt_delta" }>,
+) {
+  const boundary = worldRevisionDeltaMessage(request, item);
+  if (boundary !== undefined) return [boundary];
+  return item.logicalMessages.map((message) => ({
     role: "user" as const,
     content: renderPromptDeltaMessage(message.role, message.markdown),
   }));

@@ -7,6 +7,7 @@ import type {
   V1Request,
   V1SettingImprovementView,
   V1WorldRevisionEpochView,
+  V1WorldRevisionSealedEpochView,
   ContentTreeFile,
 } from "../../src/protocol/v1.ts";
 import { emptyAggregatedModelUsage } from "../../src/protocol/modelUsage.ts";
@@ -93,22 +94,29 @@ function fixture(kind: "setting" | "revision") {
   let latest = view("recent");
   let coreRevision = 0;
   let version = 0;
-  const epoch = (): V1WorldRevisionEpochView => ({
-    epochId: "epoch",
-    worldId: "target",
-    lifecycle: "active",
-    locked: true,
-    baseHead: "commit:1",
-    revision: files[0]!.contents,
-    files,
-    diff: [],
-    diagnostics: [],
-    changes: [],
-    createdAt: 1,
-    updatedAt: 1,
-    finishedAt: null,
-    appliedHead: null,
-  });
+  let currentEpochId = "epoch";
+  let sealedEpochs: V1WorldRevisionSealedEpochView[] = [];
+  const epoch = (): V1WorldRevisionEpochView => {
+    const sealed = sealedEpochs.find(
+      ({ epochId }) => epochId === currentEpochId,
+    );
+    return {
+      epochId: currentEpochId,
+      worldId: "target",
+      lifecycle: sealed?.lifecycle ?? "active",
+      locked: sealed === undefined,
+      baseHead: "commit:1",
+      revision: files[0]!.contents,
+      files,
+      diff: [],
+      diagnostics: [],
+      changes: [],
+      createdAt: 1,
+      updatedAt: sealed?.finishedAt ?? 1,
+      finishedAt: sealed?.finishedAt ?? null,
+      appliedHead: sealed?.appliedHead ?? null,
+    };
+  };
   const overview = () => ({
     latest,
     history: ["recent", "old"].map((sessionId) => ({
@@ -123,7 +131,12 @@ function fixture(kind: "setting" | "revision") {
       changedFileCount: 0,
       excerpt: sessionId,
     })),
-    ...(kind === "revision" ? { epoch: epoch(), sealedEpochs: [] } : {}),
+    ...(kind === "revision"
+      ? {
+          epoch: epoch(),
+          sealedEpochs,
+        }
+      : {}),
   });
   const subscribers = new Set<{
     target: ConversationTarget;
@@ -141,6 +154,7 @@ function fixture(kind: "setting" | "revision") {
         files,
         treeRevision: `rev:${files[0]!.contents}`,
       };
+    if (input.type === "world.surface.read") return files;
     if (input.type.endsWith("overview")) return overview();
     if ("sessionId" in input && input.type.endsWith("session.read"))
       return view(input.sessionId);
@@ -203,7 +217,7 @@ function fixture(kind: "setting" | "revision") {
             epochId: "epoch",
           })),
           epoch: active ?? null,
-          sealedEpochs: [],
+          sealedEpochs: snapshot.sealedEpochs ?? [],
           worldHead: "commit:1",
           treeRevision: active?.locked
             ? `epoch:${active.epochId}:${active.revision}`
@@ -262,6 +276,16 @@ function fixture(kind: "setting" | "revision") {
     subscribers,
     view,
     overview,
+    setCurrentEpochId: (id: string) => {
+      currentEpochId = id;
+      coreRevision++;
+      version++;
+    },
+    setSealedEpochs: (value: V1WorldRevisionSealedEpochView[]) => {
+      sealedEpochs = value;
+      coreRevision++;
+      version++;
+    },
     setFiles: (value: string) => {
       if (files[0]!.contents !== value) coreRevision++;
       version++;
@@ -866,6 +890,7 @@ test.each(["setting", "revision"] as const)(
   "%s stale cancel/delete failures and cleanup cannot affect a newer selection",
   async (kind) => {
     const f = fixture(kind);
+    f.setLatest({ ...f.view("recent"), runStatus: "running" });
     await f.workspace.open();
     const cancel = deferred<V1SettingImprovementView>();
     const deletion = deferred<unknown>();
@@ -1262,6 +1287,56 @@ test.each(["apply", "discard"] as const)(
   },
 );
 
+test.each([
+  ["apply", "epoch", "applied", true],
+  ["apply", "another-epoch", "applied", false],
+  ["apply", "epoch", "discarded", false],
+  ["discard", "epoch", "discarded", true],
+  ["discard", "another-epoch", "discarded", false],
+  ["discard", "epoch", "applied", false],
+] as const)(
+  "world %s recovery of seal %s / %s confirms exactly the requested outcome (%s)",
+  async (action, epochId, lifecycle, confirmed) => {
+    const f = fixture("revision");
+    await f.workspace.open();
+    const original = f.request.getMockImplementation()!;
+    f.request.mockImplementation(async (input) => {
+      if (input.type === `world.revision.${action}`) {
+        f.setSealedEpochs([
+          {
+            epochId,
+            lifecycle,
+            worldId: "target",
+            baseHead: "commit:1",
+            diff: [],
+            changes: [],
+            createdAt: 1,
+            finishedAt: 2,
+            appliedHead: lifecycle === "applied" ? "commit:1" : null,
+          },
+        ]);
+        throw new RuntimeRequestError("Lost finish response", {
+          kind: "connection",
+        });
+      }
+      return original(input);
+    });
+    expect(await f.workspace.finish(action)).toEqual(
+      confirmed ? { changed: false } : null,
+    );
+    expect(f.workspace.getSnapshot()).toMatchObject({
+      applying: false,
+      requestFailure: confirmed ? null : "Lost finish response",
+    });
+    expect(
+      f.request.mock.calls.filter(
+        ([input]) => input.type === `world.revision.${action}`,
+      ),
+    ).toHaveLength(1);
+    f.workspace.close();
+  },
+);
+
 test.each(["apply", "discard"] as const)(
   "world %s excludes editing and conversation switching until the command settles",
   async (action) => {
@@ -1492,6 +1567,111 @@ test.each(["setting", "revision"] as const)(
     expect(
       f.request.mock.calls.filter(([input]) => input.type.endsWith(".message")),
     ).toHaveLength(1);
+    f.workspace.close();
+  },
+);
+
+test.each(["apply", "discard"] as const)(
+  "world %s with a lost response and failed recovery preserves both errors",
+  async (action) => {
+    const f = fixture("revision");
+    await f.workspace.open();
+    const original = f.request.getMockImplementation()!;
+    let failed = false;
+    f.request.mockImplementation(async (input) => {
+      if (input.type === `world.revision.${action}`) {
+        failed = true;
+        throw new RuntimeRequestError("Lost finish response", {
+          kind: "connection",
+        });
+      }
+      if (failed && input.type === "world.revision.overview") {
+        throw new RuntimeRequestError("Recovery read failed", {
+          kind: "connection",
+        });
+      }
+      return original(input);
+    });
+    expect(await f.workspace.finish(action)).toBeNull();
+    expect(f.workspace.getSnapshot()).toMatchObject({
+      applying: false,
+      requestFailure: "Lost finish response",
+      syncFailed: true,
+    });
+    expect(await f.workspace.finish(action)).toBeNull();
+    expect(
+      f.request.mock.calls.filter(
+        ([input]) => input.type === `world.revision.${action}`,
+      ),
+    ).toHaveLength(1);
+    f.workspace.close();
+  },
+);
+
+test.each([
+  ["apply", "same revision", true],
+  ["apply", "another revision", false],
+  ["apply", "another current epoch", false],
+  ["discard", "same revision", true],
+  ["discard", "another revision", false],
+  ["discard", "another current epoch", false],
+] as const)(
+  "world %s recovers a Runtime error only for the exact sealed worktree (%s)",
+  async (action, state, confirmed) => {
+    const f = fixture("revision");
+    await f.workspace.open();
+    const original = f.request.getMockImplementation()!;
+    const lifecycle = action === "apply" ? "applied" : "discarded";
+    const revision =
+      state === "another revision" ? "different revision" : "saved";
+    const epochId = state === "another current epoch" ? "next-epoch" : "epoch";
+    f.request.mockImplementation(async (input) => {
+      if (input.type === `world.revision.${action}`) {
+        if (revision !== "saved") f.setFiles(revision);
+        f.setSealedEpochs([
+          {
+            epochId: "epoch",
+            lifecycle,
+            worldId: "target",
+            baseHead: "commit:1",
+            diff: [],
+            changes: [],
+            createdAt: 1,
+            finishedAt: 2,
+            appliedHead: lifecycle === "applied" ? "commit:1" : null,
+          },
+        ]);
+        if (epochId !== "epoch") f.setCurrentEpochId(epochId);
+        throw new RuntimeRequestError("Runtime refusal", {
+          kind: "runtime",
+          protocolCode: "invalid_request",
+        });
+      }
+      return original(input);
+    });
+    expect(await f.workspace.finish(action)).toEqual(
+      confirmed ? { changed: false } : null,
+    );
+    expect(f.workspace.getSnapshot()).toMatchObject({
+      applying: false,
+      syncFailed: false,
+      requestFailure: confirmed ? null : "Runtime refusal",
+      target: { revision: { epoch: { epochId, revision } } },
+    });
+    expect(
+      f.request.mock.calls.filter(
+        ([input]) => input.type === `world.revision.${action}`,
+      ),
+    ).toEqual([
+      [
+        {
+          type: `world.revision.${action}`,
+          worldId: "target",
+          epochId: "epoch",
+          expectedRevision: "saved",
+        },
+      ],
+    ]);
     f.workspace.close();
   },
 );

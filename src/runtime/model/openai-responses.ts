@@ -60,6 +60,7 @@ import {
   providerAllowedTools,
   providerToolDefinitions,
   providerToolStrategy,
+  worldRevisionDeltaMessage,
 } from "./ProviderRequest.ts";
 import {
   bearerProviderHeaders,
@@ -270,7 +271,7 @@ function responsesAppend(
       items: appendWithSuffixBreakpoint(
         connection,
         request,
-        (items) => responsesItems(items, false),
+        (items) => responsesItems(request, items, false),
         markLastMessage,
       ),
     };
@@ -292,6 +293,7 @@ function responsesAppend(
       ? undefined
       : new Map<string, ResponsesToolCall>();
   const transcript = responsesItems(
+    request,
     request.appended.slice(0, index),
     true,
     chatgptPlanCalls,
@@ -333,13 +335,14 @@ function responsesAppend(
         else items.push(projected);
       }
     } else {
-      items.push(...responsesItems([item], true, chatgptPlanCalls));
+      items.push(...responsesItems(request, [item], true, chatgptPlanCalls));
     }
   }
   return { instructions: instructions.join("\n\n"), items };
 }
 
 function responsesItems(
+  request: ModelHostExchange,
   items: readonly ModelHostAppendItem[],
   projectRoles: boolean,
   chatgptPlanCalls?: Map<string, ResponsesToolCall>,
@@ -352,8 +355,9 @@ function responsesItems(
     )
       return [{ role: "user", content: modelHostInputText(item) }];
     if (item.kind === "prompt_delta") {
-      if (!projectRoles)
-        return promptDeltaProviderMessages(item.logicalMessages);
+      if (!projectRoles) return promptDeltaProviderMessages(request, item);
+      const boundary = worldRevisionDeltaMessage(request, item);
+      if (boundary !== undefined) return [boundary];
       return item.logicalMessages.map(responsesDeltaMessage);
     }
     if (item.kind === "tool") {
@@ -445,10 +449,7 @@ function responsesDeltaMessage(
       message.messageRole === "user" || message.messageRole === "assistant"
         ? message.messageRole
         : "developer",
-    content:
-      message.role === "runtime_system"
-        ? message.markdown
-        : renderPromptDeltaMessage(message.role, message.markdown),
+    content: renderPromptDeltaMessage(message.role, message.markdown),
   };
 }
 

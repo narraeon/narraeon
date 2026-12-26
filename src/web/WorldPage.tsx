@@ -937,11 +937,13 @@ export function WorldPage({
     activeStatus === "interrupted" &&
     lastActiveEvent?.kind === "event" &&
     lastActiveEvent.event.kind === "failure";
+  // Only the revision workspace establishes a command target. The play page
+  // lock summary is still useful to guard gameplay while that view loads.
+  const confirmedRevisionEpoch =
+    revisionOverview?.epoch?.locked === true ? revisionOverview.epoch : null;
   const reportedRevisionEpoch =
     revisionOverview === null ? world?.worldRevision : revisionOverview.epoch;
-  const activeRevisionEpoch =
-    reportedRevisionEpoch?.locked === true ? reportedRevisionEpoch : null;
-  const worldRevisionLocked = activeRevisionEpoch !== null;
+  const worldRevisionLocked = reportedRevisionEpoch?.locked === true;
   const reportedFreshContextReason = workspace?.core.freshContextReason;
   const toolProtocolChanged =
     reportedFreshContextReason === "play_tool_protocol_changed";
@@ -1646,9 +1648,12 @@ export function WorldPage({
   }
 
   async function applyRevision(): Promise<void> {
-    if (activeRevisionEpoch?.locked === true)
-      rememberProtagonistFinish(activeRevisionEpoch.epochId);
-    const result = await revisionWorkspace.finish("apply");
+    if (confirmedRevisionEpoch === null || authoring.syncFailed) return;
+    rememberProtagonistFinish(confirmedRevisionEpoch.epochId);
+    const result = await revisionWorkspace.finish(
+      "apply",
+      confirmedRevisionEpoch,
+    );
     if (result === null) return;
     acceptWorldChange();
     revisionWorkspace.close();
@@ -1676,6 +1681,13 @@ export function WorldPage({
   async function discardRevision(
     epoch: Pick<V1WorldRevisionEpochView, "epochId" | "revision">,
   ): Promise<void> {
+    if (
+      confirmedRevisionEpoch === null ||
+      authoring.syncFailed ||
+      confirmedRevisionEpoch.epochId !== epoch.epochId ||
+      confirmedRevisionEpoch.revision !== epoch.revision
+    )
+      return;
     rememberProtagonistFinish(epoch.epochId);
     const result = await revisionWorkspace.finish("discard", epoch);
     if (result === null) return;
@@ -2142,7 +2154,7 @@ export function WorldPage({
     );
 
   if (dialog === "revision") {
-    const epoch = activeRevisionEpoch;
+    const epoch = confirmedRevisionEpoch;
     return (
       <SettingImprovementPanel
         onNavigationProtectionChange={setAuthoringNavigation}
@@ -2215,25 +2227,29 @@ export function WorldPage({
             setFeedback({ kind: "error", text: errorMessage(reason) }),
           );
         }}
-        revisionActions={{
-          discardTarget:
-            epoch === null
-              ? null
-              : { epochId: epoch.epochId, revision: epoch.revision },
-          ...(protagonistCustomization === null
-            ? {}
-            : { applyLabel: uiText("应用并开始游玩") }),
-          changedFileCount: epoch?.diff.length ?? 0,
-          canApply:
-            epoch !== null &&
-            (modelConfigured || protagonistCustomization !== null) &&
-            epoch.diagnostics.length === 0,
-          applying: authoring.applying,
-          changes: epoch?.changes ?? [],
-          sealedEpochs: revisionOverview?.sealedEpochs ?? [],
-          onApply: applyRevision,
-          onDiscard: discardRevision,
-        }}
+        {...(revisionOverview === null
+          ? {}
+          : {
+              revisionActions: {
+                discardTarget:
+                  epoch === null
+                    ? null
+                    : { epochId: epoch.epochId, revision: epoch.revision },
+                ...(protagonistCustomization === null
+                  ? {}
+                  : { applyLabel: uiText("应用并开始游玩") }),
+                changedFileCount: epoch?.diff.length ?? 0,
+                canApply:
+                  epoch !== null &&
+                  (modelConfigured || protagonistCustomization !== null) &&
+                  epoch.diagnostics.length === 0,
+                applying: authoring.applying,
+                changes: epoch?.changes ?? [],
+                sealedEpochs: revisionOverview.sealedEpochs,
+                onApply: applyRevision,
+                onDiscard: discardRevision,
+              },
+            })}
       />
     );
   }
@@ -2251,8 +2267,9 @@ export function WorldPage({
         onAdvanced={() => openRevision()}
         onApply={applyRevision}
         onDiscard={async () => {
-          if (activeRevisionEpoch !== null)
-            await discardRevision(activeRevisionEpoch);
+          if (revisionOverview === null || authoring.syncFailed) return;
+          if (confirmedRevisionEpoch !== null)
+            await discardRevision(confirmedRevisionEpoch);
           else changeProtagonistCustomization(null);
         }}
         onBusyChange={setProtagonistBusy}

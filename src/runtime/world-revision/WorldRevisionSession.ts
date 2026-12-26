@@ -128,7 +128,10 @@ interface WorldRevisionPreviewInput {
   modelBinding: ModelHostBinding;
   playPreset: PlayPresetBinding;
   binding: FileNativePlayBinding;
-  epoch: StoredWorldRevisionEpoch;
+  /** A candidate preview has a base endpoint but no allocated epoch identity. */
+  epoch: Pick<StoredWorldRevisionEpoch, "worldId" | "baseHead"> & {
+    epochId?: string;
+  };
   maintenance: Awaited<
     ReturnType<FileNativeWorldStore["inspectDocumentMaintenance"]>
   >;
@@ -493,25 +496,20 @@ export class WorldRevisionSession {
         await this.#store.saveSession(session);
       }
       const { playPreset, bootstrap, preload, modelPrompt } =
-        await this.#compileCurrent(input.worldId, host, preset);
+        await this.#compileCurrent(input.worldId, host, preset, epoch);
       session.schemaVersion = 4;
-      if (preload !== null)
-        session.authorization = authoringPreloadAuthorization(
-          session.authorization,
-          preload.record,
-        );
+      session.authorization = authoringPreloadAuthorization(
+        session.authorization,
+        preload.record,
+      );
       beginAuthoringRequest(session, host, requestId, message, {
         bootstrap,
         playPreset,
         modelPrompt,
-        preload: preload?.record,
+        preload: preload.record,
       });
-      const boundaries =
-        host.binding().provider === "google_interactions"
-          ? await this.#validatedEpochBoundaries(session)
-          : undefined;
-      if (boundaries !== undefined)
-        captureAuthoringRequestPreview(session, host, requestId, boundaries);
+      const boundaries = await this.#validatedEpochBoundaries(session);
+      captureAuthoringRequestPreview(session, host, requestId, boundaries);
       await this.#store.saveSession(session);
       return {
         session,
@@ -613,22 +611,15 @@ export class WorldRevisionSession {
       )
         retargetSession(next, epoch, this.#locale());
       next.epochId = epoch.epochId;
-      next.authorization =
-        preload === null
-          ? null
-          : authoringPreloadAuthorization(null, preload.record);
+      next.authorization = authoringPreloadAuthorization(null, preload.record);
       beginAuthoringRequest(next, host, requestId, message, {
         bootstrap,
         playPreset,
         modelPrompt,
-        preload: preload?.record,
+        preload: preload.record,
       });
-      const boundaries =
-        host.binding().provider === "google_interactions"
-          ? await this.#validatedEpochBoundaries(next)
-          : undefined;
-      if (boundaries !== undefined)
-        captureAuthoringRequestPreview(next, host, requestId, boundaries);
+      const boundaries = await this.#validatedEpochBoundaries(next);
+      captureAuthoringRequestPreview(next, host, requestId, boundaries);
       await this.#workspace.publishEdit({
         worldId: input.worldId,
         epochId: epoch.epochId,
@@ -683,10 +674,7 @@ export class WorldRevisionSession {
           : await this.#bindExistingModelHost(frozen);
       assertCompatibleAuthoring(session.modelBinding, session.modelItems, host);
       resumeAuthoringRequest(session, host, input.recovery);
-      const boundaries =
-        host.binding().provider === "google_interactions"
-          ? await this.#validatedEpochBoundaries(session)
-          : undefined;
+      const boundaries = await this.#validatedEpochBoundaries(session);
       session.schemaVersion = 4;
       recordAuthoringRetryPreview(
         session,
@@ -731,16 +719,14 @@ export class WorldRevisionSession {
     const worlds = await this.#worlds.listWorlds();
     const locale = this.#locale();
     const gameplay = await this.#worlds.gameplay(worldId);
-    const preload =
-      epoch === null
-        ? null
-        : await this.#preload(
-            epoch,
-            modelBinding,
-            playPreset,
-            locale,
-            modelPrompt,
-          );
+    const preload = await this.#preload(
+      worldId,
+      epoch,
+      modelBinding,
+      playPreset,
+      locale,
+      modelPrompt,
+    );
     const bootstrap = this.#compiler.compileWorldRevision({
       ...(epoch === null
         ? {}
@@ -752,7 +738,7 @@ export class WorldRevisionSession {
       modelBinding,
       modelPrompt,
       tools: worldRevisionToolDefinitions(locale, gameplay),
-      ...(preload === null ? {} : { preload: preload.blocks }),
+      preload: preload.blocks,
     });
 
     return { bootstrap, playPreset, preload, modelPrompt };
@@ -763,22 +749,36 @@ export class WorldRevisionSession {
    * A preview that cannot be built degrades to the directory and control files.
    */
   async #preload(
-    epoch: StoredWorldRevisionEpoch,
+    worldId: string,
+    epoch: StoredWorldRevisionEpoch | null,
     modelBinding: ModelHostBinding,
     playPreset: PlayPresetBinding,
     locale: AppLocale,
     modelPrompt: ModelConnectionPrompt | undefined,
   ): Promise<AuthoringPreload> {
-    const [binding, maintenance] = await Promise.all([
-      this.#worlds.bindWorldRevision({
-        worldId: epoch.worldId,
-        epochId: epoch.epochId,
-      }),
-      this.#worlds.inspectDocumentMaintenance(epoch.worldId, epoch.baseHead),
-    ]);
+    // Before the first edit or message there is no worktree. Compile against
+    // one read of the current Authority tree, without creating an epoch.
+    const binding =
+      epoch === null
+        ? await this.#worlds.bindPlayCallChain(worldId)
+        : await this.#worlds.bindWorldRevision({
+            worldId,
+            epochId: epoch.epochId,
+          });
+    const baseHead = epoch?.baseHead ?? binding.parentHead;
+    const maintenance = await this.#worlds.inspectDocumentMaintenance(
+      worldId,
+      baseHead,
+    );
+    const files =
+      epoch?.files ??
+      Object.entries(binding.files).map(([path, contents]) => ({
+        path,
+        contents,
+      }));
     const snapshot = WorldDocumentStore.open({
       layout: "world_state",
-      files: epoch.files,
+      files,
     });
     let preview: PromptPreview | null = null;
     let injectedUnavailable: string | undefined;
@@ -789,7 +789,7 @@ export class WorldRevisionSession {
         modelPrompt,
         playPreset,
         binding,
-        epoch,
+        epoch: epoch ?? { worldId, baseHead },
         maintenance,
       });
     } catch (error: unknown) {
@@ -800,7 +800,7 @@ export class WorldRevisionSession {
       snapshot,
       surface: worldRevisionAuthoringSurface,
       locale,
-      revision: epoch.revision,
+      revision: epoch?.revision ?? contentTreeFingerprint(files),
       sourcePrefix: "world-revision:preload",
       preview,
       ...(injectedUnavailable === undefined ? {} : { injectedUnavailable }),
@@ -950,7 +950,9 @@ export class WorldRevisionSession {
       throw new Error(
         "World-revision epoch boundary does not match the current epoch",
       );
-    return { currentEpochId: session.epochId, entries };
+    return entries.length === 0
+      ? undefined
+      : { currentEpochId: session.epochId, entries };
   }
 
   async #settleToolResponse(
