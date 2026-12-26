@@ -1,5 +1,5 @@
 import { parseDocument } from "yaml";
-import { firstPartyStatusPanelPresetFilesForLocale } from "../../src/shared/first-party-player-view.ts";
+import { firstPartyStatusPanelPresetFilesForLocale } from "../support/legacyStatusPanelFiles.ts";
 import { validPlayFollowup } from "../../src/runtime/prompt/PromptCompilationCodec.ts";
 import { buildPlayPresetWorkbenchSnapshot } from "../../src/runtime/play/PlayPresetWorkbench.ts";
 import { FileNativeArtifactStore } from "../../src/runtime/artifact/FileNativeArtifactStore.ts";
@@ -502,7 +502,6 @@ test("旧推荐方案稳定保留，内置默认范围经便携导入导出保�
     for (const locale of appLocales) {
       const workbench = buildPlayPresetWorkbenchSnapshot(
         restored,
-        undefined,
         { files: restored.files, structure: draft },
         locale,
       );
@@ -580,7 +579,7 @@ test("仅样式的产物在工作台保留与生产相同资源", () => {
   });
 });
 
-test("作者、游玩、后置与纯界面连续结构化保存互相保留，关闭定义及资源可再启用", () => {
+test("作者、游玩、后置与通用状态样式连续结构化保存互相保留，关闭定义及资源可再启用", () => {
   let files = firstPartyStatusPanelPresetFilesForLocale("en");
   const parse = () => {
     const result = parsePlayPresetFiles(files);
@@ -628,7 +627,7 @@ test("作者、游玩、后置与纯界面连续结构化保存互相保留，�
     structure,
   );
   const interfaceEdit = parse();
-  interfaceEdit.playerViewPanels[0]!.config.title = "Edited interface";
+  interfaceEdit.statusPanelEnabled = true;
   files = applyPlayPresetStructuredEditor(files, interfaceEdit);
   const authorEdit = parse();
   expect(authorEdit.authorPrompts).toEqual(structure.authorPrompts);
@@ -642,14 +641,15 @@ test("作者、游玩、后置与纯界面连续结构化保存互相保留，�
   author.enabled = false;
   files = applyPlayPresetStructuredEditor(files, authorEdit);
   const followupEdit = parse();
-  expect(followupEdit.playerViewPanels).toEqual(interfaceEdit.playerViewPanels);
+  expect(followupEdit.statusPanelEnabled).toBe(true);
   expect(followupEdit.authorPrompts).toEqual(authorEdit.authorPrompts);
   followupEdit.followupItems!.find(
     (item) => item.id === "saved-user",
   )!.enabled = true;
   files = applyPlayPresetStructuredEditor(files, followupEdit);
   expect(parse().followups).toEqual(structure.followups);
-  expect(parse().playerViewPanels).toEqual(interfaceEdit.playerViewPanels);
+  expect(parse().statusPanelEnabled).toBe(true);
+  expect(files["orchestration.yaml"]).not.toContain("playerViewPanels:");
   expect(files["assets/saved-user.css"]).toBe("body { color: red; }");
   expect(files["prompts/saved-user.md"]).toBe("SAVED FOLLOWUP");
 });

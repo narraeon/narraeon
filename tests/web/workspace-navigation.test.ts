@@ -635,7 +635,6 @@ test.each(["model", "preset"])(
         name: "workbench",
         callChainPath: "call-chain.yaml",
         mounts: [],
-        playerViewPanels: [],
         extensionRefs: [],
         narrativePrompts: [],
         followups: [],

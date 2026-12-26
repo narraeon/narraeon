@@ -236,7 +236,9 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   await page.getByLabel("Base URL").fill(providerUrl);
   await page.getByLabel("API Key").fill("backup-secret");
   await page.getByLabel("模型 ID").fill("backup-model");
-  await page.getByRole("button", { name: "保存模型连接" }).click();
+  await page
+    .getByRole("button", { name: "保存并设为当前", exact: true })
+    .click();
   await expect(page.locator(".config-card")).toHaveCount(2);
   const backupModel = page
     .locator(".config-card")
@@ -258,7 +260,9 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     page.locator(".workspace-feedback").getByRole("status"),
   ).toContainText("已从当前端点拉取 2 个模型");
   await page.getByLabel("模型 ID").fill("backup-model-copy");
-  await page.getByRole("button", { name: "保存模型连接" }).click();
+  await page
+    .getByRole("button", { name: "保存并设为当前", exact: true })
+    .click();
   await expect(
     page.locator(".workspace-feedback").getByRole("status"),
   ).toContainText("模型连接已保存");

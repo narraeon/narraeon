@@ -444,11 +444,11 @@ const expectedDigests: Record<string, string> = {
   "preview/zh-CN/ordered-default/openai_responses/bootstrap":
     "4eb79daef6f5dc21c253a95f7864a09d35b8c1bd751322b6b3dc9587fe256381",
   "revision/en":
-    "c7d3b62a5cd5297b5a99c0067d2a00dcdc0239b7744f8b0ee32226d246b71c20",
+    "22580cee95f675406ef09a4cd8d09f5443a5437774a780b5feb5db57d92c4098",
   "revision/zh-CN":
-    "6f5e78951794388fa2734e1d615d03f1d022d85ee0ca103646e28ebc1800f9d2",
+    "4acd4eadb1c87b041e9ce13455aa3d2ead5ad2ab04afbdb832c80ae6ac7d62c5",
   "setting/en":
-    "292601a20bd4ab76d261c9ec5ec6f28b8aa71e503170d3759f259b57f0dcdfb8",
+    "9f7972bf7614e6b3a27563329fd142a5525bb4c599b8b175a64f2fdd98a65e45",
   "setting/zh-CN":
-    "a18b4e8582f5b5e055f39dfaeac11d496f91e73eb66828771a43ff261b099ed8",
+    "c9dd8e9ebed98411546a5a5b0debd1b0e6c84dbdd28d360d37e42d77a2c36ae0",
 };

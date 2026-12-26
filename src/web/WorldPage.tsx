@@ -1,3 +1,4 @@
+import type { LocalPlayerViewPreview } from "./PlayerViewEditor.tsx";
 import { ChatGptUsageLink } from "./ChatGptConnectionFields.tsx";
 import {
   ReplayGenerationDialog,
@@ -324,6 +325,8 @@ export function WorldPage({
   useAndroidBack(leftRailOpen, closeLeftRail);
   useAndroidBack(rightRailOpen, closeRightRail);
   const [dialog, setDialog] = useState<WorldDialog>(null);
+  const [playerViewPermissionRevision, setPlayerViewPermissionRevision] =
+    useState(0);
   const [protagonistCustomization, setProtagonistCustomization] = useState(
     () =>
       readProtagonistCustomization(worldId) ??
@@ -2166,6 +2169,13 @@ export function WorldPage({
       </main>
     );
 
+  const previewPlayerViews = async (files: ContentTreeFile[]) =>
+    (await client.request({
+      type: "player-view.preview",
+      target: { kind: "world", id: worldId },
+      files,
+    })) as LocalPlayerViewPreview;
+
   if (dialog === "revision") {
     const epoch = confirmedRevisionEpoch;
     return (
@@ -2196,7 +2206,21 @@ export function WorldPage({
         noticeTone="success"
         savedFiles={authoring.serverFiles}
         contentEditor={{
+          previewPlayerViews,
           mode: "world-revision",
+          permissionRevision: playerViewPermissionRevision,
+          scriptPermission: (
+            <PackageScriptPermissionControl
+              key={worldId}
+              client={client}
+              kind="world"
+              id={worldId}
+              dirty={revisionDirty || epoch !== null}
+              onChange={() =>
+                setPlayerViewPermissionRevision((revision) => revision + 1)
+              }
+            />
+          ),
           files: revisionFiles,
           revisionBase: epoch ?? { files: authoring.serverFiles },
           revisionLocked: epoch !== null,
@@ -2361,6 +2385,7 @@ export function WorldPage({
         interactionDisabled={pending !== null || worldRevisionLocked}
         onSetComposerDraft={setPlayerDraft}
         readStory={readExtensionStory}
+        onOpenScriptPermissions={(opener) => openPlayDialog("manage", opener)}
         onRefresh={async () => {
           await refreshWorld();
         }}
@@ -3224,6 +3249,8 @@ export function WorldPage({
                 />
               }
               objectSettings={objectSettings}
+              previewPlayerViews={previewPlayerViews}
+              permissionRevision={playerViewPermissionRevision}
               packageScriptPermission={
                 <PackageScriptPermissionControl
                   key={worldId}
@@ -3231,7 +3258,10 @@ export function WorldPage({
                   kind="world"
                   id={worldId}
                   dirty={controlDirty}
-                  onChange={() => invalidateDecorations()}
+                  onChange={() => {
+                    invalidateDecorations();
+                    setPlayerViewPermissionRevision((revision) => revision + 1);
+                  }}
                 />
               }
               feedback={feedbackNotice}

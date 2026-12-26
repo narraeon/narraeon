@@ -2,6 +2,7 @@ import { readPackageOrchestrationRecommendation } from "../../shared/package-orc
 import type { ObjectConfiguration } from "../config/ObjectConfiguration.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { WorldExtensionsView } from "../../protocol/worldExtensions.ts";
+import { readPlayerViewPresentations } from "../../shared/player-view-presentation.ts";
 import { builtinStatusPanelId } from "../../shared/first-party-play-preset-templates.ts";
 import type {
   PlayerViewDiagnostic,
@@ -15,6 +16,7 @@ import {
 } from "../extension/FrontendExtensionBundle.ts";
 import {
   projectPlayerViewPanels,
+  projectWorldPlayerViewPanels,
   type FrontendPlayerViewPanelProjection,
 } from "../extension/PlayerViewPanelProjector.ts";
 import { PackageScriptPermissions } from "../extension/PackageScriptPermissions.ts";
@@ -63,7 +65,10 @@ export class WorldCommands {
         worldId,
         head,
       );
-      const extensionControls = await this.#currentExtensionControls(worldId);
+      const extensionControls = await this.#currentExtensionControls(
+        worldId,
+        head,
+      );
       const [playerViewPanels, playTimeline, revisionEpoch] = await Promise.all(
         [
           this.#frontendPlayerViewPanels(
@@ -96,8 +101,7 @@ export class WorldCommands {
         extensions: [],
         playerViewPanels,
         extensionControls,
-        suppressedPlayerViewIds: await this.#suppressedPlayerViewIds(
-          worldId,
+        suppressedPlayerViewIds: this.#suppressedPlayerViewIds(
           extensionControls,
           playerViewPanels,
         ),
@@ -222,13 +226,13 @@ export class WorldCommands {
       case "world.extensions.read":
         return this.#services.worlds.extensionControls(
           request.worldId,
-          await this.#worldPreset(request.worldId),
+          await this.#worldPresetOrNull(request.worldId),
           this.#services.locale(),
         );
       case "world.extensions.set": {
         const result = await this.#services.worlds.extensionControls(
           request.worldId,
-          await this.#worldPreset(request.worldId),
+          await this.#worldPresetOrNull(request.worldId),
           this.#services.locale(),
           request,
         );
@@ -237,10 +241,11 @@ export class WorldCommands {
       case "world.play-decorations.read":
         return readingCurrentEndpoint(async () => {
           for (;;) {
+            const head = await this.reconcileArtifacts(request.worldId);
             const extensionControls = await this.#currentExtensionControls(
               request.worldId,
+              head,
             );
-            const head = await this.reconcileArtifacts(request.worldId);
             const [projection, artifactDebug] = await Promise.all([
               this.#frontendDecorations(request.worldId),
               this.#frontendDebug(request.worldId),
@@ -256,8 +261,7 @@ export class WorldCommands {
               playerViews,
               extensionControls,
             );
-            const suppressedPlayerViewIds = await this.#suppressedPlayerViewIds(
-              request.worldId,
+            const suppressedPlayerViewIds = this.#suppressedPlayerViewIds(
               extensionControls,
               playerViewPanels,
             );
@@ -433,46 +437,35 @@ export class WorldCommands {
     return { artifacts: projected, extensions };
   }
 
-  async #currentExtensionControls(
-    worldId: string,
-  ): Promise<WorldExtensionsView> {
+  async #worldPresetOrNull(worldId: string): Promise<PlayPresetBinding | null> {
     try {
-      return await this.#services.worlds.extensionControls(
-        worldId,
-        await this.#worldPreset(worldId),
-        this.#services.locale(),
-      );
+      return await this.#worldPreset(worldId);
     } catch (error) {
       if (!(error instanceof FileNativePlayPresetError)) throw error;
-      return {
-        revision:
-          await this.#services.worlds.extensionControlsRevision(worldId),
-        items: [],
-      };
+      return null;
     }
   }
 
-  async #suppressedPlayerViewIds(
+  async #currentExtensionControls(
     worldId: string,
+    head?: string,
+  ): Promise<WorldExtensionsView> {
+    return this.#services.worlds.extensionControls(
+      worldId,
+      await this.#worldPresetOrNull(worldId),
+      this.#services.locale(),
+      undefined,
+      head,
+    );
+  }
+
+  #suppressedPlayerViewIds(
     controls: WorldExtensionsView,
     panels: FrontendPlayerViewPanelProjection[],
-  ): Promise<string[]> {
-    let binding: PlayPresetBinding;
-    try {
-      binding = await this.#worldPreset(worldId);
-    } catch (error) {
-      if (error instanceof FileNativePlayPresetError) return [];
-      throw error;
-    }
-    // Every declared panel owns its view's fallback even while hidden.
+  ): string[] {
     return [
       ...new Set([
-        ...binding.definition.playerViewPanels.map(
-          (panel) => panel.source.view,
-        ),
-        ...panels
-          .filter((panel) => panel.panelId === builtinStatusPanelId)
-          .map((panel) => panel.source.viewId),
+        ...panels.map((panel) => panel.source.viewId),
         ...controls.items
           .filter((item) => item.kind === "view" && !item.enabled)
           .map((item) => item.id),
@@ -489,43 +482,55 @@ export class WorldCommands {
     },
     controls: WorldExtensionsView,
   ): Promise<FrontendPlayerViewPanelProjection[]> {
-    try {
-      const binding = await this.#worldPreset(worldId);
-      return projectPlayerViewPanels(
-        {
-          worldId,
-          head,
-          playerViews,
-          binding,
-        },
-        controls.items.some(
-          (item) =>
-            item.kind === "panel" &&
-            item.id === builtinStatusPanelId &&
-            item.enabled,
-        )
-          ? {
-              locale: this.#services.locale(),
-              hiddenViewIds: new Set(
-                controls.items
-                  .filter((item) => item.kind === "view" && !item.enabled)
-                  .map((item) => item.id),
-              ),
-            }
-          : undefined,
-      ).filter((panel) =>
-        controls.items.some(
-          (item) =>
-            item.kind === "panel" && item.id === panel.panelId && item.enabled,
-        ),
-      );
-    } catch (error: unknown) {
-      // Panels are decoration on top of a world read. Any unusable preset —
-      // disabled, deleted, or written by an older build and now missing a
-      // required file — costs the panels, never the world itself.
-      if (error instanceof FileNativePlayPresetError) return [];
-      throw error;
-    }
+    const [control, grants, binding] = await Promise.all([
+      this.#services.worlds.readSurface(worldId, "control", head),
+      this.#services.worlds.readPackageScriptGrants(worldId),
+      this.#worldPresetOrNull(worldId),
+    ]);
+    const files = control.map((file) => ({
+      ...file,
+      path: `control/${file.path}`,
+    }));
+    const { presentations } = readPlayerViewPresentations(files);
+    const hiddenViewIds = new Set(
+      controls.items
+        .filter((item) => item.kind === "view" && !item.enabled)
+        .map((item) => item.id),
+    );
+    const source = { worldId, head, playerViews };
+    const localPanels = projectWorldPlayerViewPanels(
+      source,
+      files,
+      grants,
+      hiddenViewIds,
+    );
+    if (binding === null) return localPanels;
+    const sharedPanels = projectPlayerViewPanels(
+      { ...source, binding },
+      controls.items.some(
+        (item) =>
+          item.kind === "panel" &&
+          item.id === builtinStatusPanelId &&
+          item.enabled,
+      )
+        ? {
+            locale: this.#services.locale(),
+            hiddenViewIds,
+            coveredViewIds: new Set(presentations.keys()),
+          }
+        : undefined,
+    ).filter((panel) =>
+      controls.items.some(
+        (item) =>
+          item.kind === "panel" && item.id === panel.panelId && item.enabled,
+      ),
+    );
+    return [
+      ...localPanels,
+      ...sharedPanels.filter(
+        (panel) => !presentations.has(panel.source.viewId),
+      ),
+    ];
   }
 
   async #frontendDebug(

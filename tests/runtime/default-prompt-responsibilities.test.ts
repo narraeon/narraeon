@@ -28,7 +28,7 @@ import {
   revisionSettingImprovementPromptForLocale,
 } from "../../src/shared/default-setting-improvement-prompt.ts";
 import { firstPartyGenericPanelsPresetFiles } from "../../src/shared/first-party-generic-panels.ts";
-import { firstPartyStatusPanelPresetFiles } from "../../src/shared/first-party-player-view.ts";
+import { firstPartyStatusPanelPresetFiles } from "../support/legacyStatusPanelFiles.ts";
 
 // Released v1 fixtures retain their original compiler path for historical recovery.
 const defaultPlayPresetFiles = legacyDefaultPlayPresetFilesForLocale("en");

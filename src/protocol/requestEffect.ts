@@ -17,6 +17,7 @@ const reads = new Set<V1Request["type"]>([
   "content.read",
   "content.backgrounds.list",
   "content.scripts.read",
+  "player-view.preview",
   "content.export",
   "content.sillytavern.inspect",
   "content.sillytavern.preview",

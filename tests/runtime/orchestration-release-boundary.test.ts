@@ -131,7 +131,7 @@ test("the library published by v1.0.0 opens with its drafts, immutable archives 
     schemaVersion: number;
     orchestrations: { id: string; enabled?: boolean }[];
   };
-  expect(initialized.schemaVersion).toBe(2);
+  expect(initialized.schemaVersion).toBe(3);
   expect(initialized).not.toHaveProperty("currentOrchestrationId");
   expect(
     initialized.orchestrations.every((item) => !Object.hasOwn(item, "enabled")),

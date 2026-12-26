@@ -5,6 +5,11 @@ import {
 import { gameplayPath, readGameplay } from "../../protocol/gameplay.ts";
 import { readPackageFollowups } from "./PackageFollowups.ts";
 import {
+  playerViewResourceKind,
+  readPlayerViewPresentations,
+} from "../../shared/player-view-presentation.ts";
+import { parsePlayPresetRegexAsset } from "../play/FileNativePlayPresetStore.ts";
+import {
   exceedsRestrictedYamlShape,
   parseRestrictedYamlDocument,
 } from "../../shared/restricted-yaml.ts";
@@ -145,7 +150,14 @@ export function inspectContentPackageCurrentTree(
 
   const unsupportedPaths = new Set<string>();
   for (const file of snapshotFiles) {
-    if (/\.json$/iu.test(file.path) && file.path !== gameplayPath) {
+    if (
+      /\.json$/iu.test(file.path) &&
+      file.path !== gameplayPath &&
+      !(
+        file.path.startsWith("control/") &&
+        playerViewResourceKind(file.path.slice("control/".length)) === "asset"
+      )
+    ) {
       unsupportedPaths.add(file.path);
       issue(
         issues,
@@ -271,6 +283,23 @@ export function inspectContentPackageCurrentTree(
       isRecord(player) && player.format === "narraeon.player-views/v1"
         ? playerViewProblems(player.views, index)
         : ["The file must begin with format: narraeon.player-views/v1"];
+    const { presentations, errors, resources } =
+      readPlayerViewPresentations(snapshotFiles);
+    for (const [id, message] of errors)
+      formatProblems.push(`View ${id}: ${message}`);
+    for (const [id, presentation] of presentations) {
+      if (presentation.regex === undefined) continue;
+      try {
+        parsePlayPresetRegexAsset(
+          resources[presentation.regex]!,
+          presentation.regex,
+        );
+      } catch (error) {
+        formatProblems.push(
+          `View ${id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     if (formatProblems.length === 0) {
       playerView = "valid";
     } else {
@@ -498,6 +527,7 @@ function playerViewProblems(
 ): string[] {
   if (!Array.isArray(value)) return ["views must be a list of views"];
   const problems: string[] = [];
+  const viewIds = new Set<string>();
   for (const [viewIndex, view] of value.entries()) {
     const at = `View ${viewIndex + 1} `;
     if (!isRecord(view)) {
@@ -505,12 +535,17 @@ function playerViewProblems(
       continue;
     }
     const unknownKeys = Object.keys(view).filter(
-      (key) => !["id", "title", "items"].includes(key),
+      (key) => !["id", "title", "items", "presentation"].includes(key),
     );
     if (unknownKeys.length > 0)
       problems.push(`${at}does not accept fields ${unknownKeys.join(", ")}`);
     if (typeof view.id !== "string")
       problems.push(`${at}is missing a string id`);
+    else {
+      if (viewIds.has(view.id))
+        problems.push(`${at}duplicates view ID ${view.id}`);
+      viewIds.add(view.id);
+    }
     if (typeof view.title !== "string")
       problems.push(`${at}is missing a string title`);
     const named = typeof view.id === "string" ? `View ${view.id} ` : at;
@@ -522,7 +557,13 @@ function playerViewProblems(
       problems.push(
         `${named}may contain at most 128 items; found ${view.items.length}`,
       );
-    for (const [itemIndex, item] of view.items.entries())
+    const itemIds = new Set<string>();
+    for (const [itemIndex, item] of view.items.entries()) {
+      if (isRecord(item) && typeof item.id === "string") {
+        if (itemIds.has(item.id))
+          problems.push(`${named}duplicates item ID ${item.id}`);
+        itemIds.add(item.id);
+      }
       problems.push(
         ...playerViewItemProblems(
           item,
@@ -530,6 +571,7 @@ function playerViewProblems(
           index,
         ),
       );
+    }
   }
   return problems;
 }

@@ -32,6 +32,7 @@ test("prompt preview labels and inputs are clickable at desktop, compact and mob
   for (const index of [1, 2]) {
     await runtime({
       type: "model.save",
+      activate: true,
       connection: {
         name: `Preview connection ${index}`,
         presetId: "custom",

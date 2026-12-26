@@ -278,6 +278,7 @@ for (const locale of appLocales) {
       } as const;
       await runtime(page, {
         type: "model.save",
+        activate: true,
         connection: {
           ...model,
           name: "Debug fixture",

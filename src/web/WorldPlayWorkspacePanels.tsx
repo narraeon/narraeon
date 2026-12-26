@@ -1,3 +1,4 @@
+import type { PreviewLocalPlayerViews } from "./PlayerViewEditor.tsx";
 import { ReadingRange } from "./ReadingRange.tsx";
 import { WorldBackgroundPicker } from "./WorldStoryBackground.tsx";
 import type { WorldBackgrounds } from "./useWorldBackgrounds.ts";
@@ -922,6 +923,8 @@ export function WorldManagementDialog({
   syncNotice,
   worldBackupExport,
   packageScriptPermission,
+  previewPlayerViews,
+  permissionRevision,
   objectSettings,
   feedback,
   world,
@@ -954,6 +957,8 @@ export function WorldManagementDialog({
   syncNotice?: ReactNode;
   worldBackupExport?: ReactNode;
   packageScriptPermission?: ReactNode;
+  previewPlayerViews: PreviewLocalPlayerViews;
+  permissionRevision: number;
   objectSettings?: ReactNode;
   feedback: ReactNode;
   world: { worldId: string; head: string; runtime: unknown };
@@ -983,6 +988,7 @@ export function WorldManagementDialog({
   modelConfigured: boolean;
   revisionLocked: boolean;
 }): React.JSX.Element {
+  const permissionDetails = useRef<HTMLDetailsElement>(null);
   const editingDisabled = revisionLocked || pending !== null;
   const canPreview =
     !editingDisabled &&
@@ -1007,7 +1013,10 @@ export function WorldManagementDialog({
     >
       <div className="world-management-body">
         {syncNotice}
-        <details className="world-permission-disclosure">
+        <details
+          ref={permissionDetails}
+          className="world-permission-disclosure"
+        >
           <summary>{uiText("内容包脚本权限")}</summary>
           {packageScriptPermission}
         </details>
@@ -1176,6 +1185,15 @@ export function WorldManagementDialog({
                   dirty={controlDirty}
                   onChange={onControlFiles}
                   onPreview={preview}
+                  previewPresentation={previewPlayerViews}
+                  permissionRevision={permissionRevision}
+                  onOpenScriptPermissions={() => {
+                    const details = permissionDetails.current;
+                    if (details) {
+                      details.open = true;
+                      details.querySelector("summary")?.focus();
+                    }
+                  }}
                 />
               )}
               <div className="button-row">

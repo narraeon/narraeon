@@ -31,7 +31,6 @@ import type {
   PlayPresetFollowupDefinition,
   PlayPresetArtifactDefinition,
 } from "./PlayPresetScreen.tsx";
-import { PlayerViewPanelsEditor } from "./PlayerViewPanelsEditor.tsx";
 import { PresetDisplayEditor } from "./PresetDisplayEditor.tsx";
 import { MountSelect } from "./PlayPresetEditorControls.tsx";
 import { artifactOptionLabel, mountLabel } from "./playPresetEditorLabels.ts";
@@ -84,11 +83,8 @@ export function PresetWorkbenchEditor({
   // after the complete resource edit has been applied.
   const selection =
     requestedSelection?.fallback &&
-    !(requestedSelection.kind === "followup"
-      ? items.some((item) => item.id === requestedSelection.id)
-      : structure.playerViewPanels.some(
-          (panel) => panel.id === requestedSelection.id,
-        ))
+    requestedSelection.kind === "followup" &&
+    !items.some((item) => item.id === requestedSelection.id)
       ? { ...requestedSelection, id: requestedSelection.fallback }
       : requestedSelection;
   const locale = getWebLocale();
@@ -101,7 +97,6 @@ export function PresetWorkbenchEditor({
     builtin?.definition ??
     structure.followups.find((f) => f.id === selection?.id);
   const followupMounts = builtin?.mounts ?? structure.mounts;
-  const panel = structure.playerViewPanels.find((p) => p.id === selection?.id);
   const statusPanelLabel = builtinExtensionLabel(builtinStatusPanelId, locale);
   const artifact =
     followup?.artifacts.find((a) => a.name === output) ??
@@ -248,22 +243,6 @@ export function PresetWorkbenchEditor({
       <section className="preset-directory-group">
         <header>
           <span>{uiText("纯界面 · 不调用模型")}</span>
-          <button
-            type="button"
-            aria-label={uiText("新增纯界面")}
-            onClick={() => {
-              const id = `panel_${browserUUID().replaceAll("-", "")}`;
-              onResourceEdit({
-                type: "create-panel",
-                id,
-                title: uiText("世界状态栏"),
-                emptyMessage: uiText("orchestration.panel.empty"),
-              });
-              setSelection({ kind: "panel", id });
-            }}
-          >
-            ＋
-          </button>
         </header>
         <ol>
           <li>
@@ -287,17 +266,6 @@ export function PresetWorkbenchEditor({
               }}
             />
           </li>
-          {structure.playerViewPanels.map((p) => (
-            <li key={p.id}>
-              <button
-                type="button"
-                aria-pressed={selection?.id === p.id}
-                onClick={() => setSelection({ kind: "panel", id: p.id })}
-              >
-                {p.config.title ?? p.source.view}
-              </button>
-            </li>
-          ))}
         </ol>
       </section>
     </>
@@ -311,35 +279,6 @@ export function PresetWorkbenchEditor({
             "用内置样式展示世界已有的状态视图。关闭后恢复默认卡片，不调用模型。",
           )}
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            const id = `panel_${browserUUID().replaceAll("-", "")}`;
-            onResourceEdit({ type: "clone-status-panel", id });
-            setSelection({ kind: "panel", id, fallback: builtinStatusPanelId });
-          }}
-        >
-          {uiText("克隆状态栏")}
-        </button>
-        {preview()}
-      </div>
-    ) : selection?.kind === "panel" && panel ? (
-      <div className="preset-object-detail">
-        <PlayerViewPanelsEditor
-          panels={[panel]}
-          files={files}
-          onFileChange={onWrite}
-          onResourceEdit={onResourceEdit}
-          onChange={(panels) =>
-            onChange((s) => ({
-              ...s,
-              playerViewPanels: s.playerViewPanels.flatMap((p) =>
-                p.id === panel.id ? panels : [p],
-              ),
-            }))
-          }
-        />
-        {preview()}
       </div>
     ) : selection?.kind === "followup" ? (
       <div className="preset-object-detail">

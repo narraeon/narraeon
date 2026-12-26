@@ -1,3 +1,4 @@
+import { playerViewResourceKind } from "../shared/player-view-presentation.ts";
 import styles from "./DocumentWorkbench.module.css";
 import { useMemo, useRef, useState } from "react";
 
@@ -12,7 +13,10 @@ import {
   type ConfirmationRequest,
 } from "./ConfirmationDialog.tsx";
 import { FileEditorMode, FileSourceEditor } from "./FileSourceEditor.tsx";
-import { PlayerViewEditor } from "./PlayerViewEditor.tsx";
+import {
+  PlayerViewEditor,
+  type PreviewLocalPlayerViews,
+} from "./PlayerViewEditor.tsx";
 import { getWebLocale, uiText } from "./i18n.ts";
 import { playerViewControlPath } from "./player-view-control-draft.ts";
 import {
@@ -55,10 +59,16 @@ export function DocumentWorkbench({
   workspace,
   fileView,
   revisionBase,
+  previewPlayerViews,
+  permissionRevision,
+  onOpenScriptPermissions,
 }: {
   workspace: DocumentWorkspace;
   fileView: AuthoringFileView;
   revisionBase?: RevisionDocumentBase;
+  previewPlayerViews?: PreviewLocalPlayerViews | undefined;
+  permissionRevision?: number | undefined;
+  onOpenScriptPermissions?: ((opener: HTMLButtonElement) => void) | undefined;
 }): React.JSX.Element {
   const { files } = workspace;
   const [pathEdit, setPathEdit] = useState({ sourcePath: "", value: "" });
@@ -481,6 +491,9 @@ export function DocumentWorkbench({
                 layout={documentLayout}
                 onChange={replaceSelected}
                 onSave={saveShortcut}
+                previewPresentation={previewPlayerViews}
+                permissionRevision={permissionRevision}
+                onOpenScriptPermissions={onOpenScriptPermissions}
               />
             ) : selectedFile.path === "control/frame.yaml" ? (
               <WorldFrameEditor
@@ -637,11 +650,15 @@ function validateDraftPath(
   const gameplayFileAllowed =
     path === gameplayPath &&
     (kind === "content-package" || currentPath === gameplayPath);
-  if (/\.json$/iu.test(path) && path !== gameplayPath)
+  const frontendResource =
+    path.startsWith("control/") &&
+    playerViewResourceKind(path.slice("control/".length)) !== undefined;
+  if (/\.json$/iu.test(path) && path !== gameplayPath && !frontendResource)
     return uiText("当前文件原生 V1 不接受 manifest 或 JSON 内容文件。");
   if (
     kind === "world-revision" &&
     !gameplayFileAllowed &&
+    !frontendResource &&
     !/^state\/.+\.(?:ya?ml|md)$/u.test(path) &&
     path !== "control/frame.yaml" &&
     path !== "control/player-views.yaml" &&

@@ -33,7 +33,6 @@ function fixture(): PlayPresetScreenPreset {
       name: "workbench",
       callChainPath: "call-chain.yaml",
       mounts: [],
-      playerViewPanels: [],
       extensionRefs: [],
       narrativePrompts: [],
       followups: [],
@@ -326,15 +325,11 @@ test("one directory exposes prompts, followups and pure interface without file o
   ]);
   expect(screen.getByRole("list", { name: "提示词顺序" })).toBeTruthy();
   expect(screen.getByRole("list", { name: "后置请求" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "新增纯界面" }));
-  expect(screen.getByLabelText("玩家视图面板 1 视图")).toHaveProperty(
-    "value",
-    "status",
-  );
-  expect(screen.getByLabelText("预览世界")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "新增纯界面" })).toBeNull();
   expect(
-    screen.getAllByRole("button", { name: "新建 HTML 模板" }),
-  ).toHaveLength(1);
+    screen.getByRole("checkbox", { name: "启用 状态栏样式" }),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("预览世界")).toBeNull();
   fireEvent.click(screen.getByRole("tab", { name: /设定完善/u }));
   expect(screen.queryByRole("list", { name: "后置请求" })).toBeNull();
   expect(screen.getByRole("list", { name: "提示词顺序" })).toBeTruthy();
@@ -758,25 +753,6 @@ async function savedRequest(request: ReturnType<typeof setup>) {
     )!;
 }
 
-test("interface resource creation reaches save with its declaration, file and extension index", async () => {
-  const request = setup();
-  fireEvent.click(screen.getByRole("button", { name: "新增纯界面" }));
-  fireEvent.click(screen.getByRole("button", { name: "新建 HTML 模板" }));
-  fireEvent.change(screen.getByLabelText("HTML", { exact: true }), {
-    target: { value: "<main>PANEL</main>" },
-  });
-  const save = await savedRequest(request);
-  const structure = save.structure as unknown as NonNullable<
-    PlayPresetScreenPreset["structure"]
-  >;
-  const renderer = structure.playerViewPanels[0]!.renderer!;
-  expect(save.files[renderer]).toBe("<main>PANEL</main>");
-  expect(structure.extensionRefs).toContain(renderer);
-  expect(request.mock.calls.some(([r]) => r.type === "play.scripts")).toBe(
-    false,
-  );
-});
-
 function resourceRequestFixture() {
   const preset = fixture();
   preset.structure!.followups = [
@@ -965,10 +941,7 @@ test("built-in extension defaults and independently editable copies save in the 
     );
   }
   fireEvent.click(screen.getByRole("button", { name: /^状态栏样式\s*系统$/u }));
-  fireEvent.click(screen.getByRole("button", { name: "克隆状态栏" }));
-  fireEvent.change(screen.getByLabelText("玩家视图面板 1 标题"), {
-    target: { value: "自己的状态栏" },
-  });
+  expect(screen.queryByRole("button", { name: "克隆状态栏" })).toBeNull();
 
   const save = await savedRequest(request);
   const structure = save.structure as unknown as NonNullable<
@@ -1006,14 +979,7 @@ test("built-in extension defaults and independently editable copies save in the 
   expect(save.files[choices.renderer!]).toContain("player-options-root");
   expect(save.files[choices.scripts![0]!]).toContain("composer.set_draft");
   expect(save.files[choices.assets![0]!]).toContain(".player-option");
-  const panel = structure.playerViewPanels[0]!;
-  expect(panel).toMatchObject({
-    mount: "sidebar",
-    config: { title: "自己的状态栏", theme: "parchment" },
-  });
-  expect(save.files[panel.renderer!]).toContain("player-view-panel-root");
-  expect(save.files[panel.scripts![0]!]).toContain("render.update");
-  expect(save.files[panel.assets![0]!]).toContain("data-theme");
+  expect(structure).not.toHaveProperty("playerViewPanels");
   expect(
     request.mock.calls.some(([input]) => input.type === "play.scripts"),
   ).toBe(false);

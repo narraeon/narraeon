@@ -1,3 +1,13 @@
+import {
+  readPlayerViewPresentations,
+  presentationResourceClosure,
+  type PlayerViewPresentation,
+} from "../../shared/player-view-presentation.ts";
+import type { ContentTreeFile } from "../content/ContentTreeFile.ts";
+import { PackageScriptPermissions } from "./PackageScriptPermissions.ts";
+import { PlayerViewRenderer } from "../../shared/PlayerViewRenderer.ts";
+import { WorldDocumentStore } from "../world/WorldDocumentStore.ts";
+import type { ObjectTarget } from "../../protocol/objectPreferences.ts";
 import type { ArtifactPayload } from "../artifact/FileNativeArtifactStore.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import {
@@ -10,6 +20,7 @@ import type {
 } from "../../protocol/playerViews.ts";
 import {
   projectPlayerViewPanelForFrontend,
+  projectWorldViewPanelForFrontend,
   type FrontendExtensionBundle,
 } from "./FrontendExtensionBundle.ts";
 import type {
@@ -20,8 +31,8 @@ import type {
 export interface FrontendPlayerViewPanelProjection {
   panelId: string;
   worldId: string;
-  preset: { id: string; revision: string };
-  lifecycle: "current_preset";
+  preset?: { id: string; revision: string };
+  lifecycle: "current_preset" | "current_view";
   source: { kind: "player_view"; viewId: string; itemIds?: string[] };
   authority: "committed_player_view_projection";
   head: string;
@@ -52,13 +63,21 @@ export interface PlayerViewPanelProjectionInput {
  */
 export function projectPlayerViewPanels(
   input: PlayerViewPanelProjectionInput,
-  statusStyle?: { locale: AppLocale; hiddenViewIds?: ReadonlySet<string> },
+  statusStyle?: {
+    locale: AppLocale;
+    hiddenViewIds?: ReadonlySet<string>;
+    coveredViewIds?: ReadonlySet<string>;
+  },
 ): FrontendPlayerViewPanelProjection[] {
-  const panels = input.binding.definition.playerViewPanels.map((panel) =>
-    projectPanel(panel, input),
-  );
+  const panels: FrontendPlayerViewPanelProjection[] = [];
   if (statusStyle !== undefined) {
-    const view = builtinStatusPanelView(input.binding, input.playerViews.views);
+    const view = builtinStatusPanelView(
+      input.playerViews.views.filter(
+        ({ id }) =>
+          !statusStyle.hiddenViewIds?.has(id) &&
+          !statusStyle.coveredViewIds?.has(id),
+      ),
+    );
     if (view !== undefined && !statusStyle.hiddenViewIds?.has(view.id)) {
       const { panel, binding } = builtinStatusPanel(
         input.binding,
@@ -71,9 +90,91 @@ export function projectPlayerViewPanels(
   return panels;
 }
 
+/** A view's presentation uses only its own already resolved fields and resources.
+ * Neither the shared preset nor a model request selects its data. */
+export function projectWorldPlayerViewPanels(
+  input: Omit<PlayerViewPanelProjectionInput, "binding">,
+  controlFiles: readonly ContentTreeFile[],
+  grants: readonly string[],
+  hiddenViewIds: ReadonlySet<string> = new Set(),
+): FrontendPlayerViewPanelProjection[] {
+  const { presentations, resources } =
+    readPlayerViewPresentations(controlFiles);
+  const panels: FrontendPlayerViewPanelProjection[] = [];
+  for (const view of input.playerViews.views) {
+    const presentation = presentations.get(view.id);
+    if (!presentation || hiddenViewIds.has(view.id)) continue;
+    const closure = presentationResourceClosure(presentation, resources);
+    const fingerprint = PackageScriptPermissions.fingerprint(closure);
+    const panel = viewPanel(view.id, presentation, fingerprint);
+    const authorized =
+      presentation.rendererMode === "app" && grants.includes(fingerprint);
+    const frontend = projectWorldViewPanelForFrontend(
+      panel,
+      closure,
+      authorized,
+    );
+    panels.push(projectPanel(panel, input, frontend));
+  }
+  return panels;
+}
+
+/** Same view renderer/host projection, with caller-supplied draft content and
+ * the saved local owner's exact grants. Never persists or dispatches anything. */
+export function previewLocalPlayerViews(
+  target: ObjectTarget,
+  files: readonly ContentTreeFile[],
+  grants: readonly string[],
+) {
+  const snapshot = WorldDocumentStore.open({
+    layout: target.kind === "package" ? "content_package" : "world_revision",
+    files,
+  });
+  const source = files.find(({ path }) => path === "control/player-views.yaml");
+  const playerViews = new PlayerViewRenderer().render({
+    snapshot,
+    control: source?.contents ?? "",
+  });
+  // Invalid custom declarations are ordinary views, not failed read requests.
+  // Preserve their view-specific diagnostics for the authoring preview.
+  for (const [viewId, message] of readPlayerViewPresentations(files).errors)
+    playerViews.diagnostics.push({ code: "invalid_control", viewId, message });
+  const worldId = target.id;
+  const head = "draft";
+  return {
+    worldId,
+    playerViews,
+    panels: projectWorldPlayerViewPanels(
+      { worldId, head, playerViews },
+      files,
+      grants,
+    ),
+  };
+}
+
+function viewPanel(
+  viewId: string,
+  presentation: PlayerViewPresentation,
+  fingerprint: string,
+): PlayPresetPlayerViewPanel {
+  return {
+    id: viewId,
+    source: { kind: "player_view", view: viewId },
+    channel: `view:${viewId}`,
+    key: viewId,
+    ...presentation,
+    ...(presentation.renderer === undefined
+      ? {}
+      : { rendererRevision: fingerprint }),
+  };
+}
+
 function projectPanel(
   panel: PlayPresetPlayerViewPanel,
-  input: PlayerViewPanelProjectionInput,
+  input: Omit<PlayerViewPanelProjectionInput, "binding"> & {
+    binding?: PlayPresetBinding;
+  },
+  frontend = projectPlayerViewPanelForFrontend(panel, input.binding ?? null),
 ): FrontendPlayerViewPanelProjection {
   const view = input.playerViews.views.find(
     (candidate) => candidate.id === panel.source.view,
@@ -122,7 +223,7 @@ function projectPanel(
           itemId,
           `An item referenced by the player-view group cannot currently be resolved: ${panel.source.view}/${itemId}`,
         );
-  const frontend = projectPlayerViewPanelForFrontend(panel, input.binding);
+
   const payload: ArtifactPayload = {
     panelId: panel.id,
     title: panel.config.title ?? view?.title ?? panel.source.view,
@@ -146,15 +247,16 @@ function projectPanel(
     diagnostics: diagnostics.map((diagnostic) => ({ ...diagnostic })),
     provenance: {
       kind: "committed_player_view_projection",
-      lifecycle: "current_preset",
+      lifecycle: frontend.lifecycle ?? "current_preset",
       head: input.head,
     },
   };
   return {
     panelId: panel.id,
     worldId: input.worldId,
-    preset: { id: input.binding.id, revision: input.binding.revision },
-    lifecycle: "current_preset",
+    ...(frontend.preset === undefined ? {} : { preset: frontend.preset }),
+    lifecycle:
+      frontend.lifecycle === "current_view" ? "current_view" : "current_preset",
     source: {
       kind: "player_view",
       viewId: panel.source.view,

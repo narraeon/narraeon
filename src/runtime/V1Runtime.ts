@@ -1,4 +1,5 @@
 import { builtinOrchestrationId } from "../shared/builtin-orchestration-templates.ts";
+import { previewLocalPlayerViews } from "./extension/PlayerViewPanelProjector.ts";
 import { PlayWorkspaceProjection } from "./play/PlayWorkspaceProjection.ts";
 import type { BackgroundRequest } from "../protocol/backgrounds.ts";
 import { ConversationReadPending } from "./ConversationReadPending.ts";
@@ -125,6 +126,29 @@ export class V1Runtime {
     });
     this.#playPresets = new FileNativePlayPresetStore(input.configRoot, {
       locale: () => this.#locale,
+      migratePanels: async (definitions, legacyCurrentPresetId) => {
+        if (
+          ![...definitions.values()].some(
+            (definition) => definition.playerViewPanels.length > 0,
+          )
+        )
+          return;
+        for (const worldId of await this.#worlds.listPreferenceWorldIds(
+          legacyCurrentPresetId !== undefined,
+        )) {
+          const presetId =
+            (await this.#worlds.readPreferences(worldId)).presetId ??
+            legacyCurrentPresetId;
+          const definition =
+            presetId === undefined ? undefined : definitions.get(presetId);
+          if (definition && presetId)
+            await this.#worlds.migrateLegacyPlayerViewPresentation(
+              worldId,
+              presetId,
+              definition,
+            );
+        }
+      },
       usedMembers: () => this.#objectConfiguration.usedPromptMembers(),
       reconcileMembers: (members) =>
         this.#objectConfiguration.reconcilePromptMembers(members),
@@ -751,6 +775,14 @@ export class V1Runtime {
     if (hasCommandPrefix(request, "model"))
       return handleModelCommand(request, this.#models, this.#locale);
     switch (request.type) {
+      case "player-view.preview": {
+        const { target, files } = request;
+        const grants =
+          target.kind === "package"
+            ? await this.#content.readPackageScriptGrants(target.id)
+            : await this.#worlds.readPackageScriptGrants(target.id);
+        return previewLocalPlayerViews(target, files, grants);
+      }
       case "object-preferences.read":
         return this.#objectConfiguration.view(request.target);
       case "object-preferences.set":

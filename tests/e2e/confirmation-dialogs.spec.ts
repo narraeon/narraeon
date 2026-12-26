@@ -308,8 +308,7 @@ test("revision discard keeps newer work saved while the confirmation is open", a
   });
   const epoch = opened.epoch!;
   const writes = browserWrites(page, ["world.revision.discard"]);
-  // Keep observation from winning the race so the Runtime precondition is exercised.
-  await page.addInitScript(installObservationProbe, { blockKind: "revision" });
+  await page.addInitScript(installObservationProbe);
 
   await page.goto(`/#/world/${worldId}`);
   await page.getByRole("button", { name: "Continue revision" }).click();
@@ -319,6 +318,16 @@ test("revision discard keeps newer work saved while the confirmation is open", a
   });
   const cancel = dialog.getByRole("button", { name: "Cancel" });
   const discard = dialog.getByRole("button", { name: "Discard" });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as { authoringObservationReady(): boolean }
+        ).authoringObservationReady(),
+      ),
+    )
+    .toBe(true);
+  await expect(opener).toBeEnabled();
   await opener.click();
   await expect(cancel).toBeFocused();
   await expect(discard).toHaveClass(/danger-button/);
@@ -328,6 +337,13 @@ test("revision discard keeps newer work saved while the confirmation is open", a
   await opener.click();
   await expect(cancel).toBeFocused();
 
+  // Establish a synchronized revision first, then withhold newer observations
+  // so the stale confirmation reaches the Runtime precondition.
+  await page.evaluate(() =>
+    (
+      window as unknown as { silenceAuthoringObservation(): void }
+    ).silenceAuthoringObservation(),
+  );
   const path = "control/blocks/world.md";
   expect(epoch.files.some((file) => file.path === path)).toBe(true);
   const newer = await runtime<V1WorldRevisionOverview>(page, {

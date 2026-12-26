@@ -152,6 +152,7 @@ for (const locale of appLocales) {
       await runtime(page, { type: "preferences.save", locale });
       await runtime(page, {
         type: "model.save",
+        activate: true,
         connection: {
           name: "World control fixture",
           presetId: "custom",

@@ -1017,8 +1017,11 @@ for (const locale of ["en", "zh-CN"] as const) {
       .getByRole("tab", { name: cn ? "游玩" : "Play", exact: true })
       .click();
     await openAdvancedPromptEditor(page);
-    await button(cn ? "新增纯界面" : "Add interface panel").click();
-    await checkDanger(button(cn ? "删除面板" : "Delete panel"));
+    // Local presentation is owned by the world/package, not orchestration.
+    await expect(button(cn ? "新增纯界面" : "Add interface panel")).toHaveCount(
+      0,
+    );
+    await expect(button(cn ? "删除面板" : "Delete panel")).toHaveCount(0);
     await button(cn ? "新增后置请求" : "Add follow-up request").click();
     await button(cn ? "界面产物" : "Outputs").click();
     await checkDanger(button(cn ? "移除此产物" : "Remove output"));

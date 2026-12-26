@@ -15,7 +15,6 @@ function fixture(): PresetResourceDraft {
       name: "test",
       callChainPath: "call-chain.yaml",
       mounts: [],
-      playerViewPanels: [],
       extensionRefs: [],
       narrativePrompts: [],
       followups: [
@@ -63,78 +62,52 @@ test("binding an existing resource updates its declaration and index as one draf
   expect(draft).toEqual(before);
 });
 
-test.each(["artifact", "panel"] as const)(
-  "creating and unlinking a %s resource preserves shared files and index",
-  (kind) => {
-    const draft = fixture();
-    draft.structure.playerViewPanels = [
-      {
-        id: "panel",
-        source: { kind: "player_view", view: "status" },
-        channel: "panel",
-        key: "current",
-        mount: "sidebar",
-        rendererMode: "document",
-        config: {
-          layout: "stack",
-          theme: "default",
-          empty: "hide",
-          emptyMessage: "",
-          groups: [],
-        },
-      },
-    ];
-    const displayTarget =
-      kind === "artifact" ? target : ({ kind: "panel", id: "panel" } as const);
-    const next = editPresetResources(draft, {
-      type: "display",
-      target: displayTarget,
-      edit: {
-        type: "create",
-        kind: "renderer",
-        name: "雾港",
-        suffix: "html",
-        body: "<main>Mist</main>",
-      },
-    });
-    const display =
-      kind === "artifact"
-        ? next.structure.followups[0]!.artifacts[0]!
-        : next.structure.playerViewPanels[0]!;
-    const path = display.renderer!;
-    expect(path).toMatch(
-      /^renderers\/named-_u96fe__u6e2f_\.[a-f0-9-]+\.html$/u,
-    );
-    expect(next.files[path]).toBe("<main>Mist</main>");
-    expect(next.structure.extensionRefs).toEqual([path]);
-    const otherTarget =
-      kind === "artifact" ? ({ kind: "panel", id: "panel" } as const) : target;
-    const shared = editPresetResources(next, {
-      type: "display",
-      target: otherTarget,
-      edit: { type: "bind", kind: "renderer", path },
-    });
-    const unlinked = editPresetResources(shared, {
-      type: "display",
-      target: displayTarget,
-      edit: { type: "unbind", kind: "renderer", path },
-    });
-    const current =
-      kind === "artifact"
-        ? unlinked.structure.followups[0]!.artifacts[0]!
-        : unlinked.structure.playerViewPanels[0]!;
-    const other =
-      kind === "artifact"
-        ? unlinked.structure.playerViewPanels[0]!
-        : unlinked.structure.followups[0]!.artifacts[0]!;
-    expect(current.renderer).toBeUndefined();
-    expect(current.rendererRevision).toBeUndefined();
-    expect(current.rendererMode).toBe("document");
-    expect(other.renderer).toBe(path);
-    expect(unlinked.files[path]).toBe("<main>Mist</main>");
-    expect(unlinked.structure.extensionRefs).toEqual([path]);
-  },
-);
+test("creating and unlinking an artifact resource preserves shared files and index", () => {
+  const draft = fixture();
+  const first = draft.structure.followups[0]!.artifacts[0]!;
+  draft.structure.followups[0]!.artifacts.push({
+    ...first,
+    name: "other",
+    channel: "other",
+  });
+  const next = editPresetResources(draft, {
+    type: "display",
+    target,
+    edit: {
+      type: "create",
+      kind: "renderer",
+      name: "雾港",
+      suffix: "html",
+      body: "<main>Mist</main>",
+    },
+  });
+  const path = next.structure.followups[0]!.artifacts[0]!.renderer!;
+  expect(path).toMatch(/^renderers\/named-_u96fe__u6e2f_\.[a-f0-9-]+\.html$/u);
+  const otherTarget = {
+    kind: "artifact",
+    requestId: "request",
+    output: "other",
+  } as const;
+  const shared = editPresetResources(next, {
+    type: "display",
+    target: otherTarget,
+    edit: { type: "bind", kind: "renderer", path },
+  });
+  const unlinked = editPresetResources(shared, {
+    type: "display",
+    target,
+    edit: { type: "unbind", kind: "renderer", path },
+  });
+  expect(unlinked.structure.followups[0]!.artifacts[0]!).toMatchObject({
+    rendererMode: "document",
+  });
+  expect(
+    unlinked.structure.followups[0]!.artifacts[0]!.renderer,
+  ).toBeUndefined();
+  expect(unlinked.structure.followups[0]!.artifacts[1]!.renderer).toBe(path);
+  expect(unlinked.files[path]).toBe("<main>Mist</main>");
+  expect(unlinked.structure.extensionRefs).toEqual([path]);
+});
 
 test("deleting a resource checks the current declarations and other source before changing files or index", () => {
   const draft = fixture();
@@ -456,35 +429,6 @@ test("missing bind and conflicting example files never change the original draft
     }),
   ).toThrow("assets/shared.css");
   expect(draft).toEqual(before);
-});
-
-test("creating and removing a pure interface panel retains its resources and unrelated channel configuration", () => {
-  const draft = fixture();
-  const created = editPresetResources(draft, {
-    type: "create-panel",
-    id: "panel",
-    title: "World status",
-    emptyMessage: "No data",
-  });
-  expect(created.structure.playerViewPanels[0]).toMatchObject({
-    id: "panel",
-    source: { kind: "player_view", view: "status" },
-    mount: "sidebar",
-    rendererMode: "document",
-    config: { title: "World status" },
-  });
-  const bound = editPresetResources(created, {
-    type: "display",
-    target: { kind: "panel", id: "panel" },
-    edit: { type: "bind", kind: "assets", path: "assets/shared.css" },
-  });
-  const removed = editPresetResources(bound, {
-    type: "remove-panel",
-    id: "panel",
-  });
-  expect(removed.structure.playerViewPanels).toEqual([]);
-  expect(removed.files).toEqual(draft.files);
-  expect(removed.structure.extensionRefs).toEqual(["assets/shared.css"]);
 });
 
 test.each(["create-followup", "clone-followup"] as const)(

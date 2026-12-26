@@ -1,3 +1,4 @@
+import { firstPartyStatusPanelAssetsForLocale } from "../../shared/first-party-player-view.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { RenderedPlayerView } from "../../protocol/playerViews.ts";
@@ -13,6 +14,7 @@ import {
   type FrozenArtifactPresentation,
   type PlayPresetBinding,
   type PlayPresetDefinition,
+  type PlayPresetPlayerViewPanel,
 } from "../play/FileNativePlayPresetStore.ts";
 
 const catalog = new Map<
@@ -29,10 +31,7 @@ const trustedActionRendererRevisions = new Set([
   "rev-09b986cc71226a498c1f792e570001148160726ed6ff605cec362daa969bed54", // zh-CN, two-column layout
 ]);
 
-function shippedDefinition(
-  id: BuiltinExtensionFollowupId | typeof builtinStatusPanelId,
-  locale: AppLocale,
-) {
+function shippedDefinition(id: BuiltinExtensionFollowupId, locale: AppLocale) {
   const key = `${id}:${locale}`;
   const loaded = catalog.get(key);
   if (loaded !== undefined) return loaded;
@@ -109,13 +108,9 @@ export function trustedBuiltinFollowupCode(
 
 /** Existing author panels retain ownership of their exact selectors. */
 export function builtinStatusPanelView(
-  binding: PlayPresetBinding,
   views: readonly RenderedPlayerView[],
 ): RenderedPlayerView | undefined {
-  const covered = new Set(
-    binding.definition.playerViewPanels.map((panel) => panel.source.view),
-  );
-  const available = views.filter((view) => !covered.has(view.id));
+  const available = views;
   return (
     available.find((view) => view.id === "status") ??
     available.find((view) => view.id === "scene-status") ??
@@ -128,20 +123,27 @@ export function builtinStatusPanel(
   viewId: string,
   locale: AppLocale,
 ) {
-  const { definition, entryId } = shippedDefinition(
-    builtinStatusPanelId,
-    locale,
-  );
-  const panel = definition.playerViewPanels.find(
-    (entry) => entry.id === entryId,
-  )!;
-  return {
-    panel: {
-      ...panel,
-      id: builtinStatusPanelId,
-      channel: builtinStatusPanelId,
-      source: { ...panel.source, view: viewId },
+  const files = firstPartyStatusPanelAssetsForLocale(locale);
+  const panel: PlayPresetPlayerViewPanel = {
+    id: builtinStatusPanelId,
+    source: { kind: "player_view", view: viewId },
+    channel: builtinStatusPanelId,
+    key: "current",
+    mount: "sidebar",
+    renderer: "renderers/player-view-status.html",
+    rendererRevision: "v1",
+    rendererMode: "app",
+    scripts: ["scripts/player-view-status.js"],
+    assets: ["assets/player-view-status.css"],
+    config: {
+      title: locale === "zh-CN" ? "当前状态" : "Current status",
+      layout: "stack",
+      theme: "parchment",
+      empty: "message",
+      emptyMessage:
+        locale === "zh-CN" ? "当前没有可显示内容。" : "Nothing to display yet.",
+      groups: [],
     },
-    binding: { ...binding, files: definition.files, scriptsEnabled: true },
   };
+  return { panel, binding: { ...binding, files, scriptsEnabled: true } };
 }

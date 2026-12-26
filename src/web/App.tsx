@@ -253,6 +253,8 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   const setNotice = useCallback((text: string, tone: FeedbackTone = "info") => {
     saveNotice(text ? { text, tone } : null);
   }, []);
+  const [playerViewPermissionRevision, setPlayerViewPermissionRevision] =
+    useState(0);
   const [modelNotice, setModelNotice] = useState<FeedbackMessage | null>(null);
   const [localeSaving, setLocaleSaving] = useState(false);
   const [localeRejection, setLocaleRejection] = useState<string | null>(null);
@@ -1704,6 +1706,13 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         noticeTone={notice?.tone ?? "success"}
         savedFiles={authoring.serverFiles}
         contentEditor={{
+          previewPlayerViews: (files) =>
+            client.request({
+              type: "player-view.preview",
+              target: { kind: "package", id: selected },
+              files,
+            }),
+          permissionRevision: playerViewPermissionRevision,
           scriptPermission: (
             <PackageScriptPermissionControl
               key={selected}
@@ -1711,6 +1720,9 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
               kind="content"
               id={selected}
               dirty={filesDirty}
+              onChange={() =>
+                setPlayerViewPermissionRevision((revision) => revision + 1)
+              }
             />
           ),
           files,
