@@ -3,6 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { expect, type Page } from "@playwright/test";
 import type {
   ModelConnectionLibraryView,
+  SaveModelConnectionResult,
   ModelProviderKind,
   TestModelConnectionInput,
   TestModelConnectionResult,
@@ -160,18 +161,22 @@ test("keeps saved credentials on their origin and the active connection unchange
     await runtime(page, { type: "preferences.save", locale: "en" });
     const first = await runtime<ModelConnectionLibraryView>(page, {
       type: "model.save",
+      activate: true,
       connection: { ...draft, name: savedName, presetId: "custom" },
     });
     const savedId = first.activeConnectionId!;
-    const second = await runtime<ModelConnectionLibraryView>(page, {
-      type: "model.save",
-      connection: {
-        ...draft,
-        name: activeName,
-        presetId: "custom",
-        apiKey: "active-other-key",
-      },
-    });
+    const { savedConnectionId, ...second } =
+      await runtime<SaveModelConnectionResult>(page, {
+        type: "model.save",
+        activate: true,
+        connection: {
+          ...draft,
+          name: activeName,
+          presetId: "custom",
+          apiKey: "active-other-key",
+        },
+      });
+    expect(savedConnectionId).toBe(second.activeConnectionId);
     await runtime(page, { type: "model.select", connectionId: savedId });
     const restored = await runtime<ModelConnectionLibraryView>(page, {
       type: "model.select",

@@ -24,6 +24,7 @@ for (const locale of appLocales) {
     await runtime(tabA, { type: "preferences.save", locale });
     await runtime(tabA, {
       type: "model.save",
+      activate: true,
       connection: {
         name: "Control preview fixture",
         presetId: "custom",
@@ -212,6 +213,7 @@ test("one page resolves a control candidate before revision; a refreshed candida
   await runtime(page, { type: "preferences.save", locale: "zh-CN" });
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "Control candidate fixture",
       presetId: "custom",
@@ -322,6 +324,7 @@ for (const committed of [true, false]) {
     await runtime(page, { type: "preferences.save", locale: "zh-CN" });
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: {
         name: "Control candidate fixture",
         presetId: "custom",

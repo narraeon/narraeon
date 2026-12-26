@@ -110,6 +110,17 @@ function outputs() {
   fireEvent.click(screen.getByRole("button", { name: "界面产物" }));
 }
 
+test("遗留编排整理说明使用独立警告卡片，不宣告明确错误", () => {
+  const preset = fixture();
+  const message = "这份旧编排方案需要整理后才能复制或导出。";
+  preset.structure!.migrationNotice = message;
+  setup(preset);
+  const notice = screen.getByText(message);
+  expect(notice.getAttribute("role")).toBe("status");
+  expect(notice.classList.contains("feedback-message")).toBe(true);
+  expect(notice.classList.contains("feedback-warning")).toBe(true);
+});
+
 test("保存冲突读回最新编排方案并保留名称与正文草稿及拒绝原因", async () => {
   const initial = fixture();
   const latest = { ...fixture(), name: "后台新名称", revision: "rev-new" };

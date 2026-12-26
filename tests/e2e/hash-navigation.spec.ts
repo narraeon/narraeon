@@ -22,6 +22,7 @@ async function setup(page: Page) {
   await runtime(page, { type: "preferences.save", locale: "zh-CN" });
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "地址导航测试",
       presetId: "custom",

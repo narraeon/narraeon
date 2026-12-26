@@ -590,6 +590,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
     );
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: {
         name: "A45 fixture",
         presetId: "custom",

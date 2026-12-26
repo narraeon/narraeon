@@ -38,6 +38,7 @@ test("narrow model settings reach saved configurations without scrolling the for
   ].entries()) {
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: {
         name: label,
         presetId: "custom",
@@ -85,7 +86,7 @@ test("narrow model settings reach saved configurations without scrolling the for
   await name.fill("Unsaved first connection");
   await openList.press("Enter");
   const draftNotice = list.getByText(
-    "Save or discard your changes before editing, cloning, or deleting a saved configuration.",
+    "Save or discard your changes before creating, editing, cloning, or deleting a configuration.",
   );
   await expect.soft(draftNotice).toBeInViewport({ timeout: 1500 });
   for (const action of ["Edit", "Clone configuration", "Delete"]) {
@@ -123,9 +124,7 @@ test("narrow model settings reach saved configurations without scrolling the for
   expect((await list.boundingBox())!.x).toBeLessThan(
     (await formHeading.boundingBox())!.x,
   );
-  await page
-    .getByRole("button", { name: "Save and enable model connection" })
-    .click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.locator(".model-active-summary strong")).toHaveText(
     "Unsaved first connection",
   );
@@ -148,7 +147,7 @@ test("narrow model settings reach saved configurations without scrolling the for
   await expect
     .soft(
       chineseList.getByText(
-        "编辑、克隆或删除已保存的配置前，请先保存或放弃当前修改。",
+        "新建、编辑、克隆或删除配置前，请先保存或放弃当前修改。",
       ),
     )
     .toBeVisible({ timeout: 1500 });
@@ -193,6 +192,7 @@ test.describe("desktop model settings", () => {
     for (let index = 0; index < 12; index += 1) {
       await runtime(page, {
         type: "model.save",
+        activate: true,
         connection: {
           name: index === 0 ? longName : `Connection ${index}`,
           presetId: "custom",
@@ -296,7 +296,7 @@ test.describe("desktop model settings", () => {
     const budget = form.getByLabel("Thinking budget tokens");
     const name = form.getByLabel("Configuration name", { exact: true });
     const save = form.getByRole("button", {
-      name: "Save and enable model connection",
+      name: "Save and set as current",
     });
     const active = page.locator(".model-active-summary strong");
     await budget.fill("600");

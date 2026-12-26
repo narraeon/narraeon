@@ -28,3 +28,10 @@ export async function readAfterCommit<T>(read: () => Promise<T>): Promise<T> {
     throw new ProjectionRefreshError(cause);
   }
 }
+
+/** Unconfirmed commands and failed refreshes do not establish a rejected write. */
+export function failureFeedbackTone(error: unknown): "warning" | "error" {
+  return hasUnconfirmedOutcome(error) || error instanceof ProjectionRefreshError
+    ? "warning"
+    : "error";
+}

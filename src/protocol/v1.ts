@@ -136,6 +136,8 @@ export type V1Request =
   | {
       type: "model.save";
       connection: SaveModelConnectionInput;
+      /** Omitted enables only the first saved configuration. */
+      activate?: boolean;
     }
   | { type: "model.copy"; connectionId: string; name: string }
   | { type: "model.select"; connectionId: string }

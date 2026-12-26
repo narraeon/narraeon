@@ -41,7 +41,11 @@ import { RuntimeRequestError, type RuntimeClient } from "./runtimeClient.ts";
 import { createClientId } from "./ClientId.ts";
 import { useReadTarget } from "./useReadTarget.ts";
 import { SyncNotice } from "./SyncNotice.tsx";
-import { hasUnconfirmedOutcome, readAfterCommit } from "./RequestOutcome.ts";
+import {
+  failureFeedbackTone,
+  hasUnconfirmedOutcome,
+  readAfterCommit,
+} from "./RequestOutcome.ts";
 import { compareWorldActivity } from "../shared/world-activity-order.ts";
 import { saveFile } from "./androidBridge.ts";
 import {
@@ -53,7 +57,11 @@ import { setWebLocale, uiText } from "./i18n.ts";
 import { WorkspaceHeader, type WorkspaceScreen } from "./WorkspaceHeader.tsx";
 import { CreateContentPackageDialog } from "./CreateContentPackageDialog.tsx";
 import { CreateWorldScreen } from "./CreateWorldScreen.tsx";
-import { DismissibleNotice } from "./DismissibleNotice.tsx";
+import {
+  DismissibleNotice,
+  type FeedbackMessage,
+  type FeedbackTone,
+} from "./DismissibleNotice.tsx";
 import {
   ConfirmationDialog,
   type ConfirmationRequest,
@@ -238,8 +246,14 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     customization: ProtagonistCustomization;
   } | null>(null);
   const clearNewProtagonist = useCallback(() => setNewProtagonist(null), []);
-  const [notice, setNotice] = useState(uiText("正在读取工作区…"));
-  const [modelNotice, setModelNotice] = useState("");
+  const [notice, saveNotice] = useState<FeedbackMessage | null>({
+    text: uiText("正在读取工作区…"),
+    tone: "info",
+  });
+  const setNotice = useCallback((text: string, tone: FeedbackTone = "info") => {
+    saveNotice(text ? { text, tone } : null);
+  }, []);
+  const [modelNotice, setModelNotice] = useState<FeedbackMessage | null>(null);
   const [localeSaving, setLocaleSaving] = useState(false);
   const [localeRejection, setLocaleRejection] = useState<string | null>(null);
   const filesDirtyRef = useRef(filesDirty);
@@ -329,7 +343,10 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     if (original === null) return;
     workspaceTargetForEntry(original);
     if (!returnToBrowserWorkspaceEntry(original, destination))
-      setNotice(uiText("浏览器无法恢复旧历史地址，当前页面的修改仍在。"));
+      setNotice(
+        uiText("浏览器无法恢复旧历史地址，当前页面的修改仍在。"),
+        "warning",
+      );
   }
 
   function askToLeave(intent: LeaveIntent): void {
@@ -354,7 +371,10 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   function blockBrowserNavigation(entry: BrowserWorkspaceEntry): boolean {
     if (navigationProtection.current.busy || creatingWorldRef.current) {
       clearLeave();
-      setNotice(uiText("当前操作仍在进行，请等它结束后再切换页面。"));
+      setNotice(
+        uiText("当前操作仍在进行，请等它结束后再切换页面。"),
+        "warning",
+      );
       cancelBrowserNavigation(entry);
       return true;
     }
@@ -393,7 +413,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       failure = uiText("找不到该编排方案。");
     if (failure || target === null) {
       switchLocation({ screen: "home" }, "replace");
-      setNotice(failure);
+      setNotice(failure, "warning");
     } else if (target.screen === "content" && !discard) {
       void openPackage(target.packageId, "replace", entry);
     } else if (target.screen === "plays") {
@@ -405,7 +425,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       switchLocation(target, "replace");
     } else if (target.screen === "preview" && !next.model.configured) {
       switchLocation({ screen: "model" }, "replace");
-      setNotice(uiText("请先保存并启用一份模型配置。"));
+      setNotice(uiText("请先保存并启用一份模型配置。"), "warning");
     } else if (target.screen === "create") {
       const saved = (entry ?? readBrowserWorkspaceEntry()).creationSelection;
       const packageId = saved?.packageId ?? selected;
@@ -422,7 +442,8 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           templateId: saved?.templateId ?? "",
         },
       });
-      if (saved?.packageId && !exists) setNotice(uiText("找不到该内容包。"));
+      if (saved?.packageId && !exists)
+        setNotice(uiText("找不到该内容包。"), "warning");
     } else {
       if (target.screen === "preview") setPromptPreviewPlayPreset(null);
       switchLocation(target, "replace");
@@ -535,32 +556,35 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         }),
       [client],
     ),
-    useCallback((next: Workspace) => {
-      setWebLocale(next.preferences.locale);
-      if (next.scope === "orchestration") {
-        setWorkspace((current) =>
-          current === null
-            ? next
-            : {
-                ...next,
-                contentPackages: current.contentPackages,
-                worlds: current.worlds,
-              },
-        );
+    useCallback(
+      (next: Workspace) => {
+        setWebLocale(next.preferences.locale);
+        if (next.scope === "orchestration") {
+          setWorkspace((current) =>
+            current === null
+              ? next
+              : {
+                  ...next,
+                  contentPackages: current.contentPackages,
+                  worlds: current.worlds,
+                },
+          );
+          setNotice("");
+          return;
+        }
+        workspaceHasInstances.current = true;
+        setWorkspace(next);
+        setCreationPackageId((current) => {
+          const location = locationRef.current;
+          if (location.screen === "create") return current;
+          return next.contentPackages.some(({ localId }) => localId === current)
+            ? current
+            : (next.contentPackages[0]?.localId ?? "");
+        });
         setNotice("");
-        return;
-      }
-      workspaceHasInstances.current = true;
-      setWorkspace(next);
-      setCreationPackageId((current) => {
-        const location = locationRef.current;
-        if (location.screen === "create") return current;
-        return next.contentPackages.some(({ localId }) => localId === current)
-          ? current
-          : (next.contentPackages[0]?.localId ?? "");
-      });
-      setNotice("");
-    }, []),
+      },
+      [setNotice],
+    ),
   );
   const workspaceTargetForScope = useCallback(
     (scope: WorkspaceReadScope) => {
@@ -724,6 +748,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             ? "找不到该世界。"
             : "找不到该编排方案。",
       ),
+      "warning",
     );
   });
   useEffect(() => {
@@ -750,7 +775,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       setWebLocale(preferences.locale);
       updateWorkspace((current) => ({ ...current, preferences }));
       await readAfterCommit(refresh);
-      setNotice(uiText("界面语言已保存。"));
+      setNotice(uiText("界面语言已保存。"), "success");
     } catch (error: unknown) {
       if (error instanceof RuntimeRequestError && error.kind === "runtime")
         setLocaleRejection(error.message);
@@ -817,7 +842,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         });
       });
       if (location === locationRef.current)
-        setNotice(uiText("判定方案已保存；已有世界保持原方案。"));
+        setNotice(uiText("判定方案已保存；已有世界保持原方案。"), "success");
     } catch (error: unknown) {
       report(error);
     }
@@ -971,7 +996,8 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       };
       if (inEditor) await authoringWorkspace.holdDraftsWhile(rename);
       else await rename();
-      if (origin === locationRef.current) setNotice(uiText("内容包已重命名。"));
+      if (origin === locationRef.current)
+        setNotice(uiText("内容包已重命名。"), "success");
       return true;
     } catch (error: unknown) {
       const recovered = await recoverWorkspace();
@@ -982,7 +1008,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         )
       ) {
         if (origin === locationRef.current)
-          setNotice(uiText("内容包已重命名。"));
+          setNotice(uiText("内容包已重命名。"), "success");
         return true;
       }
       if (
@@ -991,7 +1017,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         error.protocolCode === "operation_conflict"
       ) {
         if (origin === locationRef.current)
-          setNotice(uiText("内容包书名已在别处更改。"));
+          setNotice(uiText("内容包书名已在别处更改。"), "warning");
       } else report(error);
       return false;
     } finally {
@@ -1002,7 +1028,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   async function importPackage(): Promise<void> {
     if (importArchive === null || importPending) return;
     if (importArchive.size > maxPortableContentArchiveBytes) {
-      setNotice(uiText("内容包 ZIP 自身大小超过安全上限。"));
+      setNotice(uiText("内容包 ZIP 自身大小超过安全上限。"), "warning");
       return;
     }
     setImportPending(true);
@@ -1017,7 +1043,10 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       setImportArchive(null);
       acceptPackage(imported);
       switchLocation({ screen: "content", packageId: imported.localId });
-      setNotice(uiText("已将内容包导入为独立副本，现有内容包未被覆盖。"));
+      setNotice(
+        uiText("已将内容包导入为独立副本，现有内容包未被覆盖。"),
+        "success",
+      );
     } catch (error: unknown) {
       await recoverWorkspace();
       report(error);
@@ -1051,7 +1080,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     setPromptPreviewPlayPreset(target ?? null);
     if (workspace?.model.configured !== true) {
       switchLocation({ screen: "model" });
-      setNotice(uiText("请先保存并启用一份模型配置。"));
+      setNotice(uiText("请先保存并启用一份模型配置。"), "warning");
       return;
     }
     switchLocation({ screen: "preview" });
@@ -1171,7 +1200,10 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         authoring.latest?.runStatus === "running" ||
         authoring.history.some((session) => session.runStatus === "running")
       ) {
-        setNotice(uiText("正在编辑这份内容包，请在回复完成后创建世界。"));
+        setNotice(
+          uiText("正在编辑这份内容包，请在回复完成后创建世界。"),
+          "warning",
+        );
         return;
       }
       const created = await worldCreation.create(
@@ -1234,7 +1266,10 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     );
     acceptWorld(renamed);
     if (location === locationRef.current)
-      setNotice(uiText("世界已重命名为“{name}”。", { name: renamed.title }));
+      setNotice(
+        uiText("世界已重命名为“{name}”。", { name: renamed.title }),
+        "success",
+      );
   }
 
   async function deleteWorld(world: HomeWorld): Promise<void> {
@@ -1245,7 +1280,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         worlds: current.worlds.filter((item) => item.worldId !== world.worldId),
       }));
       if (location === locationRef.current)
-        setNotice(uiText("世界已从本机删除。"));
+        setNotice(uiText("世界已从本机删除。"), "success");
     } catch (error: unknown) {
       await recoverWorkspace();
       report(error);
@@ -1254,7 +1289,10 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
 
   function report(error: unknown): void {
     if (location !== locationRef.current) return;
-    setNotice(error instanceof Error ? error.message : uiText("操作失败"));
+    setNotice(
+      error instanceof Error ? error.message : uiText("操作失败"),
+      failureFeedbackTone(error),
+    );
   }
 
   const objectPreferences = useObjectPreferences(
@@ -1283,7 +1321,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             }}
           />
         ) : (
-          notice
+          notice?.text
         )}
       </main>
     );
@@ -1424,7 +1462,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           return;
         const id = target?.id ?? objectChoice?.preset.id;
         if (id == null || !library.presets.some((preset) => preset.id === id)) {
-          setNotice(uiText("找不到该编排方案。"));
+          setNotice(uiText("找不到该编排方案。"), "warning");
           return;
         }
         const open = () => {
@@ -1662,7 +1700,8 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           authoringWorkspace,
           () => setNotice(""),
         )}
-        notice={notice || authoring.notice}
+        notice={notice?.text ?? authoring.notice}
+        noticeTone={notice?.tone ?? "success"}
         savedFiles={authoring.serverFiles}
         contentEditor={{
           scriptPermission: (
@@ -1770,7 +1809,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         />
         {localeRejection !== null && (
           <DismissibleNotice
-            role="alert"
+            tone="error"
             text={localeRejection}
             onDismiss={() => setLocaleRejection(null)}
           />
@@ -1780,28 +1819,37 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         {screen === "content" && modelNotice && (
           <div className="workspace-feedback">
             <DismissibleNotice
-              text={modelNotice}
-              onDismiss={() => setModelNotice("")}
+              text={modelNotice.text}
+              tone={modelNotice.tone}
+              onDismiss={() => setModelNotice(null)}
             />
           </div>
         )}
         {screen !== "content" &&
-          (notice || modelNotice || workspace.storageNotices.length > 0) && (
+          (notice !== null ||
+            modelNotice !== null ||
+            workspace.storageNotices.length > 0) && (
             <div className="workspace-feedback">
               {notice && (
                 <DismissibleNotice
-                  text={notice}
+                  text={notice.text}
+                  tone={notice.tone}
                   onDismiss={() => setNotice("")}
                 />
               )}
               {modelNotice && (
                 <DismissibleNotice
-                  text={modelNotice}
-                  onDismiss={() => setModelNotice("")}
+                  text={modelNotice.text}
+                  tone={modelNotice.tone}
+                  onDismiss={() => setModelNotice(null)}
                 />
               )}
               {workspace.storageNotices.map((item) => (
-                <p role="alert" key={item.surface}>
+                <p
+                  role="alert"
+                  className="feedback-message feedback-warning"
+                  key={item.surface}
+                >
                   {item.message}
                 </p>
               ))}
@@ -1963,6 +2011,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             onLibraryChange={(model) =>
               updateWorkspace((current) => ({ ...current, model }))
             }
+            setup={modelVisit !== null}
             onConnectionActivated={() => {
               if (
                 modelVisit !== null &&
@@ -1970,13 +2019,13 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
               )
                 setConfirmedModelVisit(modelVisit);
             }}
-            onNotice={(text, global) => {
+            onNotice={(text, global, tone = "info") => {
               if (global === true) {
                 setNotice("");
-                setModelNotice(text);
+                setModelNotice(text ? { text, tone } : null);
               } else if (location === locationRef.current) {
-                setModelNotice("");
-                setNotice(text);
+                setModelNotice(null);
+                setNotice(text, tone);
               }
             }}
             onDirtyChange={setModelDraftDirty}

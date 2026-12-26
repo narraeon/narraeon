@@ -255,6 +255,7 @@ const englishMessages: Record<string, string> = {
   "无法打开系统浏览器。请确认手机上已安装浏览器，然后重试。":
     "Could not open the system browser. Check that a browser is installed on your phone, then try again.",
   取消登录: "Cancel sign-in",
+  "正在取消登录…": "Canceling sign-in…",
   "ChatGPT 登录已取消。": "ChatGPT sign-in was canceled.",
   "ChatGPT 模型": "ChatGPT model",
   "此账号没有可用的 ChatGPT 模型。":
@@ -1486,13 +1487,18 @@ const englishMessages: Record<string, string> = {
   "最大输出 tokens": "Maximum output tokens",
   "正在保存…": "Saving…",
   保存模型连接并启用: "Save and enable model connection",
+  保存模型连接: "Save model connection",
+  保存并设为当前: "Save and set as current",
+  "模型连接已保存。": "Model connection saved.",
   放弃修改: "Discard changes",
   重置新配置: "Reset new configuration",
   已保存模型配置: "Saved model configurations",
   已保存配置: "Saved configurations",
   返回配置表单: "Back to configuration form",
-  "编辑、克隆或删除已保存的配置前，请先保存或放弃当前修改。":
-    "Save or discard your changes before editing, cloning, or deleting a saved configuration.",
+  "切换、新建或删除生图连接前，请先保存或放弃当前修改。":
+    "Save or discard your changes before switching, creating, or deleting an image connection.",
+  "新建、编辑、克隆或删除配置前，请先保存或放弃当前修改。":
+    "Save or discard your changes before creating, editing, cloning, or deleting a configuration.",
   返回草稿: "Return to draft",
   "尚未保存模型配置。": "No model configurations saved yet.",
   当前使用: "In use",

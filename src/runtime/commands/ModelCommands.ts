@@ -35,7 +35,7 @@ export function handleModelCommand(
     case "model.read":
       return models.view();
     case "model.save":
-      return models.save(request.connection);
+      return models.save(request.connection, request.activate);
     case "model.copy":
       return models.copy(request.connectionId, request.name);
     case "model.select":

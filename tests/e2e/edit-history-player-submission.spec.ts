@@ -82,6 +82,7 @@ async function verifyHistoryEdit(page: Page, locale: "zh-CN" | "en") {
   const worldsBefore = (await workspace()).worlds.length;
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "History branch fixture",
       presetId: "custom",
@@ -171,6 +172,8 @@ async function verifyHistoryEdit(page: Page, locale: "zh-CN" | "en") {
     V1Request,
     { type: "play.chain.revise-player" }
   >[] = [];
+  const appendCommands: Extract<V1Request, { type: "play.chain.append" }>[] =
+    [];
   page.on("request", (request) => {
     if (
       !request.url().endsWith("/api/runtime/v1") ||
@@ -180,6 +183,7 @@ async function verifyHistoryEdit(page: Page, locale: "zh-CN" | "en") {
     const command = (request.postDataJSON() as { request: V1Request }).request;
     if (command.type === "play.chain.revise-player")
       revisionCommands.push(command);
+    if (command.type === "play.chain.append") appendCommands.push(command);
   });
   const readHead = async () =>
     (
@@ -196,10 +200,67 @@ async function verifyHistoryEdit(page: Page, locale: "zh-CN" | "en") {
     name: t("全新上下文从这里开始", "A new context begins here"),
   });
 
+  const ordinaryDraft = "Keep this action for later.";
+  const ordinaryNote = "This request belongs to the next ordinary turn.";
+  const composer = page.locator(".world-composer-dock");
+  await expectReply(action).toBeEnabled();
+  await action.fill(ordinaryDraft);
+  await composer.getByLabel(t("更多", "More"), { exact: true }).click();
+  await composer
+    .getByRole("button", {
+      name: t("本轮临时要求", "One-turn request"),
+      exact: true,
+    })
+    .click();
+  const note = composer.getByLabel(
+    t("本轮临时要求内容", "One-turn request text"),
+    { exact: true },
+  );
+  await note.fill(ordinaryNote);
+  const identity = composer.getByLabel(t("行动身份", "Action identity"), {
+    exact: true,
+  });
+  if (!(await identity.isVisible())) {
+    await composer.getByLabel(t("更多", "More"), { exact: true }).click();
+    await composer
+      .getByRole("button", {
+        name: new RegExp(t("^行动身份", "^Action identity"), "u"),
+      })
+      .click();
+  }
+  await identity.selectOption("director_event");
+  const expectOrdinaryDraft = async () => {
+    await expect(note).toHaveValue(ordinaryNote);
+    await expect(action).toHaveValue(ordinaryDraft);
+    await expect(identity).toHaveValue("director_event");
+  };
+  const openRevisionNote = async () => {
+    await editor
+      .getByText(t("本轮临时要求", "One-turn request"), {
+        exact: true,
+      })
+      .click();
+    return editor.getByLabel(t("本轮临时要求内容", "One-turn request text"), {
+      exact: true,
+    });
+  };
+
   const currentEdit = "Then let's meet ten minutes early.";
   const currentReply =
     "Alex agrees to meet ten minutes early in the same conversation.";
   await openEdit(originalAction, currentEdit);
+  const cancelledNote = await openRevisionNote();
+  await expect(cancelledNote).toHaveValue("");
+  await cancelledNote.fill("Discard this cancelled revision note.");
+  await editor
+    .getByRole("button", { name: t("取消", "Cancel"), exact: true })
+    .click();
+  expect(revisionCommands).toHaveLength(0);
+  expect(await readHead()).toBe(originalHead);
+  await expectOrdinaryDraft();
+  await openEdit(originalAction, currentEdit);
+  const revisionNote = await openRevisionNote();
+  await expect(revisionNote).toHaveValue("");
   const continuation = t("修改后如何继续", "How to continue after editing");
   const options = editor.locator("summary").filter({ hasText: continuation });
   await expect(options).toBeVisible();
@@ -228,12 +289,25 @@ async function verifyHistoryEdit(page: Page, locale: "zh-CN" | "en") {
   const interruptedHead = await readHead();
   expect(interruptedHead).not.toBe(originalHead);
   expect(providerRequests).toHaveLength(3);
+  expect(revisionCommands[0]!.turnNote).toBeUndefined();
+  expect(providerRequests[2]).not.toContain(ordinaryNote);
+  await expectOrdinaryDraft();
+  // The persisted next-turn draft stays separate even when the interrupted
+  // historical generation is resumed after reopening the page.
+  await page.reload();
+  await expectReply(resend).toBeEnabled();
+  await expectOrdinaryDraft();
   responses.push(currentReply);
   await resend.click();
   await expectReply(
     revisedTimeline.getByText(currentReply, { exact: true }),
   ).toBeVisible();
   await expectReply(action).toBeEnabled();
+  await expectOrdinaryDraft();
+  expect(appendCommands).toHaveLength(1);
+  expect(appendCommands[0]!.playerText).toBe("");
+  expect(appendCommands[0]!.action).toBeUndefined();
+  expect(appendCommands[0]!.turnNote).toBeUndefined();
   await expect(revisedTimeline).not.toContainText(originalAction);
   await expect(revisedTimeline).not.toContainText(replacedReply);
   await expect(separators).toHaveCount(1);
@@ -263,6 +337,10 @@ async function verifyHistoryEdit(page: Page, locale: "zh-CN" | "en") {
   await page.setViewportSize({ width: 375, height: 812 });
   const freshEdit = "Then let's meet fifteen minutes early.";
   await openEdit(currentEdit, freshEdit);
+  const explicitNote = "Keep this revised scene brief.";
+  const freshRevisionNote = await openRevisionNote();
+  await expect(freshRevisionNote).toHaveValue("");
+  await freshRevisionNote.fill("  " + explicitNote + "  ");
   const freshLabel = t("用新对话继续", "Continue in a new conversation");
   await options.click();
   await expect(
@@ -292,6 +370,7 @@ async function verifyHistoryEdit(page: Page, locale: "zh-CN" | "en") {
     page.getByRole("heading", { name: title, exact: true }),
   ).toBeVisible();
   await expect(separators).toHaveCount(2);
+  await expectOrdinaryDraft();
   await expect(revisedTimeline).not.toContainText(currentEdit);
   await expect(revisedTimeline).not.toContainText(currentReply);
   await expect(
@@ -318,7 +397,10 @@ async function verifyHistoryEdit(page: Page, locale: "zh-CN" | "en") {
   await page.keyboard.press("Escape");
   expect(providerRequests).toHaveLength(5);
   expect(providerRequests.at(-1)).toContain(freshEdit);
+  expect(providerRequests.at(-1)).toContain(explicitNote);
+  expect(providerRequests.at(-1)).not.toContain(ordinaryNote);
   expect(providerRequests.at(-1)).not.toContain(originalAction);
+  expect(revisionCommands.at(-1)?.turnNote).toBe(explicitNote);
   expect(messages()).not.toContainEqual(
     expect.objectContaining(priorAssistantMessage),
   );
@@ -357,6 +439,25 @@ async function verifyHistoryEdit(page: Page, locale: "zh-CN" | "en") {
   await page.getByRole("button", { name: openWorld, exact: true }).click();
   await expect(revisedTimeline).toContainText(freshEdit);
   await expect(revisedTimeline).not.toContainText(originalAction);
+  await expectOrdinaryDraft();
+
+  responses.push("The next ordinary turn completes.");
+  await composer
+    .getByRole("button", { name: t("追加行动", "Append action"), exact: true })
+    .click();
+  await expectReply(
+    revisedTimeline.getByText("The next ordinary turn completes.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect(appendCommands.at(-1)).toMatchObject({
+    playerText: ordinaryDraft,
+    action: { intent: "director_event" },
+    turnNote: ordinaryNote,
+  });
+  expect(providerRequests.at(-1)).toContain(ordinaryNote);
+  await expect(note).toHaveCount(0);
+  await expect(action).toHaveValue("");
 }
 
 test("故事模式开关持久化，最新检查点自动预选且取消后只由新检查点重选", async ({
@@ -366,6 +467,7 @@ test("故事模式开关持久化，最新检查点自动预选且取消后只�
   await page.locator(".workspace-locale-picker select").selectOption("zh-CN");
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "Checkpoint fixture",
       presetId: "custom",
