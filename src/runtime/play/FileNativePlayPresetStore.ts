@@ -2582,10 +2582,10 @@ function migratePresetMembers(
     // Only inversions are explicit order customizations, not every catalog
     // neighbor serialized in the old order array.
     for (let i = 0; i < order.length; i++) {
-      const a = positions.get(order[i]);
+      const a = positions.get(order[i]!);
       if (a === undefined) continue;
       for (let j = i + 1; j < order.length; j++) {
-        const b = positions.get(order[j]);
+        const b = positions.get(order[j]!);
         if (b !== undefined && a > b) {
           customized.add(String(order[i]).slice(8));
           customized.add(String(order[j]).slice(8));
