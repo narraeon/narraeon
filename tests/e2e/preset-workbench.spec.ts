@@ -1,5 +1,6 @@
 import { openAdvancedPromptEditor } from "../support/openAdvancedPromptEditor.ts";
 import { openWorkspaceCreationTool } from "../support/workspaceNavigation.ts";
+import { builtinOrchestrationId } from "../../src/shared/builtin-orchestration-templates.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -21,19 +22,28 @@ test("orchestration reveals prompt status and highlights the available draft act
     presetId: preset.id,
     enabled: false,
   });
-  await runtime(page, { type: "play.select", presetId: preset.id });
   await page.goto(`/#/orchestrations/${preset.id}`);
   await openAdvancedPromptEditor(page);
 
   const editor = page.getByRole("region", { name: "编排方案编辑器" });
-  const prompt = page
+  const firstOptional = page
     .locator(".ordered-play-editor li")
     .filter({
-      hasText: "仅跑团",
+      has: page.locator("input[type=checkbox]:checked:not(:disabled)"),
     })
     .first();
-  const save = page.getByRole("button", { name: "保存修改", exact: true });
-  const apply = page.getByRole("button", { name: "应用方案修改" });
+  const promptName = await firstOptional
+    .getByRole("button")
+    .getAttribute("aria-label");
+  const prompt = page.locator(".ordered-play-editor li").filter({
+    has: page.getByRole("button", { name: promptName!, exact: true }),
+  });
+  const save = page.getByRole("button", { name: "仅保存草稿", exact: true });
+  const apply = page.getByRole("button", { name: "应用方案修改", exact: true });
+  const saveAndApply = page.getByRole("button", {
+    name: "保存并应用",
+    exact: true,
+  });
   const quietFooter = editor.locator("footer.is-quiet");
   const primaryFill = "rgb(52, 56, 50)";
   const library = () =>
@@ -44,19 +54,20 @@ test("orchestration reveals prompt status and highlights the available draft act
 
   await expect(quietFooter).toBeVisible();
   expect((await quietFooter.boundingBox())!.height).toBeLessThan(40);
-  await expect(editor.getByText("工作区默认", { exact: true })).toBeVisible();
+  await expect(editor.getByText("工作区默认", { exact: true })).toHaveCount(0);
   await expect(
     editor.getByText("JavaScript 已停用", { exact: true }),
   ).toBeVisible();
-  await expect(prompt.getByText("仅跑团", { exact: true })).toBeVisible();
   await expect(prompt.locator(".ordered-play-category")).toBeVisible();
   await prompt.getByRole("checkbox").uncheck();
   await expect(prompt.getByRole("checkbox")).not.toBeChecked();
   await expect(prompt.getByText("已停用", { exact: true })).toBeVisible();
   await expect(editor.getByText("草稿尚未保存", { exact: true })).toBeVisible();
   await expect(save).toBeEnabled();
-  await expect(save).toHaveCSS("background-color", primaryFill);
-  await expect(apply).toBeDisabled();
+  await expect(save).not.toHaveCSS("background-color", primaryFill);
+  await expect(saveAndApply).toBeEnabled();
+  await expect(saveAndApply).toHaveCSS("background-color", primaryFill);
+  await expect(apply).toHaveCount(0);
   await save.click();
   await expect(
     editor.getByText("草稿已保存，待应用", { exact: true }),
@@ -79,15 +90,22 @@ test("orchestration reveals prompt status and highlights the available draft act
     .locator("summary")
     .filter({ hasText: /^编排方案操作$/u })
     .click();
-  await page.getByRole("button", { name: "停用编排方案", exact: true }).click();
   await expect(
-    editor
-      .locator(".play-preset-editor-badges")
-      .getByText("已停用", { exact: true }),
-  ).toBeVisible();
-  await expect(editor.getByText("其他编排方案", { exact: true })).toBeVisible();
-  await expect(apply).toBeDisabled();
-  await expect(apply).not.toHaveCSS("background-color", primaryFill);
+    page.getByRole("button", { name: "停用编排方案", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "设为工作区默认", exact: true }),
+  ).toHaveCount(0);
+  await page
+    .locator("summary")
+    .filter({ hasText: /^编排方案操作$/u })
+    .click();
+  await prompt.getByRole("checkbox").check();
+  await saveAndApply.click();
+  await expect(quietFooter).toBeVisible();
+  expect(
+    (await library()).presets.find(({ id }) => id === preset.id)?.draft,
+  ).toBeUndefined();
 });
 
 test("orchestration AI leaves usable editing width and closes from every view", async ({
@@ -155,7 +173,7 @@ test("retained resources open in the file editor and keep draft and export seman
     type: "play.read",
   });
   const base = library.presets.find(
-    ({ id }) => id === library.currentPresetId,
+    ({ id }) => id === builtinOrchestrationId("interactive-fiction"),
   )!;
   const path = "assets/unbound.css";
   const otherPath = "assets/notes.txt";
@@ -203,7 +221,7 @@ test("retained resources open in the file editor and keep draft and export seman
     .click();
   await files.getByRole("button", { name: `打开编排方案文件 ${path}` }).click();
   await expect(source).toHaveValue(edited);
-  await page.getByRole("button", { name: "保存修改", exact: true }).click();
+  await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
   await expect(
     page.getByText("编排方案已保存。", { exact: true }),
   ).toBeVisible();
@@ -211,7 +229,9 @@ test("retained resources open in the file editor and keep draft and export seman
   const saved = await runtime<FileNativePlayPresetLibrary>(page, {
     type: "play.read",
   });
-  expect(saved.currentPresetId).toBe(library.currentPresetId);
+  expect(saved.presets.map(({ id }) => id)).toEqual(
+    library.presets.map(({ id }) => id).concat(preset.id),
+  );
   expect(
     saved.presets.find(({ id }) => id === preset.id)?.draft?.files[path],
   ).toBe(edited);
@@ -319,9 +339,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
       type: "play.create",
       name: `A45-${Date.now()}`,
     });
-    await runtime(page, { type: "play.select", presetId: created.preset.id });
-    await page.reload();
-    await openWorkspaceCreationTool(page);
+    await page.goto(`/#/orchestrations/${created.preset.id}`);
     await openAdvancedPromptEditor(page);
     await page.getByRole("button", { name: "新增提示词", exact: true }).click();
     await page
@@ -429,7 +447,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
     await page
       .getByRole("button", { name: "新建行动按钮示例", exact: true })
       .click();
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await page
       .getByRole("button", { name: "应用方案修改", exact: true })
       .click();
@@ -521,7 +539,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
       .getByRole("button", { name: "克隆后置请求", exact: true })
       .click();
     await page.getByLabel("启用 A45 多产物 副本", { exact: true }).uncheck();
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await page
       .getByRole("button", { name: "应用方案修改", exact: true })
       .click();
@@ -549,7 +567,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
     const portable = await readFile(await download.path());
     expect(JSON.parse(portable.toString("utf8"))).toContainEqual({
       path: "orchestration.yaml",
-      contents: expect.stringContaining("format: narraeon.orchestration/v1"),
+      contents: expect.stringContaining("format: narraeon.orchestration/v2"),
     });
     await page.getByText("编排方案操作", { exact: true }).click();
     await page.getByText("编排方案管理", { exact: true }).click();
@@ -570,7 +588,6 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
     expect(imported.structure!.followups[0]!.artifacts).toEqual(
       followup.artifacts,
     );
-    await runtime(page, { type: "play.select", presetId: saved.id });
     await runtime(page, {
       type: "model.save",
       connection: {
@@ -747,7 +764,7 @@ test("repairing imported orchestration source exposes a named panel with real la
     type: "play.read",
   });
   const fixture = library.presets.find(
-    ({ id }) => id === library.currentPresetId,
+    ({ id }) => id === builtinOrchestrationId("interactive-fiction"),
   )!;
   await page.goto(`/#/orchestrations/${fixture.id}`);
   await page.getByText("编排方案管理", { exact: true }).click();
@@ -798,7 +815,7 @@ test("repairing imported orchestration source exposes a named panel with real la
   });
   await expect(source).toHaveValue(brokenManifest);
   await source.fill(imported.files["orchestration.yaml"]!);
-  await page.getByRole("button", { name: "保存修改", exact: true }).click();
+  await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
   await expect(
     page.getByText("编排方案检查通过", { exact: true }),
   ).toBeVisible();
@@ -826,7 +843,7 @@ async function openReviewOrchestration(page: Page, locale: "en" | "zh-CN") {
     type: "play.read",
   });
   const base = library.presets.find(
-    ({ id }) => id === library.currentPresetId,
+    ({ id }) => id === builtinOrchestrationId("interactive-fiction"),
   )!;
   const files = {
     ...base.files,
@@ -884,8 +901,12 @@ for (const locale of ["en", "zh-CN"] as const) {
     };
     const actions = page.getByText(actionsLabel, { exact: true });
     await actions.press("Enter");
-    const disable = button(cn ? "停用编排方案" : "Disable orchestration");
-    await expect(disable).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const scripts = button(
+      cn
+        ? "启用 JavaScript（本地可信代码）"
+        : "Enable JavaScript (trusted local code)",
+    );
+    await expect(scripts).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     const deletePreset = button(cn ? "删除编排方案" : "Delete orchestration");
     await deletePreset.click();
     const dialog = page.getByRole("dialog", {
@@ -1000,7 +1021,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await button(cn ? "新增后置请求" : "Add follow-up request").click();
     await button(cn ? "界面产物" : "Outputs").click();
     await checkDanger(button(cn ? "移除此产物" : "Remove output"));
-    await expect(button(cn ? "保存修改" : "Save changes")).toHaveCSS(
+    await expect(button(cn ? "保存并应用" : "Save and apply")).toHaveCSS(
       "background-color",
       "rgb(52, 56, 50)",
     );

@@ -13,7 +13,7 @@ import type {
 import type { ModelConnectionLibraryView } from "../protocol/modelConnections.ts";
 import { uiText } from "./i18n.ts";
 import type { PromptGroup } from "../shared/ordered-play-prompts.ts";
-import { groupNames } from "./play-prompt-mode-data.ts";
+import { groupNames, objectPromptConflicts } from "./play-prompt-mode-data.ts";
 import { SyncNotice } from "./SyncNotice.tsx";
 import type { PlayPresetLibrary } from "./PromptPreviewScreen.tsx";
 import type { useObjectPreferences } from "./useObjectPreferences.ts";
@@ -133,57 +133,65 @@ function ObjectPromptSwitches({
   }
   const rendered = new Set<PromptGroup>();
   return (
-    <ul className="object-prompt-switches">
-      {prompts.map((prompt) => {
-        if (prompt.group !== undefined) {
-          const group = prompt.group;
-          if (rendered.has(group)) return null;
-          rendered.add(group);
-          const members = groups.get(group)!;
-          const select = (selection: string | false | null) =>
-            onChange({
-              kind: "prompt-group",
-              presetId,
-              surface,
-              group,
-              selection,
-            });
-          if (members.length > 1)
+    <>
+      {surface === "play" &&
+        objectPromptConflicts(prompts).map((conflict) => (
+          <p role="status" key={conflict}>
+            {conflict}
+          </p>
+        ))}
+      <ul className="object-prompt-switches">
+        {prompts.map((prompt) => {
+          if (prompt.group !== undefined) {
+            const group = prompt.group;
+            if (rendered.has(group)) return null;
+            rendered.add(group);
+            const members = groups.get(group)!;
+            const select = (selection: string | false | null) =>
+              onChange({
+                kind: "prompt-group",
+                presetId,
+                surface,
+                group,
+                selection,
+              });
+            if (members.length > 1)
+              return (
+                <ObjectPromptGroup
+                  key={group}
+                  group={group}
+                  members={members}
+                  onChange={select}
+                />
+              );
             return (
-              <ObjectPromptGroup
-                key={group}
-                group={group}
-                members={members}
-                onChange={select}
+              <ObjectPromptSwitch
+                key={prompt.entry}
+                prompt={prompt}
+                onChange={(value) =>
+                  select(value === true ? prompt.entry : value)
+                }
               />
             );
+          }
           return (
             <ObjectPromptSwitch
               key={prompt.entry}
               prompt={prompt}
-              onChange={(value) =>
-                select(value === true ? prompt.entry : value)
+              onChange={(enabled) =>
+                onChange({
+                  kind: "prompt",
+                  presetId,
+                  surface,
+                  entry: prompt.entry,
+                  enabled,
+                })
               }
             />
           );
-        }
-        return (
-          <ObjectPromptSwitch
-            key={prompt.entry}
-            prompt={prompt}
-            onChange={(enabled) =>
-              onChange({
-                kind: "prompt",
-                presetId,
-                surface,
-                entry: prompt.entry,
-                enabled,
-              })
-            }
-          />
-        );
-      })}
-    </ul>
+        })}
+      </ul>
+    </>
   );
 }
 
@@ -199,6 +207,10 @@ function ObjectPromptGroup({
   const id = useId();
   const local = members.find((member) => member.local === true);
   const explicitlyOff = members.every((member) => member.local === false);
+  const partialOff =
+    !explicitlyOff &&
+    !local &&
+    members.some((member) => member.local === false);
   const defaultName =
     members.find(({ defaultEnabled }) => defaultEnabled)?.name ??
     uiText("不启用");
@@ -212,7 +224,10 @@ function ObjectPromptGroup({
       <select
         id={id}
         aria-describedby={id + "-status"}
-        value={local?.entry ?? (explicitlyOff ? "off" : "inherit")}
+        value={
+          local?.entry ??
+          (explicitlyOff ? "off" : partialOff ? "custom" : "inherit")
+        }
         onChange={(event) => {
           const value = event.currentTarget.value;
           onChange(
@@ -223,6 +238,11 @@ function ObjectPromptGroup({
         <option value="inherit">
           {uiText("跟随方案（{name}）", { name: defaultName })}
         </option>
+        {partialOff && (
+          <option value="custom" disabled>
+            {uiText("自定义/混合")}
+          </option>
+        )}
         {members.map(({ entry, name }) => (
           <option key={entry} value={entry}>
             {name}

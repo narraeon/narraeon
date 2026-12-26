@@ -200,47 +200,53 @@ export function PlayPromptModes({
             </button>
           </div>
         ))}
-      <details>
-        <summary>
-          {uiText("文风（已选 {count} 项）", {
-            count: String(
-              entries.filter(
-                (entry) =>
-                  entry.kind === "builtin" &&
-                  entry.enabled &&
-                  catalog.find(({ id }) => id === entry.builtin)?.category ===
-                    "style",
-              ).length,
-            ),
-          })}
-        </summary>
-        <div className="play-prompt-style-list">
-          {entries.flatMap((entry) => {
-            if (entry.kind !== "builtin") return [];
-            const item = catalog.find(({ id }) => id === entry.builtin);
-            if (item?.category !== "style") return [];
-            return [
-              <label key={entry.id}>
-                <input
-                  type="checkbox"
-                  disabled={readOnly}
-                  checked={entry.enabled}
-                  onChange={(event) =>
-                    onChange(
-                      entries.map((current) =>
-                        current.id === entry.id
-                          ? { ...entry, enabled: event.target.checked }
-                          : current,
-                      ),
-                    )
-                  }
-                />
-                {item.name}
-              </label>,
-            ];
-          })}
-        </div>
-      </details>
+      {entries.some(
+        (entry) =>
+          entry.kind === "builtin" &&
+          catalog.find(({ id }) => id === entry.builtin)?.category === "style",
+      ) && (
+        <details>
+          <summary>
+            {uiText("文风（已选 {count} 项）", {
+              count: String(
+                entries.filter(
+                  (entry) =>
+                    entry.kind === "builtin" &&
+                    entry.enabled &&
+                    catalog.find(({ id }) => id === entry.builtin)?.category ===
+                      "style",
+                ).length,
+              ),
+            })}
+          </summary>
+          <div className="play-prompt-style-list">
+            {entries.flatMap((entry) => {
+              if (entry.kind !== "builtin") return [];
+              const item = catalog.find(({ id }) => id === entry.builtin);
+              if (item?.category !== "style") return [];
+              return [
+                <label key={entry.id}>
+                  <input
+                    type="checkbox"
+                    disabled={readOnly}
+                    checked={entry.enabled}
+                    onChange={(event) =>
+                      onChange(
+                        entries.map((current) =>
+                          current.id === entry.id
+                            ? { ...entry, enabled: event.target.checked }
+                            : current,
+                        ),
+                      )
+                    }
+                  />
+                  {item.name}
+                </label>,
+              ];
+            })}
+          </div>
+        </details>
+      )}
     </section>
   );
 }

@@ -115,96 +115,52 @@ test("soft conflicts only match explicitly declared simultaneously enabled refer
   ).toEqual(conflicts);
 });
 
-test("local navigation follows the effective controls, while every omitted item remains available", async () => {
-  const { localPlayPromptNavigation } =
+test("object advisory conflicts use only current applicable enabled members", async () => {
+  const { objectPromptConflicts } =
     await import("../../src/web/play-prompt-mode-data.ts");
-  const prompts = [
-    { entry: "builtin:play.agency-director", enabled: true },
-    { entry: "builtin:play.agency-default", enabled: false },
-    { entry: "builtin:play.continue-stage", enabled: true },
-    { entry: "builtin:play.continue-director", enabled: false },
-    { entry: "builtin:play.continue-advance", enabled: false },
-    { entry: "builtin:play.stop-ensemble", enabled: true },
-    { entry: "builtin:play.stop-dialogue", enabled: true },
-    { entry: "builtin:play.prose", enabled: true },
-    { entry: "builtin:play.format-dialogue", enabled: false },
-    { entry: "entry:my-style", enabled: true },
-  ].map((prompt) => ({
-    ...prompt,
-    name: prompt.entry,
-    defaultEnabled: prompt.enabled,
+  const prompts = ["play.agency-director", "play.continue-stage"].map((id) => ({
+    entry: "builtin:" + id,
+    name: id,
+    enabled: true,
+    defaultEnabled: true,
     applies: true,
     required: false,
     local: null,
   }));
-  const original = structuredClone(prompts);
-  const director = localPlayPromptNavigation(prompts, []);
-  expect(director.conflicts).toHaveLength(1);
-  expect(director.common.map(({ entry }) => entry)).toContain(
-    "builtin:play.continue-stage",
-  );
-  expect(director.common.map(({ entry }) => entry)).toContain(
-    "builtin:play.stop-ensemble",
-  );
-  expect(director.common.map(({ entry }) => entry)).toContain("entry:my-style");
-  expect(director.remaining.map(({ entry }) => entry)).toContain(
-    "builtin:play.continue-advance",
-  );
-  expect(director.remaining.map(({ entry }) => entry)).toContain(
-    "builtin:play.stop-dialogue",
-  );
-  expect([...director.common, ...director.remaining]).toHaveLength(
-    prompts.length,
-  );
-  expect(prompts).toEqual(original);
-  const roleplay = localPlayPromptNavigation(
-    prompts.map((prompt) =>
-      prompt.entry === "builtin:play.agency-director"
-        ? { ...prompt, enabled: false }
-        : prompt.entry === "builtin:play.agency-default"
-          ? { ...prompt, enabled: true }
-          : prompt,
+  expect(objectPromptConflicts(prompts)).toHaveLength(1);
+  expect(objectPromptConflicts(prompts.slice(0, 1))).toEqual([]);
+  expect(
+    objectPromptConflicts(
+      prompts.map((prompt, index) =>
+        index === 1 ? { ...prompt, applies: false } : prompt,
+      ),
     ),
-    [],
+  ).toEqual([]);
+});
+
+test("ordinary modes cannot select omitted catalog members, including whole combinations or repair", async () => {
+  const { builtinPlayPrompts } =
+    await import("../../src/shared/ordered-play-prompts.ts");
+  const { playPromptCombinations } =
+    await import("../../src/shared/play-prompt-combinations.ts");
+  const { promptModeFamilies, playPromptModeConflicts } =
+    await import("../../src/web/play-prompt-mode-data.ts");
+  const present = ["play.format-dialogue", "play.continue-stage"];
+  const catalog = builtinPlayPrompts("en").filter(({ id }) =>
+    present.includes(id),
   );
-  expect(roleplay.conflicts).toHaveLength(0);
-  expect(roleplay.common.map(({ entry }) => entry)).toContain(
-    "builtin:play.continue-advance",
+  const families = promptModeFamilies(catalog, playPromptCombinations);
+  expect(families[0]?.choices).toEqual([]);
+  expect(
+    families
+      .flatMap(({ managed }) => managed)
+      .every((id) => present.includes(id)),
+  ).toBe(true);
+  const conflict = playPromptModeConflicts(families).find(
+    ({ id }) => id === "dialogue/stage",
   );
-  expect(roleplay.remaining.map(({ entry }) => entry)).toContain(
-    "builtin:play.stop-ensemble",
-  );
-  const effectiveDialogue = [...roleplay.common, ...roleplay.remaining].map(
-    (prompt) =>
-      prompt.entry === "builtin:play.prose"
-        ? { ...prompt, enabled: false }
-        : prompt.entry === "builtin:play.format-dialogue"
-          ? { ...prompt, enabled: true }
-          : prompt,
-  );
-  const { setWebLocale, getWebLocale } = await import("../../src/web/i18n.ts");
-  const locale = getWebLocale();
-  try {
-    setWebLocale("zh-CN");
-    const dialogue = localPlayPromptNavigation(effectiveDialogue, []);
-    expect(dialogue.conflicts).toEqual([
-      "对话剧先演玩家行动时，AI 可能重复呈现玩家台词；可改为直接推进。",
-    ]);
-    setWebLocale("en");
-    expect(localPlayPromptNavigation(effectiveDialogue, []).conflicts).toEqual([
-      "Staging the player's action in dialogue drama may repeat their lines. Consider advancing directly.",
-    ]);
-    const advance = effectiveDialogue.map((prompt) =>
-      prompt.entry === "builtin:play.continue-stage"
-        ? { ...prompt, enabled: false }
-        : prompt.entry === "builtin:play.continue-advance"
-          ? { ...prompt, enabled: true }
-          : prompt,
-    );
-    expect(localPlayPromptNavigation(advance, []).conflicts).toEqual([]);
-  } finally {
-    setWebLocale(locale);
-  }
+  expect(conflict).toMatchObject({ turnOff: "play.continue-stage" });
+  expect(conflict?.repair).toBeUndefined();
 });
 
 test("shared official combinations round-trip; perspective is independent and only known host mismatch warns", async () => {

@@ -332,6 +332,7 @@ export function OrderedPlayPromptEditor({
               <label>
                 <span>{uiText("尚未加入的提示词")}</span>
                 <select
+                  aria-label={uiText("尚未加入的提示词")}
                   value={builtinToAdd}
                   onChange={(event) =>
                     setBuiltinToAdd(event.currentTarget.value)

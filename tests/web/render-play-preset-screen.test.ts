@@ -42,7 +42,7 @@ function fixture(): PlayPresetScreenPreset {
     },
   };
 }
-function setup(preset = fixture()) {
+function setup(preset = fixture(), rejectApply = false) {
   let current = preset;
   let nextDraft = 1;
   const request = vi.fn((request: V1Request): Promise<unknown> => {
@@ -67,6 +67,7 @@ function setup(preset = fixture()) {
       return Promise.resolve({ preset: current });
     }
     if (request.type === "play.apply") {
+      if (rejectApply) return Promise.reject(new Error("Apply failed"));
       const { draft, ...applied } = current;
       if (draft !== undefined) current = { ...applied, ...draft };
       return Promise.resolve({ preset: current });
@@ -197,8 +198,8 @@ test("被动重读不重复报告当前选择，主动切换和编排方案删�
 test("删除一个自定义方案只从库中移除该方案，不建立新的全局默认", async () => {
   const removed = fixture();
   const remaining = { ...removed, id: "remaining", name: "其他方案" };
-  const request = vi.fn(async (r: V1Request) => {
-    if (r.type === "play.delete") return { deleted: true };
+  const request = vi.fn((r: V1Request) => {
+    if (r.type === "play.delete") return Promise.resolve({ deleted: true });
     throw new Error("Unexpected request: " + r.type);
   });
   const onLibraryChange = vi.fn();
@@ -250,7 +251,28 @@ test("保存并应用一次操作先保存明确修改再应用此草稿", async
   expect(screen.queryByRole("button", { name: "应用方案修改" })).toBeNull();
 });
 
-test("只显示已加入候选，增删可选内置块，不改变必选块", async () => {
+test("保存成功而应用失败，仍显示真实已保存草稿而不声称发布", async () => {
+  const request = setup(fixture(), true);
+  fireEvent.click(screen.getByRole("button", { name: "新增提示词" }));
+  fireEvent.change(screen.getByLabelText("提示词正文"), {
+    target: { value: "尚未发布的手工内容" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "保存并应用" }));
+  await screen.findByText("Apply failed");
+  expect(screen.getByText("草稿已保存，待应用")).toBeTruthy();
+  expect(
+    screen.getByText("应用会同时发布此草稿的手动及 AI 改动。"),
+  ).toBeTruthy();
+  expect(
+    screen.queryByText("已应用此编排方案；游玩修改将在下一次正常发送时生效。"),
+  ).toBeNull();
+  expect(
+    request.mock.calls
+      .map(([r]) => r.type)
+      .filter((type) => type === "play.save" || type === "play.apply"),
+  ).toEqual(["play.save", "play.apply"]);
+});
+test("只显示已加入候选，增删可选内置块，不改变必选块", () => {
   const preset = fixture();
   preset.structure!.playPrompts = preset.structure!.playPrompts!.filter(
     (entry) =>
