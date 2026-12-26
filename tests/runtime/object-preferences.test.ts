@@ -1,5 +1,11 @@
 import type { V1OrchestrationView } from "../../src/protocol/orchestrationSession.ts";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { parseDocument } from "yaml";
+import {
+  parsePlayPresetFiles,
+  revisionForPlayPresetFiles,
+  FileNativePlayPresetStore,
+} from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -1267,7 +1273,7 @@ test("member selection is one atomic delta; removed members stay removed from un
     kind: "prompt-group" as const,
     presetId: p.id,
     surface: "play" as const,
-    group: "agency",
+    group: "agency" as const,
     selection,
   });
   const raw = (object: ObjectTarget) =>
@@ -1331,7 +1337,7 @@ test("member selection is one atomic delta; removed members stay removed from un
     presetId: p.id,
     name: p.name,
     files: preset.files,
-    structure: current,
+    structure: { ...current },
   });
   await send({ type: "play.apply", presetId: p.id });
   expect(
@@ -1439,4 +1445,147 @@ test("changing a recommendation resets package deltas without touching existing 
     (await f.config(world)).prompts.play.find(({ entry }) => entry === A)
       ?.local,
   ).toBe(false);
+});
+
+test("legacy active and draft overlays migrate once, preserving meaningful local use but not all catalog defaults", async () => {
+  const f = await setup();
+  const { target, p, q, choose, config } = f;
+  await choose(target, { kind: "preset", id: p.id });
+  const world = await f.createWorld("legacy-members");
+  const rawLibraryPath = join(
+    f.root,
+    "config",
+    "file-native-orchestrations.json",
+  );
+  const stored = JSON.parse(await readFile(rawLibraryPath, "utf8"));
+  const rawPreset = stored.orchestrations.find(
+    ({ id }: { id: string }) => id === p.id,
+  );
+  const legacyFiles = { ...p.files };
+  const manifest = parseDocument(legacyFiles["orchestration.yaml"]!);
+  manifest.set("format", "narraeon.orchestration/v1");
+  manifest.set("playPrompts", {
+    entries: [
+      {
+        kind: "user",
+        id: "old-rule",
+        body: "OLD AUTHOR RULE",
+        name: "Legacy rule",
+        enabled: true,
+      },
+    ],
+    overrides: [
+      {
+        builtin: "play.style-intimate",
+        turnGuide: "explicit disabled customization",
+      },
+    ],
+  });
+  manifest.set("authorPrompts", {});
+  legacyFiles["orchestration.yaml"] = manifest.toString();
+  expect(parsePlayPresetFiles(legacyFiles).kind).toBe("valid");
+  const oldRevision = revisionForPlayPresetFiles(legacyFiles);
+  manifest.set("playPrompts", {
+    entries: [
+      {
+        kind: "user",
+        id: "old-rule",
+        body: "DRAFT AUTHOR RULE",
+        name: "Legacy rule",
+        enabled: true,
+      },
+    ],
+  });
+  const draftFiles = {
+    ...legacyFiles,
+    "orchestration.yaml": manifest.toString(),
+  };
+  const draftRevision = revisionForPlayPresetFiles(draftFiles);
+  Object.assign(rawPreset, {
+    currentRevision: oldRevision,
+    draftRevision,
+    enabled: false,
+    revisions: { [oldRevision]: legacyFiles, [draftRevision]: draftFiles },
+  });
+  stored.schemaVersion = 1;
+  stored.currentOrchestrationId = q.id;
+  for (const entry of stored.orchestrations) entry.enabled ??= true;
+  await writeFile(rawLibraryPath, JSON.stringify(stored));
+  const oldWorldRoot = join(f.root, "data", "worlds-file-native", world.id);
+  await writeFile(
+    join(oldWorldRoot, "local-preferences.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      presetId: p.id,
+      prompts: [
+        {
+          presetId: p.id,
+          switches: [
+            {
+              surface: "play",
+              entry: "builtin:play.agency-default",
+              enabled: false,
+            },
+            {
+              surface: "play",
+              entry: "builtin:play.agency-open",
+              enabled: true,
+            },
+            {
+              surface: "play",
+              entry: "builtin:play.style-noir",
+              enabled: true,
+            },
+          ],
+        },
+        {
+          presetId: q.id,
+          switches: [
+            {
+              surface: "play",
+              entry: "builtin:play.style-literary",
+              enabled: true,
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  await f.reopen();
+  const read = await f.send<FileNativePlayPresetLibrary>({ type: "play.read" });
+  expect(read.schemaVersion).toBe(2);
+  expect(read).not.toHaveProperty("currentPresetId");
+  const result = read.presets.find(({ id }) => id === p.id)!;
+  expect(result).not.toHaveProperty("enabled");
+  const ids = result.structure!.playPrompts!.map(({ id }) => id);
+  expect(ids).toContain("old-rule");
+  expect(ids).toContain("play.style-intimate"); // explicit tail customization
+  expect(ids).toContain("play.style-noir"); // used by bound world
+  expect(ids).not.toContain("play.style-literary");
+  expect(ids).not.toContain("play.person-first");
+  expect(result.draft?.files["orchestration.yaml"]).toContain(
+    "DRAFT AUTHOR RULE",
+  );
+  expect(result.files["orchestration.yaml"]).toContain("OLD AUTHOR RULE");
+  const currentPrefs = await readObjectPreferences(oldWorldRoot);
+  expect(currentPrefs.prompts).toBeUndefined();
+  expect(currentPrefs.promptOverride?.switches).toEqual([
+    { surface: "play", entry: "builtin:play.agency-open", enabled: true },
+    { surface: "play", entry: "builtin:play.style-noir", enabled: true },
+  ]);
+  expect(
+    (await config(world)).prompts.play.find(
+      ({ entry }) => entry === "builtin:play.agency-default",
+    )?.enabled,
+  ).toBe(false);
+  const store = new FileNativePlayPresetStore(join(f.root, "config"));
+  expect((await store.bindRevision(p.id, oldRevision)).files).toEqual(
+    legacyFiles,
+  );
+  expect((await store.bindRevision(p.id, draftRevision)).files).toEqual(
+    draftFiles,
+  );
+  const bytes = await readFile(rawLibraryPath, "utf8");
+  await f.reopen();
+  expect(await readFile(rawLibraryPath, "utf8")).toBe(bytes);
 });

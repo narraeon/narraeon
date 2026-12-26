@@ -2511,6 +2511,20 @@ function parseExplicitPromptMembers(
   catalog: ReturnType<typeof builtinPlayPrompts>,
   worldRequired = true,
 ): OrderedPlayPrompt[] {
+  // Explicit lists do not run the old retired-reference expansion. Such
+  // references can only enter v2 after one-time legacy conversion.
+  if (
+    Array.isArray(value) &&
+    value.some(
+      (entry: unknown) =>
+        isRecord(entry) &&
+        entry.kind === "builtin" &&
+        !catalog.some(({ id }) => id === entry.builtin),
+    )
+  )
+    throw new Error(
+      "An orchestration member is not in the current prompt catalog",
+    );
   const entries = parseOrderedPlayPrompts(value, catalog, worldRequired);
   const groups = new Set<string>();
   for (const entry of entries) {
@@ -2588,6 +2602,17 @@ function migratePresetMembers(
             item.enabled,
         ),
     );
+    // Old advanced arrangements could enable multiple incompatible
+    // alternatives. Preserve all their candidate identities and order,
+    // and retain only the first enabled alternative as the new default.
+    const groups = new Set<string>();
+    for (const entry of entries) {
+      if (entry.kind !== "builtin" || !entry.enabled) continue;
+      const group = catalog.find(({ id }) => id === entry.builtin)?.group;
+      if (group === undefined) continue;
+      if (groups.has(group)) entry.enabled = false;
+      else groups.add(group);
+    }
     document.set(key, entries);
   }
   document.set("format", orchestrationFormat);

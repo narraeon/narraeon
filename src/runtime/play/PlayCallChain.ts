@@ -1495,7 +1495,6 @@ export class PlayCallChain {
     identityPrefix?: "import";
     resetPackageScriptPermissions?: boolean;
     importedPreferences?: ObjectPreferences;
-    fallbackPresetId?: string;
     retainCompleteTimeline?: true;
   }): Promise<{
     outcome: "derived";

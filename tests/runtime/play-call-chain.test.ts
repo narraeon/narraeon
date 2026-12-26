@@ -1,3 +1,4 @@
+import type { OrderedPlayPrompt } from "../../src/shared/ordered-play-prompts.ts";
 import { firstPartyActionChoicesPresetFiles } from "../../src/shared/first-party-action-choices.ts";
 import { legacyDefaultPlayPresetFilesForLocale } from "../support/presetFixtures.ts";
 import { continuationPrompt } from "../../src/runtime/model/AssistantPrefill.ts";
@@ -19703,9 +19704,6 @@ test("frozen action identities survive changed orchestration, locale, replays, f
     await import("../../src/runtime/history/HistoryRendering.ts");
   const directFiles =
     builtinOrchestrationTemplates["dialogue-roleplay"].files("en");
-  directFiles["orchestration.yaml"] = directFiles[
-    "orchestration.yaml"
-  ]!.replace("play.continue-stage", "play.continue-advance");
   const direct = playPreset(directFiles);
   const plain = playPreset(
     builtinOrchestrationTemplates["interactive-fiction"].files("en"),
@@ -20366,47 +20364,18 @@ test("streaming and adopted partial freeze the dialogue format; explicit player 
   });
 });
 
-test("an explicit stage-player arrangement stays an instruction even when direct continuation is also selected", async () => {
-  const { worlds, worldId } = await createWorld("identity-stage-direct");
+test("v2 rejects a default-enabled stage-player and direct continuation combination", async () => {
   const { builtinOrchestrationTemplates } =
     await import("../../src/shared/builtin-orchestration-templates.ts");
   const { parseDocument } = await import("yaml");
   const files = builtinOrchestrationTemplates["dialogue-roleplay"].files("en");
   const manifest = parseDocument(files["orchestration.yaml"]!);
-  manifest.setIn(
-    ["playPrompts", "groups", "continue"],
-    ["play.continue-advance", "play.continue-stage"],
-  );
-  // Both tail lines are valid selected options; omit a different repeated tail
-  // to preserve the existing orchestration tail budget.
-  manifest.setIn(
-    ["playPrompts", "overrides"],
-    [
-      { builtin: "play.ending", turnGuide: "" },
-      { builtin: "play.continue-stage", turnGuide: "" },
-    ],
-  );
+  const members = manifest.toJS().playPrompts as OrderedPlayPrompt[];
+  const staged = members.find((entry) => entry.id === "play.continue-stage")!;
+  if (staged.kind === "builtin") staged.enabled = true;
+  manifest.set("playPrompts", members);
   files["orchestration.yaml"] = manifest.toString();
-  const binding = modelBinding();
-  const result = await new PlayCallChain(worlds).start({
-    worldId,
-    chainId: "both",
-    exchangeId: "act",
-    playerText: "Try the door",
-    action: { intent: "roleplay", actorName: "Alice" },
-    hostBinding: hostBinding(),
-    modelBinding: binding,
-    modelHost: new ScriptedModelHost({
-      binding,
-      steps: [{ outcome: "response", text: "[Alice]: The door is stuck." }],
-    }),
-    playPreset: playPreset(files),
-  });
-  expect(result.events[0]).toMatchObject({
-    kind: "player",
-    textFormat: "dialogue-v1",
-    action: { presentation: "staged" },
-  });
+  expect(parsePlayPresetFiles(files).kind).toBe("invalid");
 });
 
 test("editing an unmarked historical player input only freezes the new dialogue arrangement when sending", async () => {
@@ -20446,9 +20415,6 @@ test("editing an unmarked historical player input only freezes the new dialogue 
   expect(previousPlayer).not.toHaveProperty("textFormat");
   const directFiles =
     builtinOrchestrationTemplates["dialogue-roleplay"].files("en");
-  directFiles["orchestration.yaml"] = directFiles[
-    "orchestration.yaml"
-  ]!.replace("play.continue-stage", "play.continue-advance");
   const created = (
     await runtime.handle({
       type: "play.create",

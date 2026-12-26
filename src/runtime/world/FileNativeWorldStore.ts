@@ -1,3 +1,7 @@
+import {
+  builtinOrchestrationId,
+  defaultOrchestrationKey,
+} from "../../shared/builtin-orchestration-templates.ts";
 import { isNarrativeTextFormat } from "../../shared/dialogue-format.ts";
 import {
   isPlayerActionIdentity,
@@ -331,7 +335,6 @@ export interface FileNativeWorldDerivationInput {
   /** Explicit portable binding, without machine-local model or preset IDs. */
   importedPreferences?: ObjectPreferences;
   /** Bind legacy same-device source at its first actual fork. */
-  fallbackPresetId?: string;
   retainCompleteTimeline?: true;
   /** Additional idempotency identity for a higher-level branch request. */
   requestDiscriminator?: string;
@@ -1826,9 +1829,13 @@ export class FileNativeWorldStore {
             (await readObjectPreferences(sourceRoot));
           if (
             preferences.presetId === undefined &&
-            input.fallbackPresetId !== undefined
+            input.importedPreferences === undefined
           ) {
-            preferences.presetId = input.fallbackPresetId;
+            // Resolve only when deriving a new world. A replay of a completed
+            // derive may no longer have a source world at all.
+            preferences.presetId = builtinOrchestrationId(
+              defaultOrchestrationKey(readGameplay(selectedControl)),
+            );
             await writeObjectPreferences(sourceRoot, preferences);
           }
           if (Object.keys(preferences).length > 0)

@@ -333,19 +333,11 @@ export class WorldCommands {
       }
       case "world.derive": {
         const locale = this.#services.locale();
-        const sourcePreferences =
-          await this.#services.objectConfiguration.preferences({
-            kind: "world",
-            id: request.sourceWorldId,
-          });
         const result = await this.#services.playCallChains.deriveWorld({
           operationId: request.operationId,
           sourceWorldId: request.sourceWorldId,
           sourceHead: request.sourceHead,
           hostPresetId: "world-derive",
-          ...(sourcePreferences.presetId === undefined
-            ? {}
-            : { fallbackPresetId: sourcePreferences.presetId }),
           locale,
         });
         await this.#reconcileResultArtifacts(result);

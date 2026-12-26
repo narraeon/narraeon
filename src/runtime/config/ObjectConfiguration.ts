@@ -239,6 +239,28 @@ export class ObjectConfiguration {
   ): Promise<ObjectPreferencesView> {
     const store = target.kind === "package" ? this.#content : this.#worlds;
     const metadata = await this.targetMetadata(target);
+    // Resolve scheme/model data before taking the object's metadata lock.
+    // Publishing a shared scheme takes the preset lock and prunes object
+    // preferences; taking those locks in reverse order would stall saves.
+    if (
+      (change.kind === "preset" || change.kind === "connection") &&
+      change.id !== null
+    ) {
+      const available =
+        change.kind === "preset"
+          ? (await this.#presets.list()).presets.filter(
+              ({ validation }) => validation.status === "valid",
+            )
+          : (await this.#models.view()).connections;
+      if (!available.some(({ id }) => id === change.id))
+        throw new RuntimeRequestRejection(
+          "The selected orchestration or model connection is unavailable",
+        );
+    }
+    const promptBinding =
+      change.kind === "prompt" || change.kind === "prompt-group"
+        ? await this.#presets.bindApplied(change.presetId)
+        : undefined;
     await store.updatePreferences(target.id, async (current) => {
       if (change.kind === "preset" || change.kind === "connection") {
         const next = { ...current };
@@ -250,16 +272,6 @@ export class ObjectConfiguration {
             );
           else delete next[key];
         } else {
-          const available =
-            change.kind === "preset"
-              ? (await this.#presets.list()).presets.filter(
-                  ({ validation }) => validation.status === "valid",
-                )
-              : (await this.#models.view()).connections;
-          if (!available.some(({ id }) => id === change.id))
-            throw new RuntimeRequestRejection(
-              "The selected orchestration or model connection is unavailable",
-            );
           next[key] = change.id;
         }
         if (change.kind === "preset") {
@@ -273,14 +285,14 @@ export class ObjectConfiguration {
         return next;
       }
       const choice = await this.choose(target, current, metadata);
-      const binding = await this.bindPreset({
-        ...current,
-        presetId: choice.id,
-      });
-      if (binding.id !== change.presetId)
+      if (choice.id !== change.presetId || promptBinding === undefined)
         throw new RuntimeRequestRejection(
           "The effective orchestration changed. Load its prompts before editing.",
         );
+      const binding = {
+        ...promptBinding,
+        ...switchesFor(current, promptBinding.id),
+      };
       const { gameplay } = metadata;
       const entries = this.entries(binding, target, gameplay)[change.surface];
       const selected =

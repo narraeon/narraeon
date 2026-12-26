@@ -203,28 +203,22 @@ export class PlayCommands {
           request,
         );
       case "play.workbench.read": {
-        if (request.presetId === undefined && request.worldId === undefined)
+        let binding;
+        if (request.presetId !== undefined)
+          binding = await this.#services.playPresets.bindRevision(
+            request.presetId,
+            request.revision,
+          );
+        else if (request.worldId !== undefined)
+          binding = await this.#services.objectConfiguration.preset({
+            kind: "world",
+            id: request.worldId,
+          });
+        else
           throw new V1ProtocolError(
             "invalid_request",
             "Choose an orchestration before reading its workbench",
           );
-        const binding =
-          request.presetId === undefined
-            ? request.worldId === undefined
-              ? (() => {
-                  throw new V1ProtocolError(
-                    "invalid_request",
-                    "Choose an orchestration",
-                  );
-                })()
-              : await this.#services.objectConfiguration.preset({
-                  kind: "world",
-                  id: request.worldId,
-                })
-            : await this.#services.playPresets.bindRevision(
-                request.presetId,
-                request.revision,
-              );
         if (request.worldId === undefined)
           return buildPlayPresetWorkbenchSnapshot(
             binding,
