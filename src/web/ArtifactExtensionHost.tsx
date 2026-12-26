@@ -49,10 +49,10 @@ export interface FrontendRegexRule {
 export interface FrontendExtensionBundle {
   status:
     "ready" | "missing_revision" | "invalid_revision" | "missing_declaration";
-  preset: { id: string; revision: string };
+  preset?: { id: string; revision: string };
   source?: "artifact" | "player_view";
   authority?: "non_authoritative_artifact" | "committed_player_view_projection";
-  lifecycle?: "operation_frozen" | "current_preset";
+  lifecycle?: "operation_frozen" | "current_preset" | "current_view";
   displayName?: string;
   mount?: ArtifactMountName;
   declaration?: {
@@ -122,8 +122,8 @@ export interface FrontendArtifactProjection {
 export interface FrontendPlayerViewPanelProjection {
   panelId: string;
   worldId: string;
-  preset: { id: string; revision: string };
-  lifecycle: "current_preset";
+  preset?: { id: string; revision: string };
+  lifecycle: "current_preset" | "current_view";
   source: { kind: "player_view"; viewId: string; itemIds?: string[] };
   authority: "committed_player_view_projection";
   head: string;
@@ -789,6 +789,7 @@ export interface ArtifactExtensionHostProps {
   onSetComposerDraft: (text: string, action?: V1PlayerActionInput) => void;
   readStory?: (() => readonly StoryPresentationItem[]) | undefined;
   onRefresh: () => void | Promise<void>;
+  onOpenScriptPermissions?: ((opener: HTMLButtonElement) => void) | undefined;
   onBridgeEvent?: (recordId: string, event: string) => void;
   children?: ReactNode;
 }
@@ -825,6 +826,7 @@ export function ArtifactExtensionHost({
   onSetComposerDraft,
   readStory,
   onRefresh,
+  onOpenScriptPermissions,
   onBridgeEvent,
   children,
 }: ArtifactExtensionHostProps): React.JSX.Element {
@@ -894,6 +896,7 @@ export function ArtifactExtensionHost({
       onSetComposerDraft,
       readStory,
       onRefresh,
+      onOpenScriptPermissions,
       ...(onBridgeEvent === undefined ? {} : { onBridgeEvent }),
       children,
       byMount,
@@ -940,6 +943,7 @@ export function ArtifactExtensionHost({
       hostId,
       onBridgeEvent,
       onRefresh,
+      onOpenScriptPermissions,
       onSetComposerDraft,
       readStory,
       playerViews,
@@ -1007,12 +1011,24 @@ function artifactName(
   return artifact.frontend.displayName ?? requestName ?? artifact.output;
 }
 
+function needsPlayerViewAuthorization(
+  artifact: FrontendArtifactProjection,
+): boolean {
+  return (
+    artifact.frontend.source === "player_view" &&
+    artifact.frontend.lifecycle === "current_view" &&
+    artifact.frontend.renderer?.mode === "app" &&
+    !artifact.frontend.trustedLocalCode
+  );
+}
+
 function rendersNativePlayerView(
   artifact: FrontendArtifactProjection,
 ): boolean {
   return (
     artifact.frontend.source === "player_view" &&
-    artifact.frontend.renderer === undefined &&
+    (artifact.frontend.renderer === undefined ||
+      needsPlayerViewAuthorization(artifact)) &&
     artifact.frontend.fallback === "none"
   );
 }
@@ -1235,6 +1251,7 @@ export function ArtifactExtensionMount({
         onSetComposerDraft={context.onSetComposerDraft}
         readStory={context.readStory}
         onRefresh={context.onRefresh}
+        onOpenScriptPermissions={context.onOpenScriptPermissions}
       />
     );
   };
@@ -1426,8 +1443,8 @@ function playerViewPanelAsArtifact(
     recordId: `player-view:${panel.panelId}`,
     worldId: panel.worldId,
     operationId: `player-view:${panel.panelId}`,
-    playPresetId: panel.preset.id,
-    playPresetRevision: panel.preset.revision,
+    playPresetId: panel.preset?.id ?? "world-view",
+    playPresetRevision: panel.preset?.revision ?? panel.head,
     requestId: "player_view",
     requestAttempt: 0,
     output: panel.panelId,
@@ -1460,6 +1477,7 @@ function ArtifactExtensionInstance({
   onSetComposerDraft,
   readStory,
   onRefresh,
+  onOpenScriptPermissions,
 }: {
   artifact: FrontendArtifactProjection;
   fold: { name: string; open: boolean; onToggle: () => void } | undefined;
@@ -1477,6 +1495,7 @@ function ArtifactExtensionInstance({
   onSetComposerDraft: (text: string, action?: V1PlayerActionInput) => void;
   readStory?: (() => readonly StoryPresentationItem[]) | undefined;
   onRefresh: () => void | Promise<void>;
+  onOpenScriptPermissions?: ((opener: HTMLButtonElement) => void) | undefined;
 }): React.JSX.Element {
   const bodyId = useId();
   const instanceKey = artifactInstanceKey(artifact);
@@ -1748,7 +1767,25 @@ function ArtifactExtensionInstance({
           </button>
         </div>
       )}
-      {showFallback ? (
+      {needsPlayerViewAuthorization(artifact) ? (
+        <>
+          <p className="artifact-extension-untrusted-notice" role="status">
+            {uiText("自定义玩家界面需要脚本授权，当前显示普通视图。")}{" "}
+            {onOpenScriptPermissions === undefined ? null : (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={(event) =>
+                  onOpenScriptPermissions(event.currentTarget)
+                }
+              >
+                {uiText("内容包脚本权限")}
+              </button>
+            )}
+          </p>
+          <BuiltinPlayerViewPanel content={JSON.stringify(artifact.payload)} />
+        </>
+      ) : showFallback ? (
         <div className="artifact-extension-fallback" role="status">
           {(artifact.frontend.fallback === "raw" ||
             fallbackReason === undefined) && (

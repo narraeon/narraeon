@@ -1,4 +1,5 @@
 import { builtinOrchestrationId } from "../shared/builtin-orchestration-templates.ts";
+import { previewLocalPlayerViews } from "./extension/PlayerViewPanelProjector.ts";
 import { PlayWorkspaceProjection } from "./play/PlayWorkspaceProjection.ts";
 import type { BackgroundRequest } from "../protocol/backgrounds.ts";
 import { ConversationReadPending } from "./ConversationReadPending.ts";
@@ -751,6 +752,14 @@ export class V1Runtime {
     if (hasCommandPrefix(request, "model"))
       return handleModelCommand(request, this.#models, this.#locale);
     switch (request.type) {
+      case "player-view.preview": {
+        const { target, files } = request;
+        const grants =
+          target.kind === "package"
+            ? await this.#content.readPackageScriptGrants(target.id)
+            : await this.#worlds.readPackageScriptGrants(target.id);
+        return previewLocalPlayerViews(target, files, grants);
+      }
       case "object-preferences.read":
         return this.#objectConfiguration.view(request.target);
       case "object-preferences.set":

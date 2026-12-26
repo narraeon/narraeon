@@ -158,6 +158,11 @@ export type V1Request =
       locale: AppLocale;
       sampleId?: SampleContentPackageId;
     }
+  | {
+      type: "player-view.preview";
+      target: ObjectTarget;
+      files: ContentTreeFile[];
+    }
   | { type: "content.scripts.read"; packageId: string }
   | { type: "content.scripts.set"; packageId: string; enabled: boolean }
   | { type: "world.package-scripts.read"; worldId: string }

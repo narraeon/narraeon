@@ -47,11 +47,11 @@ export interface FrontendExtensionDeclaration {
 
 export interface FrontendExtensionBundle {
   status: FrontendExtensionBundleStatus;
-  preset: { id: string; revision: string };
+  preset?: { id: string; revision: string };
   /** The source namespace is part of the safe projection contract. */
   source?: "artifact" | "player_view";
   authority?: "non_authoritative_artifact" | "committed_player_view_projection";
-  lifecycle?: "operation_frozen" | "current_preset";
+  lifecycle?: "operation_frozen" | "current_preset" | "current_view";
   displayName?: string;
   mount?: PlayPresetMount["mount"];
   declaration?: FrontendExtensionDeclaration;
@@ -205,23 +205,52 @@ export function projectPlayerViewPanelForFrontend(
       source: "player_view",
       lifecycle: "current_preset",
     };
+  return projectViewPanelBundle(
+    panel,
+    binding.files,
+    binding.scriptsEnabled,
+    "current_preset",
+    preset,
+  );
+}
+
+/** The declaration and resources belong to the same current world view,
+ * rather than a revision selected on the shared orchestration. */
+export function projectWorldViewPanelForFrontend(
+  panel: PlayPresetPlayerViewPanel,
+  files: Record<string, string>,
+  scriptsEnabled: boolean,
+): FrontendExtensionBundle {
+  return projectViewPanelBundle(panel, files, scriptsEnabled, "current_view");
+}
+
+function projectViewPanelBundle(
+  panel: PlayPresetPlayerViewPanel,
+  files: Record<string, string>,
+  scriptsEnabled: boolean,
+  lifecycle: "current_preset" | "current_view",
+  preset?: { id: string; revision: string },
+): FrontendExtensionBundle {
   try {
     const regex = panel.regex
       ? parsePlayPresetRegexAsset(
-          binding.files[panel.regex] ??
+          files[panel.regex] ??
             (() => {
               throw new Error("The frozen regex resource does not exist");
             })(),
           panel.regex,
         )
       : [];
-    const renderer = resolvePlayerViewRenderer(panel, binding);
+    const renderer = resolvePlayerViewRenderer(panel, {
+      files,
+      scriptsEnabled,
+    });
     return {
       status: "ready",
-      preset,
+      ...(preset === undefined ? {} : { preset }),
       source: "player_view",
       authority: "committed_player_view_projection",
-      lifecycle: "current_preset",
+      lifecycle,
       mount: panel.mount,
       declaration: {
         outputName: panel.id,
@@ -242,15 +271,18 @@ export function projectPlayerViewPanelForFrontend(
     };
   } catch (error: unknown) {
     return {
-      ...missingBundle(
-        preset,
+      status: "invalid_revision",
+      ...(preset === undefined ? {} : { preset }),
+      source: "player_view",
+      lifecycle,
+      mount: panel.mount,
+      regex: [],
+      trustedLocalCode: false,
+      fallback: "raw",
+      diagnostic:
         error instanceof Error
           ? error.message
-          : "The frozen player-view panel resource is invalid",
-        "invalid_revision",
-      ),
-      source: "player_view",
-      lifecycle: "current_preset",
+          : "The player-view panel resource is invalid",
     };
   }
 }
@@ -352,7 +384,7 @@ export function resolveArtifactRenderer(
 
 function resolvePlayerViewRenderer(
   panel: PlayPresetPlayerViewPanel,
-  binding: PlayPresetBinding,
+  binding: Pick<PlayPresetBinding, "files" | "scriptsEnabled">,
 ): FrontendExtensionRenderer | undefined {
   const rendererSource = panel.renderer
     ? binding.files[panel.renderer]
@@ -386,7 +418,7 @@ function resolvePlayerViewRenderer(
     ...(rendererSource === undefined ? {} : { document: rendererSource }),
     scripts,
     assets,
-    trustedLocalCode: binding.scriptsEnabled,
+    trustedLocalCode: panel.rendererMode === "app" && binding.scriptsEnabled,
   };
 }
 

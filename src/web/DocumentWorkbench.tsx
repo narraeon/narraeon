@@ -12,7 +12,10 @@ import {
   type ConfirmationRequest,
 } from "./ConfirmationDialog.tsx";
 import { FileEditorMode, FileSourceEditor } from "./FileSourceEditor.tsx";
-import { PlayerViewEditor } from "./PlayerViewEditor.tsx";
+import {
+  PlayerViewEditor,
+  type PreviewLocalPlayerViews,
+} from "./PlayerViewEditor.tsx";
 import { getWebLocale, uiText } from "./i18n.ts";
 import { playerViewControlPath } from "./player-view-control-draft.ts";
 import {
@@ -55,10 +58,16 @@ export function DocumentWorkbench({
   workspace,
   fileView,
   revisionBase,
+  previewPlayerViews,
+  permissionRevision,
+  onOpenScriptPermissions,
 }: {
   workspace: DocumentWorkspace;
   fileView: AuthoringFileView;
   revisionBase?: RevisionDocumentBase;
+  previewPlayerViews?: PreviewLocalPlayerViews | undefined;
+  permissionRevision?: number | undefined;
+  onOpenScriptPermissions?: ((opener: HTMLButtonElement) => void) | undefined;
 }): React.JSX.Element {
   const { files } = workspace;
   const [pathEdit, setPathEdit] = useState({ sourcePath: "", value: "" });
@@ -481,6 +490,9 @@ export function DocumentWorkbench({
                 layout={documentLayout}
                 onChange={replaceSelected}
                 onSave={saveShortcut}
+                previewPresentation={previewPlayerViews}
+                permissionRevision={permissionRevision}
+                onOpenScriptPermissions={onOpenScriptPermissions}
               />
             ) : selectedFile.path === "control/frame.yaml" ? (
               <WorldFrameEditor
