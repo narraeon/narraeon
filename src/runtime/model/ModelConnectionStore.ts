@@ -28,6 +28,7 @@ import {
   type CopyModelConnectionResult,
   type ListProviderModelsInput,
   type ModelConnectionLibraryView,
+  type SaveModelConnectionResult,
   type ModelConnectionAuthMode,
   type ModelConnectionView,
   type ModelAssistantPrefillMode,
@@ -147,9 +148,13 @@ export class ModelConnectionStore {
     return this.#viewDocument(document);
   }
 
-  save(input: SaveModelConnectionInput): Promise<ModelConnectionLibraryView> {
+  save(
+    input: SaveModelConnectionInput,
+    activate?: boolean,
+  ): Promise<SaveModelConnectionResult> {
     return this.#mutate(async () => {
       const document = await this.#readDocument();
+      const shouldActivate = activate ?? document.connections.length === 0;
       const index =
         input.connectionId === undefined
           ? -1
@@ -180,9 +185,12 @@ export class ModelConnectionStore {
       }
       if (index < 0) document.connections.push(saved);
       else document.connections[index] = saved;
-      document.activeConnectionId = saved.id;
+      if (shouldActivate) document.activeConnectionId = saved.id;
       await this.#writeDocument(document);
-      return this.#viewDocument(document);
+      return {
+        ...(await this.#viewDocument(document)),
+        savedConnectionId: saved.id,
+      };
     });
   }
 

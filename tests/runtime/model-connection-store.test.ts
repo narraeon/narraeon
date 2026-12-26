@@ -201,7 +201,9 @@ test("Anthropic 缓存时长按连接持久化，旧连接默认 5 分钟，切�
   await store.save({ ...input, connectionId, anthropicPromptCacheTtl: "1h" });
   await store.save({ ...input, connectionId });
   const second = await store.save({ ...input, name: "Other Anthropic" });
-  const otherId = second.activeConnectionId!;
+  const otherId = second.savedConnectionId;
+  expect(second.activeConnectionId).toBe(connectionId);
+  await store.select(otherId);
   expect(second.connections[1]?.anthropicPromptCacheTtl).toBe("5m");
   const path = join(root, "model-connections-v1.json");
   const document = JSON.parse(await readFile(path, "utf8")) as {
@@ -698,10 +700,32 @@ test("保存多份模型配置、显式切换并且不向浏览器返回 API Key
     contextWindowTokens: 32_000,
     maxOutputTokens: 2_000,
   });
-  const secondId = second.activeConnectionId!;
+  const secondId = second.savedConnectionId;
   expect(secondId).not.toBe(firstId);
+  expect(second.activeConnectionId).toBe(firstId);
   expect(second.connections).toHaveLength(2);
 
+  // Saving an existing inactive connection cannot move the workspace default.
+  const backup = await store.save({
+    connectionId: secondId,
+    name: "本地备用",
+    presetId: "custom",
+    provider: "chat_completions",
+    baseUrl: "http://127.0.0.1:4317/v1/",
+    apiKey: "local-updated-secret",
+    modelId: "local-updated-model",
+    contextWindowTokens: 32_000,
+    maxOutputTokens: 2_000,
+  });
+  expect(backup).toMatchObject({
+    savedConnectionId: secondId,
+    activeConnectionId: firstId,
+  });
+  await expect(store.bind(secondId)).resolves.toMatchObject({
+    apiKey: "local-updated-secret",
+    modelId: "local-updated-model",
+  });
+  await expect(store.bind()).resolves.toMatchObject({ modelId: "gpt-test" });
   const selected = await store.select(firstId);
   expect(selected.activeConnectionId).toBe(firstId);
   await expect(store.delete(firstId)).rejects.toThrow(
@@ -738,6 +762,35 @@ test("保存多份模型配置、显式切换并且不向浏览器返回 API Key
   expect(persisted.connections[0]?.apiKey).toBe("openai-secret");
 });
 
+test("首次可只保存，明确启用才切换，拒绝的修改不改变当前连接", async () => {
+  const root = await temporaryRoot();
+  const store = new ModelConnectionStore(root);
+  const input = {
+    name: "备用模型",
+    presetId: "custom",
+    provider: "chat_completions",
+    baseUrl: "http://127.0.0.1:9/v1",
+    authMode: "none",
+    modelId: "fixture",
+    contextWindowTokens: 32000,
+    maxOutputTokens: 2000,
+  } as const;
+  const saved = await store.save(input, false);
+  expect(saved).toMatchObject({ configured: false, activeConnectionId: null });
+  const id = saved.savedConnectionId;
+  const activated = await store.save({ ...input, connectionId: id }, true);
+  expect(activated).toMatchObject({
+    configured: true,
+    savedConnectionId: id,
+    activeConnectionId: id,
+  });
+  const before = await store.view();
+  await expect(
+    store.save({ ...input, name: "", modelId: "" }, true),
+  ).rejects.toThrow();
+  expect(await store.view()).toEqual(before);
+});
+
 test("历史对话按冻结 binding 找回已保存模型，且不切换当前配置", async () => {
   const root = await temporaryRoot();
   const store = new ModelConnectionStore(root);
@@ -752,16 +805,19 @@ test("历史对话按冻结 binding 找回已保存模型，且不切换当前�
     maxOutputTokens: 16_000,
   });
   const frozenBinding = new FileNativeModelHost(await store.bind()).binding();
-  const current = await store.save({
-    name: "当前模型",
-    presetId: "custom",
-    provider: "chat_completions",
-    baseUrl: "http://127.0.0.1:4317/v1",
-    apiKey: "current-secret",
-    modelId: "current-model",
-    contextWindowTokens: 32_000,
-    maxOutputTokens: 4_096,
-  });
+  const current = await store.save(
+    {
+      name: "当前模型",
+      presetId: "custom",
+      provider: "chat_completions",
+      baseUrl: "http://127.0.0.1:4317/v1",
+      apiKey: "current-secret",
+      modelId: "current-model",
+      contextWindowTokens: 32_000,
+      maxOutputTokens: 4_096,
+    },
+    true,
+  );
 
   await expect(store.bindMatching(frozenBinding)).resolves.toMatchObject({
     apiKey: "historical-secret",

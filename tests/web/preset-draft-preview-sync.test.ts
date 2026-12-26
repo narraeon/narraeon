@@ -41,7 +41,7 @@ test("产物草稿首次离线只恢复一次并保留本页输入，重新读�
     }),
   );
   fireEvent.click(screen.getByText("游玩效果预览 · 就地展开"));
-  fireEvent.change(screen.getByLabelText("本页输入草稿（尚未发送）"), {
+  fireEvent.change(await screen.findByLabelText("本页输入草稿（尚未发送）"), {
     target: { value: "保持这份样例输入" },
   });
   await screen.findByText("暂时无法同步");

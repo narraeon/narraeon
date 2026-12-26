@@ -137,6 +137,7 @@ test("model and image drafts explain disabled controls, credential checkbox and 
   });
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "Backup fixture",
       presetId: "custom",

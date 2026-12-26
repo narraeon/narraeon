@@ -154,6 +154,35 @@ describe("local ChatGPT authorization", () => {
     expect(provider.forms).toEqual([]);
   });
 
+  it("cancels a waiting desktop attempt but lets an accepted callback finish", async () => {
+    const provider = await fixture();
+    const first = await provider.start();
+    expect(provider.auth.cancelSignIn(first.attemptId)).toEqual({
+      status: "denied",
+    });
+    const second = await provider.start();
+    const exchanging = Promise.withResolvers<void>();
+    const token = Promise.withResolvers<Response>();
+    provider.tokenResponse = () => {
+      exchanging.resolve();
+      return token.promise;
+    };
+    const completion = provider.complete(second);
+    await exchanging.promise;
+    expect(provider.auth.cancelSignIn(second.attemptId)).toEqual({
+      status: "pending",
+    });
+    token.resolve(tokenPayload(await mintToken(second)));
+    expect((await completion).status).toBe(200);
+    expect(provider.auth.signInStatus(second.attemptId)).toMatchObject({
+      status: "completed",
+      account: { status: "plan_authorized" },
+    });
+    expect(provider.auth.cancelSignIn(second.attemptId)).toEqual(
+      provider.auth.signInStatus(second.attemptId),
+    );
+  });
+
   it.each(["signature", "issuer", "audience", "nonce", "expiry"] as const)(
     "rejects an ID token with invalid %s without saving any credentials",
     async (invalid) => {

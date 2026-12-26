@@ -73,6 +73,7 @@ test("重试转到当前连接，保留已结算的掷骰与玩家行动", async
     const saveConnection = (route: string, maxOutputTokens: number) =>
       runtime<ModelConnectionLibraryView>(page, {
         type: "model.save",
+        activate: true,
         connection: {
           name: `连接 ${route.toUpperCase()}`,
           presetId: "custom",

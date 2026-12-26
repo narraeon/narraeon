@@ -126,6 +126,21 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
       .click();
     await expect(page.getByText("第一段回复", { exact: true })).toBeVisible();
     const originalText = "第二次行动\n保留同一输入";
+    const composer = page.locator(".world-composer-dock");
+    const ordinaryNote = composer.getByLabel("本轮临时要求内容", {
+      exact: true,
+    });
+    const fillOrdinaryNote = async (text: string) => {
+      if (!(await ordinaryNote.isVisible())) {
+        await composer.getByLabel("更多", { exact: true }).click();
+        await composer
+          .getByRole("button", { name: "本轮临时要求", exact: true })
+          .click();
+      }
+      await ordinaryNote.fill(text);
+    };
+    await expect(composer.getByLabel("你的行动")).toBeEnabled();
+    await fillOrdinaryNote("第二次行动自己的要求");
     await page.getByLabel("你的行动").fill(originalText);
     await page.getByRole("button", { name: "追加行动", exact: true }).click();
     const latestReply = page
@@ -306,10 +321,16 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
       await dialog.dismiss();
     });
     await page.getByLabel("你的行动").fill("仍未发送的行动草稿");
+    await fillOrdinaryNote("仅供下一次普通行动");
     await actions.click();
     await redo.click();
     const replayDialog = page.getByRole("dialog", { name: "从这里重推" });
     await expect(replayDialog.getByText(/结果可能不同/u)).toBeVisible();
+    await expect(
+      replayDialog.getByText("沿用原来的本轮临时要求：第二次行动自己的要求", {
+        exact: true,
+      }),
+    ).toBeVisible();
     await replayDialog.getByRole("button", { name: "确认重推" }).click();
     await expect(page.getByText("正在重推…", { exact: true })).toBeVisible();
     await expect.poll(() => finishRegeneration !== undefined).toBe(true);
@@ -327,11 +348,14 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
     await expect(timeline).not.toContainText("原来的第二段回复");
     await expect(page.locator(".call-chain-player")).toHaveCount(2);
     await expect(page.getByLabel("你的行动")).toHaveValue("仍未发送的行动草稿");
+    await expect(ordinaryNote).toHaveValue("仅供下一次普通行动");
     await page.setViewportSize(desktop);
     expect(dialogs).toBe(0);
     expect(providerRequests).toHaveLength(3);
     expect(providerRequests[2]).toContain("第一段回复");
     expect(providerRequests[2]).not.toContain("原来的第二段回复");
+    expect(providerRequests[2]).toContain("第二次行动自己的要求");
+    expect(providerRequests[2]).not.toContain("仅供下一次普通行动");
     const sent = JSON.parse(providerRequests[2]!) as {
       messages: { role: string; content: unknown }[];
     };
@@ -398,6 +422,9 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
     expect(providerRequests).toHaveLength(5);
     await page.getByRole("button", { name: "继续故事", exact: true }).click();
     await expect(timeline).toContainText("续写之后的剧情");
+    await expect(composer.getByLabel("你的行动")).toBeEnabled();
+    await composer.getByLabel("你的行动").fill("普通行动草稿不属于插入");
+    await fillOrdinaryNote("普通后续要求不属于插入");
     const historical = page
       .locator(".call-chain-assistant.is-completed")
       .filter({
@@ -464,6 +491,12 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
     expect(providerRequests).toHaveLength(7);
     expect(providerRequests[6]).toContain("我停下来问路。");
     expect(providerRequests[6]).toContain("只回答路况");
+    expect(providerRequests[6]).not.toContain("普通后续要求不属于插入");
+    expect(providerRequests[6]).not.toContain("普通行动草稿不属于插入");
+    await expect(ordinaryNote).toHaveValue("普通后续要求不属于插入");
+    await expect(composer.getByLabel("你的行动")).toHaveValue(
+      "普通行动草稿不属于插入",
+    );
     expect(providerRequests[6]).not.toContain("只重写后的续写正文");
     expect(providerRequests[6]).not.toContain("续写之后的剧情");
   } finally {

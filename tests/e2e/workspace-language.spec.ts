@@ -255,6 +255,7 @@ test("a keyboard language change keeps picker focus and a selected model draft",
 }) => {
   const library = await runtime<ModelConnectionLibraryView>(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "Active fixture",
       presetId: "custom",
@@ -348,9 +349,7 @@ test("a keyboard language change keeps picker focus and a selected model draft",
   await expect(modelId).toHaveValue("edited-model");
   await expect(page).toHaveURL(/#\/models$/u);
 
-  await page
-    .getByRole("button", { name: "保存模型连接并启用", exact: true })
-    .click();
+  await page.getByRole("button", { name: "保存修改", exact: true }).click();
   try {
     await savingModel.promise;
     await expect(picker).toBeDisabled();
@@ -361,7 +360,7 @@ test("a keyboard language change keeps picker focus and a selected model draft",
   const saved = await runtime<ModelConnectionLibraryView>(page, {
     type: "model.read",
   });
-  expect(saved.activeConnectionId).toBe(connectionId);
+  expect(saved.activeConnectionId).toBe(library.activeConnectionId);
   expect(saved.connections.find(({ id }) => id === connectionId)).toMatchObject(
     {
       name: "Edited connection name",

@@ -38,6 +38,7 @@ test("narrow model settings reach saved configurations without scrolling the for
   ].entries()) {
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: {
         name: label,
         presetId: "custom",
@@ -123,9 +124,7 @@ test("narrow model settings reach saved configurations without scrolling the for
   expect((await list.boundingBox())!.x).toBeLessThan(
     (await formHeading.boundingBox())!.x,
   );
-  await page
-    .getByRole("button", { name: "Save and enable model connection" })
-    .click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.locator(".model-active-summary strong")).toHaveText(
     "Unsaved first connection",
   );
@@ -193,6 +192,7 @@ test.describe("desktop model settings", () => {
     for (let index = 0; index < 12; index += 1) {
       await runtime(page, {
         type: "model.save",
+        activate: true,
         connection: {
           name: index === 0 ? longName : `Connection ${index}`,
           presetId: "custom",
@@ -296,7 +296,7 @@ test.describe("desktop model settings", () => {
     const budget = form.getByLabel("Thinking budget tokens");
     const name = form.getByLabel("Configuration name", { exact: true });
     const save = form.getByRole("button", {
-      name: "Save and enable model connection",
+      name: "Save and set as current",
     });
     const active = page.locator(".model-active-summary strong");
     await budget.fill("600");

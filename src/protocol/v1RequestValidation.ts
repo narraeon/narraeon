@@ -511,6 +511,7 @@ const beforeRequired: Partial<Record<Command, readonly Check[]>> = {
 };
 
 const configChecks: Partial<Record<Command, readonly Check[]>> = {
+  "model.save": [field("activate", boolean)],
   "model.chatgpt.sign-in": [field("accountId", text)],
   "preferences.save": [
     check(

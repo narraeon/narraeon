@@ -351,7 +351,7 @@ export function WorldPage({
     worldId,
     ensemblePlay ? observeAction : defaultPlayerAction,
   );
-  // One-turn request: cleared once a dispatch settles ready, kept on interrupt or cancel.
+  // One-turn request: owned by the ordinary composer, kept on interrupt or cancel.
   const [turnNote, setTurnNote, clearSubmittedTurnNote] = useLocalInputDraft(
     "play",
     worldId,
@@ -1075,6 +1075,14 @@ export function WorldPage({
               currentRecovery !== null) &&
             (actions?.continueStory === true || actions?.retry === true);
     if (!playIdle || playSubmissionInFlight.current || !allowed) return;
+    // A frozen recovery resumes the saved request, not the ordinary composer.
+    // Its live draft may already be intended for a different, future turn.
+    const recovering =
+      !fresh &&
+      !newAction &&
+      !hasSubmittedText &&
+      activeStatus === "interrupted";
+    const submittedTurnNote = recovering ? undefined : turnNote;
     setGenerationReplay(null);
     setPlayRequestRecovery(null);
     playSubmissionInFlight.current = true;
@@ -1116,7 +1124,7 @@ export function WorldPage({
             exchangeId,
             playerText: submittedText,
             ...(newAction ? actionRequestField(playerAction) : {}),
-            ...turnNoteField(turnNote),
+            ...turnNoteField(submittedTurnNote ?? ""),
           } satisfies Extract<V1Request, { type: "play.chain.start" }>)
         : ({
             type: "play.chain.append",
@@ -1126,7 +1134,7 @@ export function WorldPage({
             exchangeId,
             playerText: submittedText,
             ...(newAction ? actionRequestField(playerAction) : {}),
-            ...turnNoteField(turnNote),
+            ...turnNoteField(submittedTurnNote ?? ""),
           } satisfies Extract<V1Request, { type: "play.chain.append" }>);
       unconfirmedSubmission.current = request;
       const { chain, outcome, playerAccepted } = await submitPlay(
@@ -1190,7 +1198,11 @@ export function WorldPage({
         unconfirmedSubmission.current = null;
         clearSubmittedPlayerText(submittedText, request.action);
       }
-      if (outcome.kind === "ready" && clearSubmittedTurnNote(turnNote))
+      if (
+        outcome.kind === "ready" &&
+        submittedTurnNote !== undefined &&
+        clearSubmittedTurnNote(submittedTurnNote)
+      )
         setTurnNoteOpen(false);
       if (outcome.kind === "running") {
         setPlayProgress((current) =>
@@ -1902,6 +1914,7 @@ export function WorldPage({
     eventId: number,
     editedText: string,
     continuation: PlayerRevisionContinuation,
+    revisionTurnNote: string,
     action?: V1PlayerActionInput,
   ): Promise<void> {
     if (
@@ -1941,7 +1954,7 @@ export function WorldPage({
           replacementExchangeId,
           replacementText: editedText,
           ...(action === undefined ? {} : { action }),
-          ...turnNoteField(turnNote),
+          ...turnNoteField(revisionTurnNote),
           continuation,
           requireCompatible:
             modelConfigured && continuation === "continue_context",
@@ -1967,8 +1980,6 @@ export function WorldPage({
       }
 
       const continued = revised.playCallChain;
-      if (continued.status === "ready" && clearSubmittedTurnNote(turnNote))
-        setTurnNoteOpen(false);
       await refreshRevisedTimeline();
       const openedNewConversation =
         continuation === "auto" && revised.continuation === "fresh_context";
@@ -2464,6 +2475,7 @@ export function WorldPage({
                     eventId,
                     editedText,
                     continuation,
+                    revisionTurnNote,
                     action,
                   ) =>
                     void reviseEditedPlayer(
@@ -2471,6 +2483,7 @@ export function WorldPage({
                       eventId,
                       editedText,
                       continuation,
+                      revisionTurnNote,
                       action,
                     )
                   }

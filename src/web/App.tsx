@@ -2008,6 +2008,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             onLibraryChange={(model) =>
               updateWorkspace((current) => ({ ...current, model }))
             }
+            setup={modelVisit !== null}
             onConnectionActivated={() => {
               if (
                 modelVisit !== null &&
