@@ -2,6 +2,8 @@ import {
   builtinOrchestrationId,
   defaultOrchestrationKey,
 } from "../../shared/builtin-orchestration-templates.ts";
+import { migrateLegacyPlayerViews } from "../extension/LegacyPlayerViewMigration.ts";
+import type { PlayPresetDefinition } from "../play/FileNativePlayPresetStore.ts";
 import { isNarrativeTextFormat } from "../../shared/dialogue-format.ts";
 import {
   isPlayerActionIdentity,
@@ -675,6 +677,97 @@ export class FileNativeWorldStore {
         return { deleted: true } as const;
       }),
     );
+  }
+
+  /** Startup-only one-time ownership migration. The previous preset archive
+   * remains the source for declarations that cannot be moved exactly. */
+  async migrateLegacyPlayerViewPresentation(
+    worldId: string,
+    presetId: string,
+    definition: PlayPresetDefinition,
+  ): Promise<void> {
+    if (definition.playerViewPanels.length === 0) return;
+    const root = join(this.#worldsRoot, worldId);
+    const head = await this.currentHead(worldId);
+    const authority = new WorldLedgerAuthority(root);
+    const current = await authority.recoverSurface("control", head);
+    const controls = await WorldExtensionControls.read(root);
+    const legacy = definition.playerViewPanels.map((panel) => ({
+      panel,
+      enabled:
+        controls.entries[`preset:${presetId}:panel:${panel.id}`]?.override ??
+        true,
+    }));
+    const original = current.map((file) => ({
+      ...file,
+      path: `control/${file.path}`,
+    }));
+    const migrated = migrateLegacyPlayerViews(
+      original,
+      legacy,
+      definition.files,
+    );
+    // The view visibility is a local display setting, not a world commit, and
+    // preserving it is valid even when an open revision prevents conversion.
+    const before = JSON.stringify(controls.entries);
+    for (const [id, enabled] of migrated.visibility) {
+      const key = `view:${id}`;
+      const previous = controls.entries[key];
+      controls.entries[key] = {
+        generation:
+          (previous?.generation ?? 0) +
+          (previous?.enabled === true && !enabled ? 1 : 0),
+        enabled,
+        override: enabled,
+      };
+    }
+    if (JSON.stringify(controls.entries) !== before) {
+      controls.revision++;
+      await WorldExtensionControls.write(root, controls);
+    }
+    if (isDeepStrictEqual(migrated.files, original)) return;
+    try {
+      await this.operations.withExclusiveWorldStateMutation(
+        worldId,
+        async () => {
+          // Existing drafts and unsettled play keep their original endpoint.
+          const timeline = await this.playTimeline.readPage(worldId, 1);
+          if (
+            (this.#activeControlUsers.get(worldId)?.size ?? 0) > 0 ||
+            (await this.#controlCandidate(root)) !== null ||
+            timeline.activeStatus === "running" ||
+            timeline.activeCanRetry ||
+            timeline.activeCanContinuePartial ||
+            timeline.activePendingReplay ||
+            timeline.activeAcceptablePartialEventId !== undefined ||
+            (await this.currentHead(worldId)) !== head
+          )
+            return;
+          const endpoint = await authority.recover();
+          const next = migrated.files.map((file) => ({
+            ...file,
+            path: file.path.slice("control/".length),
+          }));
+          await this.#commitHistoryChange({
+            operationId: `control-apply-${randomUUID()}`,
+            worldId,
+            parentHead: head,
+            nextMaterials: worldNeutralMaterials(
+              worldId,
+              endpoint.additionalMaterials,
+            ),
+            stateChanges: [],
+            mode: "control_apply",
+            historyAppend: [],
+            control: next,
+          });
+        },
+      );
+    } catch (error) {
+      if (!(error instanceof WorldOperationBusyError)) throw error;
+      // A revision lock owns this world; leave the original configuration in
+      // the migration backup rather than editing the draft or historical head.
+    }
   }
 
   async extensionControls(
