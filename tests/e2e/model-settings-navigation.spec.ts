@@ -85,7 +85,7 @@ test("narrow model settings reach saved configurations without scrolling the for
   await name.fill("Unsaved first connection");
   await openList.press("Enter");
   const draftNotice = list.getByText(
-    "Save or discard your changes before editing, cloning, or deleting a saved configuration.",
+    "Save or discard your changes before creating, editing, cloning, or deleting a configuration.",
   );
   await expect.soft(draftNotice).toBeInViewport({ timeout: 1500 });
   for (const action of ["Edit", "Clone configuration", "Delete"]) {
@@ -148,7 +148,7 @@ test("narrow model settings reach saved configurations without scrolling the for
   await expect
     .soft(
       chineseList.getByText(
-        "编辑、克隆或删除已保存的配置前，请先保存或放弃当前修改。",
+        "新建、编辑、克隆或删除配置前，请先保存或放弃当前修改。",
       ),
     )
     .toBeVisible({ timeout: 1500 });

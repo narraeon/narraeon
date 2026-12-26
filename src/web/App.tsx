@@ -1697,7 +1697,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           () => setNotice(""),
         )}
         notice={notice?.text ?? authoring.notice}
-        {...(notice ? { noticeTone: notice.tone } : {})}
+        noticeTone={notice?.tone ?? "success"}
         savedFiles={authoring.serverFiles}
         contentEditor={{
           scriptPermission: (
@@ -2015,7 +2015,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
               )
                 setConfirmedModelVisit(modelVisit);
             }}
-            onNotice={(text, global, tone = global ? "success" : "info") => {
+            onNotice={(text, global, tone = "info") => {
               if (global === true) {
                 setNotice("");
                 setModelNotice(text ? { text, tone } : null);

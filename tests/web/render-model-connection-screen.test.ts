@@ -892,6 +892,7 @@ test("模型设置分别保存 Anthropic effort、thinking 模式、预算和返
   expect(onNotice).toHaveBeenCalledWith(
     "模型连接已保存并启用；后续请求只使用当前配置。",
     true,
+    "success",
   );
 });
 

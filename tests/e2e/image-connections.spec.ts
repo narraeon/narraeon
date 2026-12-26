@@ -155,13 +155,14 @@ test("an unknown billed outcome survives reload until the user explicitly genera
       "background-color",
       "rgb(250, 242, 223)",
     );
+    const preview = page.getByRole("region", { name: "Try image generation" });
     await expect(
-      page
-        .getByRole("region", { name: "Try image generation" })
-        .getByRole("alert"),
-    ).toHaveText(
-      "The image service returned HTTP 503. The generation outcome is unknown.",
-    );
+      preview.getByRole("status").filter({
+        hasText:
+          "The image service returned HTTP 503. The generation outcome is unknown.",
+      }),
+    ).toBeVisible();
+    await expect(preview.getByRole("alert")).toHaveCount(0);
     await page.reload();
     await expect(warning).toBeVisible();
     expect(submissions).toBe(1);
@@ -172,6 +173,111 @@ test("an unknown billed outcome survives reload until the user explicitly genera
       "rgb(234, 244, 236)",
     );
     expect(submissions).toBe(2);
+  } finally {
+    await new Promise<void>((resolve) => {
+      provider.close(() => resolve());
+      provider.closeAllConnections();
+    });
+  }
+});
+
+test("generation receipt and operation feedback distinguish uncertainty, rejection, and recoverable download", async ({
+  page,
+}) => {
+  let submissions = 0;
+  let downloads = 0;
+  const provider = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      if (request.method === "GET") {
+        downloads++;
+        response.writeHead(downloads === 1 ? 503 : 200, {
+          "content-type": "image/png",
+        });
+        response.end(downloads === 1 ? "" : Buffer.from(png, "base64"));
+        return;
+      }
+      submissions++;
+      response.writeHead(submissions === 1 ? 400 : 200, {
+        "content-type": "application/json",
+      });
+      response.end(
+        JSON.stringify(
+          submissions === 1
+            ? {}
+            : {
+                data: [
+                  { url: "http://" + request.headers.host + "/image.png" },
+                ],
+              },
+        ),
+      );
+    });
+  });
+  provider.listen(0, "127.0.0.1");
+  await once(provider, "listening");
+  try {
+    const address = provider.address();
+    if (!address || typeof address === "string")
+      throw new Error("Missing test endpoint");
+    await runtime(page, { type: "preferences.save", locale: "zh-CN" });
+    await runtime(page, {
+      type: "image.connections.save",
+      connection: {
+        name: "Feedback fixture",
+        provider: "openai_images",
+        model: "image-test",
+        apiKey: "test-only",
+        baseUrl: "http://127.0.0.1:" + address.port + "/v1",
+      },
+    });
+    await page.goto("/#/models/images");
+    const preview = page.getByRole("region", { name: "试生成图片" });
+    await preview.getByLabel("图片描述").fill("一幅小图");
+    let loseReceipt = true;
+    await page.route("**/api/runtime/v1", async (route) => {
+      const { request } = route.request().postDataJSON() as {
+        request: V1Request;
+      };
+      if (request.type === "image.generate" && loseReceipt) {
+        loseReceipt = false;
+        return route.fulfill({
+          status: 503,
+          json: { message: "Fixture receipt unavailable" },
+        });
+      }
+      return route.continue();
+    });
+    const generate = preview.getByRole("button", { name: "生成一张图" });
+    await generate.click();
+    await expect(
+      preview
+        .getByRole("status")
+        .filter({ hasText: "Fixture receipt unavailable" }),
+    ).toBeVisible();
+    await expect(preview.getByRole("alert")).toHaveCount(0);
+    expect(submissions).toBe(0);
+    // Only explicit user actions submit again.
+    await generate.click();
+    await expect(
+      preview.getByText("本次生图失败。", { exact: true }),
+    ).toBeVisible();
+    await expect(preview.getByRole("alert")).toContainText("HTTP 400");
+    await generate.click();
+    await expect(
+      preview.getByText("可以继续查询原任务或下载原图。", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      preview
+        .getByRole("status")
+        .filter({ hasText: "图片下载失败（HTTP 503）" }),
+    ).toBeVisible();
+    await expect(preview.getByRole("alert")).toHaveCount(0);
+    expect(submissions).toBe(2);
+    await preview.getByRole("button", { name: "继续取图" }).click();
+    await expect(preview.getByRole("img", { name: "一幅小图" })).toBeVisible();
+    expect(submissions).toBe(2);
+    expect(downloads).toBe(2);
   } finally {
     await new Promise<void>((resolve) => {
       provider.close(() => resolve());

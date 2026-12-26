@@ -135,9 +135,9 @@ export function ImageConnectionScreen({
         )}
         {library !== null && (
           <>
-            {dirty && (
+            {dirty && library.connections.length > 0 && (
               <p className="field-note" role="status">
-                {uiText("当前有未保存的修改，请保存或放弃后再切换。")}
+                {uiText("切换、新建或删除生图连接前，请先保存或放弃当前修改。")}
               </p>
             )}
             <fieldset

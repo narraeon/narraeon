@@ -2180,6 +2180,7 @@ export function WorldPage({
           ((target) => onViewPromptOrder("authorPrompts", target))
         }
         notice={authoring.notice}
+        noticeTone="success"
         savedFiles={authoring.serverFiles}
         contentEditor={{
           mode: "world-revision",

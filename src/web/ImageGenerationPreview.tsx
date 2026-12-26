@@ -325,7 +325,10 @@ export function ImageGenerationPreview({
         onRead={() => target.recover()}
       />
       {error && (
-        <p className={`feedback-message feedback-${error.tone}`} role="alert">
+        <p
+          className={`feedback-message feedback-${error.tone}`}
+          role={error.tone === "error" ? "alert" : "status"}
+        >
           {error.text}
         </p>
       )}
@@ -354,7 +357,13 @@ export function ImageGenerationPreview({
           >
             <p role="status">{uiText(statusText[operation.status])}</p>
             {operation.error && (
-              <p role="alert">{runtimeErrorText(operation.error)}</p>
+              <p
+                role={
+                  statusTone[operation.status] === "error" ? "alert" : "status"
+                }
+              >
+                {runtimeErrorText(operation.error)}
+              </p>
             )}
           </div>
           {operation.status === "succeeded" &&

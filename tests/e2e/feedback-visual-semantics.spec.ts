@@ -81,6 +81,33 @@ test("success, rejection, unconfirmed write and sync failure have independent fe
   await expect(syncNotice).toHaveCount(0);
 });
 
+test("first connection drafts do not warn about nonexistent saved destinations", async ({
+  page,
+}) => {
+  await runtime(page, { type: "preferences.save", locale: "zh-CN" });
+  await page.goto("/#/models");
+  await page.getByLabel("配置名称", { exact: true }).fill("First text draft");
+  await expect(page.getByText("尚未保存模型配置。")).toBeVisible();
+  await expect(page.getByRole("button", { name: "重置新配置" })).toBeVisible();
+  await expect(
+    page
+      .locator(".config-form [role=status]")
+      .filter({ hasText: "保存或放弃" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "重置新配置" }).click();
+  await page.goto("/#/models/images");
+  await page.getByLabel("连接名称").fill("First image draft");
+  await expect(
+    page.getByRole("button", { name: "撤销表单修改" }),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator(".image-settings-content [role=status]")
+      .filter({ hasText: "保存或放弃" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "撤销表单修改" }).click();
+});
+
 test("model and image drafts explain disabled controls, credential checkbox and destructive button stay clear", async ({
   page,
 }) => {
@@ -108,6 +135,19 @@ test("model and image drafts explain disabled controls, credential checkbox and 
       maxOutputTokens: 8192,
     },
   });
+  await runtime(page, {
+    type: "model.save",
+    connection: {
+      name: "Backup fixture",
+      presetId: "custom",
+      provider: "chat_completions",
+      baseUrl: "http://127.0.0.1:1/v1",
+      apiKey: "fixture",
+      modelId: "backup-fixture",
+      contextWindowTokens: 64000,
+      maxOutputTokens: 8192,
+    },
+  });
   await page.goto("/#/models/images");
   const key = page.getByRole("checkbox", { name: "清除已保存的凭据" });
   await expect(key).toBeVisible();
@@ -118,20 +158,18 @@ test("model and image drafts explain disabled controls, credential checkbox and 
     const label = key.locator("..");
     const labelBox = await label.boundingBox();
     expect.soft(labelBox!.height).toBeLessThanOrEqual(44);
-  }
-  await key.locator("..").click(); // whole label, not merely the native input
-  await expect(key).toBeChecked();
-  await expect(
-    page.getByRole("button", { name: "删除生图连接" }),
-  ).toBeDisabled();
-  await expect
-    .soft(
-      page.getByText("当前有未保存的修改，请保存或放弃后再切换。", {
+    await label.click(); // whole label, not merely the native input
+    await expect(key).toBeChecked();
+    await expect(
+      page.getByRole("button", { name: "删除生图连接" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByText("切换、新建或删除生图连接前，请先保存或放弃当前修改。", {
         exact: true,
       }),
-    )
-    .toBeVisible({ timeout: 1500 });
-  await page.getByRole("button", { name: "撤销表单修改" }).click();
+    ).toBeVisible();
+    await page.getByRole("button", { name: "撤销表单修改" }).click();
+  }
   const danger = page.getByRole("button", { name: "删除生图连接" });
   await expect(danger).toBeEnabled();
   await danger.hover();
@@ -188,14 +226,42 @@ test("model and image drafts explain disabled controls, credential checkbox and 
     .toBeVisible({ timeout: 1500 });
   await page.getByRole("button", { name: "撤销表单修改" }).click();
   await page.goto("/#/models");
-  await page.getByLabel("配置名称", { exact: true }).fill("edited text model");
-  await expect
-    .soft(
-      page.getByText("当前有未保存的修改，请保存或放弃后再切换。", {
-        exact: true,
-      }),
-    )
-    .toBeVisible({ timeout: 1500 });
+  const modelName = page.getByLabel("配置名称", { exact: true });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 840 });
+    await modelName.fill("edited text model");
+    const message = "新建、编辑、克隆或删除配置前，请先保存或放弃当前修改。";
+    await expect(
+      page.locator(".config-form").getByText(message, { exact: true }),
+    ).toBeVisible();
+    if (width === 1440) {
+      const other = page
+        .locator(".config-card")
+        .filter({ hasText: "Text fixture" });
+      await expect(
+        other.getByRole("button", { name: "克隆配置" }),
+      ).toBeDisabled();
+      await expect(
+        other.getByRole("button", { name: "切换到此配置" }),
+      ).toBeEnabled();
+      await other.getByRole("button", { name: "切换到此配置" }).click();
+      await expect(other.getByText("当前使用", { exact: true })).toBeVisible();
+      await expect(modelName).toHaveValue("edited text model");
+    }
+    await page.getByRole("button", { name: "放弃修改", exact: true }).click();
+    if (width === 1440) {
+      const modelDanger = page
+        .locator(".config-card")
+        .filter({ hasText: "Backup fixture" })
+        .getByRole("button", { name: "删除", exact: true });
+      await expect(modelDanger).toBeEnabled();
+      await modelDanger.hover();
+      await expect(modelDanger).toHaveCSS(
+        "border-top-color",
+        "rgb(161, 62, 53)",
+      );
+    }
+  }
 });
 
 async function runtime<T = unknown>(

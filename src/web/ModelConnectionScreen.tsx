@@ -530,7 +530,11 @@ export function ModelConnectionScreen({
         ({ id }) => id === next.activeConnectionId,
       );
       if (saved !== undefined) edit(saved);
-      onNotice(uiText("模型连接已保存并启用；后续请求只使用当前配置。"), true);
+      onNotice(
+        uiText("模型连接已保存并启用；后续请求只使用当前配置。"),
+        true,
+        "success",
+      );
       if (next.configured && saved !== undefined) onConnectionActivated?.();
     } catch (error: unknown) {
       const options = advancedOptions.current;
@@ -570,6 +574,7 @@ export function ModelConnectionScreen({
       onNotice(
         uiText("已切换当前模型配置（出错时不会自动切换到其他模型）。"),
         true,
+        "success",
       );
       if (
         !dirty &&
@@ -675,7 +680,7 @@ export function ModelConnectionScreen({
       acceptLibrary(next);
       if (form.connectionId === connectionId) startNew();
       if (next.connections.length === 0) showFormFromSavedConfigurations();
-      onNotice(uiText("模型配置已从本机删除。"), true);
+      onNotice(uiText("模型配置已从本机删除。"), true, "success");
     } catch (error: unknown) {
       onNotice(errorMessage(error), false, failureFeedbackTone(error));
     } finally {
@@ -847,7 +852,7 @@ export function ModelConnectionScreen({
             <div className="model-saved-draft-notice">
               <p>
                 {uiText(
-                  "编辑、克隆或删除已保存的配置前，请先保存或放弃当前修改。",
+                  "新建、编辑、克隆或删除配置前，请先保存或放弃当前修改。",
                 )}
               </p>
               <button
@@ -1028,9 +1033,9 @@ export function ModelConnectionScreen({
               </button>
             )}
           </div>
-          {dirty && (
+          {dirty && hasSavedConfigurations && (
             <p className="field-note" role="status">
-              {uiText("当前有未保存的修改，请保存或放弃后再切换。")}
+              {uiText("新建、编辑、克隆或删除配置前，请先保存或放弃当前修改。")}
             </p>
           )}
 
