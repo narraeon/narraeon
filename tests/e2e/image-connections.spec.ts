@@ -151,6 +151,10 @@ test("an unknown billed outcome survives reload until the user explicitly genera
       { exact: true },
     );
     await expect(warning).toBeVisible();
+    await expect(warning.locator("..")).toHaveCSS(
+      "background-color",
+      "rgb(250, 242, 223)",
+    );
     await expect(
       page
         .getByRole("region", { name: "Try image generation" })
@@ -163,6 +167,10 @@ test("an unknown billed outcome survives reload until the user explicitly genera
     expect(submissions).toBe(1);
     await page.getByRole("button", { name: "Generate a new image" }).click();
     await expect(page.getByRole("img", { name: "A small lake" })).toBeVisible();
+    await expect(page.locator(".image-result .feedback-message")).toHaveCSS(
+      "background-color",
+      "rgb(234, 244, 236)",
+    );
     expect(submissions).toBe(2);
   } finally {
     await new Promise<void>((resolve) => {

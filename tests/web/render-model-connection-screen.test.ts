@@ -1057,6 +1057,8 @@ test("克隆配置由 Runtime 复制凭据、保持当前配置并打开副本�
   expect(screen.getByRole("heading", { name: "编辑配置" })).toBeTruthy();
   expect(onNotice).toHaveBeenLastCalledWith(
     "已克隆为「Claude via CLIProxyAPI（副本）」。副本保留本机凭据，但不会切换当前配置。",
+    false,
+    "success",
   );
 });
 

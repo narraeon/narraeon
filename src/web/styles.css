@@ -152,6 +152,12 @@ summary {
 .primary-button:hover:not(:disabled) {
   background: #464c43;
 }
+.primary-button:disabled {
+  background: var(--surface-inset);
+  color: var(--muted);
+  border-color: var(--field-border);
+  opacity: 1;
+}
 .world-composer-send.primary-button:disabled,
 .setting-conversation-send.primary-button:disabled {
   opacity: 1;
@@ -2578,6 +2584,10 @@ summary {
   border-color: var(--danger);
   color: var(--danger);
   background: var(--danger-surface);
+}
+.danger-button:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger-surface) 88%, var(--danger));
 }
 
 .model-run-progress {

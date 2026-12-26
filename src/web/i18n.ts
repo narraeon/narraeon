@@ -1491,6 +1491,8 @@ const englishMessages: Record<string, string> = {
   已保存模型配置: "Saved model configurations",
   已保存配置: "Saved configurations",
   返回配置表单: "Back to configuration form",
+  "当前有未保存的修改，请保存或放弃后再切换。":
+    "There are unsaved changes. Save or discard them before switching.",
   "编辑、克隆或删除已保存的配置前，请先保存或放弃当前修改。":
     "Save or discard your changes before editing, cloning, or deleting a saved configuration.",
   返回草稿: "Return to draft",

@@ -1,3 +1,4 @@
+import type { FeedbackTone } from "./DismissibleNotice.tsx";
 import {
   idleWorkspaceNavigation,
   type WorkspaceNavigationProtection,
@@ -125,6 +126,7 @@ interface SettingImprovementPanelProps {
       | undefined;
   };
   notice: string;
+  noticeTone?: FeedbackTone;
   contentEditor: Omit<ContentTreeEditorProps, "onDelete"> & {
     onDelete: () => void;
   };
@@ -253,6 +255,7 @@ export function SettingImprovementPanel({
     now,
   },
   notice,
+  noticeTone,
   contentEditor,
   savedFiles = contentEditor.files,
   conversationActions: {
@@ -1114,7 +1117,10 @@ export function SettingImprovementPanel({
             )}
 
             {notice.length === 0 ? null : (
-              <p className="setting-workspace-feedback" role="status">
+              <p
+                className={`setting-workspace-feedback${noticeTone ? ` feedback-message feedback-${noticeTone}` : ""}`}
+                role={noticeTone === "error" ? "alert" : "status"}
+              >
                 {notice}
               </p>
             )}
