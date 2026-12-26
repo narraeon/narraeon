@@ -254,7 +254,11 @@ export function ImageConnectionForm({
           </label>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="feedback-message feedback-error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="form-actions">
         <button type="submit" className="primary-button">
           {uiText("保存生图连接")}

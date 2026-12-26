@@ -99,10 +99,7 @@ for (const locale of ["zh-CN", "en"] as const) {
     const fetched = label("已拉取的模型", "Fetched models");
     const effort = combo("Effort（推理强度）", "Effort (reasoning intensity)");
     const thinking = combo("Thinking 返回内容", "Returned thinking content");
-    const save = form.getByRole("button", {
-      name: t("保存模型连接并启用", "Save and enable model connection"),
-      exact: true,
-    });
+    const save = form.locator("button.primary-button[type=submit]");
     const fetchModels = form.getByRole("button", {
       name: t("从端点拉取模型", "Fetch models from endpoint"),
       exact: true,
@@ -297,9 +294,7 @@ for (const locale of ["zh-CN", "en"] as const) {
       await effort.selectOption("xhigh");
       await expect(budget).toHaveCount(0);
       await save.click();
-      await expect(
-        page.getByText("模型连接已保存并启用；后续请求只使用当前配置。"),
-      ).toBeVisible();
+      await expect(page.getByText("模型连接已保存。")).toBeVisible();
       await page.reload();
       await summary.press(toggleKey);
       await expect(effort).toHaveValue("xhigh");

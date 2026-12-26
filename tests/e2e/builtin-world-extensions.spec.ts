@@ -147,6 +147,7 @@ for (const locale of appLocales) {
 
       await rpc({
         type: "model.save",
+        activate: true,
         connection: {
           name: "Built-in extension fixture",
           presetId: "custom",
@@ -426,6 +427,7 @@ test("an imported story keeps its latest reply, action choices and composer acce
     await rpc({ type: "preferences.save", locale: "en" });
     await rpc({
       type: "model.save",
+      activate: true,
       connection: {
         name: "Archive choices fixture",
         presetId: "custom",

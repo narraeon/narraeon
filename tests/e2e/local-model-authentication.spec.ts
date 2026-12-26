@@ -123,9 +123,7 @@ for (const { locale, host, listenOn, scope } of [
           name: t("从端点拉取模型", "Fetch models from endpoint"),
         });
         const fetched = form.getByLabel(t("已拉取的模型", "Fetched models"));
-        const save = form.getByRole("button", {
-          name: t("保存模型连接并启用", "Save and enable model connection"),
-        });
+        const save = form.locator("button.primary-button[type=submit]");
         const active = page.locator(".model-active-summary strong");
         const sourceName = "Local Model Fixture";
         const copyName = sourceName + t("（副本）", " (copy)");

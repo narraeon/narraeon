@@ -38,9 +38,7 @@ for (const locale of ["zh-CN", "en"] as const) {
     const modelId = form.getByRole("textbox", {
       name: label("模型 ID", "Model ID"),
     });
-    const save = form.getByRole("button", {
-      name: label("保存模型连接并启用", "Save and enable model connection"),
-    });
+    const save = form.locator("button.primary-button[type=submit]");
     const probe = form.getByRole("button", {
       name: label("试发一条消息", "Send a test message"),
     });
@@ -257,10 +255,12 @@ for (const locale of ["zh-CN", "en"] as const) {
     const selectedModelId = `contrast-selected-${locale}`;
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: { ...fixtureModel, modelId: mutedModelId },
     });
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: { ...fixtureModel, modelId: selectedModelId },
     });
     await page.setViewportSize({ width: 1440, height: 844 });
@@ -518,7 +518,11 @@ async function androidBack(page: Page) {
 
 async function seedWorld(page: Page, locale: "zh-CN" | "en") {
   await runtime(page, { type: "preferences.save", locale });
-  await runtime(page, { type: "model.save", connection: fixtureModel });
+  await runtime(page, {
+    type: "model.save",
+    activate: true,
+    connection: fixtureModel,
+  });
   const { localId: packageId } = await runtime<{ localId: string }>(page, {
     type: "content.create",
   });

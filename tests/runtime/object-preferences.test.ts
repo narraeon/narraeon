@@ -1176,6 +1176,7 @@ async function setup() {
     ) {
       const library = await send<ModelConnectionLibraryView>({
         type: "model.save",
+        activate: true,
         connection: {
           name,
           provider,

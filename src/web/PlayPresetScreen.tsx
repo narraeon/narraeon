@@ -1406,7 +1406,10 @@ export function PlayPresetScreen({
                   )}
 
                   {saved?.structure?.migrationNotice && (
-                    <p className="workspace-feedback" role="status">
+                    <p
+                      className="feedback-message feedback-warning"
+                      role="status"
+                    >
                       {saved.structure.migrationNotice}
                     </p>
                   )}
@@ -1419,7 +1422,10 @@ export function PlayPresetScreen({
                       aria-labelledby={`play-preset-tab-${workspaceView}`}
                     >
                       {orderNavigation && (
-                        <p className="workspace-feedback" role="status">
+                        <p
+                          className="feedback-message feedback-info"
+                          role="status"
+                        >
                           {promptRoleOrderRule()}
                           {orderNavigation.target === undefined && (
                             <> {uiText("此诊断没有记录本次请求的编排方案。")}</>

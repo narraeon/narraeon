@@ -15,6 +15,7 @@ async function createModel(page: Page, name: string) {
   return (
     await rpc<ModelConnectionLibraryView>(page, {
       type: "model.save",
+      activate: true,
       connection: {
         provider: "chat_completions",
         presetId: "custom",

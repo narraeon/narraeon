@@ -194,7 +194,8 @@ test("选本机时清空旧端点模型与密钥，通过原表单保存首条�
   const fetching = Promise.withResolvers<{ models: string[] }>();
   const request = vi.fn(async (input: V1Request) => {
     if (input.type === "model.models") return fetching.promise;
-    if (input.type === "model.save") return saved;
+    if (input.type === "model.save")
+      return { ...saved, savedConnectionId: saved.activeConnectionId };
     throw new Error(`unexpected request: ${input.type}`);
   });
   const props = firstConnectionProps(request);
@@ -277,7 +278,7 @@ test("拒绝保存后读回最新模型配置并保留表单草稿，恢复失�
   fireEvent.change(screen.getByLabelText("配置名称"), {
     target: { value: "保留我的编辑" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "保存模型连接并启用" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
   await screen.findByText("暂时无法同步");
   expect(requests).toEqual(["model.save", "model.read"]);
   offline = false;
@@ -293,7 +294,9 @@ test("拒绝保存后读回最新模型配置并保留表单草稿，恢复失�
 
 test("模型保存回执到达前保护当前编辑，结束后可继续修改", async () => {
   const library = modelLibrary();
-  const receipt = Promise.withResolvers<ModelConnectionLibraryView>();
+  const receipt = Promise.withResolvers<
+    ModelConnectionLibraryView & { savedConnectionId: string }
+  >();
   const request = vi.fn(() => receipt.promise);
   render(
     createElement(ModelConnectionScreen, {
@@ -307,7 +310,10 @@ test("模型保存回执到达前保护当前编辑，结束后可继续修改",
   const name = screen.getByLabelText<HTMLInputElement>("配置名称");
   fireEvent.submit(name.form!);
   expect(name.matches(":disabled")).toBe(true);
-  receipt.resolve(library);
+  receipt.resolve({
+    ...library,
+    savedConnectionId: library.activeConnectionId!,
+  });
   await waitFor(() => expect(name.matches(":disabled")).toBe(false));
   expect(request).toHaveBeenCalledTimes(1);
 });
@@ -324,6 +330,7 @@ test("预填充高级设置显式保存并在重开后保留，切换协议清�
       expect(input.connection.assistantPrefillMode).toBe("mistral_prefix");
       return Promise.resolve({
         ...library,
+        savedConnectionId: library.activeConnectionId,
         connections: [
           {
             ...library.connections[0]!,
@@ -349,7 +356,7 @@ test("预填充高级设置显式保存并在重开后保留，切换协议清�
   expect(
     screen.getByText("Mistral 返回包含已发前缀的完整正文，不重复拼接。"),
   ).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "保存模型连接并启用" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
   await waitFor(() => expect(props.onLibraryChange).toHaveBeenCalled());
   view.unmount();
   const savedLibrary: ModelConnectionLibraryView = {
@@ -402,6 +409,7 @@ test("Responses 高级选项可编辑保存并用英文显示已保存的值", a
       expect(input.connection.supportsAllowedTools).toBe(true);
       return Promise.resolve({
         ...library,
+        savedConnectionId: library.activeConnectionId,
         connections: [
           { ...library.connections[0]!, supportsAllowedTools: true },
         ],
@@ -423,9 +431,7 @@ test("Responses 高级选项可编辑保存并用英文显示已保存的值", a
   );
   expect(select.value).toBe("false");
   fireEvent.change(select, { target: { value: "true" } });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Save and enable model connection" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(props.onLibraryChange).toHaveBeenCalled());
   view.unmount();
   render(
@@ -483,7 +489,7 @@ test("GPT-6.2 本轮提示和转 Claude 缓存各自显式启用，随连接限�
   const cache = screen.getByLabelText<HTMLSelectElement>(cacheLabel);
   expect(cache.value).toBe("false");
   fireEvent.change(cache, { target: { value: "true" } });
-  fireEvent.click(screen.getByRole("button", { name: "保存模型连接并启用" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
   await waitFor(() => expect(onLibraryChange).toHaveBeenCalledTimes(1));
   expect(request.mock.calls[0]?.[0]).toMatchObject({
     type: "model.save",
@@ -536,6 +542,7 @@ test.each(["zh-CN", "en"] as const)(
       if (input.type !== "model.save") return Promise.resolve(library);
       return Promise.resolve({
         ...library,
+        savedConnectionId: library.activeConnectionId,
         connections: [{ ...legacy, ...input.connection }, other],
       });
     });
@@ -548,10 +555,7 @@ test.each(["zh-CN", "en"] as const)(
     };
     const label = localize("提示词缓存时长", "Prompt cache duration");
     const advanced = localize("高级协议选项", "Advanced protocol options");
-    const save = localize(
-      "保存模型连接并启用",
-      "Save and enable model connection",
-    );
+    const save = localize("保存修改", "Save changes");
     const view = render(createElement(ModelConnectionScreen, props));
     fireEvent.click(screen.getByText(advanced));
     const select = screen.getByLabelText<HTMLSelectElement>(label);
@@ -668,7 +672,7 @@ test("Google 手工选择方言、推理等级或兼容预算，均保留独立�
   fireEvent.change(screen.getByLabelText("思考预算（token）"), {
     target: { value: "16" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "保存模型连接并启用" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
   await waitFor(() =>
     expect(requests[0]).toMatchObject({
       type: "model.save",
@@ -709,7 +713,7 @@ test("Google 标准配置显示旧预算并要求明确选择可发送的设置"
       onDirtyChange: vi.fn(),
     }),
   );
-  const save = screen.getByRole("button", { name: "保存模型连接并启用" });
+  const save = screen.getByRole("button", { name: "保存修改" });
   const advanced = screen.getByText("高级协议选项");
   expect(screen.getByRole("alert").textContent).toContain("旧的思考预算");
   fireEvent.click(save);
@@ -787,7 +791,7 @@ test("Google Gemini 4 Hydrogen 的旧 minimal 可查看并改为支持的等级"
       onDirtyChange: vi.fn(),
     }),
   );
-  const save = screen.getByRole("button", { name: "保存模型连接并启用" });
+  const save = screen.getByRole("button", { name: "保存修改" });
   fireEvent.click(save);
   expect(request).not.toHaveBeenCalled();
   expect(screen.getByRole("alert").textContent).toContain("请重新选择推理强度");
@@ -822,6 +826,7 @@ test("模型设置分别保存 Anthropic effort、thinking 模式、预算和返
           requests.push(request);
           return Promise.resolve({
             ...library,
+            savedConnectionId: library.activeConnectionId,
             connections: library.connections.map((connection) => ({
               ...connection,
               reasoningEffort: "high" as const,
@@ -862,12 +867,13 @@ test("模型设置分别保存 Anthropic effort、thinking 模式、预算和返
   fireEvent.change(screen.getByLabelText("Thinking 返回内容"), {
     target: { value: "none" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "保存模型连接并启用" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
 
   await waitFor(() => expect(onLibraryChange).toHaveBeenCalledTimes(1));
   expect(requests).toEqual([
     {
       type: "model.save",
+      activate: false,
       connection: {
         connectionId: "model-claude",
         name: "Claude via CLIProxyAPI",
@@ -889,10 +895,7 @@ test("模型设置分别保存 Anthropic effort、thinking 模式、预算和返
       },
     },
   ]);
-  expect(onNotice).toHaveBeenCalledWith(
-    "模型连接已保存并启用；后续请求只使用当前配置。",
-    true,
-  );
+  expect(onNotice).toHaveBeenCalledWith("模型连接已保存。", true, "success");
 });
 
 test("三种协议只暴露各自真实支持的 Effort、Thinking 和返回内容控件", () => {
@@ -1057,6 +1060,8 @@ test("克隆配置由 Runtime 复制凭据、保持当前配置并打开副本�
   expect(screen.getByRole("heading", { name: "编辑配置" })).toBeTruthy();
   expect(onNotice).toHaveBeenLastCalledWith(
     "已克隆为「Claude via CLIProxyAPI（副本）」。副本保留本机凭据，但不会切换当前配置。",
+    false,
+    "success",
   );
 });
 
@@ -1066,7 +1071,8 @@ test("拉取模型后提供独立下拉列表，已有 ID 不会隐藏其他模�
     await Promise.resolve();
     if (input.type === "model.models")
       return { models: ["remote-one", "remote-two"] };
-    if (input.type === "model.save") return library;
+    if (input.type === "model.save")
+      return { ...library, savedConnectionId: library.activeConnectionId };
     throw new Error(`unexpected request: ${input.type}`);
   });
   render(
@@ -1095,7 +1101,7 @@ test("拉取模型后提供独立下拉列表，已有 ID 不会隐藏其他模�
     target: { value: "custom-model" },
   });
   expect(picker.value).toBe("");
-  fireEvent.click(screen.getByRole("button", { name: "保存模型连接并启用" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
   await waitFor(() => {
     const saved = request.mock.calls
       .map(([input]) => input)

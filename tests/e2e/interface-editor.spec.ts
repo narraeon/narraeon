@@ -45,6 +45,7 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     await page.locator(".workspace-locale-picker select").selectOption("zh-CN");
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: {
         name: "Interface fixture",
         presetId: "custom",

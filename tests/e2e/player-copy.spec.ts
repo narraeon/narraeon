@@ -52,6 +52,7 @@ for (const locale of ["zh-CN", "en"] as const) {
         activeConnectionId: string;
       }>(page, {
         type: "model.save",
+        activate: true,
         connection: {
           name,
           presetId: "custom",
@@ -259,6 +260,7 @@ for (const locale of ["zh-CN", "en"] as const) {
       const saveModel = async () => {
         const library = await runtime<{ activeConnectionId: string }>(page, {
           type: "model.save",
+          activate: true,
           connection: {
             ...model,
             name: "Player copy fixture",

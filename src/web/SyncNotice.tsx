@@ -40,7 +40,10 @@ function FailedSyncNotice({
     }
   }
   return (
-    <div role="status" className="sync-notice">
+    <div
+      role="status"
+      className="sync-notice feedback-message feedback-warning"
+    >
       <p
         role={
           reason instanceof RuntimeRequestError && reason.kind === "runtime"

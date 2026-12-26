@@ -336,6 +336,17 @@ for (const locale of ["zh-CN", "en"] as const)
     await recoveryExpect(input).toHaveValue("Keep this draft for later.");
     expect(providerRequests).toHaveLength(2);
     expect(providerRequests[1]).toBe(providerRequests[0]);
+    // Retrying the frozen request did not submit this edited next-turn draft.
+    await expect(note).toHaveValue(
+      "This edited draft must not replace the frozen request.",
+    );
+    await page
+      .getByRole("button", {
+        name: english
+          ? "Clear and close the one-turn request"
+          : "清空并收起本轮临时要求",
+      })
+      .click();
     await expect(note).toHaveCount(0);
     await openTurnNote();
     await expect(note).toHaveValue("");
@@ -688,6 +699,7 @@ for (const locale of ["zh-CN", "en"] as const)
     ) =>
       runtime(page, {
         type: "model.save",
+        activate: true,
         connection: {
           name: `${locale} ${name}`,
           presetId: "custom",
@@ -914,6 +926,7 @@ test("model settings on the failure card confirms leaving a control draft", asyn
   } as const;
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       ...model,
       name: "Failure recovery fixture",
@@ -1012,6 +1025,7 @@ async function openRecoveryWorld(
   await page.locator(".workspace-locale-picker select").selectOption(locale);
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "Failure recovery fixture",
       presetId: "custom",

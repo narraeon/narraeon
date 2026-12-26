@@ -306,10 +306,38 @@
   border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
-  background: var(--warning-surface);
+  background: transparent;
   font-size: 13px;
 }
 .workspace-feedback p {
+  margin: 0;
+}
+.feedback-message {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.feedback-message.feedback-success {
+  color: var(--success);
+  background: var(--success-surface);
+}
+.feedback-message.feedback-warning {
+  color: var(--warning);
+  background: var(--warning-surface);
+}
+.feedback-message.feedback-error,
+.workspace-feedback[role="alert"] {
+  color: var(--danger);
+  background: var(--danger-surface);
+}
+.sync-notice {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.sync-notice p {
   margin: 0;
 }
 .home-dashboard {
@@ -1244,8 +1272,10 @@
 }
 .model-connection-screen .config-card button {
   padding: 5px;
-  border-color: transparent;
   font-size: 12px;
+}
+.model-connection-screen .config-card button:not(.danger-button) {
+  border-color: transparent;
 }
 .authoring-preview-help {
   display: inline-block;
