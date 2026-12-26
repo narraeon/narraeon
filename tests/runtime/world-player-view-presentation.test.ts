@@ -149,6 +149,76 @@ describe("world-owned view presentation declarations", () => {
         .trustedLocalCode,
     ).toBe(false);
   });
+  test("draft preview retains invalid presentation diagnostics and ordinary view data", () => {
+    const files = fixture({ ...custom, assets: ["assets/data.json"] }, [
+      {
+        path: "world/hero.yaml",
+        contents:
+          "$document:\n  id: character.hero\n  ref: hero\n  title: Hero\n  summary: hero\n  aliases: []\nhp: 25\n",
+      },
+    ]);
+    const preview = previewLocalPlayerViews(
+      { kind: "package", id: "package-test" },
+      files,
+      [],
+    );
+    expect(preview.panels).toEqual([]);
+    expect(preview.playerViews.views[0]?.items).toMatchObject([
+      { id: "hp", value: { hp: 25 } },
+    ]);
+    expect(preview.playerViews.diagnostics).toContainEqual({
+      code: "invalid_control",
+      viewId: "status",
+      message: "Missing player-view resource: assets/data.json",
+    });
+  });
+  test("JSON assets are accepted by package and revision inspection, not arbitrary JSON", async () => {
+    const { inspectContentPackageCurrentTree } =
+      await import("../../src/runtime/content/FileNativeContentTree.ts");
+    const { minimalFileNativeContentScaffold } =
+      await import("../../src/runtime/content/ContentWorkspace.ts");
+    const { WorldDocumentStore } =
+      await import("../../src/runtime/world/WorldDocumentStore.ts");
+    const assets = [
+      { path: "control/assets/data.json", contents: '{"x":42}' },
+      { path: "control/assets/nested/data.json", contents: '{"x":42}' },
+    ];
+    const invalid = [
+      "control/other.json",
+      "control/renderers/nested/data.json",
+      "world/data.json",
+      "state/data.json",
+    ];
+    const scaffold = minimalFileNativeContentScaffold();
+    const files = [...scaffold, ...assets];
+    expect(inspectContentPackageCurrentTree(files).issues).toEqual([]);
+    for (const layout of ["content_package", "world_revision"] as const) {
+      const snapshot = WorldDocumentStore.open({
+        layout,
+        files: [
+          ...files.map((file) =>
+            layout === "world_revision" && file.path.startsWith("world/")
+              ? { ...file, path: file.path.replace(/^world\//u, "state/") }
+              : file,
+          ),
+          ...invalid.map((path) => ({ path, contents: "{}" })),
+        ],
+      });
+      const inspection = inspectContentPackageCurrentTree(snapshot.files, {
+        worldDocumentSnapshot: snapshot,
+      });
+      expect(
+        inspection.issues
+          .filter(({ code }) => code === "unsupported_content_file")
+          .map(({ path }) => path),
+      ).toEqual(expect.arrayContaining(invalid));
+      expect(
+        inspection.issues.some(({ path }) =>
+          assets.some((asset) => asset.path === path),
+        ),
+      ).toBe(false);
+    }
+  });
   test("duplicate view identity cannot create two custom projections", () => {
     const files = fixture(custom);
     const source = files[0]!;

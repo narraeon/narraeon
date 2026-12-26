@@ -2158,6 +2158,13 @@ export function WorldPage({
       </main>
     );
 
+  const previewPlayerViews = async (files: ContentTreeFile[]) =>
+    (await client.request({
+      type: "player-view.preview",
+      target: { kind: "world", id: worldId },
+      files,
+    })) as LocalPlayerViewPreview;
+
   if (dialog === "revision") {
     const epoch = confirmedRevisionEpoch;
     return (
@@ -2187,12 +2194,7 @@ export function WorldPage({
         notice={authoring.notice}
         savedFiles={authoring.serverFiles}
         contentEditor={{
-          previewPlayerViews: async (files) =>
-            (await client.request({
-              type: "player-view.preview",
-              target: { kind: "world", id: worldId },
-              files,
-            })) as LocalPlayerViewPreview,
+          previewPlayerViews,
           mode: "world-revision",
           permissionRevision: playerViewPermissionRevision,
           scriptPermission: (
@@ -3233,6 +3235,8 @@ export function WorldPage({
                 />
               }
               objectSettings={objectSettings}
+              previewPlayerViews={previewPlayerViews}
+              permissionRevision={playerViewPermissionRevision}
               packageScriptPermission={
                 <PackageScriptPermissionControl
                   key={worldId}

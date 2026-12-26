@@ -17,6 +17,8 @@ const englishMessages: Record<string, string> = {
   显示分组: "Display groups",
   分组名称: "Group name",
   预览自定义呈现: "Preview custom presentation",
+  "预览失败，请重试。": "Preview failed. Please try again.",
+  "缺少玩家视图资源：{path}": "Missing player-view resource: {path}",
   脚本资源: "Script resources",
   正则资源: "Regex resource",
   网格: "Grid",

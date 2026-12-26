@@ -135,6 +135,10 @@ export function previewLocalPlayerViews(
     snapshot,
     control: source?.contents ?? "",
   });
+  // Invalid custom declarations are ordinary views, not failed read requests.
+  // Preserve their view-specific diagnostics for the authoring preview.
+  for (const [viewId, message] of readPlayerViewPresentations(files).errors)
+    playerViews.diagnostics.push({ code: "invalid_control", viewId, message });
   const worldId = target.id;
   const head = "draft";
   return {

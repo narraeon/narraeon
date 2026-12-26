@@ -4,7 +4,10 @@ import {
 } from "../../shared/package-orchestration.ts";
 import { gameplayPath, readGameplay } from "../../protocol/gameplay.ts";
 import { readPackageFollowups } from "./PackageFollowups.ts";
-import { readPlayerViewPresentations } from "../../shared/player-view-presentation.ts";
+import {
+  playerViewResourceKind,
+  readPlayerViewPresentations,
+} from "../../shared/player-view-presentation.ts";
 import { parsePlayPresetRegexAsset } from "../play/FileNativePlayPresetStore.ts";
 import {
   exceedsRestrictedYamlShape,
@@ -147,7 +150,14 @@ export function inspectContentPackageCurrentTree(
 
   const unsupportedPaths = new Set<string>();
   for (const file of snapshotFiles) {
-    if (/\.json$/iu.test(file.path) && file.path !== gameplayPath) {
+    if (
+      /\.json$/iu.test(file.path) &&
+      file.path !== gameplayPath &&
+      !(
+        file.path.startsWith("control/") &&
+        playerViewResourceKind(file.path.slice("control/".length)) === "asset"
+      )
+    ) {
       unsupportedPaths.add(file.path);
       issue(
         issues,

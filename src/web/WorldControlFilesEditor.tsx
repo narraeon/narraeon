@@ -8,7 +8,10 @@ import {
   type ConfirmationRequest,
 } from "./ConfirmationDialog.tsx";
 import { FileEditorMode, FileSourceEditor } from "./FileSourceEditor.tsx";
-import { PlayerViewEditor } from "./PlayerViewEditor.tsx";
+import {
+  PlayerViewEditor,
+  type PreviewLocalPlayerViews,
+} from "./PlayerViewEditor.tsx";
 import { WorldFrameEditor } from "./WorldFrameEditor.tsx";
 import { uiText } from "./i18n.ts";
 import { playerViewControlPath } from "./player-view-control-draft.ts";
@@ -24,6 +27,9 @@ export function WorldControlFilesEditor({
   dirty,
   onChange,
   onPreview,
+  previewPresentation,
+  permissionRevision,
+  onOpenScriptPermissions,
 }: {
   files: readonly ContentTreeFile[];
   state: readonly ContentTreeFile[] | null;
@@ -31,6 +37,9 @@ export function WorldControlFilesEditor({
   dirty: boolean;
   onChange: (files: ContentTreeFile[]) => void;
   onPreview: () => void;
+  previewPresentation: PreviewLocalPlayerViews;
+  permissionRevision: number;
+  onOpenScriptPermissions: (opener: HTMLButtonElement) => void;
 }): React.JSX.Element {
   const [selectedPath, setSelectedPath] = useState("");
   const [newPath, setNewPath] = useState("");
@@ -196,6 +205,9 @@ export function WorldControlFilesEditor({
                   layout="world_revision"
                   onChange={replaceSelected}
                   onSave={previewIfDirty}
+                  previewPresentation={previewPresentation}
+                  permissionRevision={permissionRevision}
+                  onOpenScriptPermissions={onOpenScriptPermissions}
                 />
               ) : (
                 <div

@@ -131,6 +131,70 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     await expect(
       previewRegion.getByText("Alex is folding a jersey.", { exact: true }),
     ).toBeVisible();
+    // Start A, edit locally and preview B before A's response arrives.
+    let releaseA!: () => void;
+    const holdA = new Promise<void>((resolve) => {
+      releaseA = resolve;
+    });
+    let responseAFetched!: () => void;
+    const aFetched = new Promise<void>((resolve) => {
+      responseAFetched = resolve;
+    });
+    let holdFirst = true;
+    await page.route("**/api/runtime/v1", async (route) => {
+      const body = route.request().postDataJSON() as {
+        request?: { type?: string };
+      } | null;
+      if (body?.request?.type !== "player-view.preview")
+        return route.fallback();
+      if (!holdFirst) return route.fallback();
+      holdFirst = false;
+      const response = await route.fetch();
+      responseAFetched();
+      await holdA;
+      await route.fulfill({ response });
+    });
+    const viewTitle = editor.getByLabel("视图名称");
+    await viewTitle.fill("Preview A");
+    await previewRegion.getByRole("button", { name: "预览自定义呈现" }).click();
+    await aFetched;
+    await viewTitle.fill("Preview B");
+    await previewRegion.getByRole("button", { name: "预览自定义呈现" }).click();
+    await expect(
+      previewRegion.getByText("自定义玩家界面需要脚本授权，当前显示普通视图。"),
+    ).toBeVisible();
+    await expect(
+      previewRegion.getByText("Preview B", { exact: true }),
+    ).toBeVisible();
+    const delayedResponse = page.waitForResponse((response) => {
+      const body = response.request().postDataJSON() as {
+        request?: { type?: string; files?: { contents: string }[] };
+      } | null;
+      return (
+        body?.request?.type === "player-view.preview" &&
+        Boolean(
+          body.request.files?.some((file) =>
+            file.contents.includes("Preview A"),
+          ),
+        )
+      );
+    });
+    releaseA();
+    await delayedResponse;
+    // Give the consumer a browser turn to apply A; B must remain rendered.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect(
+      previewRegion.getByText("自定义玩家界面需要脚本授权，当前显示普通视图。"),
+    ).toBeVisible();
+    await expect(
+      previewRegion.getByText("Preview B", { exact: true }),
+    ).toBeVisible();
+    await viewTitle.fill("状态默认卡片");
     expect(requests).toBe(0);
     const created = await runtime<{ world: { worldId: string } }>(page, {
       type: "world.create",
@@ -282,7 +346,9 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     const revisionFiles = epoch.files.map((file) =>
       file.path.endsWith("player-view-status.css")
         ? { ...file, contents: file.contents + "\nbody {color:rgb(120,0,120)}" }
-        : file,
+        : file.path === "control/assets/data.json"
+          ? { ...file, contents: '{"label":"Updated JSON resource"}' }
+          : file,
     );
     const changedPreview = await runtime<LocalPlayerViewPreview>(page, {
       type: "player-view.preview",
@@ -338,6 +404,17 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
       expectedRevision: revision.epoch!.revision,
     });
     const afterRevision = await read();
+    const savedControls = await runtime<{ path: string; contents: string }[]>(
+      page,
+      {
+        type: "world.surface.read",
+        worldId,
+        surface: "control",
+      },
+    );
+    expect(
+      savedControls.find(({ path }) => path === "assets/data.json")?.contents,
+    ).toBe('{"label":"Updated JSON resource"}');
     expect(afterRevision.head).not.toBe(updated.head);
     expect(
       afterRevision.playerViewPanels.find(
@@ -374,6 +451,81 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
   }
 });
 
+test("advanced world control editor previews the local presentation and opens existing script permission controls", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await runtime(page, { type: "preferences.save", locale: "zh-CN" });
+  const { localId } = await runtime<{ localId: string }>(page, {
+    type: "content.create",
+  });
+  const { treeRevision } = await runtime<{ treeRevision: string }>(page, {
+    type: "content.read",
+    packageId: localId,
+  });
+  await runtime(page, {
+    type: "content.replace",
+    packageId: localId,
+    baseTreeRevision: treeRevision,
+    files: contentFiles(),
+  });
+  const {
+    world: { worldId },
+  } = await runtime<{ world: { worldId: string } }>(page, {
+    type: "world.create",
+    packageId: localId,
+    operationId: "advanced-panel-preview",
+  });
+  await page.goto(`/#/world/${worldId}`);
+  const head = (
+    await runtime<WorldReadView>(page, { type: "world.read", worldId })
+  ).head;
+  await page.locator('button[aria-label="世界管理"]').click();
+  const dialog = page.getByRole("dialog", { name: "世界管理" });
+  await dialog.getByText("世界控制 · 高级编辑", { exact: true }).click();
+  await dialog
+    .getByRole("combobox", { name: "选择控制文件" })
+    .selectOption("control/player-views.yaml");
+  const preview = dialog.getByRole("region", { name: "玩家视图草稿预览" });
+  await preview
+    .getByRole("button", { name: "预览自定义呈现" })
+    .click({ timeout: 5000 });
+  await expect(
+    preview.getByText("自定义玩家界面需要脚本授权，当前显示普通视图。"),
+  ).toBeVisible();
+  await preview
+    .getByRole("button", { name: "内容包脚本权限", exact: true })
+    .click();
+  await expect(dialog.locator(".world-permission-disclosure")).toHaveAttribute(
+    "open",
+    "",
+  );
+  // Delete a declared JSON resource in the draft; the preview should keep
+  // ordinary values visible and report the missing resource only for its view.
+  const picker = dialog.getByRole("combobox", { name: "选择控制文件" });
+  await picker.selectOption("control/assets/data.json");
+  await dialog.getByRole("button", { name: "删除文件", exact: true }).click();
+  await page
+    .locator("dialog.confirmation-dialog")
+    .getByRole("button", { name: "删除文件", exact: true })
+    .click();
+  await picker.selectOption("control/player-views.yaml");
+  await preview.getByRole("button", { name: "预览自定义呈现" }).click();
+  await expect(preview.getByRole("alert")).toHaveText(
+    "缺少玩家视图资源：assets/data.json",
+  );
+  await expect(
+    preview.getByText("Alex is folding a jersey.", { exact: true }),
+  ).toBeVisible();
+  await dialog
+    .getByRole("button", { name: "其他默认卡片", exact: true })
+    .click();
+  await expect(preview.getByRole("alert")).toHaveCount(0);
+  expect(
+    (await runtime<WorldReadView>(page, { type: "world.read", worldId })).head,
+  ).toBe(head);
+});
+
 async function runtime<T = unknown>(
   page: Page,
   request: V1Request,
@@ -398,6 +550,7 @@ async function runtime<T = unknown>(
 
 function contentFiles() {
   const files = [
+    { path: "control/assets/data.json", contents: '{"label":"Current data"}' },
     {
       path: "opening.md",
       contents:
@@ -436,7 +589,7 @@ function contentFiles() {
     rendererMode: "app",
     renderer: "renderers/player-view-status.html",
     scripts: ["scripts/player-view-status.js"],
-    assets: ["assets/player-view-status.css"],
+    assets: ["assets/player-view-status.css", "assets/data.json"],
   };
   control.contents = stringify(parsed);
   for (const [path, contents] of Object.entries(firstParty))

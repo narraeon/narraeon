@@ -3,6 +3,7 @@ import type { ContentTreeFile } from "../protocol/v1.ts";
 import {
   parsePlayerViewPresentation,
   playerViewMounts,
+  playerViewResourceKind,
   type PlayerViewPresentation,
 } from "../shared/player-view-presentation.ts";
 import { browserUUID } from "./browser-uuid.ts";
@@ -26,8 +27,8 @@ export function LocalPlayerViewPresentationEditor({
       ? [path.slice("control/".length)]
       : [],
   );
-  const rendererPaths = resources.filter((path) =>
-    /^renderers\/.+\.html$/u.test(path),
+  const rendererPaths = resources.filter(
+    (path) => playerViewResourceKind(path) === "renderer",
   );
   const hasRenderer = rendererPaths.length > 0;
   const mode =
@@ -257,7 +258,9 @@ export function LocalPlayerViewPresentationEditor({
                   {[
                     ...new Set([
                       ...(value.regex ? [value.regex] : []),
-                      ...resources.filter((path) => path.startsWith("regex/")),
+                      ...resources.filter(
+                        (path) => playerViewResourceKind(path) === "regex",
+                      ),
                     ]),
                   ].map((path) => (
                     <option key={path} value={path}>
@@ -280,8 +283,10 @@ export function LocalPlayerViewPresentationEditor({
                     {[
                       ...new Set([
                         ...(value[kind] ?? []),
-                        ...resources.filter((path) =>
-                          path.startsWith(kind + "/"),
+                        ...resources.filter(
+                          (path) =>
+                            playerViewResourceKind(path) ===
+                            (kind === "scripts" ? "script" : "asset"),
                         ),
                       ]),
                     ].map((path) => (

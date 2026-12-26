@@ -6,12 +6,13 @@ import {
 } from "./ArtifactExtensionHost.tsx";
 import type { RenderedPlayerView } from "../protocol/playerViews.ts";
 import { FileEditorMode, FileSourceEditor } from "./FileSourceEditor.tsx";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import type { PlayerViewDiagnostic } from "../protocol/playerViews.ts";
 import type { ContentTreeFile } from "../protocol/v1.ts";
 import { Entry } from "./PlayerViewValue.tsx";
 import { browserUUID } from "./browser-uuid.ts";
+import { runtimeErrorText } from "./RuntimeErrorText.ts";
 import { uiText } from "./i18n.ts";
 import {
   blankPlayerViewControl,
@@ -81,6 +82,7 @@ export function PlayerViewEditor({
     error?: string;
   }>();
   const [pendingPreview, setPendingPreview] = useState<string>();
+  const previewRequest = useRef(0);
   const previewKey = useMemo(
     () => JSON.stringify([files, contents, permissionRevision, selectedId]),
     [files, contents, permissionRevision, selectedId],
@@ -110,6 +112,7 @@ export function PlayerViewEditor({
   async function previewSelectedPresentation() {
     if (previewPresentation === undefined) return;
     const key = previewKey;
+    const request = ++previewRequest.current;
     setPendingPreview(key);
     try {
       const result = await previewPresentation(
@@ -127,14 +130,18 @@ export function PlayerViewEditor({
             : [],
         ),
       );
-      setCustomPreview({ key, result });
+      if (previewRequest.current === request) setCustomPreview({ key, result });
     } catch (error) {
-      setCustomPreview({
-        key,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      if (previewRequest.current === request)
+        setCustomPreview({
+          key,
+          error:
+            error instanceof Error
+              ? runtimeErrorText(error.message)
+              : uiText("预览失败，请重试。"),
+        });
     } finally {
-      setPendingPreview((current) => (current === key ? undefined : current));
+      if (previewRequest.current === request) setPendingPreview(undefined);
     }
   }
 
@@ -352,6 +359,26 @@ export function PlayerViewEditor({
                       {visibleCustom?.error !== undefined && (
                         <p role="alert">{visibleCustom.error}</p>
                       )}
+                      {visibleCustom?.result?.playerViews.diagnostics
+                        .filter(
+                          ({ viewId, itemId, code }) =>
+                            viewId === selected.id &&
+                            itemId === undefined &&
+                            code === "invalid_control",
+                        )
+                        .map(({ message }, index) => (
+                          <p key={index} role="alert">
+                            {message.startsWith(
+                              "Missing player-view resource: ",
+                            )
+                              ? uiText("缺少玩家视图资源：{path}", {
+                                  path: message.slice(
+                                    "Missing player-view resource: ".length,
+                                  ),
+                                })
+                              : runtimeErrorText(message)}
+                          </p>
+                        ))}
                       {visibleCustom?.result && (
                         <ArtifactExtensionHost
                           worldId={visibleCustom.result.worldId}

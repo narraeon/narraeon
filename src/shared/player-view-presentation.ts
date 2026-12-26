@@ -80,29 +80,44 @@ function keys(value: Record<string, unknown>, allowed: readonly string[]) {
       throw new Error(`Unknown presentation field: ${key}`);
 }
 
+const resourcePatterns = {
+  renderer: /^renderers\/[A-Za-z0-9][A-Za-z0-9._-]*\.html$/u,
+  regex: /^regex\/[A-Za-z0-9][A-Za-z0-9._-]*\.yaml$/u,
+  script: /^scripts\/[A-Za-z0-9][A-Za-z0-9._-]*\.js$/u,
+  asset: /^assets\/[A-Za-z0-9][A-Za-z0-9._/-]*$/u,
+};
+type PlayerViewResourceKind = keyof typeof resourcePatterns;
+
+/** Classify a resource path relative to control/. The declaration and editors
+ * accept exactly these paths, not arbitrary files or world/state documents. */
+export function playerViewResourceKind(
+  path: string,
+): PlayerViewResourceKind | undefined {
+  if (
+    path.split("/").some((part) => part === "." || part === ".." || part === "")
+  )
+    return undefined;
+  return (Object.keys(resourcePatterns) as PlayerViewResourceKind[]).find(
+    (kind) => resourcePatterns[kind].test(path),
+  );
+}
+
 function pathValue(
   value: unknown,
-  pattern: RegExp,
-  name: string,
+  name: PlayerViewResourceKind,
 ): string | undefined {
   if (value === undefined) return undefined;
-  if (
-    typeof value !== "string" ||
-    !pattern.test(value) ||
-    value
-      .split("/")
-      .some((part) => part === "." || part === ".." || part === "")
-  )
+  if (typeof value !== "string" || playerViewResourceKind(value) !== name)
     throw new Error(`Invalid player-view ${name} resource`);
   return value;
 }
 
-function pathList(value: unknown, pattern: RegExp, name: string, max: number) {
+function pathList(value: unknown, name: PlayerViewResourceKind, max: number) {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length > max)
     throw new Error(`Invalid player-view ${name} resource list`);
   const paths = value.map((entry: unknown) => {
-    const path = pathValue(entry, pattern, name);
+    const path = pathValue(entry, name);
     if (path === undefined)
       throw new Error(`Invalid player-view ${name} resource`);
     return path;
@@ -131,33 +146,15 @@ export function parsePlayerViewPresentation(
   const mount = value.mount ?? "sidebar";
   if (!playerViewMounts.includes(mount as PlayerViewMount))
     throw new Error("Invalid player-view mount");
-  const renderer = pathValue(
-    value.renderer,
-    /^renderers\/[A-Za-z0-9][A-Za-z0-9._-]*\.html$/u,
-    "renderer",
-  );
-  const regex = pathValue(
-    value.regex,
-    /^regex\/[A-Za-z0-9][A-Za-z0-9._-]*\.yaml$/u,
-    "regex",
-  );
+  const renderer = pathValue(value.renderer, "renderer");
+  const regex = pathValue(value.regex, "regex");
   const rendererMode = value.rendererMode ?? "document";
   if (rendererMode !== "document" && rendererMode !== "app")
     throw new Error("Invalid player-view renderer mode");
   if (rendererMode === "app" && renderer === undefined)
     throw new Error("An app player view must declare a renderer");
-  const scripts = pathList(
-    value.scripts,
-    /^scripts\/[A-Za-z0-9][A-Za-z0-9._-]*\.js$/u,
-    "script",
-    16,
-  );
-  const assets = pathList(
-    value.assets,
-    /^assets\/[A-Za-z0-9][A-Za-z0-9._/-]*$/u,
-    "asset",
-    64,
-  );
+  const scripts = pathList(value.scripts, "script", 16);
+  const assets = pathList(value.assets, "asset", 64);
   const config = value.config ?? {};
   if (!record(config))
     throw new Error("Player-view presentation config must be a map");
