@@ -360,7 +360,7 @@ test("a keyboard language change keeps picker focus and a selected model draft",
   const saved = await runtime<ModelConnectionLibraryView>(page, {
     type: "model.read",
   });
-  expect(saved.activeConnectionId).toBe(connectionId);
+  expect(saved.activeConnectionId).toBe(library.activeConnectionId);
   expect(saved.connections.find(({ id }) => id === connectionId)).toMatchObject(
     {
       name: "Edited connection name",

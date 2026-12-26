@@ -322,39 +322,38 @@ test("desktop pending sign-in can be cancelled and started again", async ({
     };
     const respond = (result: unknown) =>
       route.fulfill({ json: { protocol: v1Protocol, result } });
-    switch (request.type) {
-      case "model.chatgpt.accounts":
-        return respond(completed ? [account] : []);
-      case "model.chatgpt.sign-in":
-        return respond({ attemptId: `desktop-${++attempts}` });
-      case "model.chatgpt.sign-in-status":
-        if (request.attemptId === "desktop-2")
-          return respond({
-            status: "expired",
-            message: "Authorization timed out.",
-          });
-        if (
-          request.attemptId === "desktop-3" &&
-          cancelled === request.attemptId
-        ) {
-          completed = true;
-          return respond({ status: "completed", account });
-        }
+    if (request.type === "model.chatgpt.accounts")
+      return respond(completed ? [account] : []);
+    if (request.type === "model.chatgpt.sign-in")
+      return respond({ attemptId: `desktop-${++attempts}` });
+    if (request.type === "model.chatgpt.sign-in-status") {
+      if (request.attemptId === "desktop-2")
         return respond({
-          status: cancelled === request.attemptId ? "denied" : "pending",
+          status: "expired",
+          message: "Authorization timed out.",
         });
-      case "model.chatgpt.sign-in-cancel":
-        cancelled = request.attemptId;
-        // The third callback is already being consumed; cancellation does not
-        // imply denial, and polling must still accept a successful terminal state.
-        return respond({
-          status: request.attemptId === "desktop-3" ? "pending" : "denied",
-        });
-      case "model.chatgpt.models":
-        return respond([{ id: "fixture-model", displayName: "Fixture model" }]);
-      default:
-        return route.continue();
+      if (
+        request.attemptId === "desktop-3" &&
+        cancelled === request.attemptId
+      ) {
+        completed = true;
+        return respond({ status: "completed", account });
+      }
+      return respond({
+        status: cancelled === request.attemptId ? "denied" : "pending",
+      });
     }
+    if (request.type === "model.chatgpt.sign-in-cancel") {
+      cancelled = request.attemptId;
+      // The third callback is already being consumed; cancellation does not
+      // imply denial, and polling must still accept a successful terminal state.
+      return respond({
+        status: request.attemptId === "desktop-3" ? "pending" : "denied",
+      });
+    }
+    if (request.type === "model.chatgpt.models")
+      return respond([{ id: "fixture-model", displayName: "Fixture model" }]);
+    return route.continue();
   });
   await page.goto("/#/models");
   await page.locator("#model-preset").selectOption("chatgpt-plan");
