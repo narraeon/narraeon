@@ -1495,8 +1495,10 @@ const englishMessages: Record<string, string> = {
   已保存模型配置: "Saved model configurations",
   已保存配置: "Saved configurations",
   返回配置表单: "Back to configuration form",
-  "编辑、克隆或删除已保存的配置前，请先保存或放弃当前修改。":
-    "Save or discard your changes before editing, cloning, or deleting a saved configuration.",
+  "切换、新建或删除生图连接前，请先保存或放弃当前修改。":
+    "Save or discard your changes before switching, creating, or deleting an image connection.",
+  "新建、编辑、克隆或删除配置前，请先保存或放弃当前修改。":
+    "Save or discard your changes before creating, editing, cloning, or deleting a configuration.",
   返回草稿: "Return to draft",
   "尚未保存模型配置。": "No model configurations saved yet.",
   当前使用: "In use",

@@ -15,6 +15,8 @@ import {
 } from "react";
 import { useReadTarget } from "./useReadTarget.ts";
 import { SyncNotice } from "./SyncNotice.tsx";
+import { failureFeedbackTone } from "./RequestOutcome.ts";
+import type { FeedbackTone } from "./DismissibleNotice.tsx";
 import {
   ConfirmationDialog,
   type ConfirmationRequest,
@@ -173,7 +175,7 @@ export function ModelConnectionScreen({
   onOpenImages?: () => void;
   onReturnToWorld?: () => void;
   onReturnToOrchestration?: () => void;
-  onNotice: (notice: string, global?: boolean) => void;
+  onNotice: (notice: string, global?: boolean, tone?: FeedbackTone) => void;
   onDirtyChange: (dirty: boolean) => void;
   pendingState?: [string | null, (next: string | null) => void];
 }): React.JSX.Element {
@@ -550,6 +552,7 @@ export function ModelConnectionScreen({
             : "模型连接已保存。",
         ),
         true,
+        "success",
       );
       if (activated) onConnectionActivated?.();
     } catch (error: unknown) {
@@ -570,7 +573,7 @@ export function ModelConnectionScreen({
         options.open = true;
         options.querySelector("summary")?.focus();
       }
-      onNotice(errorMessage(error));
+      onNotice(errorMessage(error), false, failureFeedbackTone(error));
     } finally {
       setPending(null);
     }
@@ -590,6 +593,7 @@ export function ModelConnectionScreen({
       onNotice(
         uiText("已切换当前模型配置（出错时不会自动切换到其他模型）。"),
         true,
+        "success",
       );
       if (
         !dirty &&
@@ -599,7 +603,7 @@ export function ModelConnectionScreen({
       )
         onConnectionActivated?.();
     } catch (error: unknown) {
-      onNotice(errorMessage(error));
+      onNotice(errorMessage(error), false, failureFeedbackTone(error));
     } finally {
       setPending(null);
     }
@@ -634,9 +638,11 @@ export function ModelConnectionScreen({
               : "已克隆为「{name}」。副本无需 API Key，当前配置保持不变。",
           { name: copied.name },
         ),
+        false,
+        "success",
       );
     } catch (error: unknown) {
-      onNotice(errorMessage(error));
+      onNotice(errorMessage(error), false, failureFeedbackTone(error));
     } finally {
       setPending(null);
     }
@@ -693,9 +699,9 @@ export function ModelConnectionScreen({
       acceptLibrary(next);
       if (form.connectionId === connectionId) startNew();
       if (next.connections.length === 0) showFormFromSavedConfigurations();
-      onNotice(uiText("模型配置已从本机删除。"), true);
+      onNotice(uiText("模型配置已从本机删除。"), true, "success");
     } catch (error: unknown) {
-      onNotice(errorMessage(error));
+      onNotice(errorMessage(error), false, failureFeedbackTone(error));
     } finally {
       setPending(null);
     }
@@ -722,9 +728,11 @@ export function ModelConnectionScreen({
         uiText("已从当前端点拉取 {count} 个模型 ID。", {
           count: result.models.length,
         }),
+        false,
+        "success",
       );
     } catch (error: unknown) {
-      onNotice(errorMessage(error));
+      onNotice(errorMessage(error), false, failureFeedbackTone(error));
     } finally {
       setPending(null);
     }
@@ -753,7 +761,7 @@ export function ModelConnectionScreen({
     } catch (error) {
       setTestOutcome("failed");
       if (chatGpt) {
-        onNotice(errorMessage(error));
+        onNotice(errorMessage(error), false, failureFeedbackTone(error));
         void reloadModelLibrary();
       }
     } finally {
@@ -863,7 +871,7 @@ export function ModelConnectionScreen({
             <div className="model-saved-draft-notice">
               <p>
                 {uiText(
-                  "编辑、克隆或删除已保存的配置前，请先保存或放弃当前修改。",
+                  "新建、编辑、克隆或删除配置前，请先保存或放弃当前修改。",
                 )}
               </p>
               <button
@@ -1044,6 +1052,11 @@ export function ModelConnectionScreen({
               </button>
             )}
           </div>
+          {dirty && hasSavedConfigurations && (
+            <p className="field-note" role="status">
+              {uiText("新建、编辑、克隆或删除配置前，请先保存或放弃当前修改。")}
+            </p>
+          )}
 
           {!hasSavedConfigurations && form.connectionId === null && (
             <section

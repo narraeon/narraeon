@@ -18,6 +18,8 @@ import { ImageGenerationPreview } from "./ImageGenerationPreview.tsx";
 import { uiText } from "./i18n.ts";
 import type { RuntimeClient } from "./runtimeClient.ts";
 import { SyncNotice } from "./SyncNotice.tsx";
+import { failureFeedbackTone } from "./RequestOutcome.ts";
+import type { FeedbackMessage } from "./DismissibleNotice.tsx";
 import { useReadTarget } from "./useReadTarget.ts";
 import {
   idleWorkspaceNavigation,
@@ -41,7 +43,7 @@ export function ImageConnectionScreen({
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<FeedbackMessage | null>(null);
   const [deletion, setDeletion] = useState<ConfirmationRequest<string> | null>(
     null,
   );
@@ -83,7 +85,7 @@ export function ImageConnectionScreen({
     if (locked.current) return;
     locked.current = true;
     setBusy(true);
-    setNotice("");
+    setNotice(null);
     try {
       const result = await target.command(() =>
         client.request<ImageConnectionLibraryView>(request),
@@ -93,11 +95,15 @@ export function ImageConnectionScreen({
       setCreating(false);
       reset();
       if (request.type === "image.connections.save")
-        setNotice(uiText("生图连接已保存。"));
+        setNotice({ text: uiText("生图连接已保存。"), tone: "success" });
     } catch (reason) {
-      setNotice(
-        reason instanceof Error ? reason.message : uiText("保存生图设置失败。"),
-      );
+      setNotice({
+        text:
+          reason instanceof Error
+            ? reason.message
+            : uiText("保存生图设置失败。"),
+        tone: failureFeedbackTone(reason),
+      });
     } finally {
       setBusy(false);
       locked.current = false;
@@ -129,6 +135,11 @@ export function ImageConnectionScreen({
         )}
         {library !== null && (
           <>
+            {dirty && library.connections.length > 0 && (
+              <p className="field-note" role="status">
+                {uiText("切换、新建或删除生图连接前，请先保存或放弃当前修改。")}
+              </p>
+            )}
             <fieldset
               className="image-library-controls"
               disabled={busy || dirty}
@@ -179,7 +190,7 @@ export function ImageConnectionScreen({
                       className="secondary-button"
                       onClick={() => {
                         setCreating(true);
-                        setNotice("");
+                        setNotice(null);
                         reset();
                       }}
                     >
@@ -219,7 +230,14 @@ export function ImageConnectionScreen({
                     void change({ type: "image.connections.save", connection })
                   }
                 />
-                {notice && <p role="status">{notice}</p>}
+                {notice && (
+                  <p
+                    className={`feedback-message feedback-${notice.tone}`}
+                    role={notice.tone === "error" ? "alert" : "status"}
+                  >
+                    {notice.text}
+                  </p>
+                )}
               </fieldset>
               {editing && (
                 <ImageGenerationPreview

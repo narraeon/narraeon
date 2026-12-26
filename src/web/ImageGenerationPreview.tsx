@@ -15,7 +15,17 @@ import { uiText } from "./i18n.ts";
 import type { RuntimeClient } from "./runtimeClient.ts";
 import { runtimeErrorText } from "./RuntimeErrorText.ts";
 import { SyncNotice } from "./SyncNotice.tsx";
+import { failureFeedbackTone } from "./RequestOutcome.ts";
+import type { FeedbackMessage, FeedbackTone } from "./DismissibleNotice.tsx";
 import { useReadTarget } from "./useReadTarget.ts";
+
+const statusTone: Record<ImageOperationView["status"], FeedbackTone> = {
+  running: "info",
+  succeeded: "success",
+  recoverable: "warning",
+  unknown: "warning",
+  failed: "error",
+};
 
 const statusText: Record<ImageOperationView["status"], string> = {
   running: "正在生成图片…",
@@ -77,7 +87,7 @@ export function ImageGenerationPreview({
   const [operation, setOperation] = useState<ImageOperationView | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<FeedbackMessage | null>(null);
   const sending = useRef(false);
   const [suggesting, setSuggesting] = useState(false);
   const suggestingRef = useRef(false);
@@ -109,17 +119,19 @@ export function ImageGenerationPreview({
     if (!suggestion?.enabled || suggestingRef.current) return;
     suggestingRef.current = true;
     setSuggesting(true);
-    setError("");
+    setError(null);
     try {
       const value = await suggestion.request();
       if (mounted.current) editPrompt(value);
     } catch (reason) {
       if (mounted.current)
-        setError(
-          reason instanceof Error
-            ? runtimeErrorText(reason.message)
-            : uiText("拟写图片描述失败。"),
-        );
+        setError({
+          text:
+            reason instanceof Error
+              ? runtimeErrorText(reason.message)
+              : uiText("拟写图片描述失败。"),
+          tone: failureFeedbackTone(reason),
+        });
     } finally {
       suggestingRef.current = false;
       if (mounted.current) setSuggesting(false);
@@ -195,7 +207,7 @@ export function ImageGenerationPreview({
     }
     sending.current = true;
     setSubmitting(true);
-    setError("");
+    setError(null);
     if (!resume) {
       target.accept();
       setOperation(null);
@@ -210,11 +222,13 @@ export function ImageGenerationPreview({
       apply(result);
     } catch (reason) {
       if (!mounted.current) return;
-      setError(
-        reason instanceof Error
-          ? runtimeErrorText(reason.message)
-          : uiText("生图请求失败。"),
-      );
+      setError({
+        text:
+          reason instanceof Error
+            ? runtimeErrorText(reason.message)
+            : uiText("生图请求失败。"),
+        tone: failureFeedbackTone(reason),
+      });
       target.accept();
       // A lost write receipt is recovered by its original ID using a read.
       setLoaded(false);
@@ -310,7 +324,14 @@ export function ImageGenerationPreview({
         reason={syncError}
         onRead={() => target.recover()}
       />
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p
+          className={`feedback-message feedback-${error.tone}`}
+          role={error.tone === "error" ? "alert" : "status"}
+        >
+          {error.text}
+        </p>
+      )}
       {submitting && !operation && (
         <p role="status">{uiText("正在生成图片…")}</p>
       )}
@@ -331,10 +352,20 @@ export function ImageGenerationPreview({
         )}
       {operation && (
         <div className="image-result" aria-live="polite">
-          <p role="status">{uiText(statusText[operation.status])}</p>
-          {operation.error && (
-            <p role="alert">{runtimeErrorText(operation.error)}</p>
-          )}
+          <div
+            className={`feedback-message feedback-${statusTone[operation.status]}`}
+          >
+            <p role="status">{uiText(statusText[operation.status])}</p>
+            {operation.error && (
+              <p
+                role={
+                  statusTone[operation.status] === "error" ? "alert" : "status"
+                }
+              >
+                {runtimeErrorText(operation.error)}
+              </p>
+            )}
+          </div>
           {operation.status === "succeeded" &&
             operation.assetUrl &&
             (children ? (

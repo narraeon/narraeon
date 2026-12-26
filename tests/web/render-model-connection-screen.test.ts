@@ -895,7 +895,7 @@ test("模型设置分别保存 Anthropic effort、thinking 模式、预算和返
       },
     },
   ]);
-  expect(onNotice).toHaveBeenCalledWith("模型连接已保存。", true);
+  expect(onNotice).toHaveBeenCalledWith("模型连接已保存。", true, "success");
 });
 
 test("三种协议只暴露各自真实支持的 Effort、Thinking 和返回内容控件", () => {
@@ -1060,6 +1060,8 @@ test("克隆配置由 Runtime 复制凭据、保持当前配置并打开副本�
   expect(screen.getByRole("heading", { name: "编辑配置" })).toBeTruthy();
   expect(onNotice).toHaveBeenLastCalledWith(
     "已克隆为「Claude via CLIProxyAPI（副本）」。副本保留本机凭据，但不会切换当前配置。",
+    false,
+    "success",
   );
 });
 

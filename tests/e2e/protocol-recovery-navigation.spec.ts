@@ -282,7 +282,13 @@ for (const surface of surfaces) {
     ).toHaveAttribute("aria-selected", "true");
     const list = page.getByRole("list", { name: "提示词顺序", exact: true });
     await expect(list).toBeVisible();
-    await expect(page.getByText(orderRule, { exact: true })).toBeVisible();
+    const orderNotice = page.getByRole("status").filter({ hasText: orderRule });
+    await expect(orderNotice).toBeVisible();
+    await expect(orderNotice).toHaveCSS("border-top-style", "solid");
+    await expect(orderNotice).not.toHaveCSS(
+      "background-color",
+      "rgba(0, 0, 0, 0)",
+    );
     await expect(
       page.getByRole("button", { name: "AI 编辑", exact: true }),
     ).toBeVisible();
