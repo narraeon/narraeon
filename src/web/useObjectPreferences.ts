@@ -39,16 +39,12 @@ export function useObjectPreferences(
         model?.configured,
         model?.chatGptAvailable,
         model?.connections,
-        playPresets?.currentPresetId,
-        playPresets?.presets.map(
-          ({ id, name, revision, enabled, validation }) => ({
-            id,
-            name,
-            revision,
-            enabled,
-            validation,
-          }),
-        ),
+        playPresets?.presets.map(({ id, name, revision, validation }) => ({
+          id,
+          name,
+          revision,
+          validation,
+        })),
         gameplayKey,
       ]),
     [model, playPresets, gameplayKey],

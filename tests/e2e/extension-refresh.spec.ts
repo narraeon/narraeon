@@ -1,5 +1,5 @@
+import { defaultPresetMembersYaml } from "../../src/shared/application-preset-files.ts";
 import { openAdvancedPromptEditor } from "../support/openAdvancedPromptEditor.ts";
-import { openWorkspaceCreationTool } from "../support/workspaceNavigation.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -130,9 +130,7 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
       name: "Deferred panels",
       files: presetFiles(),
     });
-    await runtime(page, { type: "play.select", presetId: preset.preset.id });
-    await page.reload();
-    await openWorkspaceCreationTool(page);
+    await page.goto(`${url}/#/orchestrations/${preset.preset.id}`);
     await openAdvancedPromptEditor(page);
     await page
       .getByRole("list", { name: "后置请求" })
@@ -158,7 +156,7 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
       page,
       'h2 { color: rgb(12, 34, 56); } h2::after { content: "<"; } /* </style><script data-css-escape>bad()</script> */',
     );
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await expect(
       page.getByText("编排方案已保存。", { exact: true }),
     ).toBeVisible();
@@ -203,8 +201,7 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
       },
     });
     const worldId = created.world.worldId;
-    // The workbench is selected above for editing; each world independently
-    // binds its own applied orchestration rather than relying on that default.
+    // Workbench selection is unrelated to execution; bind the world explicitly.
     await runtime(page, {
       type: "object-preferences.set",
       target: { kind: "world", id: worldId },
@@ -443,12 +440,11 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
     expect(requestBodies[2]).not.toContain(
       "Emit panel and output_3 from the settled story.",
     );
-    await page.goto(url);
-    await openWorkspaceCreationTool(page);
+    await page.goto(`${url}/#/orchestrations/${preset.preset.id}`);
     await openAdvancedPromptEditor(page);
     await page.getByLabel("启用 Edited multi-output request").uncheck();
     await page.getByLabel("启用 second").uncheck();
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await expect(
       page.getByText("编排方案已保存。", { exact: true }),
     ).toBeVisible();
@@ -465,11 +461,10 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
     ).toBeEnabled();
     await expect.poll(() => requests).toBe(4);
     expect(pending).toHaveLength(0);
-    await page.goto(url);
-    await openWorkspaceCreationTool(page);
+    await page.goto(`${url}/#/orchestrations/${preset.preset.id}`);
     await openAdvancedPromptEditor(page);
     await page.getByLabel("启用 场景回顾（系统示例）").check();
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await expect(
       page.getByText("编排方案已保存。", { exact: true }),
     ).toBeVisible();
@@ -489,11 +484,10 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
     await open();
     await expect(recap()).toBeVisible();
     const finalHead = await head();
-    await page.goto(url);
-    await openWorkspaceCreationTool(page);
+    await page.goto(`${url}/#/orchestrations/${preset.preset.id}`);
     await openAdvancedPromptEditor(page);
     await page.getByLabel("启用 场景回顾（系统示例）").uncheck();
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await expect(
       page.getByText("编排方案已保存。", { exact: true }),
     ).toBeVisible();
@@ -580,8 +574,7 @@ function send(response: ServerResponse, delta: object): void {
 function presetFiles(): Record<string, string> {
   return {
     ...defaultPlayPresetFiles,
-    "orchestration.yaml":
-      "format: narraeon.orchestration/v1\nname: panels\ncallChain: call-chain.yaml\nplayPrompts: {}\nmounts:\n  panel: story\n  suggestions: composer_above\n  failed-panel: sidebar\nextensions: [renderers/actions.html]\n",
+    "orchestration.yaml": `format: narraeon.orchestration/v2\nname: panels\ncallChain: call-chain.yaml\n${defaultPresetMembersYaml()}mounts:\n  panel: story\n  suggestions: composer_above\n  failed-panel: sidebar\nextensions: [renderers/actions.html]\n`,
     "call-chain.yaml": `format: narraeon.play-call-chain/v2
 followupItems:
   - { kind: user, id: first, enabled: true }

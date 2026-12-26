@@ -13,106 +13,162 @@ afterEach(async () => {
   );
 });
 
-test.each([false, true])(
-  "fresh v3 editor, portable import and production compilation resolve a future catalog without changing revisions (required: %s)",
+test("explicit members exclude a new optional catalog entry until the author adds it", async () => {
+  const { vi } = await import("vitest");
+  const builtins = await import("../../src/shared/ordered-play-prompts.ts");
+  const { FileNativePromptCompiler, createMinimalFileNativePreviewInput } =
+    await import("../../src/runtime/prompt/FileNativePromptCompiler.ts");
+  const { isPlayPresetBinding } =
+    await import("../../src/runtime/play/FileNativePlayPresetStore.ts");
+  const root = await mkdtemp(join(tmpdir(), "prompt-dynamic-"));
+  roots.push(root);
+  const store = new FileNativePlayPresetStore(root);
+  await store.initialize();
+  const initial = (await store.list()).presets[0]!;
+  const structure = initial.structure!;
+  structure.playPrompts!.splice(2, 0, {
+    id: "clone",
+    kind: "user",
+    name: "Clone",
+    enabled: true,
+    body: "Frozen clone",
+  });
+  const output = structure.playPrompts!.find(
+    (e) => e.kind === "builtin" && e.builtin === "play.output",
+  )!;
+  if (output.kind !== "builtin") throw new Error("Missing output");
+  output.enabled = false;
+  output.messageRole = "assistant";
+  output.turnGuide = "";
+  await store.save({
+    presetId: initial.id,
+    name: initial.name,
+    files: initial.files,
+    structure,
+  });
+  await store.apply(initial.id);
+  const frozen = await store.bindApplied(initial.id);
+  const bytes = await readFile(
+    join(root, "file-native-orchestrations.json"),
+    "utf8",
+  );
+  const original = builtins.builtinPlayPrompts;
+  const spy = vi
+    .spyOn(builtins, "builtinPlayPrompts")
+    .mockImplementation((locale) => {
+      const catalog = original(locale);
+      const at = catalog.findIndex((e) => e.id === "play.output");
+      catalog.splice(at + 1, 0, {
+        id: "play.future",
+        name: "Future",
+        body: "NEW APPLICATION BODY",
+        required: false,
+        category: "policy",
+      });
+      return catalog;
+    });
+  try {
+    const cold = new FileNativePlayPresetStore(root);
+    await cold.initialize();
+    const binding = await cold.bindApplied(initial.id);
+    expect(binding.revision).toBe(frozen.revision);
+    expect(
+      await readFile(join(root, "file-native-orchestrations.json"), "utf8"),
+    ).toBe(bytes);
+    const effective = (await cold.list()).presets[0]!.structure!.playPrompts!;
+    expect(effective.find((e) => e.id === "play.future")).toBeUndefined();
+    expect(effective).toEqual(structure.playPrompts);
+    const compiler = new FileNativePromptCompiler();
+    const input = createMinimalFileNativePreviewInput({
+      provider: "chat_completions",
+      modelId: "fixture",
+      contextWindowTokens: 100000,
+      maxOutputTokens: 1000,
+      playerInput: "Next",
+      playerInputPlacement: "append",
+    });
+    const production = compiler.compilePlayCallChain(input, binding);
+    expect(
+      production.bootstrap.logicalMessages.map((m) => m.markdown).join("\n"),
+    ).not.toContain("NEW APPLICATION BODY");
+    expect(compiler.preview(input, binding).compilation).toEqual(
+      production.bootstrap,
+    );
+    const imported = await cold.importPortable({
+      name: "Imported",
+      files: await cold.exportPortable(initial.id),
+    });
+    expect(imported.preset.structure!.playPrompts).toEqual(effective);
+    expect((await cold.copy(initial.id)).preset.structure!.playPrompts).toEqual(
+      effective,
+    );
+    expect(isPlayPresetBinding(frozen)).toBe(true);
+
+    // Explicit admission creates a new revision; it does not alter the old binding.
+    const added = structuredClone(
+      (await cold.list()).presets.find(({ id }) => id === initial.id)!
+        .structure!,
+    );
+    added.playPrompts!.splice(2, 0, {
+      kind: "builtin",
+      id: "play.future",
+      builtin: "play.future",
+      enabled: true,
+    });
+    await cold.save({
+      presetId: initial.id,
+      name: initial.name,
+      files: binding.files,
+      structure: added,
+    });
+    await cold.apply(initial.id);
+    const next = await cold.bindApplied(initial.id);
+    expect(next.revision).not.toBe(binding.revision);
+    expect(
+      compiler
+        .compilePlayCallChain(input, next)
+        .bootstrap.logicalMessages.map((m) => m.markdown)
+        .join("\n"),
+    ).toContain("NEW APPLICATION BODY");
+    expect(
+      (await cold.bindRevision(initial.id, frozen.revision)).files,
+    ).toEqual(frozen.files);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test.each(["play.mechanics", "author.mechanics", "author.target", "world"])(
+  "removing required member %s cannot replace a valid applied scheme",
   async (required) => {
-    const { vi } = await import("vitest");
-    const builtins = await import("../../src/shared/ordered-play-prompts.ts");
-    const { FileNativePromptCompiler, createMinimalFileNativePreviewInput } =
-      await import("../../src/runtime/prompt/FileNativePromptCompiler.ts");
-    const { isPlayPresetBinding } =
-      await import("../../src/runtime/play/FileNativePlayPresetStore.ts");
-    const root = await mkdtemp(join(tmpdir(), "prompt-dynamic-"));
+    const root = await mkdtemp(join(tmpdir(), "prompt-required-member-"));
     roots.push(root);
     const store = new FileNativePlayPresetStore(root);
     await store.initialize();
     const initial = (await store.list()).presets[0]!;
-    const structure = initial.structure!;
-    structure.playPrompts!.splice(2, 0, {
-      id: "clone",
-      kind: "user",
-      name: "Clone",
-      enabled: true,
-      body: "Frozen clone",
-    });
-    const output = structure.playPrompts!.find(
-      (e) => e.kind === "builtin" && e.builtin === "play.output",
-    )!;
-    if (output.kind !== "builtin") throw new Error("Missing output");
-    output.enabled = false;
-    output.messageRole = "assistant";
-    output.turnGuide = "";
+    const savedBefore = await store.bindApplied(initial.id);
+    const document = parseDocument(initial.files["orchestration.yaml"]!);
+    const surface = required.startsWith("author.")
+      ? "authorPrompts"
+      : "playPrompts";
+    const structure = initial.structure![surface]!;
+    document.set(
+      surface,
+      structure.filter(({ id }) => id !== required),
+    );
     await store.save({
       presetId: initial.id,
       name: initial.name,
-      files: initial.files,
-      structure,
+      files: { ...initial.files, "orchestration.yaml": document.toString() },
     });
-    await store.apply(initial.id);
-    await store.select(initial.id);
-    const frozen = await store.bindCurrent();
-    const bytes = await readFile(
-      join(root, "file-native-orchestrations.json"),
-      "utf8",
-    );
-    const original = builtins.builtinPlayPrompts;
-    const spy = vi
-      .spyOn(builtins, "builtinPlayPrompts")
-      .mockImplementation((locale) => {
-        const catalog = original(locale);
-        const at = catalog.findIndex((e) => e.id === "play.output");
-        catalog.splice(at + 1, 0, {
-          id: "play.future",
-          name: "Future",
-          body: "NEW APPLICATION BODY",
-          required,
-          category: required ? "mechanics" : "policy",
-        });
-        return catalog;
-      });
-    try {
-      const cold = new FileNativePlayPresetStore(root);
-      await cold.initialize();
-      const binding = await cold.bindCurrent();
-      expect(binding.revision).toBe(frozen.revision);
-      expect(
-        await readFile(join(root, "file-native-orchestrations.json"), "utf8"),
-      ).toBe(bytes);
-      const effective = (await cold.list()).presets[0]!.structure!.playPrompts!;
-      expect(effective.find((e) => e.id === "play.future")).toMatchObject({
-        enabled: true,
-      });
-      expect(effective.filter((e) => e.id !== "play.future")).toEqual(
-        structure.playPrompts,
-      );
-      const compiler = new FileNativePromptCompiler();
-      const input = createMinimalFileNativePreviewInput({
-        provider: "chat_completions",
-        modelId: "fixture",
-        contextWindowTokens: 100000,
-        maxOutputTokens: 1000,
-        playerInput: "Next",
-        playerInputPlacement: "append",
-      });
-      const production = compiler.compilePlayCallChain(input, binding);
-      expect(
-        production.bootstrap.logicalMessages.map((m) => m.markdown).join("\n"),
-      ).toContain("NEW APPLICATION BODY");
-      expect(compiler.preview(input, binding).compilation).toEqual(
-        production.bootstrap,
-      );
-      const imported = await cold.importPortable({
-        name: "Imported",
-        files: await cold.exportPortable(initial.id),
-      });
-      expect(imported.preset.structure!.playPrompts).toEqual(effective);
-      expect(
-        (await cold.copy(initial.id)).preset.structure!.playPrompts,
-      ).toEqual(effective);
-      expect(isPlayPresetBinding(frozen)).toBe(true);
-    } finally {
-      spy.mockRestore();
-    }
+    const candidate = (await store.list()).presets.find(
+      ({ id }) => id === initial.id,
+    )!;
+    expect(candidate.draft?.validation.status).toBe("invalid");
+    await expect(store.apply(initial.id)).rejects.toMatchObject({
+      code: "invalid_play_preset",
+    });
+    expect(await store.bindApplied(initial.id)).toEqual(savedBefore);
   },
 );
 
@@ -123,11 +179,12 @@ test("a frozen v3 binding survives default status/order changes and retired iden
     builtinDefaultPlayPresetBinding,
     isPlayPresetBinding,
     revisionForPlayPresetFiles,
+    parsePlayPresetFiles,
   } = await import("../../src/runtime/play/FileNativePlayPresetStore.ts");
   const frozen = builtinDefaultPlayPresetBinding("en");
   frozen.id = "historical";
   frozen.files["preset.yaml"] = frozen.files["orchestration.yaml"]!.replace(
-    "narraeon.orchestration/v1",
+    "narraeon.orchestration/v2",
     "narraeon.play-preset/v3",
   );
   delete frozen.files["orchestration.yaml"];
@@ -160,10 +217,31 @@ test("a frozen v3 binding survives default status/order changes and retired iden
       e.kind === "builtin" ? `builtin:${e.builtin}` : `entry:${e.id}`,
     ),
   });
+  raw.delete("authorPrompts");
   frozen.files["preset.yaml"] = raw.toString();
-  frozen.definition.files = structuredClone(frozen.files);
-  frozen.definition.playPrompts = entries;
+  const historical = parsePlayPresetFiles(frozen.files);
+  if (historical.kind !== "valid") throw historical.error;
+  frozen.definition = historical.definition;
+  // Retain the actual released composite identity in the frozen definition;
+  // the current validator must normalize it without modifying its bytes.
+  const frozenMembers = frozen.definition.playPrompts!;
+  const styleIndex = frozenMembers.findIndex(
+    (e) => e.kind === "builtin" && e.builtin === "play.prose",
+  );
+  expect(frozenMembers[styleIndex + 1]).toMatchObject({
+    builtin: "play.scene",
+    enabled: false,
+  });
+  frozenMembers.splice(styleIndex, 2, {
+    id: "play.style",
+    kind: "builtin",
+    builtin: "play.style",
+    enabled: false,
+    messageRole: "assistant",
+    turnGuide: "",
+  });
   frozen.revision = revisionForPlayPresetFiles(frozen.files);
+  expect(isPlayPresetBinding(frozen)).toBe(true);
   const original = builtins.builtinPlayPrompts;
   const spy = vi
     .spyOn(builtins, "builtinPlayPrompts")
@@ -190,7 +268,7 @@ test("a frozen v3 binding survives default status/order changes and retired iden
   }
 });
 
-test("setting and world-revision compile fresh author defaults through the same persistent arrangement", async () => {
+test("setting and world-revision use explicit author membership and the same persistent arrangement", async () => {
   const { vi } = await import("vitest");
   const authors = await import("../../src/shared/ordered-author-prompts.ts");
   const { FileNativePromptCompiler, createMinimalFileNativePreviewInput } =
@@ -199,7 +277,8 @@ test("setting and world-revision compile fresh author defaults through the same 
   roots.push(root);
   const store = new FileNativePlayPresetStore(root);
   await store.initialize();
-  const before = await store.bindCurrent();
+  const initial = (await store.list()).presets[0]!;
+  const before = await store.bindApplied(initial.id);
   const bytes = await readFile(
     join(root, "file-native-orchestrations.json"),
     "utf8",
@@ -219,7 +298,7 @@ test("setting and world-revision compile fresh author defaults through the same 
       return catalog;
     });
   try {
-    const binding = await store.bindCurrent();
+    const binding = await store.bindApplied(initial.id);
     expect(binding.revision).toBe(before.revision);
     const compiler = new FileNativePromptCompiler();
     const input = createMinimalFileNativePreviewInput({
@@ -245,12 +324,12 @@ test("setting and world-revision compile fresh author defaults through the same 
       worldTitle: "World",
       epoch: { id: "epoch", baseHead: "head" },
     });
-    expect(setting.logicalMessages.map((m) => m.markdown).join("\n")).toContain(
-      "NEW AUTHOR setting",
-    );
+    expect(
+      setting.logicalMessages.map((m) => m.markdown).join("\n"),
+    ).not.toContain("NEW AUTHOR setting");
     expect(
       revision.logicalMessages.map((m) => m.markdown).join("\n"),
-    ).toContain("NEW AUTHOR world-revision");
+    ).not.toContain("NEW AUTHOR world-revision");
     expect(
       setting.logicalMessages.map((m) => m.markdown).join("\n"),
     ).not.toContain("World-revision tools");
@@ -261,10 +340,47 @@ test("setting and world-revision compile fresh author defaults through the same 
       (await store.list()).presets[0]!.structure!.authorPrompts!.some(
         (e) => e.id === "author.future",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       await readFile(join(root, "file-native-orchestrations.json"), "utf8"),
     ).toBe(bytes);
+    const structure = structuredClone(initial.structure!);
+    structure.authorPrompts!.splice(2, 0, {
+      id: "author.future",
+      kind: "builtin",
+      builtin: "author.future",
+      enabled: true,
+    });
+    await store.save({
+      presetId: initial.id,
+      name: initial.name,
+      files: binding.files,
+      structure,
+    });
+    await store.apply(initial.id);
+    const next = await store.bindApplied(initial.id);
+    expect(next.revision).not.toBe(before.revision);
+    expect(
+      compiler
+        .compileSettingImprovement({
+          ...common,
+          playPreset: next,
+          contentPackageTitle: "Package",
+        })
+        .logicalMessages.map((m) => m.markdown)
+        .join("\n"),
+    ).toContain("NEW AUTHOR setting");
+    expect(
+      compiler
+        .compileWorldRevision({
+          ...common,
+          playPreset: next,
+          worldTitle: "World",
+          epoch: { id: "epoch", baseHead: "head" },
+        })
+        .logicalMessages.map((m) => m.markdown)
+        .join("\n"),
+    ).toContain("NEW AUTHOR world-revision");
   } finally {
     spy.mockRestore();
   }
@@ -328,7 +444,6 @@ test.each(["playPrompts", "authorPrompts"] as const)(
       structure,
     });
     await store.apply(initial.id);
-    await store.select(initial.id);
     const saved = (await store.list()).presets[0]!;
     expect(saved.structure![omitted]).toEqual(initial.structure![omitted]);
     expect(saved.structure![edited]).toEqual(structure[edited]);
@@ -346,13 +461,22 @@ test("a future catalog identity cannot quarantine a preset with an existing buil
   await store.initialize();
   const files = defaultPlayPresetFilesForLocale("en");
   const document = parseDocument(files["orchestration.yaml"]!);
-  document.set("playPrompts", {
-    overrides: [{ builtin: "play.prose", id: "play.future", enabled: false }],
-  });
+  const members = (
+    document.toJS() as {
+      playPrompts: {
+        id: string;
+        builtin?: string;
+        enabled?: boolean;
+      }[];
+    }
+  ).playPrompts;
+  const alias = members.find((entry) => entry.builtin === "play.prose")!;
+  alias.id = "play.future";
+  alias.enabled = false;
+  document.set("playPrompts", members);
   files["orchestration.yaml"] = document.toString();
   const imported = await store.importPortable({ name: "Aliased", files });
   await store.apply(imported.preset.id);
-  await store.select(imported.preset.id);
   const bytes = await readFile(
     join(root, "file-native-orchestrations.json"),
     "utf8",
@@ -374,7 +498,7 @@ test("a future catalog identity cannot quarantine a preset with an existing buil
     const cold = new FileNativePlayPresetStore(root);
     await cold.initialize();
     expect(cold.recovery).toBeNull();
-    const binding = await cold.bindCurrent();
+    const binding = await cold.bindApplied(imported.preset.id);
     expect(binding.revision).toBe(imported.preset.revision);
     expect(
       binding.definition.playPrompts!.find(
@@ -385,7 +509,7 @@ test("a future catalog identity cannot quarantine a preset with an existing buil
       binding.definition.playPrompts!.find(
         (e) => e.kind === "builtin" && e.builtin === "play.future",
       ),
-    ).toMatchObject({ id: "builtin-play.future-1", enabled: true });
+    ).toBeUndefined();
     expect(
       await readFile(join(root, "file-native-orchestrations.json"), "utf8"),
     ).toBe(bytes);

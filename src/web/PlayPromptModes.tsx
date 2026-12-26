@@ -75,37 +75,65 @@ export function PlayPromptModes({
   );
   const familyGrid = (items: readonly PromptModeChoiceFamily[]) => (
     <div className="play-prompt-mode-grid">
-      {items.map((family) => {
-        const selection = classifyPromptCombination(switches, family);
-        return (
-          <label key={family.label}>
-            {family.label}
-            <select
-              disabled={readOnly}
-              value={selection ?? ""}
-              onChange={(event) =>
-                onChange(
-                  applyPromptCombination(
-                    entries,
-                    family,
-                    event.target.value,
-                    catalog,
-                  ),
-                )
-              }
-            >
-              <option value="" disabled>
-                {uiText("自定义/混合")}
-              </option>
-              {family.choices.map((choice) => (
-                <option key={choice.id} value={choice.id}>
-                  {choice.label}
+      {items
+        .filter((family) => family.choices.length > 0)
+        .map((family) => {
+          const selection = classifyPromptCombination(switches, family);
+          if (family.managed.length === 1) {
+            const item = family.choices.find((choice) =>
+              choice.enabled.includes(family.managed[0]!),
+            );
+            if (item !== undefined)
+              return (
+                <label key={family.label}>
+                  <input
+                    type="checkbox"
+                    disabled={readOnly}
+                    checked={selection === item.id}
+                    onChange={(event) =>
+                      onChange(
+                        applyPromptCombination(
+                          entries,
+                          family,
+                          event.target.checked ? item.id : "none",
+                          catalog,
+                        ),
+                      )
+                    }
+                  />
+                  {item.label}
+                </label>
+              );
+          }
+          return (
+            <label key={family.label}>
+              {family.label}
+              <select
+                disabled={readOnly}
+                value={selection ?? ""}
+                onChange={(event) =>
+                  onChange(
+                    applyPromptCombination(
+                      entries,
+                      family,
+                      event.target.value,
+                      catalog,
+                    ),
+                  )
+                }
+              >
+                <option value="" disabled>
+                  {uiText("自定义/混合")}
                 </option>
-              ))}
-            </select>
-          </label>
-        );
-      })}
+                {family.choices.map((choice) => (
+                  <option key={choice.id} value={choice.id}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          );
+        })}
     </div>
   );
   return (
@@ -119,7 +147,9 @@ export function PlayPromptModes({
         </p>
       )}
       {familyGrid(families.filter((family) => !family.secondary))}
-      {families.some((family) => family.secondary) && (
+      {families.some(
+        (family) => family.secondary && family.choices.length > 0,
+      ) && (
         <details>
           <summary>{uiText("更多玩法选项")}</summary>
           {familyGrid(families.filter((family) => family.secondary))}
@@ -170,47 +200,53 @@ export function PlayPromptModes({
             </button>
           </div>
         ))}
-      <details>
-        <summary>
-          {uiText("文风（已选 {count} 项）", {
-            count: String(
-              entries.filter(
-                (entry) =>
-                  entry.kind === "builtin" &&
-                  entry.enabled &&
-                  catalog.find(({ id }) => id === entry.builtin)?.category ===
-                    "style",
-              ).length,
-            ),
-          })}
-        </summary>
-        <div className="play-prompt-style-list">
-          {entries.flatMap((entry) => {
-            if (entry.kind !== "builtin") return [];
-            const item = catalog.find(({ id }) => id === entry.builtin);
-            if (item?.category !== "style") return [];
-            return [
-              <label key={entry.id}>
-                <input
-                  type="checkbox"
-                  disabled={readOnly}
-                  checked={entry.enabled}
-                  onChange={(event) =>
-                    onChange(
-                      entries.map((current) =>
-                        current.id === entry.id
-                          ? { ...entry, enabled: event.target.checked }
-                          : current,
-                      ),
-                    )
-                  }
-                />
-                {item.name}
-              </label>,
-            ];
-          })}
-        </div>
-      </details>
+      {entries.some(
+        (entry) =>
+          entry.kind === "builtin" &&
+          catalog.find(({ id }) => id === entry.builtin)?.category === "style",
+      ) && (
+        <details>
+          <summary>
+            {uiText("文风（已选 {count} 项）", {
+              count: String(
+                entries.filter(
+                  (entry) =>
+                    entry.kind === "builtin" &&
+                    entry.enabled &&
+                    catalog.find(({ id }) => id === entry.builtin)?.category ===
+                      "style",
+                ).length,
+              ),
+            })}
+          </summary>
+          <div className="play-prompt-style-list">
+            {entries.flatMap((entry) => {
+              if (entry.kind !== "builtin") return [];
+              const item = catalog.find(({ id }) => id === entry.builtin);
+              if (item?.category !== "style") return [];
+              return [
+                <label key={entry.id}>
+                  <input
+                    type="checkbox"
+                    disabled={readOnly}
+                    checked={entry.enabled}
+                    onChange={(event) =>
+                      onChange(
+                        entries.map((current) =>
+                          current.id === entry.id
+                            ? { ...entry, enabled: event.target.checked }
+                            : current,
+                        ),
+                      )
+                    }
+                  />
+                  {item.name}
+                </label>,
+              ];
+            })}
+          </div>
+        </details>
+      )}
     </section>
   );
 }

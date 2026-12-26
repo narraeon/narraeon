@@ -323,7 +323,7 @@ it("keeps complete source order independently of the library and deduplicates co
       store.importSillyTavern(request),
     ]);
     expect(first).toEqual(retry);
-    expect(first.currentPresetId).not.toBe(first.preset.id);
+    expect(first).not.toHaveProperty("currentPresetId");
     expect(first.preset.scriptsEnabled).toBe(false);
     const reopened = new FileNativePlayPresetStore(root);
     await reopened.initialize();
@@ -487,7 +487,7 @@ it("reconnects matching original source to an old report even after an author ed
       },
     });
     await store.apply(preset.id);
-    await store.select(preset.id);
+
     expect(
       (await store.bindRevision(preset.id)).files["orchestration.yaml"],
     ).toContain("body: edited");

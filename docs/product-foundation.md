@@ -29,7 +29,7 @@ Narraeon 是一个本地优先的开放式角色扮演工作区，核心定位�
 3. **新建世界**：从可用内容包机械复制创建独立世界（可选应用级主角模板并经显式世界修订定制主角）。创建、保存、重开和阅读开场白都可以在未配置模型时完成。
 4. **提示词预览**：调用真实生产编译器，只读检查逻辑 role、Markdown、工具、材料、Provider 参数与缓存边界。
 
-- **工作区默认值与对象偏好**。工作区管理编排库、连接库和凭据。页头显示并切换工作区默认连接。内容包按本地指定、便携推荐、玩法默认的顺序解析编排；新世界创建时确定独立编排绑定，不跟随包推荐或工作区默认。连接仍可各自跟随或指定；提示词开关按对象、方案和条目保存。在途工具循环与自动退避重试沿用当次派发捕获的连接。失败后用户主动重试按该入口正常发送的优先级重新解析有效连接（对象指定优先于工作区默认），使用其当前模型与编码参数；沿用失败步骤的输入、对话与已结算工具结果，不重复提交。原生续传不兼容时先说明原因，允许切回兼容连接或主动开启全新上下文。64 步暂停继续与局部正文续写仍沿用保存的连接与配置。
+- **工作区默认值与对象偏好**。工作区管理编排库、连接库和凭据。页头显示并切换工作区默认连接。内容包按本地指定、便携推荐、玩法默认的顺序解析编排；新世界创建时确定独立编排绑定，不跟随包推荐；没有工作区默认方案。连接仍可各自跟随或指定；对象只保存当前绑定的成员内启停差量，换绑清空，方案删成员同步清理差量。在途工具循环与自动退避重试沿用当次派发捕获的连接。失败后用户主动重试按该入口正常发送的优先级重新解析有效连接（对象指定优先于工作区默认），使用其当前模型与编码参数；沿用失败步骤的输入、对话与已结算工具结果，不重复提交。原生续传不兼容时先说明原因，允许切回兼容连接或主动开启全新上下文。64 步暂停继续与局部正文续写仍沿用保存的连接与配置。
 - **世界列表与世界页**面向已有世界，提供游玩、当前文档、世界修订、高级控制编辑、已提交叙事、重命名、修改、分叉、导出与备份，不把运行中世界重新叫作「设定」。
 - **内容包标题 vs 世界名称**：二者均为本地外壳中可改、可重名的显示标签，不是身份、世界内事实或当前情境文档的 `$document.title`；重命名不改动文件树、端点或 Authority。
 
@@ -78,7 +78,7 @@ content-package 的本地标题 -> 新世界的初始本地名称
 
 提示词按各层的**实际作用域与写入能力**分三层（[ADR-0029](adr/0029-author-prompt-layers-split-by-capability.md)）：
 
-1. **编排方案（外层跨世界框架）**：承载游玩编排（`playPrompts`）、作者编排（`authorPrompts`）、后置请求编排与纯界面扩展；设定完善与游玩 AI 均不可改。采用叠加格式（`orchestration.yaml` 中的 `narraeon.orchestration/v1`）：系统正文与默认顺序归应用目录，用户文件只存用户正文与覆盖；不绑定玩法模式或判定方案。
+1. **编排方案（外层跨世界框架）**：承载游玩编排（`playPrompts`）、作者编排（`authorPrompts`）、后置请求编排与纯界面扩展；设定完善与游玩 AI 均不可改。采用显式成员格式（`orchestration.yaml` 中的 `narraeon.orchestration/v2`）：系统正文归应用目录，方案定义完整有序成员与默认开关；世界只绑定方案并保存成员内启停差量；不绑定玩法模式或判定方案。
 2. **世界提示框架（内层本世界框架）**：位于 `control/frame.yaml` 与 `control/blocks/*.md`，承载本世界特有规则、保存位置约定、确定性材料 slot（恰含一个 `current_situation` 与一个 `additional_materials`）及可选 `maintenance` 建议体积与时钟声明；严禁内嵌状态实际值或语义查询。
 3. **Runtime 必选机械说明**：应用内置、固定 `System` 且不可停用，仅解释当前请求真实工具与句柄、读取覆盖与写入资格、patch／元数据／退役语义、回执含义、工具中间步与终态提交规则、检查点边界与历史工具使用约定；绝不在机械层暗加作者语义。
 
@@ -170,7 +170,7 @@ Runtime 是唯一提交者（[ADR-0001](adr/0001-runtime-is-the-sole-committer.m
 | 专题规格 | 对应代码模块 | 核心契约范围 |
 | --- | --- | --- |
 | [模型 Provider 协议、容错与可观测性](specs/model-providers-and-resilience.md) | `runtime/model/`、`runtime/play/` | 四协议编码、不透明续传、三正交推理意图、参数／后缀修复、`allowed_tools`、缓存与 7 项 usage、64 步暂停、429 退避、续写矩阵、Prompt Preview 与「AI 读取」 |
-| [提示词编排、编排方案与世界控制框架](specs/prompt-orchestration-and-presets.md) | `runtime/prompt/`、`runtime/config/` | `narraeon.orchestration/v1` 叠加与种子所有权、旧四块退役映射、旧库升级边界、`playPrompts`/`authorPrompts`、选项组与本轮提示、`frame.yaml` 与 `maintenance` schema、SillyTavern 导入 |
+| [提示词编排、编排方案与世界控制框架](specs/prompt-orchestration-and-presets.md) | `runtime/prompt/`、`runtime/config/` | `narraeon.orchestration/v2` 显式成员与种子所有权、旧四块退役映射、旧库升级边界、`playPrompts`/`authorPrompts`、选项组与本轮提示、`frame.yaml` 与 `maintenance` schema、SillyTavern 导入 |
 | [游玩调用链、历史导航与世界生命周期](specs/play-history-and-world-lifecycle.md) | `runtime/play/`、`history/`、`world/`、`archive/` | 调用链时序、内存精读授权与重启重放、`world_patch`（1–32 `edits`）、`history_*` 与历史背景、检查点、跑团内存种子与重掷、四类去重、三种世界外修改对照、世界归档与故事导出 |
 | [玩法扩展、后置请求、玩家视图与产物持久化](specs/extensions-and-player-views.md) | `runtime/artifact/`、`runtime/extension/` | 后置编排与 `followups.yaml`、`extension-controls.json`、来源脚本授权、世界目录产物与 `forkArtifactClosure` 分叉发布、资源闭包与正则／JSON 校验、玩家视图与预览 |
 | [内容包创作、主角模板、设定完善与世界修订](specs/authoring-and-world-revision.md) | `runtime/content/`、`setting/`、`world-revision/`、`authoring/`、`config/` | 内容包身份／ZIP／脚手架／示例、应用级主角模板（`protagonist-templates-v1.json`）定制契约、设定完善当前树事务与 `setting_patch`（单 `op`）、游玩读取覆盖、世界修订独占 epoch 与跨 epoch 会话 |

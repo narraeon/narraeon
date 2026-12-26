@@ -1,6 +1,7 @@
 import { Ajv, type SchemaObject, type ValidateFunction } from "ajv";
 
 import { isPlayerActionInput } from "../shared/action-identity.ts";
+import { promptGroups } from "../shared/ordered-play-prompts.ts";
 import { appLocales, isAppReadingPreferences } from "./appPreferences.ts";
 import { maxPortableContentArchiveBase64Characters } from "./contentTree.ts";
 import { sampleContentPackageIds } from "./sampleContentPackages.ts";
@@ -56,6 +57,20 @@ const preferenceChange = {
         surface: { enum: ["play", "author"] },
         entry: preferenceId,
         enabled: { type: ["boolean", "null"] },
+      },
+    },
+    {
+      type: "object",
+      required: ["kind", "presetId", "surface", "group", "selection"],
+      additionalProperties: false,
+      properties: {
+        kind: { const: "prompt-group" },
+        presetId: preferenceId,
+        surface: { enum: ["play", "author"] },
+        group: { enum: [...promptGroups] },
+        selection: {
+          anyOf: [preferenceId, { const: false }, { type: "null" }],
+        },
       },
     },
   ],
@@ -226,9 +241,7 @@ const requiredFields = {
   "play.draft.discard": { presetId: text, expectedRevision: text },
   "play.rename": { presetId: text, name: text },
   "play.delete": { presetId: text },
-  "play.enable": { presetId: text, enabled: boolean },
   "play.scripts": { presetId: text, enabled: boolean },
-  "play.select": { presetId: text },
   "play.apply": { presetId: text },
   "play.export": { presetId: text },
   "play.import": { name: text, files: array },

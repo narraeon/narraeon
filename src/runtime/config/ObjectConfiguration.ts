@@ -11,7 +11,10 @@ import type {
   ObjectPreferences,
   ObjectPreferencesView,
   ObjectTarget,
+  PromptSwitch,
 } from "../../protocol/objectPreferences.ts";
+import { builtinPlayPrompts } from "../../shared/ordered-play-prompts.ts";
+import { builtinAuthorPrompts } from "../../shared/ordered-author-prompts.ts";
 import { promptArrangementKey } from "../../shared/prompt-arrangement.ts";
 import type { ContentWorkspace } from "../content/ContentWorkspace.ts";
 import { type ModelConnectionStore } from "../model/ModelConnectionStore.ts";
@@ -19,6 +22,7 @@ import {
   FileNativePlayPresetError,
   type FileNativePlayPresetStore,
   type PlayPresetBinding,
+  type PlayPresetDefinition,
 } from "../play/FileNativePlayPresetStore.ts";
 import {
   effectiveAuthorPromptEntries,
@@ -48,13 +52,12 @@ export class ObjectConfiguration {
     this.#locale = locale;
   }
 
-  private rawPreferences({
-    kind,
-    id,
-  }: ObjectTarget): Promise<ObjectPreferences> {
-    return (kind === "package" ? this.#content : this.#worlds).readPreferences(
-      id,
-    );
+  private rawPreferences(
+    { kind, id }: ObjectTarget,
+    scanning = false,
+  ): Promise<ObjectPreferences> {
+    const store = kind === "package" ? this.#content : this.#worlds;
+    return scanning ? store.readPreferenceFile(id) : store.readPreferences(id);
   }
 
   private async targetMetadata(
@@ -70,32 +73,26 @@ export class ObjectConfiguration {
     preferences: ObjectPreferences,
     metadata?: { gameplay: Gameplay; recommended?: string },
   ) {
-    const { gameplay, recommended } =
-      metadata ?? (await this.targetMetadata(target));
-    const fallback = builtinOrchestrationId(defaultOrchestrationKey(gameplay));
-    if (preferences.presetId !== undefined) {
-      const key = builtinOrchestrationKeyForId(preferences.presetId);
-      if (key !== undefined && !isBuiltinOrchestrationKey(key))
-        return {
-          source: "fallback" as const,
-          id: fallback,
-          unknownTemplateKey: key,
-          bindingId: preferences.presetId,
-        };
+    const key = builtinOrchestrationKeyForId(preferences.presetId);
+    if (
+      preferences.presetId !== undefined &&
+      (key === undefined || isBuiltinOrchestrationKey(key))
+    )
       return {
         source: "local" as const,
         id: preferences.presetId,
         bindingId: preferences.presetId,
       };
-    }
-    if (target.kind === "world") {
-      const { currentPresetId } = await this.#presets.list();
+    const { gameplay, recommended } =
+      metadata ?? (await this.targetMetadata(target));
+    const fallback = builtinOrchestrationId(defaultOrchestrationKey(gameplay));
+    if (preferences.presetId !== undefined && key !== undefined)
       return {
-        source: "workspace" as const,
-        id: currentPresetId,
-        bindingId: currentPresetId,
+        source: "fallback" as const,
+        id: fallback,
+        unknownTemplateKey: key,
+        bindingId: preferences.presetId,
       };
-    }
     if (recommended !== undefined) {
       const bindingId = builtinOrchestrationId(recommended);
       if (isBuiltinOrchestrationKey(recommended))
@@ -141,13 +138,15 @@ export class ObjectConfiguration {
     const raw = await this.rawPreferences(target);
     const choice = await this.choose(target, raw, metadata);
     // Copy only switches belonging to the actual starting solution.
-    const prompts = raw.prompts?.filter(
-      ({ presetId }) => presetId === choice.id,
-    );
+    const switches = switchesFor(raw, choice.id).promptSwitches;
     const preferences = {
-      ...raw,
+      ...(raw.connectionId === undefined
+        ? {}
+        : { connectionId: raw.connectionId }),
       presetId: choice.bindingId,
-      ...(prompts === undefined ? {} : { prompts }),
+      ...(switches === undefined
+        ? {}
+        : { promptOverride: { presetId: choice.id, switches } }),
     };
     return { preferences, effective: { ...preferences, presetId: choice.id } };
   }
@@ -157,6 +156,8 @@ export class ObjectConfiguration {
     override?: { id: string; revision?: string | undefined },
   ): Promise<PlayPresetBinding> {
     const presetId = override?.id ?? preferences.presetId;
+    if (presetId === undefined)
+      throw new RuntimeRequestRejection("Choose an orchestration");
     const binding = await (
       override === undefined
         ? this.#presets.bindApplied(presetId)
@@ -198,7 +199,7 @@ export class ObjectConfiguration {
     const preset = presets.presets.find(({ id }) => id === presetId);
     const connection = models.connections.find(({ id }) => id === connectionId);
     const binding =
-      preset?.enabled && preset.validation.status === "valid"
+      preset?.validation.status === "valid"
         ? await this.bindPreset(preferences, {
             id: preset.id,
             revision: preset.revision,
@@ -213,7 +214,6 @@ export class ObjectConfiguration {
         id: presetId,
         name: preset?.name ?? null,
         revision: binding?.revision ?? null,
-        ...(preset?.enabled === false ? { disabled: true } : {}),
       },
       connection: {
         source: preferences.connectionId === undefined ? "workspace" : "local",
@@ -238,6 +238,28 @@ export class ObjectConfiguration {
   ): Promise<ObjectPreferencesView> {
     const store = target.kind === "package" ? this.#content : this.#worlds;
     const metadata = await this.targetMetadata(target);
+    // Resolve scheme/model data before taking the object's metadata lock.
+    // Publishing a shared scheme takes the preset lock and prunes object
+    // preferences; taking those locks in reverse order would stall saves.
+    if (
+      (change.kind === "preset" || change.kind === "connection") &&
+      change.id !== null
+    ) {
+      const available =
+        change.kind === "preset"
+          ? (await this.#presets.list()).presets.filter(
+              ({ validation }) => validation.status === "valid",
+            )
+          : (await this.#models.view()).connections;
+      if (!available.some(({ id }) => id === change.id))
+        throw new RuntimeRequestRejection(
+          "The selected orchestration or model connection is unavailable",
+        );
+    }
+    const promptBinding =
+      change.kind === "prompt" || change.kind === "prompt-group"
+        ? await this.#presets.bindApplied(change.presetId)
+        : undefined;
     await store.updatePreferences(target.id, async (current) => {
       if (change.kind === "preset" || change.kind === "connection") {
         const next = { ...current };
@@ -249,74 +271,157 @@ export class ObjectConfiguration {
             );
           else delete next[key];
         } else {
-          const available =
-            change.kind === "preset"
-              ? (await this.#presets.list()).presets.filter(
-                  ({ enabled, validation }) =>
-                    enabled && validation.status === "valid",
-                )
-              : (await this.#models.view()).connections;
-          if (!available.some(({ id }) => id === change.id))
-            throw new RuntimeRequestRejection(
-              "The selected orchestration or model connection is unavailable",
-            );
           next[key] = change.id;
+        }
+        if (change.kind === "preset") {
+          const before = await this.choose(target, current, metadata);
+          const after = await this.choose(target, next, metadata);
+          if (before.bindingId !== after.bindingId) {
+            delete next.prompts;
+            delete next.promptOverride;
+          }
         }
         return next;
       }
       const choice = await this.choose(target, current, metadata);
-      const binding = await this.bindPreset({
-        ...current,
-        presetId: choice.id,
-      });
-      if (binding.id !== change.presetId)
+      if (choice.id !== change.presetId || promptBinding === undefined)
         throw new RuntimeRequestRejection(
           "The effective orchestration changed. Load its prompts before editing.",
         );
+      const binding = {
+        ...promptBinding,
+        ...switchesFor(current, promptBinding.id),
+      };
       const { gameplay } = metadata;
       const entries = this.entries(binding, target, gameplay)[change.surface];
-      const selected = entries.find(
-        ({ entry }) => promptArrangementKey(entry) === change.entry,
+      const selected =
+        change.kind === "prompt"
+          ? entries.find(
+              ({ entry }) => promptArrangementKey(entry) === change.entry,
+            )
+          : undefined;
+      const group =
+        change.kind === "prompt-group"
+          ? change.group
+          : selected?.builtin?.group;
+      const members = entries.filter(
+        ({ builtin }) => group !== undefined && builtin?.group === group,
       );
-      if (
-        selected === undefined ||
+      if (change.kind === "prompt-group") {
+        if (
+          members.length === 0 ||
+          (typeof change.selection === "string" &&
+            !members.some(
+              ({ entry }) => promptArrangementKey(entry) === change.selection,
+            ))
+        )
+          throw new RuntimeRequestRejection(
+            "This group or member is not in the orchestration",
+          );
+      } else if (
+        !selected ||
         selected.entry.kind === "world" ||
         selected.builtin?.required
-      )
+      ) {
         throw new RuntimeRequestRejection(
           "This prompt cannot be switched locally",
         );
-      const group = selected.builtin?.group;
-      const siblings = new Set(
-        entries
-          .filter(
-            ({ builtin }) => group !== undefined && builtin?.group === group,
-          )
-          .map(({ entry }) => promptArrangementKey(entry)),
+      }
+      const sameGroup = new Set(
+        members.map(({ entry }) => promptArrangementKey(entry)),
       );
+      const resetGroup =
+        change.kind === "prompt-group" ||
+        (change.enabled === true && group !== undefined);
       const switches = (binding.promptSwitches ?? []).filter(
         (item) =>
           item.surface !== change.surface ||
-          (item.entry !== change.entry &&
-            !(
-              change.enabled === true &&
-              item.enabled &&
-              siblings.has(item.entry)
-            )),
+          !(resetGroup
+            ? sameGroup.has(item.entry)
+            : change.kind === "prompt" && item.entry === change.entry),
       );
-      if (change.enabled !== null)
-        switches.push({
-          surface: change.surface,
-          entry: change.entry,
-          enabled: change.enabled,
-        });
-      const prompts = (current.prompts ?? []).filter(
-        ({ presetId }) => presetId !== binding.id,
-      );
-      if (switches.length > 0) prompts.push({ presetId: binding.id, switches });
-      return { ...current, prompts };
+      const append = (entry: string, enabled: boolean) =>
+        switches.push({ surface: change.surface, entry, enabled });
+      if (change.kind === "prompt-group") {
+        if (typeof change.selection === "string")
+          append(change.selection, true);
+        else if (change.selection === false)
+          for (const { entry } of members)
+            append(promptArrangementKey(entry), false);
+      } else if (change.enabled !== null) append(change.entry, change.enabled);
+      const next = { ...current };
+      delete next.prompts;
+      delete next.promptOverride;
+      const normalized = normalizeMemberSwitches(switches, binding.definition);
+      if (normalized.length > 0)
+        next.promptOverride = { presetId: binding.id, switches: normalized };
+      return next;
     });
     return this.view(target);
+  }
+
+  private async preferenceTargets(): Promise<ObjectTarget[]> {
+    return [
+      ...(await this.#worlds.listPreferenceWorldIds()).map((id) => ({
+        kind: "world" as const,
+        id,
+      })),
+      ...(await this.#content.listPreferencePackageIds()).map((id) => ({
+        kind: "package" as const,
+        id,
+      })),
+    ];
+  }
+
+  /** Preserve the actual locally enabled members of released custom schemes. */
+  async usedPromptMembers(): Promise<Map<string, PromptSwitch[]>> {
+    const used = new Map<string, PromptSwitch[]>();
+    for (const target of await this.preferenceTargets()) {
+      const raw = await this.rawPreferences(target, true);
+      if (raw.prompts === undefined && raw.promptOverride === undefined)
+        continue;
+      const choice = await this.choose(target, raw);
+      const switches = switchesFor(raw, choice.id).promptSwitches ?? [];
+      if (switches.length)
+        used.set(choice.id, [...(used.get(choice.id) ?? []), ...switches]);
+    }
+    return used;
+  }
+
+  /** Publish and migrate existing local differences only; inspect no history. */
+  async reconcilePromptMembers(
+    definitions: Map<string, PlayPresetDefinition>,
+  ): Promise<void> {
+    for (const target of await this.preferenceTargets()) {
+      const raw = await this.rawPreferences(target, true);
+      if (raw.prompts === undefined && raw.promptOverride === undefined)
+        continue;
+      const choice = await this.choose(target, raw);
+      const definition = definitions.get(choice.id);
+      if (definition === undefined) continue;
+      const store = target.kind === "world" ? this.#worlds : this.#content;
+      const previous = switchesFor(raw, choice.id).promptSwitches ?? [];
+      const next = normalizeMemberSwitches(previous, definition);
+      if (
+        raw.prompts === undefined &&
+        JSON.stringify(next) === JSON.stringify(previous)
+      )
+        continue;
+      await store.updatePreferences(target.id, async (current) => {
+        const currentChoice = await this.choose(target, current);
+        if (currentChoice.id !== choice.id) return current;
+        const switches = normalizeMemberSwitches(
+          switchesFor(current, choice.id).promptSwitches ?? [],
+          definition,
+        );
+        const updated = { ...current };
+        delete updated.prompts;
+        delete updated.promptOverride;
+        if (switches.length)
+          updated.promptOverride = { presetId: choice.id, switches };
+        return updated;
+      });
+    }
   }
 
   private entries(
@@ -359,6 +464,16 @@ export class ObjectConfiguration {
                 ? (builtin?.name ?? entry.builtin)
                 : entry.name,
           enabled: applies && (entry.kind === "world" || entry.enabled),
+          defaultEnabled: (
+            binding.definition[
+              surface === "play" ? "playPrompts" : "authorPrompts"
+            ] ?? []
+          ).some(
+            (item) =>
+              promptArrangementKey(item) === key &&
+              (item.kind === "world" || item.enabled),
+          ),
+          ...(builtin?.group === undefined ? {} : { group: builtin.group }),
           applies,
           required: entry.kind === "world" || builtin?.required === true,
           local:
@@ -372,12 +487,52 @@ export class ObjectConfiguration {
 }
 
 function switchesFor(preferences: ObjectPreferences, id: string) {
-  const switches = preferences.prompts?.find(
-    ({ presetId }) => presetId === id,
-  )?.switches;
+  const switches =
+    preferences.promptOverride?.presetId === id
+      ? preferences.promptOverride.switches
+      : preferences.prompts?.find(({ presetId }) => presetId === id)?.switches;
   return switches === undefined ? {} : { promptSwitches: switches };
 }
 
 function ignorePresetError(error: unknown): undefined {
   if (!(error instanceof FileNativePlayPresetError)) throw error;
+}
+
+function normalizeMemberSwitches(
+  switches: PromptSwitch[],
+  definition: PlayPresetDefinition,
+): PromptSwitch[] {
+  return (["play", "author"] as const).flatMap((surface) => {
+    const entries =
+      definition[surface === "play" ? "playPrompts" : "authorPrompts"] ?? [];
+    const catalog =
+      surface === "play"
+        ? builtinPlayPrompts("en")
+        : builtinAuthorPrompts("en");
+    const entryMap = new Map(
+      entries.map((entry) => [promptArrangementKey(entry), entry]),
+    );
+    const groupOf = (key: string) =>
+      catalog.find((item) => "builtin:" + item.id === key)?.group;
+    const matching = switches.filter(
+      (item) => item.surface === surface && entryMap.has(item.entry),
+    );
+    const chosen = new Map<string, string>();
+    // Recognize the original selection before membership filtering: when
+    // that selected alternative is removed, its passive off switches must
+    // not prevent the new default from taking effect.
+    for (const item of switches) {
+      if (item.surface !== surface) continue;
+      const group = groupOf(item.entry);
+      if (group !== undefined && item.enabled) chosen.set(group, item.entry);
+    }
+    return matching.filter((item) => {
+      const group = groupOf(item.entry);
+      return (
+        group === undefined ||
+        !chosen.has(group) ||
+        (chosen.get(group) === item.entry && item.enabled)
+      );
+    });
+  });
 }

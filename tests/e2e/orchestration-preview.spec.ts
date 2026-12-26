@@ -14,9 +14,8 @@ test("empty workspace previews unsaved and saved changes without accessing insta
     type: "play.create",
     name: "Preview editable fixture",
   });
-  await request(page, { type: "play.select", presetId: editable.preset.id });
   const seen = observe(page);
-  await page.goto("/#/orchestrations");
+  await page.goto(`/#/orchestrations/${editable.preset.id}`);
   await openAdvancedPromptEditor(page);
   const drawer = page
     .locator("summary")
@@ -59,7 +58,7 @@ test("empty workspace previews unsaved and saved changes without accessing insta
     panel.getByText("与已应用版本比较", { exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "保存修改", exact: true }).click();
+  await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
   await expect(
     panel.getByRole("combobox", { name: "预览版本", exact: true }),
   ).toHaveValue("draft");
@@ -148,8 +147,12 @@ test("author preview switches targets in English with existing instances kept ou
       maxOutputTokens: 4096,
     },
   });
+  const editable = await request<{ preset: { id: string } }>(page, {
+    type: "play.copy",
+    presetId: "builtin-template-interactive-fiction",
+  });
   const seen = observe(page);
-  await page.goto("/#/orchestrations");
+  await page.goto(`/#/orchestrations/${editable.preset.id}`);
   await page.getByRole("tab", { name: "Setting improvement" }).click();
   await page
     .locator("summary")
@@ -285,8 +288,7 @@ test("an open preview queues latest conditions and coalesces typing without read
       type: "play.create",
       name: "Preview coalescing fixture",
     });
-    await request(page, { type: "play.select", presetId: editable.preset.id });
-    await page.goto("/#/orchestrations");
+    await page.goto(`/#/orchestrations/${editable.preset.id}`);
     await openAdvancedPromptEditor(page);
     const drawer = page
       .locator("summary")

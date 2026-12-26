@@ -1,6 +1,6 @@
 # ADR-0052: Content package recommendations and independent world orchestration bindings
 
-Accepted (#560, part of #556).
+Accepted (#560, part of #556). Binding rules updated by [ADR-0053](0053-orchestrations-own-explicit-ordered-members.md) (#576).
 
 The package's portable recommendation is a stable built-in template key in
 `control/orchestration.yaml` (`recommended: interactive-fiction`, for example).
@@ -13,7 +13,7 @@ Creating a world resolves and records the binding and applicable local switches,
 even without a model. It does not copy the orchestration body, nor the recommendation
 file into world control. A world no longer follows the source package or workspace
 default. Same-device forks inherit the source world's local choices independently.
-A pre-existing world with no binding resolves the current workspace choice on its
+A pre-existing world with no binding resolves the gameplay default on its
 first ordinary entry or send; there is no bulk migration. Later world reset means
 choose the current gameplay default, not follow the workspace.
 
@@ -25,10 +25,9 @@ already-started model exchanges remain unchanged.
 
 An archive may carry its bound built-in key, not a local UUID or model credentials. An archive without a key imports with the gameplay default.
 Unknown portable keys remain stored and are shown with the fallback choice; a missing
-or disabled explicitly chosen local orchestration requires reselection. Older
+or invalid explicitly chosen local orchestration requires reselection. Older
 applications may reject newer archive metadata; no downgrade guarantee is implied.
 
-`play.apply` applies a saved draft without changing the workspace default.
-`play.select` changes only the workspace's default applied orchestration.
+`play.apply` applies a saved draft without changing object bindings. The workspace default and whole-solution enable/disable were removed by ADR-0053.
 Object preferences explicitly choose a local scheme or restore recommendations
 (packages) / set the gameplay default (worlds). Model connection inheritance is unchanged.

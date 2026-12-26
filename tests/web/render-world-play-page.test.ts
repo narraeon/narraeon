@@ -1074,7 +1074,7 @@ describe("世界游玩页面", () => {
               },
             ],
             storageNotices: [],
-            playPresets: { currentPresetId: "", presets: [] },
+            playPresets: { schemaVersion: 2 as const, presets: [] },
             model: {
               configured: false,
               activeConnectionId: null,

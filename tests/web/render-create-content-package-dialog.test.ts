@@ -209,7 +209,7 @@ describe("主页入口打开新建内容包对话框", () => {
         return {
           preferences: { locale: "zh-CN" },
           contentPackages: packages,
-          playPresets: { currentPresetId: "", presets: [] },
+          playPresets: { schemaVersion: 2 as const, presets: [] },
           worlds: [],
           storageNotices: [],
           model: {
@@ -277,7 +277,7 @@ describe("主页入口打开新建内容包对话框", () => {
         return {
           preferences: { locale: "zh-CN" },
           contentPackages: [],
-          playPresets: { currentPresetId: "", presets: [] },
+          playPresets: { schemaVersion: 2 as const, presets: [] },
           worlds: [],
           storageNotices: [],
           model: {

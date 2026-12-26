@@ -180,7 +180,7 @@ test("已迁移预设拒绝原始保存降级删除系统示例，重启和导�
       structure,
     });
     await store.apply(created.preset.id);
-    await store.select(created.preset.id);
+
     const legacy = parseDocument(
       firstPartyActionChoicesPresetFiles["call-chain.yaml"]!,
     );

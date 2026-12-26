@@ -22,14 +22,13 @@ test("orchestration restores different input drafts after closing the assistant 
 }) => {
   await page.setViewportSize({ width: 1440, height: 960 });
   await runtime(page, { type: "preferences.save", locale: "zh-CN" });
-  const seed = await library(page);
   const first = await runtime<{ preset: { id: string } }>(page, {
     type: "play.copy",
-    presetId: seed.currentPresetId,
+    presetId: "builtin-template-interactive-fiction",
   });
   const second = await runtime<{ preset: { id: string } }>(page, {
     type: "play.copy",
-    presetId: seed.currentPresetId,
+    presetId: "builtin-template-interactive-fiction",
   });
   let calls = 0;
   const provider = await fixtureProvider(() => {
@@ -95,11 +94,13 @@ test("orchestration draws live text while the changed preset read is held", asyn
   page,
 }) => {
   await runtime(page, { type: "preferences.save", locale: "en" });
-  const initial = await library(page);
   // Exercise a disposable copy so this saved edit cannot become another test's draft.
   const { preset } = await runtime<{
     preset: FileNativePlayPresetLibrary["presets"][number];
-  }>(page, { type: "play.copy", presetId: initial.currentPresetId });
+  }>(page, {
+    type: "play.copy",
+    presetId: "builtin-template-interactive-fiction",
+  });
   let calls = 0;
   const model = Promise.withResolvers<void>();
   const read = Promise.withResolvers<void>();
@@ -191,11 +192,12 @@ test("orchestration chat retains concurrent local edits and restores durable bat
 }) => {
   await page.setViewportSize({ width: 1440, height: 960 });
   await runtime(page, { type: "preferences.save", locale: "zh-CN" });
-  const seed = await library(page);
   const { preset } = await runtime<{
     preset: FileNativePlayPresetLibrary["presets"][number];
-  }>(page, { type: "play.copy", presetId: seed.currentPresetId });
-  await runtime(page, { type: "play.select", presetId: preset.id });
+  }>(page, {
+    type: "play.copy",
+    presetId: "builtin-template-interactive-fiction",
+  });
   let editingHeld = false;
   const releaseEditing = Promise.withResolvers<void>();
   const requests: Wire[] = [];
@@ -320,7 +322,7 @@ test("orchestration chat retains concurrent local edits and restores durable bat
       page.getByRole("button", { name: /AI 测试块/u }),
     ).toBeVisible();
 
-    await peer.getByRole("button", { name: "保存修改", exact: true }).click();
+    await peer.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await expect(
       peer.getByText("编排草稿已更新。请核对最新草稿后再试。", { exact: true }),
     ).toBeVisible();
@@ -392,7 +394,7 @@ test("orchestration chat retains concurrent local edits and restores durable bat
         ({ id }) => id === "browser-ai-fixture",
       ),
     ).toBe(true);
-    expect((await library(page)).currentPresetId).toBe(preset.id);
+    expect(await library(page)).not.toHaveProperty("currentPresetId");
     await page
       .getByRole("combobox", { name: "切换编排方案" })
       .selectOption(preset.id);
@@ -422,7 +424,7 @@ test("orchestration chat retains concurrent local edits and restores durable bat
 
     await page.getByRole("button", { name: "新增提示词", exact: true }).click();
     await page.getByLabel("提示词正文", { exact: true }).fill("放弃的持久草稿");
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await page
       .getByRole("button", { name: "放弃已保存草稿", exact: true })
       .click();
@@ -458,8 +460,8 @@ test("AI editing switches to the author surface on mobile and opens saved reques
       type: "play.create",
       name: "Isolated author surface",
     });
-    const currentPresetId = preset.id;
-    await page.goto(`/#/orchestrations/${currentPresetId}`);
+    const editedPresetId = preset.id;
+    await page.goto(`/#/orchestrations/${editedPresetId}`);
     await page.getByRole("tab", { name: /Setting improvement/ }).click();
     await page.getByRole("button", { name: "AI editing", exact: true }).click();
     const panel = page.getByRole("region", {
@@ -483,7 +485,7 @@ test("AI editing switches to the author surface on mobile and opens saved reques
     ).toBeVisible();
     const { latest } = await runtime<V1OrchestrationOverview>(page, {
       type: "orchestration.overview",
-      presetId: currentPresetId,
+      presetId: editedPresetId,
     });
     expect(latest?.requestPreviews).toHaveLength(1);
     expect(
@@ -515,7 +517,7 @@ test("AI editing switches to the author surface on mobile and opens saved reques
 
     const preview = await runtime(page, {
       type: "orchestration.request.preview",
-      presetId: currentPresetId,
+      presetId: editedPresetId,
       sessionId: latest!.sessionId,
       requestId: latest!.requestPreviews![0]!.requestId,
     });

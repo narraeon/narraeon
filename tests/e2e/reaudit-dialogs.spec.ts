@@ -299,6 +299,12 @@ test("restores opener and moves focus to the new editor on success (#460)", asyn
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
   await page.goto("/#/create");
+  // Hash navigation may resolve while the library's old opener is still
+  // mounted. Exercise focus restoration on the new page's actual opener.
+  await expect(page.locator(".workspace-shell")).toHaveAttribute(
+    "data-screen",
+    "create",
+  );
   await opener.click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");

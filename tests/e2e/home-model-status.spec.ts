@@ -105,7 +105,7 @@ test("home and library keep their current connection and content-package status 
       );
       const footer = page.getByLabel(en ? "Workspace status" : "工作区状态");
       await expect(footer).not.toContainText(current);
-      await expect(footer).toContainText(
+      await expect(footer).not.toContainText(
         en ? "Current orchestration" : "当前编排方案",
       );
       await expect(footer).toContainText(

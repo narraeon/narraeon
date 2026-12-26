@@ -196,6 +196,26 @@ export function OrderedPlayPromptEditor({
       ...(turnGuide === undefined ? {} : { turnGuide }),
     });
   }
+  const availableBuiltins = catalog.filter(
+    (item) =>
+      !entries.some(
+        (entry) => entry.kind === "builtin" && entry.builtin === item.id,
+      ),
+  );
+  const [builtinToAdd, setBuiltinToAdd] = useState("");
+  const selectedBuiltin = availableBuiltins.find(
+    ({ id }) => id === builtinToAdd,
+  );
+  function addBuiltin() {
+    if (!selectedBuiltin) return;
+    insert({
+      id: selectedBuiltin.id,
+      kind: "builtin",
+      builtin: selectedBuiltin.id,
+      enabled: selectedBuiltin.required,
+    });
+    setBuiltinToAdd("");
+  }
   function addTail() {
     insert({
       id: browserUUID(),
@@ -297,14 +317,45 @@ export function OrderedPlayPromptEditor({
       <div className="ordered-play-editor" hidden={ordinary}>
         <aside>
           {!readOnly && (
-            <button type="button" onClick={() => add()}>
-              {uiText("新增提示词")}
-            </button>
-          )}
-          {!readOnly && !authoring && (
-            <button type="button" onClick={addTail}>
-              {uiText("新增尾部行")}
-            </button>
+            <div className="ordered-play-create-actions">
+              <button type="button" onClick={() => add()}>
+                {uiText("新增提示词")}
+              </button>
+              {!authoring && (
+                <button type="button" onClick={addTail}>
+                  {uiText("新增尾部行")}
+                </button>
+              )}
+              {availableBuiltins.length > 0 && (
+                <details>
+                  <summary>{uiText("从内置目录添加")}</summary>
+                  <label>
+                    <span>{uiText("尚未加入的提示词")}</span>
+                    <select
+                      aria-label={uiText("尚未加入的提示词")}
+                      value={builtinToAdd}
+                      onChange={(event) =>
+                        setBuiltinToAdd(event.currentTarget.value)
+                      }
+                    >
+                      <option value="">{uiText("请选择提示词")}</option>
+                      {availableBuiltins.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={!selectedBuiltin}
+                    onClick={addBuiltin}
+                  >
+                    {uiText("添加到方案")}
+                  </button>
+                </details>
+              )}
+            </div>
           )}
           <ol aria-label={uiText("提示词顺序")}>
             {entries.map((entry, position) => (
@@ -457,7 +508,10 @@ export function OrderedPlayPromptEditor({
                     </button>
                   )}
                 {!readOnly &&
-                  (selected.kind === "user" || selected.kind === "tail") && (
+                  (selected.kind === "user" ||
+                    selected.kind === "tail" ||
+                    (selected.kind === "builtin" &&
+                      builtin?.required !== true)) && (
                     <button
                       type="button"
                       onClick={() => {

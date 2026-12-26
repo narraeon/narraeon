@@ -219,7 +219,6 @@ export interface PlayPresetScreenPreset {
   validation:
     | { status: "valid" }
     | { status: "invalid"; code?: string; message: string; location?: string };
-  enabled?: boolean;
   scriptsEnabled?: boolean;
   structure?: PlayPresetStructuredEditor;
   draft?: {
@@ -238,12 +237,11 @@ export interface PlayPresetScreenPreset {
 }
 
 export interface PlayPresetScreenLibrary {
-  currentPresetId: string;
+  schemaVersion: 2;
   presets: PlayPresetScreenPreset[];
 }
 
 export interface PlayPresetReceipt {
-  currentPresetId: string;
   preset: PlayPresetScreenPreset;
 }
 
@@ -371,9 +369,6 @@ export function PlayPresetScreen({
   useAndroidBack(true, closePresetMenus);
   const initial =
     initialLibrary.presets.find(({ id }) => id === initialSelectedId) ??
-    initialLibrary.presets.find(
-      ({ id }) => id === initialLibrary.currentPresetId,
-    ) ??
     initialLibrary.presets[0];
   const [selectedId, setSelectedId] = useState(initial?.id ?? "");
   const [draft, setDraft] = useState<
@@ -499,10 +494,6 @@ export function PlayPresetScreen({
     savedEditable !== null &&
     JSON.stringify(draft.structure) !== JSON.stringify(savedEditable.structure);
   const structuralConflict = rawStructuralDirty && structuredDirty;
-  const currentPreset = library.presets.find(
-    ({ id }) => id === library.currentPresetId,
-  );
-  const selectedIsCurrent = draft?.id === library.currentPresetId;
   const readOnly = draft?.builtinKey !== undefined;
   const canSave =
     !readOnly &&
@@ -513,24 +504,20 @@ export function PlayPresetScreen({
     !readOnly &&
     !pending &&
     !dirty &&
-    draft?.enabled !== false &&
     draft?.validation.status === "valid" &&
     saved?.draft !== undefined;
   const showQuietStatus =
-    selectedIsCurrent &&
     !dirty &&
     saved?.draft === undefined &&
     draft?.validation.status === "valid" &&
     draft.structure?.migrationNotice === undefined;
   const nextSend = dirty
-    ? uiText("保存会更新草稿。应用后，修改在下一次正常发送时生效。")
-    : draft?.enabled === false
-      ? uiText("请在编排方案操作中启用此方案，再应用。")
-      : saved?.draft === undefined
-        ? uiText("选择此方案的世界或内容包将在下次正常发送使用已应用修改。")
-        : saved.draft.validation.status === "valid"
-          ? uiText("请应用已保存的草稿以使其在选择此方案的对象中生效。")
-          : uiText("请修复草稿后再应用；已应用方案不变。");
+    ? uiText("保存并应用后，修改在绑定该方案的对象下一次正常发送时生效。")
+    : saved?.draft === undefined
+      ? uiText("选择此方案的世界或内容包将在下次正常发送使用已应用修改。")
+      : saved.draft.validation.status === "valid"
+        ? uiText("请应用已保存的草稿以使其在选择此方案的对象中生效。")
+        : uiText("请修复草稿后再应用；已应用方案不变。");
   const applyRead = useRef<
     ((next: PlayPresetScreenLibrary) => void) | undefined
   >(undefined);
@@ -581,12 +568,12 @@ export function PlayPresetScreen({
     [onNavigationProtectionChange],
   );
 
-  function acceptPreset({ currentPresetId, preset }: PlayPresetReceipt): void {
+  function acceptPreset({ preset }: PlayPresetReceipt): void {
     target.accept({ complete: false });
     const exists = library.presets.some(({ id }) => id === preset.id);
     applyLibrary(
       {
-        currentPresetId,
+        schemaVersion: 2,
         presets: exists
           ? library.presets.map((item) =>
               item.id === preset.id ? preset : item,
@@ -605,7 +592,6 @@ export function PlayPresetScreen({
     const selected =
       next.presets.find(({ id }) => id === preferredId) ??
       next.presets.find(({ id }) => id === selectedId) ??
-      next.presets.find(({ id }) => id === next.currentPresetId) ??
       next.presets[0];
     if (!preserveDraft && libraryMenu.current) libraryMenu.current.open = false;
     setLibrary(next);
@@ -657,7 +643,6 @@ export function PlayPresetScreen({
             ? null
             : {
                 ...current,
-                enabled: updated.enabled !== false,
                 scriptsEnabled: updated.scriptsEnabled === true,
               },
         );
@@ -831,7 +816,7 @@ export function PlayPresetScreen({
     });
   }
 
-  async function saveDraft(): Promise<void> {
+  async function saveDraft(apply = false, moveFocus = false): Promise<void> {
     if (draft === null) return;
     if (structuralConflict) {
       setFeedback({
@@ -858,10 +843,36 @@ export function PlayPresetScreen({
             }),
       });
       acceptPreset(receipt);
-      setFeedback({
-        kind: "status",
-        text: uiText("编排方案已保存。"),
-      });
+      if (
+        apply &&
+        (receipt.preset.draft?.validation ?? receipt.preset.validation)
+          .status === "valid"
+      ) {
+        await applySavedDraft(receipt.preset.id, moveFocus);
+      } else {
+        setFeedback({
+          kind: "status",
+          text: uiText(
+            apply ? "草稿需要修复，已应用版本不变。" : "编排方案已保存。",
+          ),
+        });
+      }
+    });
+  }
+
+  async function applySavedDraft(
+    id: string,
+    moveFocus: boolean,
+  ): Promise<void> {
+    const receipt = await request<PlayPresetReceipt>({
+      type: "play.apply",
+      presetId: id,
+    });
+    focusAppliedStatus.current = moveFocus;
+    acceptPreset(receipt);
+    setFeedback({
+      kind: "status",
+      text: uiText("已应用此编排方案；游玩修改将在下一次正常发送时生效。"),
     });
   }
 
@@ -941,26 +952,16 @@ export function PlayPresetScreen({
     if (saved?.id !== id || saved.name !== name) return;
 
     void run(async () => {
-      const receipt = await request<{ currentPresetId: string }>({
+      await request<{ deleted: true }>({
         type: "play.delete",
         presetId: id,
       });
-      const remaining = library.presets.filter((preset) => preset.id !== id);
-      const currentStillPresent = remaining.some(
-        (preset) =>
-          preset.enabled !== false && preset.id === receipt.currentPresetId,
-      );
       target.accept({ complete: false });
       applyLibrary({
-        currentPresetId: receipt.currentPresetId,
-        presets: currentStillPresent ? remaining : [],
+        schemaVersion: 2,
+        presets: library.presets.filter((preset) => preset.id !== id),
       });
-      // Runtime rebuilds the default library after deletion of the last enabled preset.
-      if (!currentStillPresent) await target.read();
-      setFeedback({
-        kind: "status",
-        text: uiText("编排方案已删除；删空后会自动重建默认编排方案。"),
-      });
+      setFeedback({ kind: "status", text: uiText("编排方案已删除。") });
     });
   }
 
@@ -1001,15 +1002,6 @@ export function PlayPresetScreen({
           <p className="play-preset-lede">
             {uiText("在同一处编辑设定完善方法、主持规则、后置请求与界面展示。")}
           </p>
-        </div>
-        <div className="play-preset-header-fact">
-          <span>{uiText("当前使用的编排方案")}</span>
-          <strong>{currentPreset?.name ?? uiText("未选择")}</strong>
-          <small>
-            {uiText(
-              "正常游玩发送使用当前方案的已应用修订，失败重试保留已保存的编排。",
-            )}
-          </small>
         </div>
       </header>
 
@@ -1200,51 +1192,6 @@ export function PlayPresetScreen({
                         <button
                           type="button"
                           className="secondary-button"
-                          disabled={
-                            pending ||
-                            dirty ||
-                            selectedIsCurrent ||
-                            saved?.enabled === false ||
-                            saved?.validation.status !== "valid"
-                          }
-                          onClick={() =>
-                            void run(async () => {
-                              const receipt = await request<PlayPresetReceipt>({
-                                type: "play.select",
-                                presetId: draft.id,
-                              });
-                              acceptPreset(receipt);
-                            })
-                          }
-                        >
-                          {uiText("设为工作区默认")}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          disabled={pending || dirty}
-                          onClick={() =>
-                            void run(async () => {
-                              const receipt = await request<PlayPresetReceipt>({
-                                type: "play.enable",
-                                presetId: draft.id,
-                                enabled: draft.enabled === false,
-                              });
-                              acceptPreset(receipt);
-                              setFeedback({
-                                kind: "status",
-                                text: uiText("编排方案状态已更新。"),
-                              });
-                            })
-                          }
-                        >
-                          {draft.enabled === false
-                            ? uiText("启用编排方案")
-                            : uiText("停用编排方案")}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-button"
                           disabled={pending || dirty}
                           onClick={() =>
                             void run(async () => {
@@ -1381,21 +1328,6 @@ export function PlayPresetScreen({
                   >
                     {uiText("复制为新编排方案")}
                   </button>
-                  <button
-                    type="button"
-                    disabled={pending || selectedIsCurrent}
-                    onClick={() =>
-                      void run(async () => {
-                        const receipt = await request<PlayPresetReceipt>({
-                          type: "play.select",
-                          presetId: draft.id,
-                        });
-                        acceptPreset(receipt);
-                      })
-                    }
-                  >
-                    {uiText("设为工作区默认")}
-                  </button>
                 </header>
               ) : (
                 <header className="play-preset-editor-header">
@@ -1409,18 +1341,6 @@ export function PlayPresetScreen({
                           ? uiText("已保存草稿")
                           : uiText("已保存")}
                     </span>
-                    <span
-                      className={`play-preset-badge${selectedIsCurrent ? " current" : ""}`}
-                    >
-                      {uiText(
-                        selectedIsCurrent ? "工作区默认" : "其他编排方案",
-                      )}
-                    </span>
-                    {draft.enabled === false ? (
-                      <span className="play-preset-badge disabled">
-                        {uiText("已停用")}
-                      </span>
-                    ) : null}
                     <span className="play-preset-badge">
                       {draft.scriptsEnabled === true
                         ? uiText("JavaScript 已启用")
@@ -1772,39 +1692,33 @@ export function PlayPresetScreen({
                             {uiText("撤销未保存修改")}
                           </button>
                         ) : null}
+                        {saved?.draft !== undefined && (
+                          <p className="field-note">
+                            {uiText("应用会同时发布此草稿的手动及 AI 改动。")}
+                          </p>
+                        )}
                         <button
                           type="button"
-                          className={canSave ? "primary-button" : undefined}
+                          className="secondary-button"
                           disabled={!canSave}
                           onClick={() => void saveDraft()}
                         >
-                          {uiText("保存修改")}
+                          {uiText("仅保存草稿")}
                         </button>
                         <button
                           type="button"
-                          className={
-                            canApply && !canSave ? "primary-button" : undefined
-                          }
-                          disabled={!canApply}
+                          className="primary-button"
+                          disabled={!canSave && !canApply}
                           onClick={(event) => {
                             const moveFocus = event.detail === 0;
-                            void run(async () => {
-                              const receipt = await request<PlayPresetReceipt>({
-                                type: "play.apply",
-                                presetId: draft.id,
-                              });
-                              focusAppliedStatus.current = moveFocus;
-                              acceptPreset(receipt);
-                              setFeedback({
-                                kind: "status",
-                                text: uiText(
-                                  "已应用此编排方案；游玩修改将在下一次正常发送时生效。",
-                                ),
-                              });
-                            });
+                            if (canSave) void saveDraft(true, moveFocus);
+                            else
+                              void run(() =>
+                                applySavedDraft(draft.id, moveFocus),
+                              );
                           }}
                         >
-                          {uiText("应用方案修改")}
+                          {uiText(canSave ? "保存并应用" : "应用方案修改")}
                         </button>
                       </div>
                     </footer>

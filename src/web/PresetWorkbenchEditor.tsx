@@ -725,7 +725,11 @@ export function PresetWorkbenchEditor({
       </div>
     ) : undefined;
   const families = promptModeFamilies(
-    builtinPlayPrompts(locale),
+    builtinPlayPrompts(locale).filter(({ id }) =>
+      structure.playPrompts?.some(
+        (entry) => entry.kind === "builtin" && entry.builtin === id,
+      ),
+    ),
     playPromptCombinations,
   );
   return (

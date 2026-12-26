@@ -87,8 +87,10 @@ async function evaluate(profile) {
     }
     await request({ type: "preferences.save", locale: "zh-CN" });
     const presets = await request({ type: "play.read" });
-    const presetId = presets.currentPresetId;
-    const base = presets.presets.find((preset) => preset.id === presetId);
+    const base = presets.presets.find(
+      (preset) => preset.name === "default" && !preset.builtinKey,
+    );
+    const presetId = base.id;
     const rows = [];
     for (const [index, question] of questions.entries()) {
       if (index === 5) {

@@ -204,6 +204,7 @@ export function WorldPage({
   worldTitle,
   modelConfigured: parentModelConfigured,
   objectSettings,
+  revisionObjectSettings,
   ensemblePlay = false,
   objectConfigurationIssue,
   configurationKey,
@@ -229,6 +230,7 @@ export function WorldPage({
   worldTitle: string;
   modelConfigured: boolean;
   objectSettings?: React.ReactNode;
+  revisionObjectSettings?: React.ReactNode;
   ensemblePlay?: boolean;
   objectConfigurationIssue?: string | undefined;
   configurationKey?: string | undefined;
@@ -2172,7 +2174,7 @@ export function WorldPage({
         key={worldId}
         target="world-revision"
         draftOwnerId={worldId}
-        objectSettings={objectSettings}
+        objectSettings={revisionObjectSettings ?? objectSettings}
         objectConfigurationIssue={objectConfigurationIssue}
         configurationKey={configurationKey}
         configurationPublication={configurationPublication}

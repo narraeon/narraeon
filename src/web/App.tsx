@@ -113,13 +113,12 @@ interface Workspace {
 }
 
 interface PlayPresetLibrary {
-  currentPresetId: string;
+  schemaVersion: 2;
   presets: {
     id: string;
     name: string;
     revision: string;
     files: Record<string, string>;
-    enabled?: boolean;
     validation: { status: "valid" } | { status: "invalid"; message: string };
   }[];
 }
@@ -151,7 +150,11 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   const worldId = location.screen === "world" ? location.worldId : "";
   const selectedPresetId =
     location.screen === "plays" ? (location.presetId ?? "") : "";
+  const lastEditedPresetId = useRef("");
   const locationRef = useRef<WorkspaceLocation>(location);
+  useEffect(() => {
+    if (selectedPresetId) lastEditedPresetId.current = selectedPresetId;
+  }, [selectedPresetId]);
   const browserEntry = useRef<BrowserWorkspaceEntry | null>(null);
   const leaveIntent = useRef<LeaveIntent | null>(null);
   const [leaveConfirmation, setLeaveConfirmation] =
@@ -1427,13 +1430,10 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         kind={screen === "world" ? "world" : "package"}
         presets={workspace.playPresets}
         model={workspace.model}
+        surfaces={screen === "world" ? ["play"] : ["play", "author"]}
       />
     </>
   );
-  const currentPresetName =
-    workspace.playPresets.presets.find(
-      ({ id }) => id === workspace.playPresets.currentPresetId,
-    )?.name ?? null;
 
   function navigate(next: Screen, opener?: HTMLElement): void {
     if (navigationBusy || creatingWorldRef.current || next === screen) return;
@@ -1460,8 +1460,8 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           creatingWorldRef.current
         )
           return;
-        const id = target?.id ?? library.currentPresetId;
-        if (!library.presets.some((preset) => preset.id === id)) {
+        const id = target?.id ?? objectChoice?.preset.id;
+        if (id == null || !library.presets.some((preset) => preset.id === id)) {
           setNotice(uiText("找不到该编排方案。"), "warning");
           return;
         }
@@ -1470,11 +1470,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           updateWorkspace((current) => ({ ...current, playPresets: library }));
           setPromptOrderNavigation({ id, surface, target });
           setOrchestrationAiEditing(null);
-          switchLocation(
-            target === undefined
-              ? { screen: "plays" }
-              : { screen: "plays", presetId: id },
-          );
+          switchLocation({ screen: "plays", presetId: id });
         };
         if (navigationProtection.current.dirty)
           askToLeave({ kind: "program", navigate: open });
@@ -1520,18 +1516,16 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         });
       else void openPackage(selectedPackage.localId);
     } else if (next === "preview") openPromptPreview();
-    else if (next === "plays")
+    else if (next === "plays") {
+      const choices = workspace?.playPresets.presets ?? [];
+      const selected =
+        choices.find(({ id }) => id === lastEditedPresetId.current) ??
+        choices[0];
       switchLocation({
         screen: "plays",
-        ...(selectedPresetId || workspace?.playPresets.currentPresetId
-          ? {
-              presetId:
-                selectedPresetId ||
-                (workspace?.playPresets.currentPresetId ?? ""),
-            }
-          : {}),
+        ...(selected ? { presetId: selected.id } : {}),
       });
-    else if (next === "world") openWorld(worldId);
+    } else if (next === "world") openWorld(worldId);
     else if (
       next === "model" &&
       screen === "world" &&
@@ -1602,6 +1596,16 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         worldTitle={selectedWorld?.title ?? uiText("未命名世界")}
         modelConfigured={objectModelConfigured}
         objectSettings={objectSettings}
+        revisionObjectSettings={
+          <ObjectPreferencesPanel
+            key={worldId}
+            preferences={objectPreferences}
+            kind="world"
+            presets={workspace.playPresets}
+            model={workspace.model}
+            surfaces={["author"]}
+          />
+        }
         ensemblePlay={
           objectChoice?.prompts.play.some(
             ({ entry, enabled, applies }) =>
@@ -1925,7 +1929,6 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
               modelConfigured: workspace.model.configured,
               onConfigureModel: () => navigate("model"),
             }}
-            currentPresetName={currentPresetName}
             onOpenPlayPresets={() => navigate("plays")}
           />
         )}

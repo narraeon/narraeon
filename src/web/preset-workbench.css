@@ -218,10 +218,30 @@
   max-height: 76vh;
   overflow-y: auto;
 }
-.play-preset-screen .ordered-play-editor > aside > button {
+.ordered-play-create-actions {
+  display: grid;
+  gap: 4px;
+}
+.ordered-play-create-actions > button {
   width: 100%;
   text-align: left;
   border: 0;
+}
+.play-preset-screen .ordered-play-create-actions > details {
+  min-width: 0;
+  padding: 0;
+}
+.ordered-play-create-actions > details > summary {
+  padding: 8px;
+  cursor: pointer;
+}
+.ordered-play-create-actions > details > label {
+  display: grid;
+  gap: 4px;
+}
+.ordered-play-create-actions > details > label > select {
+  min-width: 0;
+  width: 100%;
 }
 .play-preset-screen .ordered-play-editor ol {
   list-style: none;
@@ -631,21 +651,29 @@
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
-  /* Keep both creation actions on one row without taking space from the editor. */
-  .play-preset-screen
-    .ordered-play-editor
-    > aside:has(> button + button)
-    > button {
-    width: calc(50% - 4px);
-    min-height: 36px;
-    vertical-align: top;
-    text-align: center;
+  /* Keep all collapsed creation actions on one row. Opening the catalog
+     reveals its controls at full width without squeezing them into a column. */
+  .ordered-play-create-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
   }
-  .play-preset-screen
-    .ordered-play-editor
-    > aside:has(> button + button)
-    > button:first-child {
-    margin-inline-end: 8px;
+  .ordered-play-create-actions > button,
+  .ordered-play-create-actions > details:not([open]) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .ordered-play-create-actions > button,
+  .ordered-play-create-actions > details > summary {
+    min-height: 36px;
+    padding: 4px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.2;
+    align-content: center;
+  }
+  .ordered-play-create-actions > details[open] {
+    flex: 0 0 100%;
   }
   .play-preset-screen .ordered-play-editor > aside > ol {
     margin-block-start: 4px;

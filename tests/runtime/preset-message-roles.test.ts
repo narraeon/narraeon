@@ -64,7 +64,7 @@ async function fixture() {
     structure,
   });
   await store.apply(preset.id);
-  await store.select(preset.id);
+
   return {
     store,
     preset,
@@ -337,7 +337,7 @@ test("merges only adjacent prefix messages, persists on save/import, and changes
     structure,
   });
   await store.apply(preset.id);
-  await store.select(preset.id);
+
   const afterBinding = await store.bindRevision(preset.id);
   const after = compile(afterBinding);
   expect(after.provider.messages.map((message) => message.role)).toEqual([
@@ -458,7 +458,7 @@ test("deduplicates repeated # Author instruction headings across consecutive sys
     structure,
   });
   await store.apply(preset.id);
-  await store.select(preset.id);
+
   const unmergedBinding = await store.bindRevision(preset.id);
 
   // Merge OFF (chat_completions): two distinct consecutive system author bodies
@@ -517,7 +517,7 @@ test("deduplicates repeated # Author instruction headings across consecutive sys
     structure,
   });
   await store.apply(preset.id);
-  await store.select(preset.id);
+
   const mergedBinding = await store.bindRevision(preset.id);
   const merged = compile(mergedBinding, "chat_completions");
   const mergedSystemJoined = merged.provider.messages

@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+// Historical #351 evidence: run from 9199221fc77e45b5019bef8258db46f9e84ea123.
+// This experiment checks the historical prose bodies and the then-current selection API.
 // #349 supplies the English Markdown and these summaries; #347 supplies Chinese Markdown.
 const summaries = {
   en: "Uses detail for active changes and focus while leaving unchanged scenery in the background, separates speakers by cadence, diction, and turn-taking, and scales pacing to the moment without filler; setting documents should not imitate narrative prose style.",

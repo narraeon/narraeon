@@ -95,11 +95,6 @@ export class PlayCommands {
         return this.#services.orchestrationSessions.deletePreset(
           request.presetId,
         );
-      case "play.enable":
-        return this.#services.playPresets.setEnabled(
-          request.presetId,
-          request.enabled,
-        );
       case "play.scripts":
         return this.#services.playPresets.setScriptsEnabled(
           request.presetId,
@@ -107,8 +102,6 @@ export class PlayCommands {
         );
       case "play.apply":
         return this.#services.playPresets.apply(request.presetId);
-      case "play.select":
-        return this.#services.playPresets.select(request.presetId);
       case "play.export":
         return {
           files: await this.#services.playPresets.exportPortable(
@@ -210,18 +203,22 @@ export class PlayCommands {
           request,
         );
       case "play.workbench.read": {
-        const binding =
-          request.presetId === undefined
-            ? request.worldId === undefined
-              ? await this.#services.playPresets.bindCurrent()
-              : await this.#services.objectConfiguration.preset({
-                  kind: "world",
-                  id: request.worldId,
-                })
-            : await this.#services.playPresets.bindRevision(
-                request.presetId,
-                request.revision,
-              );
+        let binding;
+        if (request.presetId !== undefined)
+          binding = await this.#services.playPresets.bindRevision(
+            request.presetId,
+            request.revision,
+          );
+        else if (request.worldId !== undefined)
+          binding = await this.#services.objectConfiguration.preset({
+            kind: "world",
+            id: request.worldId,
+          });
+        else
+          throw new V1ProtocolError(
+            "invalid_request",
+            "Choose an orchestration before reading its workbench",
+          );
         if (request.worldId === undefined)
           return buildPlayPresetWorkbenchSnapshot(
             binding,

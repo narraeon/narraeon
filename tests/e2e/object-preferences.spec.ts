@@ -2,13 +2,17 @@ import { expect, type Page } from "@playwright/test";
 import type { ModelConnectionLibraryView } from "../../src/protocol/modelConnections.ts";
 import type { ObjectPreferencesView } from "../../src/protocol/objectPreferences.ts";
 import { builtinOrchestrationId } from "../../src/shared/builtin-orchestration-templates.ts";
+import {
+  builtinPlayPrompts,
+  type OrderedPlayPrompt,
+} from "../../src/shared/ordered-play-prompts.ts";
 import type { ContentTreeFile, V1Request } from "../../src/protocol/v1.ts";
 import type { FileNativePlayPresetView } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
 
 test.use({ runtimeScope: "object-preferences" });
 
-test("package and world pages show independent effective choices and recover disabled or deleted selections", async ({
+test("package and world pages show independent effective choices and recover deleted selections", async ({
   page,
 }) => {
   await command(page, { type: "preferences.save", locale: "zh-CN" });
@@ -36,11 +40,6 @@ test("package and world pages show independent effective choices and recover dis
     },
   });
   await command(page, { type: "play.apply", presetId: preset.id });
-  await command(page, { type: "play.select", presetId: preset.id });
-  const alternative = await command<{ preset: FileNativePlayPresetView }>(
-    page,
-    { type: "play.create", name: "日常测试" },
-  );
   const model = await createModel(page, "默认模型测试");
   const localModel = await createModel(page, "局部模型测试");
   await command(page, { type: "model.select", connectionId: model });
@@ -70,6 +69,9 @@ test("package and world pages show independent effective choices and recover dis
   await expect(packagePreset).toHaveAccessibleDescription(
     "悬疑测试 · 本页指定",
   );
+  await expect(
+    packageSettings.getByText("作者提示词", { exact: true }),
+  ).toBeVisible();
   await packageSettings.getByText("游玩提示词", { exact: true }).click();
   const readPackagePreferences = () =>
     command<ObjectPreferencesView>(page, {
@@ -77,23 +79,9 @@ test("package and world pages show independent effective choices and recover dis
       target: { kind: "package", id: localId },
     });
   const beforeExpand = (await readPackagePreferences()).prompts.play;
-  const otherPrompts = packageSettings
-    .locator("summary")
-    .filter({ hasText: /其他提示词（\d+项，其中[1-9]\d*项已启用）/u });
-  await expect(otherPrompts).toBeVisible();
-  await otherPrompts.click();
   await expect(
-    packageSettings.getByText("折叠仅影响显示，不改变实际生效的提示词。", {
-      exact: true,
-    }),
+    packageSettings.getByLabel("叙事人称", { exact: true }),
   ).toBeVisible();
-  expect((await readPackagePreferences()).prompts.play).toEqual(beforeExpand);
-  await otherPrompts.click();
-  await expect(
-    packageSettings.getByText("折叠仅影响显示，不改变实际生效的提示词。", {
-      exact: true,
-    }),
-  ).toBeHidden();
   expect((await readPackagePreferences()).prompts.play).toEqual(beforeExpand);
   const packagePrompt = packageSettings.getByLabel("内心独白测试", {
     exact: true,
@@ -163,18 +151,13 @@ test("package and world pages show independent effective choices and recover dis
   await packageSettings.getByText("游玩提示词", { exact: true }).click();
   await expect(packagePrompt).toHaveValue("off");
 
-  await command(page, { type: "play.select", presetId: alternative.preset.id });
-  await command(page, {
-    type: "play.enable",
-    presetId: preset.id,
-    enabled: false,
-  });
+  await command(page, { type: "play.delete", presetId: preset.id });
   await command(page, { type: "model.delete", connectionId: localModel });
   await page.goto(worldUrl);
   await page.reload();
   await openWorldSettings();
   await expect(worldPreset.locator("option:checked")).toBeDisabled();
-  await expect(worldSettings.getByText(/指定的编排方案已停用/u)).toBeVisible();
+  await expect(worldSettings.getByText(/指定的编排方案已删除/u)).toBeVisible();
   await expect(worldPreset.locator('option[value=""]')).toHaveText(
     "使用玩法默认",
   );
@@ -199,11 +182,7 @@ test("author recommendations create two independent worlds without a model and l
   });
   for (const connection of connections)
     await command(page, { type: "model.delete", connectionId: connection.id });
-  const fixture = await command<{ preset: FileNativePlayPresetView }>(page, {
-    type: "play.create",
-    name: "其他工作区编排",
-  });
-  await command(page, { type: "play.select", presetId: fixture.preset.id });
+  await command(page, { type: "play.create", name: "其他共享编排" });
   const createPackage = async (name: string) => {
     const { localId } = await command<{ localId: string }>(page, {
       type: "content.create",
@@ -286,10 +265,7 @@ test("author recommendations create two independent worlds without a model and l
       .configured,
   ).toBe(false);
   await recommend(a, "tabletop-host");
-  await command(page, {
-    type: "play.select",
-    presetId: builtinOrchestrationId("tabletop-host"),
-  });
+
   for (const [worldId, templateKey, label] of [
     [worldA, "interactive-fiction", "互动式小说"],
     [worldB, "tabletop-host", "跑团主持"],
@@ -425,6 +401,276 @@ test("unknown portable template survives imported world backup, displays the act
     source: "local",
   });
   expect((await readBinding()).unknownTemplateKey).toBeUndefined();
+});
+
+test("方案成员与默认启停在两世界共享，原子选组、草稿发布、移除和重加均使用已应用投影", async ({
+  page,
+}) => {
+  await command(page, { type: "preferences.save", locale: "zh-CN" });
+  await createModel(page, "成员验证模型");
+  const { preset } = await command<{ preset: FileNativePlayPresetView }>(page, {
+    type: "play.create",
+    name: "共享主持方案",
+  });
+  const catalog = builtinPlayPrompts("zh-CN");
+  const personIds = new Set(
+    catalog.filter(({ group }) => group === "person").map(({ id }) => id),
+  );
+  const a = "play.person-second",
+    b = "play.person-first";
+  const aName = catalog.find(({ id }) => id === a)!.name,
+    bName = catalog.find(({ id }) => id === b)!.name;
+  const prompts = preset.structure!.playPrompts!.filter(
+    (entry) => entry.kind !== "builtin" || !personIds.has(entry.builtin),
+  );
+  const members: OrderedPlayPrompt[] = [
+    { id: a, kind: "builtin", builtin: a, enabled: true },
+    { id: b, kind: "builtin", builtin: b, enabled: false },
+  ];
+  prompts.splice(1, 0, ...members);
+  await command(page, {
+    type: "play.save",
+    presetId: preset.id,
+    name: preset.name,
+    files: preset.files,
+    structure: { ...preset.structure, playPrompts: prompts },
+  });
+  await command(page, { type: "play.apply", presetId: preset.id });
+  const { localId } = await command<{ localId: string }>(page, {
+    type: "content.create-sample",
+    locale: "zh-CN",
+    sampleId: "baker-street-fog",
+  });
+  await command(page, {
+    type: "object-preferences.set",
+    target: { kind: "package", id: localId },
+    change: { kind: "preset", id: preset.id },
+  });
+  const create = async (operationId: string) =>
+    (
+      await command<{ world: { worldId: string } }>(page, {
+        type: "world.create",
+        operationId,
+        packageId: localId,
+      })
+    ).world.worldId;
+  const one = await create("member-one"),
+    two = await create("member-two");
+  const view = (id: string) =>
+    command<ObjectPreferencesView>(page, {
+      type: "object-preferences.read",
+      target: { kind: "world", id },
+    });
+  const person = async (id: string) =>
+    (await view(id)).prompts.play.filter(({ group }) => group === "person");
+  const open = async (id: string) => {
+    await page.goto("/#/world/" + id);
+    await page
+      .getByRole("button", { name: "更多世界工具", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "世界管理", exact: true })
+      .first()
+      .click();
+    const settings = page.getByRole("dialog").locator(".object-preferences");
+    await settings
+      .locator("summary")
+      .filter({ hasText: /^编排与模型偏好$/u })
+      .click();
+    await settings.getByText("游玩提示词", { exact: true }).click();
+    return settings;
+  };
+  const groupCommands: V1Request[] = [];
+  page.on("request", (request) => {
+    if (
+      request.url().endsWith("/api/runtime/v1") &&
+      request.method() === "POST"
+    ) {
+      const payload = request.postDataJSON() as { request: V1Request };
+      if (payload.request.type === "object-preferences.set")
+        groupCommands.push(payload.request);
+    }
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  let settings = await open(one);
+  const group = settings.getByLabel("叙事人称", { exact: true });
+  await expect(group.locator("option")).toHaveCount(4);
+  await expect(group.locator("option").first()).toHaveText(
+    `跟随方案（${aName}）`,
+  );
+  await expect(group).toHaveValue("inherit");
+  await expect(settings.getByText("作者提示词", { exact: true })).toHaveCount(
+    0,
+  );
+  await group.selectOption("builtin:" + b);
+  await expect(group).toHaveAccessibleDescription(bName);
+  expect(
+    (await person(one)).map(({ entry, local, enabled }) => ({
+      entry,
+      local,
+      enabled,
+    })),
+  ).toEqual([
+    { entry: "builtin:" + a, local: null, enabled: false },
+    { entry: "builtin:" + b, local: true, enabled: true },
+  ]);
+  expect(
+    (await person(two))
+      .filter(({ enabled }) => enabled)
+      .map(({ entry }) => entry),
+  ).toEqual(["builtin:" + a]);
+  expect(groupCommands).toHaveLength(1);
+  expect(groupCommands[0]).toMatchObject({
+    change: {
+      kind: "prompt-group",
+      presetId: preset.id,
+      surface: "play",
+      group: "person",
+      selection: "builtin:" + b,
+    },
+  });
+  await group.selectOption("off");
+  await expect(group).toHaveAccessibleDescription("不启用");
+  expect(
+    (await person(one)).every(
+      ({ local, enabled }) => local === false && !enabled,
+    ),
+  ).toBe(true);
+  await group.selectOption("inherit");
+  await expect(group).toHaveAccessibleDescription(aName);
+  expect((await person(one)).every(({ local }) => local === null)).toBe(true);
+  await group.selectOption("builtin:" + b);
+  await expect(group).toHaveAccessibleDescription(bName);
+  expect(groupCommands).toHaveLength(4);
+
+  await page.goto(`/#/orchestrations/${preset.id}`);
+  await page.getByRole("button", { name: "高级编排", exact: true }).click();
+  await page.getByRole("button", { name: bName, exact: true }).click();
+  await page.getByRole("button", { name: "删除提示词", exact: true }).click();
+  await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
+  await expect(
+    page.getByText("草稿已保存，待应用", { exact: true }),
+  ).toBeVisible();
+  expect(
+    (await person(one)).find(({ entry }) => entry === "builtin:" + b)?.enabled,
+  ).toBe(true);
+  settings = await open(one);
+  await expect(settings.getByLabel("叙事人称", { exact: true })).toHaveValue(
+    "builtin:" + b,
+  );
+  await page.goto(`/#/orchestrations/${preset.id}`);
+  await page.getByRole("button", { name: "应用方案修改", exact: true }).click();
+  await expect(
+    page.getByText("编排方案检查通过", { exact: true }),
+  ).toBeVisible();
+  expect(await person(one)).toMatchObject([
+    { entry: "builtin:" + a, local: null, enabled: true, defaultEnabled: true },
+  ]);
+  settings = await open(one);
+  await expect(settings.getByLabel("叙事人称", { exact: true })).toHaveCount(0);
+  await expect(settings.getByLabel(aName, { exact: true })).toHaveValue(
+    "inherit",
+  );
+
+  await page.goto(`/#/orchestrations/${preset.id}`);
+  await page.getByRole("button", { name: "高级编排", exact: true }).click();
+  await page.getByText("从内置目录添加", { exact: true }).click();
+  const available = page.getByRole("combobox", {
+    name: "尚未加入的提示词",
+    exact: true,
+  });
+  await available.selectOption(b);
+  await page.getByRole("button", { name: "添加到方案", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: bName, exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "保存并应用", exact: true }).click();
+  await expect(
+    page.getByText("编排方案检查通过", { exact: true }),
+  ).toBeVisible();
+  for (const id of [one, two]) {
+    expect(
+      (await person(id)).map(({ entry, local, enabled }) => ({
+        entry,
+        local,
+        enabled,
+      })),
+    ).toEqual(
+      expect.arrayContaining([
+        { entry: "builtin:" + a, local: null, enabled: true },
+        { entry: "builtin:" + b, local: null, enabled: false },
+      ]),
+    );
+  }
+  // Same binding and authoritative member projection drive real request compilation.
+  const compiled = await command(page, {
+    type: "world.play-context.read",
+    worldId: one,
+  });
+  expect(JSON.stringify(compiled)).toContain(aName);
+  expect(JSON.stringify(compiled)).not.toContain(bName);
+  settings = await open(one);
+  await expect(settings.getByLabel("叙事人称", { exact: true })).toHaveValue(
+    "inherit",
+  );
+  // An explicit all-off applies only to existing members. A newly added
+  // default-enabled third member is effective, without restoring old choices.
+  await settings.getByLabel("叙事人称", { exact: true }).selectOption("off");
+  await expect(
+    settings.getByLabel("叙事人称", { exact: true }),
+  ).toHaveAccessibleDescription("不启用");
+  await page.goto(`/#/orchestrations/${preset.id}`);
+  await page.getByRole("button", { name: "高级编排", exact: true }).click();
+  await page.getByText("从内置目录添加", { exact: true }).click();
+  const c = "play.person-third";
+  const cName = catalog.find(({ id }) => id === c)!.name;
+  await page
+    .getByRole("combobox", { name: "尚未加入的提示词", exact: true })
+    .selectOption(c);
+  await page.getByRole("button", { name: "添加到方案", exact: true }).click();
+  await page
+    .getByRole("checkbox", { name: "启用 " + cName, exact: true })
+    .check();
+  await page.getByRole("button", { name: "保存并应用", exact: true }).click();
+  await expect(
+    page.getByText("编排方案检查通过", { exact: true }),
+  ).toBeVisible();
+  settings = await open(one);
+  await expect(settings.getByLabel("叙事人称", { exact: true })).toHaveValue(
+    "custom",
+  );
+  await expect(
+    settings.getByLabel("叙事人称", { exact: true }),
+  ).toHaveAccessibleDescription(cName);
+  expect(
+    (await person(one)).find(({ entry }) => entry === "builtin:" + c),
+  ).toMatchObject({ local: null, enabled: true, defaultEnabled: true });
+  const worldPreset = settings.getByLabel("编排方案", { exact: true });
+  await worldPreset.selectOption(builtinOrchestrationId("director-sandbox"));
+  await expect(worldPreset).toHaveValue(
+    builtinOrchestrationId("director-sandbox"),
+  );
+  await expect(settings.getByLabel("叙事人称", { exact: true })).toHaveCount(0);
+  await worldPreset.selectOption(preset.id);
+  await expect(worldPreset).toHaveValue(preset.id);
+  await expect(settings.getByLabel("叙事人称", { exact: true })).toHaveValue(
+    "inherit",
+  );
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole("button", { name: "世界", exact: true }).click();
+  await page.getByRole("button", { name: "修订当前世界", exact: true }).click();
+  const authorSettings = page.locator(".object-preferences");
+  await authorSettings
+    .locator("summary")
+    .filter({ hasText: /^编排与模型偏好$/u })
+    .click();
+  await expect(
+    authorSettings.getByText("作者提示词", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    authorSettings.getByText("游玩提示词", { exact: true }),
+  ).toHaveCount(0);
 });
 
 async function createModel(page: Page, name: string) {

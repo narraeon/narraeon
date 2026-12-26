@@ -206,7 +206,6 @@ export async function evaluateSemantic(args) {
                 : "编排方案样本",
             files,
           });
-          await request({ type: "play.select", presetId: preset.id });
           const preview = (revision, options) =>
             request({
               type: "play.orchestration.preview",
@@ -315,9 +314,7 @@ export async function evaluateSemantic(args) {
           );
           const current = await request({ type: "play.read" });
           const saved = current.presets.find(({ id }) => id === preset.id);
-          row.appliedUnchanged =
-            current.currentPresetId === preset.id &&
-            saved.revision === preset.revision;
+          row.appliedUnchanged = saved.revision === preset.revision;
           row.draftRevision = saved.draft?.revision ?? null;
           if (saved.draft && question.target) {
             row.after = {

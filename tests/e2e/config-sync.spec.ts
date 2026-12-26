@@ -6,7 +6,6 @@ import type {
   FileNativePlayPresetLibrary as PlayPresetScreenLibrary,
 } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 interface PlayPresetReceipt {
-  currentPresetId: string;
   preset: FileNativePlayPresetView;
 }
 import { test } from "../support/isolatedRuntimeTest.ts";
@@ -76,7 +75,7 @@ test("preset conflict preserves edits and rejection while a bounded offline read
   await page.getByRole("button", { name: "高级编排", exact: true }).click();
   await page.getByRole("button", { name: "新增提示词", exact: true }).click();
   await page.getByLabel("提示词正文", { exact: true }).fill("保留我的正文编辑");
-  await page.getByRole("button", { name: "保存修改", exact: true }).click();
+  await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
   await expect(page.getByText("暂时无法同步", { exact: true })).toBeVisible();
   expect(reads).toBe(1);
   await expect(page.getByLabel("编排方案名称", { exact: true })).toHaveValue(
@@ -190,7 +189,7 @@ test("portable preset import and export lost results only read the library and n
   });
   const exported = await runtime<{
     files: { path: string; contents: string }[];
-  }>(page, { type: "play.export", presetId: library.currentPresetId });
+  }>(page, { type: "play.export", presetId: library.presets[0]!.id });
   let imports = 0;
   let exports = 0;
   let reads = 0;
@@ -207,7 +206,7 @@ test("portable preset import and export lost results only read the library and n
       await route.continue();
     }
   });
-  await page.goto("/#/orchestrations");
+  await page.goto(`/#/orchestrations/${library.presets[0]!.id}`);
   await page
     .locator("summary")
     .filter({ hasText: /^编排方案管理$/u })
@@ -221,7 +220,7 @@ test("portable preset import and export lost results only read the library and n
     page.getByRole("option", { name: "丢包的独立编排方案", exact: true }),
   ).toHaveCount(1);
   await expect(page.getByLabel("切换编排方案")).toHaveValue(
-    library.currentPresetId,
+    library.presets[0]!.id,
   );
   expect(imports).toBe(1);
   await page
@@ -237,22 +236,19 @@ test("portable preset import and export lost results only read the library and n
   ).toHaveLength(library.presets.length + 1);
 });
 
-test("preset enabled and script flags and selection reconcile lost receipts", async ({
+test("script authorization and draft application reconcile lost receipts without repeating writes", async ({
   page,
 }) => {
   const created = await runtime<PlayPresetReceipt>(page, {
     type: "play.create",
-    name: "同步启停编排方案",
+    name: "授权与发布编排方案",
   });
+  const targetId = created.preset.id;
   const writes: string[] = [];
   let reads = 0;
   await page.route("**/api/runtime/v1", async (route) => {
     const request = input(route);
-    if (
-      request.type === "play.scripts" ||
-      request.type === "play.enable" ||
-      request.type === "play.select"
-    ) {
+    if (request.type === "play.scripts" || request.type === "play.apply") {
       writes.push(request.type);
       const response = await route.fetch();
       expect(response.ok()).toBe(true);
@@ -261,7 +257,7 @@ test("preset enabled and script flags and selection reconcile lost receipts", as
     if (request.type === "play.read") reads++;
     await route.continue();
   });
-  await page.goto(`/#/orchestrations/${created.preset.id}`);
+  await page.goto(`/#/orchestrations/${targetId}`);
   await page
     .locator("summary")
     .filter({ hasText: /^编排方案操作$/u })
@@ -282,24 +278,34 @@ test("preset enabled and script flags and selection reconcile lost receipts", as
       exact: true,
     }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "停用编排方案", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "启用编排方案", exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "启用编排方案", exact: true }).click();
+  expect(reads).toBe(1);
+  await page.getByRole("button", { name: "高级编排", exact: true }).click();
+  await page.getByRole("button", { name: "新增提示词", exact: true }).click();
   await page
-    .getByRole("button", { name: "设为工作区默认", exact: true })
-    .click();
-  await expect(page.locator(".play-preset-header-fact strong")).toHaveText(
-    "同步启停编排方案",
-  );
-  expect(writes).toEqual([
-    "play.scripts",
-    "play.enable",
-    "play.enable",
-    "play.select",
-  ]);
-  expect(reads).toBe(4);
+    .getByLabel("提示词正文", { exact: true })
+    .fill("Committed draft with a lost receipt.");
+  await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
+  await expect(
+    page.getByText("编排方案已保存。", { exact: true }),
+  ).toBeVisible();
+  const draft = (
+    await runtime<PlayPresetScreenLibrary>(page, { type: "play.read" })
+  ).presets.find(({ id }) => id === targetId)!;
+  expect(draft.revision).toBe(created.preset.revision);
+  expect(draft.draft).toBeDefined();
+  await page.getByRole("button", { name: "应用方案修改", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "应用方案修改", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("切换编排方案")).toHaveValue(targetId);
+  expect(writes).toEqual(["play.scripts", "play.apply"]);
+  expect(reads).toBe(2);
+  const applied = (
+    await runtime<PlayPresetScreenLibrary>(page, { type: "play.read" })
+  ).presets.find(({ id }) => id === targetId)!;
+  expect(applied.revision).toBe(draft.draft?.revision);
+  expect(applied.draft).toBeUndefined();
+  expect(applied.scriptsEnabled).toBe(!created.preset.scriptsEnabled);
 });
 
 test("draft output and interface preview have independent bounded reads and keep local input", async ({

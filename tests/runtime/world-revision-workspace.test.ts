@@ -4232,7 +4232,9 @@ test("world author rules refresh after restart without changing the active tool 
   const { root, worldId, worlds, workspace } = await createdWorld();
   const presets = new FileNativePlayPresetStore(join(root, "author-presets"));
   await presets.initialize();
-  const current = await presets.bindCurrent();
+  const current = await presets.bindApplied(
+    (await presets.list()).presets[0]!.id,
+  );
   const script = new ScriptedModelHost({
     binding: modelBinding,
     steps: [
@@ -4291,7 +4293,6 @@ test("world author rules refresh after restart without changing the active tool 
           structure,
         });
         await presets.apply(current.id);
-        await presets.select(current.id);
       }
       return result;
     },
@@ -4305,7 +4306,7 @@ test("world author rules refresh after restart without changing the active tool 
       locale: () => "en",
       bindModelHost: () => Promise.resolve(host),
       bindExistingModelHost: () => Promise.resolve(host),
-      bindPlayPreset: () => presets.bindCurrent(),
+      bindPlayPreset: () => presets.bindApplied(current.id),
       preview: () => preview,
     });
   const first = await service().send({

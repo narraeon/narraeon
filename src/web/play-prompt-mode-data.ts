@@ -1,4 +1,7 @@
-import type { BuiltinPlayPrompt } from "../shared/ordered-play-prompts.ts";
+import type {
+  BuiltinPlayPrompt,
+  PromptGroup,
+} from "../shared/ordered-play-prompts.ts";
 import type { ObjectPromptChoice } from "../protocol/objectPreferences.ts";
 import type {
   PromptModeChoiceFamily,
@@ -16,7 +19,7 @@ const comboNames = {
   "roleplay-dialogue": "角色扮演 · 对话剧",
   "director-dialogue": "导演沙盒 · 对话剧",
 };
-const groupNames: Record<string, string> = {
+export const groupNames: Record<PromptGroup, string> = {
   person: "叙事人称",
   viewpoint: "镜头范围",
   format: "呈现形式",
@@ -61,11 +64,22 @@ export function promptModeFamilies(
     {
       label: uiText("游玩组合"),
       managed: groups.flatMap((group) => group.managed),
-      choices: Object.entries(combinations).map(([id, { groups }]) => ({
-        id,
-        enabled: Object.values(groups),
-        label: uiText(comboNames[id as keyof typeof comboNames] ?? id),
-      })),
+      choices: Object.entries(combinations).flatMap(
+        ([id, { groups: choices }]) => {
+          const enabled = Object.values(choices);
+          return enabled.every((id) => catalog.some((item) => item.id === id))
+            ? [
+                {
+                  id,
+                  enabled,
+                  label: uiText(
+                    comboNames[id as keyof typeof comboNames] ?? id,
+                  ),
+                },
+              ]
+            : [];
+        },
+      ),
     },
     ...groups,
   ];
@@ -118,41 +132,14 @@ export function playPromptModeConflicts(
             },
           },
         ]
-      : [];
+      : [{ ...conflict, label: uiText(conflict.label) }];
   });
 }
 
-type Stance = "roleplay" | "director";
-type Form = "prose" | "dialogue";
-interface PromptNavigationMetadata {
-  appliesTo?: Stance;
-  form?: Form;
-}
-
-/** Presentation eligibility, never Runtime's gameplay applicability. */
-const localNavigation: Readonly<Record<string, PromptNavigationMetadata>> = {
-  "play.person-first": {},
-  "play.person-second": {},
-  "play.person-third": {},
-  "play.person-ensemble": { appliesTo: "director" },
-  "play.stop-beat": {},
-  "play.stop-scene": {},
-  "play.stop-ensemble": { appliesTo: "director" },
-  "play.stop-dialogue": { form: "dialogue" },
-  "play.continue-stage": { appliesTo: "roleplay" },
-  "play.continue-advance": { appliesTo: "roleplay" },
-  "play.continue-director": { appliesTo: "director" },
-  "play.viewpoint-limited": {},
-  "play.viewpoint-omniscient": {},
-  "play.prose": {},
-  "play.format-dialogue": {},
-};
-
-/** Local switches are classified using the effective Runtime view, not seed defaults. */
-export function localPlayPromptNavigation(
+/** Advisory conflict text uses only the authoritative, enabled member projection. */
+export function objectPromptConflicts(
   prompts: readonly ObjectPromptChoice[],
-  catalog: readonly BuiltinPlayPrompt[],
-) {
+): string[] {
   const switches: EffectiveBuiltinSwitch[] = prompts.flatMap((prompt) =>
     prompt.entry.startsWith("builtin:")
       ? [
@@ -163,59 +150,12 @@ export function localPlayPromptNavigation(
         ]
       : [],
   );
-  const active = (id: string) =>
-    switches.some((item) => item.builtin === id && item.enabled);
-  const director = active("play.agency-director");
-  const roleplay = [
-    "play.agency-default",
-    "play.agency-strict",
-    "play.agency-open",
-  ].some(active);
-  const stance: Stance | undefined =
-    director === roleplay ? undefined : director ? "director" : "roleplay";
-  const prose = active("play.prose");
-  const dialogue = active("play.format-dialogue");
-  const form: Form | undefined =
-    prose === dialogue ? undefined : prose ? "prose" : "dialogue";
   const conflicts = promptSoftConflicts(switches, mixedHostConflicts);
-  const conflictIds = new Set(
-    conflicts.flatMap(({ enabledTogether }) => enabledTogether),
-  );
-  const common: ObjectPromptChoice[] = [];
-  const remaining: ObjectPromptChoice[] = [];
-  for (const prompt of prompts) {
-    const builtin = prompt.entry.startsWith("builtin:")
-      ? prompt.entry.slice("builtin:".length)
-      : undefined;
-    const item = catalog.find(({ id }) => id === builtin);
-    const metadata =
-      builtin === undefined ? undefined : localNavigation[builtin];
-    if (
-      prompt.applies &&
-      !prompt.required &&
-      (builtin === undefined ||
-        item?.category === "style" ||
-        (metadata !== undefined &&
-          (stance === undefined ||
-            metadata.appliesTo === undefined ||
-            metadata.appliesTo === stance) &&
-          (form === undefined ||
-            metadata.form === undefined ||
-            metadata.form === form)) ||
-        (builtin !== undefined && conflictIds.has(builtin)))
-    )
-      common.push(prompt);
-    else remaining.push(prompt);
-  }
-  return {
-    common,
-    remaining,
-    conflicts: [
-      ...new Set(
-        mixedHostConflicts
-          .filter(({ id }) => conflicts.some((match) => match.id === id))
-          .map(({ label }) => uiText(label)),
-      ),
-    ],
-  };
+  return [
+    ...new Set(
+      mixedHostConflicts
+        .filter(({ id }) => conflicts.some((match) => match.id === id))
+        .map(({ label }) => uiText(label)),
+    ),
+  ];
 }

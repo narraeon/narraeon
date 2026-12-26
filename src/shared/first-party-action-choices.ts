@@ -5,6 +5,7 @@ import {
   applicationPresetFilesForLocale,
   orchestrationFormat,
   orchestrationManifest,
+  defaultPresetMembersYaml,
 } from "./application-preset-files.ts";
 
 /**
@@ -21,9 +22,7 @@ export function firstPartyActionChoicesPresetFilesForLocale(
     [orchestrationManifest]: `format: ${orchestrationFormat}
 name: action-choices-recommended
 callChain: call-chain.yaml
-playPrompts: {}
-authorPrompts: {}
-mergeConsecutiveMessages: false
+${defaultPresetMembersYaml()}mergeConsecutiveMessages: false
 mounts:
   player.options: composer_above
 extensions:

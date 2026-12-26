@@ -169,6 +169,14 @@ export class ContentWorkspace {
     );
   }
 
+  listPreferencePackageIds() {
+    return this.#currentTreeLibrary.listPreferencePackageIds();
+  }
+
+  readPreferenceFile(localId: string) {
+    return this.#currentTreeLibrary.readPreferenceFile(localId);
+  }
+
   readPreferences(localId: string) {
     return this.#currentTreeLibrary.readPreferences(localId);
   }

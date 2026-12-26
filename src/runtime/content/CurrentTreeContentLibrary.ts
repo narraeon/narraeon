@@ -1,3 +1,4 @@
+import { defaultOrchestrationKey } from "../../shared/builtin-orchestration-templates.ts";
 import {
   packageOrchestrationPath,
   packageOrchestrationRecommendationFile,
@@ -367,6 +368,10 @@ export class CurrentTreeContentLibrary {
     return packages;
   }
 
+  listPreferencePackageIds(): Promise<string[]> {
+    return this.#listPackageIds();
+  }
+
   async #listPackageIds(): Promise<string[]> {
     let entries;
     try {
@@ -429,9 +434,14 @@ export class CurrentTreeContentLibrary {
     }
   }
 
+  /** Maintenance only: inspect the local file before opening an unrelated package. */
+  readPreferenceFile(localId: string): Promise<ObjectPreferences> {
+    return readObjectPreferences(this.#packageRoot(localId));
+  }
+
   async readPreferences(localId: string): Promise<ObjectPreferences> {
     await this.#readPackageMetadata(localId);
-    return readObjectPreferences(this.#packageRoot(localId));
+    return this.readPreferenceFile(localId);
   }
 
   async readPreferencesGameplay(localId: string): Promise<Gameplay> {
@@ -719,12 +729,34 @@ export class CurrentTreeContentLibrary {
             this.#limits,
           );
           assertGameplayModeUnchanged(package_.files, normalized);
+          const previousRecommendation =
+            readPackageOrchestrationRecommendation(package_.files) ??
+            defaultOrchestrationKey(package_.gameplay);
+          const nextRecommendation =
+            readPackageOrchestrationRecommendation(normalized) ??
+            defaultOrchestrationKey(package_.gameplay);
+          const preferences =
+            previousRecommendation === nextRecommendation
+              ? undefined
+              : await readObjectPreferences(packageRoot);
           package_ = await this.#replaceNormalizedCurrentTree(
             localId,
             package_.title,
             normalized,
             options.signal,
           );
+          if (
+            preferences !== undefined &&
+            preferences.presetId === undefined &&
+            (preferences.promptOverride !== undefined ||
+              preferences.prompts !== undefined)
+          ) {
+            // A portable recommendation change is a change of the effective
+            // binding for a package without an explicit local selection.
+            delete preferences.prompts;
+            delete preferences.promptOverride;
+            await writeObjectPreferences(packageRoot, preferences);
+          }
           return copyPackageDetail(package_, includeBackgrounds);
         },
         release,

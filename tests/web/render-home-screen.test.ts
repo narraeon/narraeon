@@ -27,7 +27,6 @@ afterEach(cleanup);
 
 function emptyHomeProps() {
   return {
-    currentPresetName: null,
     worldLibrary: {
       worlds: [],
       onCreateWorld: vi.fn(),
@@ -65,7 +64,6 @@ describe("世界工作区主页", () => {
 
     render(
       createElement(HomeScreen, {
-        currentPresetName: "克制叙事",
         worldLibrary: {
           worlds: [
             {
@@ -464,7 +462,6 @@ describe("世界工作区主页", () => {
     const onDeleteWorld = vi.fn();
     render(
       createElement(HomeScreen, {
-        currentPresetName: "克制叙事",
         worldLibrary: {
           worlds: [
             {
@@ -562,7 +559,7 @@ describe("世界工作区主页", () => {
         return {
           preferences: { locale: "zh-CN" },
           contentPackages: [],
-          playPresets: { currentPresetId: "", presets: [] },
+          playPresets: { schemaVersion: 2 as const, presets: [] },
           worlds: [
             {
               worldId: "world-1",
@@ -712,7 +709,7 @@ describe("世界工作区主页", () => {
         return {
           preferences: { locale: "zh-CN" },
           contentPackages: packages,
-          playPresets: { currentPresetId: "", presets: [] },
+          playPresets: { schemaVersion: 2 as const, presets: [] },
           worlds: [],
           storageNotices: [],
           model: {
@@ -785,7 +782,7 @@ describe("世界工作区主页", () => {
         return {
           preferences: { locale },
           contentPackages: [],
-          playPresets: { currentPresetId: "", presets: [] },
+          playPresets: { schemaVersion: 2 as const, presets: [] },
           worlds: [],
           storageNotices: [],
           model: {
@@ -820,7 +817,6 @@ describe("世界工作区主页", () => {
   test("待升级的世界显示中转版本，并隐藏回合数", () => {
     render(
       createElement(HomeScreen, {
-        currentPresetName: "克制叙事",
         worldLibrary: {
           worlds: [
             {

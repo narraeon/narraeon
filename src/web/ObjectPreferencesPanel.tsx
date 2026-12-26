@@ -8,11 +8,12 @@ import type {
   ObjectTarget,
   ObjectPromptSurface,
   ObjectPromptChoice,
+  ObjectPreferenceChange,
 } from "../protocol/objectPreferences.ts";
 import type { ModelConnectionLibraryView } from "../protocol/modelConnections.ts";
-import { getWebLocale, uiText } from "./i18n.ts";
-import { builtinPlayPrompts } from "../shared/ordered-play-prompts.ts";
-import { localPlayPromptNavigation } from "./play-prompt-mode-data.ts";
+import { uiText } from "./i18n.ts";
+import type { PromptGroup } from "../shared/ordered-play-prompts.ts";
+import { groupNames, objectPromptConflicts } from "./play-prompt-mode-data.ts";
 import { SyncNotice } from "./SyncNotice.tsx";
 import type { PlayPresetLibrary } from "./PromptPreviewScreen.tsx";
 import type { useObjectPreferences } from "./useObjectPreferences.ts";
@@ -24,11 +25,13 @@ export function ObjectPreferencesPanel({
   presets,
   model,
   kind,
+  surfaces = ["play", "author"],
 }: {
   preferences: Preferences;
   presets: PlayPresetLibrary;
   model: ModelConnectionLibraryView;
   kind: ObjectTarget["kind"];
+  surfaces?: readonly ObjectPromptSurface[];
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -75,7 +78,7 @@ export function ObjectPreferencesPanel({
                 kind === "world" ? "使用玩法默认" : "跟随内容包推荐",
               )}
               options={presets.presets.filter(
-                ({ enabled }) => enabled !== false,
+                ({ validation }) => validation.status === "valid",
               )}
               onChange={(value) => void save({ kind: "preset", id: value })}
             />
@@ -86,7 +89,7 @@ export function ObjectPreferencesPanel({
               onChange={(value) => void save({ kind: "connection", id: value })}
             />
           </div>
-          {(["play", "author"] as const).map((surface: ObjectPromptSurface) =>
+          {surfaces.map((surface) =>
             view.prompts[surface].length === 0 ? null : (
               <details key={surface}>
                 <summary>
@@ -94,20 +97,14 @@ export function ObjectPreferencesPanel({
                     ? uiText("游玩提示词")
                     : uiText("作者提示词")}
                 </summary>
-                <ObjectPromptSwitches
-                  surface={surface}
-                  prompts={view.prompts[surface]}
-                  onChange={(entry, enabled) => {
-                    if (!view.preset.id) return;
-                    void save({
-                      kind: "prompt",
-                      presetId: view.preset.id,
-                      surface,
-                      entry,
-                      enabled,
-                    });
-                  }}
-                />
+                {view.preset.id !== null && (
+                  <ObjectPromptSwitches
+                    presetId={view.preset.id}
+                    surface={surface}
+                    prompts={view.prompts[surface]}
+                    onChange={(change) => void save(change)}
+                  />
+                )}
               </details>
             ),
           )}
@@ -119,52 +116,141 @@ export function ObjectPreferencesPanel({
 }
 
 function ObjectPromptSwitches({
+  presetId,
   surface,
   prompts,
   onChange,
 }: {
+  presetId: string;
   surface: ObjectPromptSurface;
   prompts: ObjectPromptChoice[];
-  onChange: (entry: string, enabled: boolean | null) => void;
+  onChange: (change: ObjectPreferenceChange) => void;
 }) {
-  const navigation =
-    surface === "play"
-      ? localPlayPromptNavigation(prompts, builtinPlayPrompts(getWebLocale()))
-      : { common: prompts, remaining: [], conflicts: [] };
-  const list = (choices: ObjectPromptChoice[]) => (
-    <ul className="object-prompt-switches">
-      {choices.map((prompt) => (
-        <ObjectPromptSwitch
-          key={prompt.entry}
-          prompt={prompt}
-          onChange={(value) => onChange(prompt.entry, value)}
-        />
-      ))}
-    </ul>
-  );
+  const groups = new Map<PromptGroup, ObjectPromptChoice[]>();
+  for (const prompt of prompts) {
+    if (prompt.group !== undefined)
+      groups.set(prompt.group, [...(groups.get(prompt.group) ?? []), prompt]);
+  }
+  const rendered = new Set<PromptGroup>();
   return (
     <>
-      {navigation.conflicts.map((conflict) => (
-        <p role="status" key={conflict}>
-          {conflict}
-        </p>
-      ))}
-      {list(navigation.common)}
-      {navigation.remaining.length > 0 && (
-        <details>
-          <summary>
-            {uiText("其他提示词（{count}项，其中{enabled}项已启用）", {
-              count: String(navigation.remaining.length),
-              enabled: String(
-                navigation.remaining.filter(({ enabled }) => enabled).length,
-              ),
-            })}
-          </summary>
-          <p>{uiText("折叠仅影响显示，不改变实际生效的提示词。")}</p>
-          {list(navigation.remaining)}
-        </details>
-      )}
+      {surface === "play" &&
+        objectPromptConflicts(prompts).map((conflict) => (
+          <p role="status" key={conflict}>
+            {conflict}
+          </p>
+        ))}
+      <ul className="object-prompt-switches">
+        {prompts.map((prompt) => {
+          if (prompt.group !== undefined) {
+            const group = prompt.group;
+            if (rendered.has(group)) return null;
+            rendered.add(group);
+            const members = groups.get(group)!;
+            const select = (selection: string | false | null) =>
+              onChange({
+                kind: "prompt-group",
+                presetId,
+                surface,
+                group,
+                selection,
+              });
+            if (members.length > 1)
+              return (
+                <ObjectPromptGroup
+                  key={group}
+                  group={group}
+                  members={members}
+                  onChange={select}
+                />
+              );
+            return (
+              <ObjectPromptSwitch
+                key={prompt.entry}
+                prompt={prompt}
+                onChange={(value) =>
+                  select(value === true ? prompt.entry : value)
+                }
+              />
+            );
+          }
+          return (
+            <ObjectPromptSwitch
+              key={prompt.entry}
+              prompt={prompt}
+              onChange={(enabled) =>
+                onChange({
+                  kind: "prompt",
+                  presetId,
+                  surface,
+                  entry: prompt.entry,
+                  enabled,
+                })
+              }
+            />
+          );
+        })}
+      </ul>
     </>
+  );
+}
+
+function ObjectPromptGroup({
+  group,
+  members,
+  onChange,
+}: {
+  group: PromptGroup;
+  members: readonly ObjectPromptChoice[];
+  onChange: (selection: string | false | null) => void;
+}) {
+  const id = useId();
+  const local = members.find((member) => member.local === true);
+  const explicitlyOff = members.every((member) => member.local === false);
+  const partialOff =
+    !explicitlyOff &&
+    !local &&
+    members.some((member) => member.local === false);
+  const defaultName =
+    members.find(({ defaultEnabled }) => defaultEnabled)?.name ??
+    uiText("不启用");
+  const effective =
+    members.find(({ enabled, applies }) => enabled && applies)?.name ??
+    uiText("不启用");
+  return (
+    <li>
+      <label htmlFor={id}>{uiText(groupNames[group])}</label>
+      <span id={id + "-status"}>{effective}</span>
+      <select
+        id={id}
+        aria-describedby={id + "-status"}
+        value={
+          local?.entry ??
+          (explicitlyOff ? "off" : partialOff ? "custom" : "inherit")
+        }
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          onChange(
+            value === "inherit" ? null : value === "off" ? false : value,
+          );
+        }}
+      >
+        <option value="inherit">
+          {uiText("跟随方案（{name}）", { name: defaultName })}
+        </option>
+        {partialOff && (
+          <option value="custom" disabled>
+            {uiText("自定义/混合")}
+          </option>
+        )}
+        {members.map(({ entry, name }) => (
+          <option key={entry} value={entry}>
+            {name}
+          </option>
+        ))}
+        <option value="off">{uiText("不启用")}</option>
+      </select>
+    </li>
   );
 }
 
@@ -201,7 +287,11 @@ function ObjectPromptSwitch({
             onChange(value === "inherit" ? null : value === "on");
           }}
         >
-          <option value="inherit">{uiText("跟随方案")}</option>
+          <option value="inherit">
+            {uiText("跟随方案（{name}）", {
+              name: uiText(prompt.defaultEnabled ? "开启" : "关闭提示词"),
+            })}
+          </option>
           <option value="on">{uiText("开启")}</option>
           <option value="off">{uiText("关闭提示词")}</option>
         </select>

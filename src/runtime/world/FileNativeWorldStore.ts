@@ -1,3 +1,7 @@
+import {
+  builtinOrchestrationId,
+  defaultOrchestrationKey,
+} from "../../shared/builtin-orchestration-templates.ts";
 import { isNarrativeTextFormat } from "../../shared/dialogue-format.ts";
 import {
   isPlayerActionIdentity,
@@ -331,7 +335,6 @@ export interface FileNativeWorldDerivationInput {
   /** Explicit portable binding, without machine-local model or preset IDs. */
   importedPreferences?: ObjectPreferences;
   /** Bind legacy same-device source at its first actual fork. */
-  fallbackPresetId?: string;
   retainCompleteTimeline?: true;
   /** Additional idempotency identity for a higher-level branch request. */
   requestDiscriminator?: string;
@@ -497,6 +500,26 @@ export class FileNativeWorldStore {
     return worlds.sort(compareWorldActivity);
   }
 
+  async listPreferenceWorldIds(): Promise<string[]> {
+    const result: string[] = [];
+    for (const entry of await this.#listWorldDirectories()) {
+      const root = join(this.#worldsRoot, entry.name);
+      // No ledger/history reads or migrations while pruning local metadata.
+      if (
+        (await stat(join(root, "local-preferences.json")).then(
+          () => true,
+          (error: unknown) => {
+            if (isNodeError(error) && error.code === "ENOENT") return false;
+            throw error;
+          },
+        )) &&
+        (await hasCurrentWorldStorage(root))
+      )
+        result.push(entry.name);
+    }
+    return result;
+  }
+
   async #listWorldDirectories() {
     await mkdir(this.#worldsRoot, { recursive: true, mode: 0o700 });
     return (await readdir(this.#worldsRoot, { withFileTypes: true })).filter(
@@ -574,12 +597,18 @@ export class FileNativeWorldStore {
     );
   }
 
+  /** Maintenance only: inspect the local file before opening an unrelated world. */
+  readPreferenceFile(worldId: string): Promise<ObjectPreferences> {
+    assertIdentity(worldId, "World ID", RuntimeRequestRejection);
+    return readObjectPreferences(join(this.#worldsRoot, worldId));
+  }
+
   async readPreferences(worldId: string): Promise<ObjectPreferences> {
     assertIdentity(worldId, "World ID", RuntimeRequestRejection);
     const root = join(this.#worldsRoot, worldId);
     await readPublicationAt(root);
     await this.ensureCurrentStorage(worldId);
-    return readObjectPreferences(root);
+    return this.readPreferenceFile(worldId);
   }
 
   updatePreferences(
@@ -1809,9 +1838,13 @@ export class FileNativeWorldStore {
             (await readObjectPreferences(sourceRoot));
           if (
             preferences.presetId === undefined &&
-            input.fallbackPresetId !== undefined
+            input.importedPreferences === undefined
           ) {
-            preferences.presetId = input.fallbackPresetId;
+            // Resolve only when deriving a new world. A replay of a completed
+            // derive may no longer have a source world at all.
+            preferences.presetId = builtinOrchestrationId(
+              defaultOrchestrationKey(await readWorldGameplayAt(sourceRoot)),
+            );
             await writeObjectPreferences(sourceRoot, preferences);
           }
           if (Object.keys(preferences).length > 0)

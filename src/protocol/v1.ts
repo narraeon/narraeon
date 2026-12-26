@@ -252,9 +252,7 @@ export type V1Request =
   | { type: "play.draft.discard"; presetId: string; expectedRevision: string }
   | { type: "play.rename"; presetId: string; name: string }
   | { type: "play.delete"; presetId: string }
-  | { type: "play.enable"; presetId: string; enabled: boolean }
   | { type: "play.scripts"; presetId: string; enabled: boolean }
-  | { type: "play.select"; presetId: string }
   | { type: "play.apply"; presetId: string }
   | { type: "play.export"; presetId: string }
   | {

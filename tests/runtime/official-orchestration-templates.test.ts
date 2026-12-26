@@ -112,10 +112,19 @@ test.each(["en", "zh-CN"] as const)(
       );
       expect(block.turnGuide?.trim().length, id).toBeGreaterThan(0);
       expect([...block.turnGuide!].length, id).toBeLessThanOrEqual(120);
-      expect(
-        def.definition.playPrompts!.find((e) => e.id === id),
-        id,
-      ).toMatchObject({ enabled: false });
+      const selected = def.definition.playPrompts!.find((e) => e.id === id);
+      if (
+        [
+          "play.person-ensemble",
+          "play.continue-director",
+          "play.agency-director",
+          "play.ooc-buffer",
+          "play.stop-ensemble",
+          "play.host-tabletop",
+        ].includes(id)
+      )
+        expect(selected, id).toBeUndefined();
+      else expect(selected, id).toMatchObject({ enabled: false });
     }
   },
 );
@@ -153,6 +162,12 @@ test.each(["en", "zh-CN"] as const)(
         });
         for (const key of builtinOrchestrationKeys) {
           const preset = await presets.bindApplied(builtinOrchestrationId(key));
+          expect(
+            preset.definition.playPrompts!.some(
+              ({ id }) => id === "play.ooc-buffer",
+            ),
+            key,
+          ).toBe(key.startsWith("director-"));
           const actual = preset.definition
             .playPrompts!.filter(
               (e) =>

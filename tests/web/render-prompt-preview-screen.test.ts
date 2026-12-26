@@ -476,7 +476,7 @@ async function compilePreview() {
 function objectPreferencesFixture(): ObjectPreferencesView {
   return {
     preset: {
-      source: "workspace",
+      source: "fallback",
       id: "preset-current",
       name: "克制编排方案",
       revision: "rev-1",
@@ -493,8 +493,7 @@ function objectPreferencesFixture(): ObjectPreferencesView {
 
 function presetLibrary() {
   return {
-    schemaVersion: 1 as const,
-    currentPresetId: "preset-current",
+    schemaVersion: 2 as const,
     presets: [
       {
         id: "preset-current",
