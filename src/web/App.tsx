@@ -1478,14 +1478,16 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         });
       else void openPackage(selectedPackage.localId);
     } else if (next === "preview") openPromptPreview();
-    else if (next === "plays")
+    else if (next === "plays") {
+      const choices = workspace?.playPresets.presets ?? [];
+      const selected =
+        choices.find(({ id }) => id === lastEditedPresetId.current) ??
+        choices[0];
       switchLocation({
         screen: "plays",
-        ...(lastEditedPresetId.current
-          ? { presetId: lastEditedPresetId.current }
-          : {}),
+        ...(selected ? { presetId: selected.id } : {}),
       });
-    else if (next === "world") openWorld(worldId);
+    } else if (next === "world") openWorld(worldId);
     else if (
       next === "model" &&
       screen === "world" &&

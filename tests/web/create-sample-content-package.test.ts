@@ -41,7 +41,7 @@ test.each(appLocales)(
         return {
           preferences: { locale, reading: defaultAppReadingPreferences },
           contentPackages: [...packages],
-          playPresets: { currentPresetId: "", presets: [] },
+          playPresets: { schemaVersion: 2 as const, presets: [] },
           worlds: [],
           storageNotices: [],
           model: {
@@ -134,7 +134,7 @@ test("a failed sample request reports the error and lets the player retry from t
         preferences: { locale: "zh-CN", reading: defaultAppReadingPreferences },
         contentPackages: [],
         worlds: [],
-        playPresets: { currentPresetId: "", presets: [] },
+        playPresets: { schemaVersion: 2 as const, presets: [] },
         storageNotices: [],
         model: {
           configured: false,
@@ -183,7 +183,7 @@ test("a lost sample receipt rereads the home without navigating to a same-name p
         preferences: { locale: "zh-CN", reading: defaultAppReadingPreferences },
         contentPackages: [...packages],
         worlds: [],
-        playPresets: { currentPresetId: "", presets: [] },
+        playPresets: { schemaVersion: 2 as const, presets: [] },
         storageNotices: [],
         model: {
           configured: false,

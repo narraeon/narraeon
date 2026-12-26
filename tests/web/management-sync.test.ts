@@ -37,7 +37,7 @@ test("a rejected package rename synchronizes the list while keeping the editable
           },
         ],
         worlds: [],
-        playPresets: { currentPresetId: "", presets: [] },
+        playPresets: { schemaVersion: 2 as const, presets: [] },
         storageNotices: [],
         model: {
           configured: false,

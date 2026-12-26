@@ -103,7 +103,7 @@ test("内容包页面可修改历史消息并选择撤回文件改动", async ()
       return {
         preferences: { locale: "zh-CN" },
         contentPackages: [packageSummary(gameplay)],
-        playPresets: { currentPresetId: "", presets: [] },
+        playPresets: { schemaVersion: 2 as const, presets: [] },
         worlds: [],
         storageNotices: [],
         model: {
@@ -272,7 +272,7 @@ describe("内容包 Gameplay 区块", () => {
         return {
           preferences: { locale: "zh-CN" },
           contentPackages: [packageSummary(gameplay)],
-          playPresets: { currentPresetId: "", presets: [] },
+          playPresets: { schemaVersion: 2 as const, presets: [] },
           worlds: [],
           storageNotices: [],
           model: {
@@ -339,7 +339,7 @@ describe("内容包 Gameplay 区块", () => {
         return {
           preferences: { locale: "zh-CN" },
           contentPackages: [packageSummary({ mode: "interactive-fiction" })],
-          playPresets: { currentPresetId: "", presets: [] },
+          playPresets: { schemaVersion: 2 as const, presets: [] },
           worlds: [],
           storageNotices: [],
           model: {
@@ -468,7 +468,7 @@ describe("判定方案保存期间的文件草稿", () => {
         return {
           preferences: { locale: "zh-CN" },
           contentPackages: [packageSummary(gameplay)],
-          playPresets: { currentPresetId: "", presets: [] },
+          playPresets: { schemaVersion: 2 as const, presets: [] },
           worlds: [],
           storageNotices: [],
           model: {

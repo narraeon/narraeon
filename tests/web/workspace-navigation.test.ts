@@ -41,7 +41,7 @@ function delayedPresetCopyFixture() {
   };
   const other = { ...base, id: "preset-other", name: "第二份编排方案" };
   const copied = { ...base, id: "preset-copy", name: "复制的编排方案" };
-  let library = { currentPresetId: base.id, presets: [base, other] };
+  let library = { schemaVersion: 2 as const, presets: [base, other] };
   const delivered = Promise.withResolvers<void>();
   request.mockImplementation(async (input) => {
     if (input.type === "workspace.read")
@@ -49,7 +49,7 @@ function delayedPresetCopyFixture() {
     if (input.type === "play.copy") {
       library = { ...library, presets: [...library.presets, copied] };
       await delivered.promise;
-      return { currentPresetId: base.id, preset: copied };
+      return { preset: copied };
     }
 
     return original(input);
@@ -643,8 +643,16 @@ test.each(["model", "preset"])(
         authorPrompts: defaultOrderedAuthorPrompts(),
       },
     };
-    let presets = [preset];
-    const library = () => ({ currentPresetId: presets[0]!.id, presets });
+    let presets = [
+      preset,
+      {
+        ...preset,
+        id: "default",
+        name: "默认编排方案",
+        builtinKey: "interactive-fiction",
+      },
+    ];
+    const library = () => ({ schemaVersion: 2 as const, presets });
     request.mockImplementation(async (input) => {
       if (input.type === "workspace.read")
         return { ...initial, model, playPresets: library() };
@@ -653,8 +661,8 @@ test.each(["model", "preset"])(
         return model;
       }
       if (input.type === "play.delete") {
-        presets = [{ ...preset, id: "default", name: "默认编排方案" }];
-        return { currentPresetId: "default", deleted: true };
+        presets = presets.filter(({ id }) => id !== input.presetId);
+        return { deleted: true };
       }
       if (input.type === "play.read") return library();
       return original(input);
@@ -667,7 +675,7 @@ test.each(["model", "preset"])(
     fireEvent.click(screen.getByRole("button", { name: "切换到此配置" }));
     const messages = {
       model: "已切换当前模型配置（出错时不会自动切换到其他模型）。",
-      preset: "编排方案已删除；删空后会自动重建默认编排方案。",
+      preset: "编排方案已删除。",
     };
     await screen.findByText(messages.model);
     expect(within(modelButton).getByText("另一配置")).toBeTruthy();
@@ -731,7 +739,7 @@ function fixture(locale: AppLocale = "zh-CN") {
         contentPackages: packages,
         worlds: [],
         storageNotices: [],
-        playPresets: { currentPresetId: "", presets: [] },
+        playPresets: { schemaVersion: 2 as const, presets: [] },
         model: {
           configured: true,
           activeConnectionId: "model",

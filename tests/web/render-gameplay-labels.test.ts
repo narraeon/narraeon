@@ -31,7 +31,6 @@ describe("玩法标签", () => {
   test("主页的内容包卡片与世界卡片显示玩法标签", () => {
     render(
       createElement(HomeScreen, {
-        currentPresetName: null,
         worldLibrary: {
           worlds: [
             {

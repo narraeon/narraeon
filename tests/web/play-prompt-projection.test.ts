@@ -132,6 +132,7 @@ test("local navigation follows the effective controls, while every omitted item 
   ].map((prompt) => ({
     ...prompt,
     name: prompt.entry,
+    defaultEnabled: prompt.enabled,
     applies: true,
     required: false,
     local: null,
