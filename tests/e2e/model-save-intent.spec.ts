@@ -174,14 +174,12 @@ test("editing a backup model keeps the current model selected", async ({
     .fill("Backup C renamed");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(
-    page
-      .locator(".config-card")
-      .filter({
-        has: page.getByRole("heading", {
-          name: "Backup C renamed",
-          exact: true,
-        }),
+    page.locator(".config-card").filter({
+      has: page.getByRole("heading", {
+        name: "Backup C renamed",
+        exact: true,
       }),
+    }),
   ).toBeVisible();
   expect(requests[3]).toMatchObject({
     type: "model.save",
