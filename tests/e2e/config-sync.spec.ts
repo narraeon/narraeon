@@ -307,24 +307,9 @@ test("script authorization and draft application reconcile lost receipts without
   expect(applied.scriptsEnabled).toBe(!created.preset.scriptsEnabled);
 });
 
-test("draft output and interface preview have independent bounded reads and keep local input", async ({
+test("draft output preview has bounded reads and keeps local input", async ({
   page,
 }) => {
-  const package_ = await runtime<{ localId: string }>(page, {
-    type: "content.create-sample",
-    locale: "zh-CN",
-  });
-  const world = await runtime<{ world: { worldId: string } }>(page, {
-    type: "world.create",
-    operationId: "config-preview-world",
-    packageId: package_.localId,
-    model: {
-      provider: "chat_completions",
-      modelId: "fixture-model",
-      contextWindowTokens: 128000,
-      maxOutputTokens: 16000,
-    },
-  });
   const created = await runtime<PlayPresetReceipt>(page, {
     type: "play.create",
     name: "当前草稿预览",
@@ -362,17 +347,9 @@ test("draft output and interface preview have independent bounded reads and keep
   await expect(output.getByLabel("本页输入草稿（尚未发送）")).toHaveValue(
     "保留当前样例输入",
   );
-  await page.getByRole("button", { name: "新增纯界面", exact: true }).click();
-  const panel = page.getByRole("region", { name: "纯界面预览", exact: true });
-  await panel
-    .getByLabel("预览世界", { exact: true })
-    .selectOption(world.world.worldId);
-  offline = true;
-  await panel.getByRole("button", { name: "预览界面", exact: true }).click();
-  await expect(panel.getByText("暂时无法同步", { exact: true })).toBeVisible();
-  offline = false;
-  await panel.getByRole("button", { name: "重新加载", exact: true }).click();
-  await expect(panel.getByText("暂时无法同步", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "新增纯界面", exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByText("草稿尚未保存", { exact: true })).toBeVisible();
   expect(writes).toBe(0);
 });

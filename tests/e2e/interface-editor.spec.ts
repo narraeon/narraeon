@@ -112,6 +112,18 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     const previewRegion = editor.getByRole("region", {
       name: "玩家视图草稿预览",
     });
+    let previewOffline = true;
+    await page.route("**/api/runtime/v1", async (route) => {
+      const body = route.request().postDataJSON() as {
+        request?: { type?: string };
+      } | null;
+      if (body?.request?.type === "player-view.preview" && previewOffline)
+        return route.abort("failed");
+      await route.continue();
+    });
+    await previewRegion.getByRole("button", { name: "预览自定义呈现" }).click();
+    await expect(previewRegion.getByRole("alert")).toBeVisible();
+    previewOffline = false;
     await previewRegion.getByRole("button", { name: "预览自定义呈现" }).click();
     await expect(
       previewRegion.getByText("自定义玩家界面需要脚本授权，当前显示普通视图。"),
@@ -399,3 +411,145 @@ function contentFiles() {
       files.push({ path: `control/${path}`, contents });
   return files;
 }
+
+test("document mode is static without grants and a shared orchestration never owns local view identity", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await runtime(page, { type: "preferences.save", locale: "en" });
+  await runtime(page, {
+    type: "model.save",
+    connection: {
+      name: "Static fixture",
+      presetId: "custom",
+      provider: "chat_completions",
+      baseUrl: "http://127.0.0.1:1/v1",
+      apiKey: "fixture",
+      modelId: "static-fixture",
+      contextWindowTokens: 64000,
+      maxOutputTokens: 8192,
+    },
+  });
+  async function create(label: string, id: string) {
+    const { localId } = await runtime<{ localId: string }>(page, {
+      type: "content.create",
+    });
+    const { treeRevision } = await runtime<{ treeRevision: string }>(page, {
+      type: "content.read",
+      packageId: localId,
+    });
+    const files = contentFiles().map((file) => {
+      if (file.path === "control/player-views.yaml") {
+        const control = parse(file.contents) as {
+          views: Record<string, unknown>[];
+        };
+        control.views[0] = {
+          ...control.views[0],
+          id,
+          title: label,
+          presentation: {
+            rendererMode: "document",
+            mount: "composer_below",
+            renderer: "renderers/player-view-status.html",
+            assets: ["assets/player-view-status.css"],
+          },
+        };
+        return { ...file, contents: stringify(control) };
+      }
+      if (file.path.endsWith("player-view-status.html"))
+        return {
+          ...file,
+          contents: `<main><h2>${label}</h2><p id="script-check">Static document</p><!-- narraeon:content --><script>document.getElementById("script-check").textContent="Executed";</script></main>`,
+        };
+      if (file.path.endsWith("player-view-status.css"))
+        return { ...file, contents: "body { color: rgb(30, 60, 90) }" };
+      return file;
+    });
+    await runtime(page, {
+      type: "content.replace",
+      packageId: localId,
+      baseTreeRevision: treeRevision,
+      files,
+    });
+    const { world } = await runtime<{ world: { worldId: string } }>(page, {
+      type: "world.create",
+      packageId: localId,
+      operationId: `static-${id}`,
+    });
+    return { packageId: localId, worldId: world.worldId };
+  }
+  const a = await create("Local A", "view-a");
+  const b = await create("Local B", "view-b");
+  for (const [target, id, label] of [
+    [a, "view-a", "Local A"],
+    [b, "view-b", "Local B"],
+  ] as const) {
+    const read = await runtime<WorldReadView>(page, {
+      type: "world.read",
+      worldId: target.worldId,
+    });
+    expect(read.playerViewPanels).toHaveLength(1);
+    expect(read.playerViewPanels[0]).toMatchObject({
+      worldId: target.worldId,
+      head: read.head,
+      source: { viewId: id },
+      frontend: { trustedLocalCode: false, renderer: { mode: "document" } },
+    });
+    expect(
+      await runtime(page, {
+        type: "world.package-scripts.read",
+        worldId: target.worldId,
+      }),
+    ).toEqual({ enabled: false });
+    await page.goto(`/#/world/${target.worldId}`);
+    const below = page.locator(
+      '.world-composer-dock [data-extension-mount="composer_below"]',
+    );
+    const iframe = below.locator(`iframe[title="${id}"]`);
+    await expect(iframe).toHaveAttribute("sandbox", "");
+    const toggle = below.locator(".artifact-extension-group-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) !== "true")
+      await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const frame = below.frameLocator(`iframe[title="${id}"]`);
+    await expect(frame.getByRole("heading", { name: label })).toBeVisible();
+    await expect(frame.getByText("Static document")).toBeVisible();
+    await expect(frame.locator("body")).toHaveCSS("color", "rgb(30, 60, 90)");
+    await expect(
+      below.getByText(/custom player view requires script permission/i),
+    ).toHaveCount(0);
+    expect(
+      (
+        await runtime<WorldReadView>(page, {
+          type: "world.read",
+          worldId: target.worldId,
+        })
+      ).head,
+    ).toBe(read.head);
+  }
+  // The package's next draft is independent of the previously created world.
+  const source = await runtime<{
+    treeRevision: string;
+    files: { path: string; contents: string }[];
+  }>(page, { type: "content.read", packageId: a.packageId });
+  await runtime(page, {
+    type: "content.replace",
+    packageId: a.packageId,
+    baseTreeRevision: source.treeRevision,
+    files: source.files.map((file) =>
+      file.path.endsWith("player-view-status.html")
+        ? { ...file, contents: "<main>Changed source only</main>" }
+        : file,
+    ),
+  });
+  const unchanged = await runtime<WorldReadView>(page, {
+    type: "world.read",
+    worldId: a.worldId,
+  });
+  expect(unchanged.playerViewPanels[0]?.frontend.renderer?.document).toContain(
+    "Local A",
+  );
+  expect(
+    unchanged.playerViewPanels[0]?.frontend.renderer?.document,
+  ).not.toContain("Changed source only");
+});
