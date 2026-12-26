@@ -90,7 +90,6 @@ export async function previewOrchestration(
   return {
     presetId: bindings.selected.id,
     presetName: bindings.selected.name,
-    isCurrentPreset: bindings.isCurrentPreset,
     selected,
     selectedKind: bindings.selectedKind,
     ...(input.candidate === undefined

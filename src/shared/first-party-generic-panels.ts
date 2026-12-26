@@ -5,6 +5,7 @@ import {
   applicationPresetFilesForLocale,
   orchestrationFormat,
   orchestrationManifest,
+  defaultPresetMembersYaml,
 } from "./application-preset-files.ts";
 
 /**
@@ -24,9 +25,7 @@ export function firstPartyGenericPanelsPresetFilesForLocale(
     [orchestrationManifest]: `format: ${orchestrationFormat}
 name: generic-panels-recommended
 callChain: call-chain.yaml
-playPrompts: {}
-authorPrompts: {}
-mergeConsecutiveMessages: false
+${defaultPresetMembersYaml()}mergeConsecutiveMessages: false
 mounts:
   generic.markdown: story
   generic.html: sidebar

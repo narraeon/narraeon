@@ -3,6 +3,7 @@ import {
   applicationPresetFilesForLocale,
   orchestrationFormat,
   orchestrationManifest,
+  defaultPresetMembersYaml,
 } from "./application-preset-files.ts";
 
 /**
@@ -24,9 +25,7 @@ export function firstPartyStatusPanelPresetFilesForLocale(
     [orchestrationManifest]: `format: ${orchestrationFormat}
 name: status-panel-recommended
 callChain: call-chain.yaml
-playPrompts: {}
-authorPrompts: {}
-mergeConsecutiveMessages: false
+${defaultPresetMembersYaml()}mergeConsecutiveMessages: false
 mounts: []
 playerViewPanels:
   - id: current_view

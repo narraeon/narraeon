@@ -195,14 +195,7 @@ export class OrchestrationEditorSession {
 
   async deletePreset(presetId: string) {
     return this.#authoring.mutate(async () => {
-      const library = await this.#services.drafts.list();
-      const deletingLastEnabled = library.presets.every(
-        ({ id, enabled }) => id === presetId || !enabled,
-      );
-      const candidates = deletingLastEnabled
-        ? library.presets.map(({ id }) => id)
-        : [presetId];
-      for (const id of candidates) this.#assertIdle(await this.#load(id));
+      this.#assertIdle(await this.#load(presetId));
       const result = await this.#services.drafts.delete(presetId);
       const remaining = await this.#services.drafts.list();
       await this.#services.store.deleteOrphans(
@@ -404,7 +397,6 @@ export class OrchestrationEditorSession {
     const facts = JSON.stringify({
       presetName: target.name,
       presetId: target.id,
-      isCurrentPreset: target.current,
       revision: target.revision,
       currentRevision: target.currentRevision,
       hasSavedDraft: target.hasDraft,

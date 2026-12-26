@@ -11,6 +11,7 @@ import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import {
   applicationPresetFilesForLocale,
   orchestrationFormat,
+  legacyOrchestrationFormat,
   orchestrationManifest,
 } from "../../shared/application-preset-files.ts";
 import {
@@ -49,7 +50,7 @@ import {
   type OrderedPlayPrompt,
 } from "../../shared/ordered-play-prompts.ts";
 import {
-  customizePromptArrangement,
+  promptArrangementKey,
   withModelPrompt,
   retiredBuiltinReplacements,
 } from "../../shared/prompt-arrangement.ts";
@@ -287,7 +288,8 @@ export interface PlayPresetDefinition {
     | "narraeon.play-preset/v1"
     | "narraeon.play-preset/v2"
     | "narraeon.play-preset/v3"
-    | typeof orchestrationFormat;
+    | typeof orchestrationFormat
+    | typeof legacyOrchestrationFormat;
   playPrompts?: OrderedPlayPrompt[];
   authorPrompts?: OrderedPlayPrompt[];
   mergeConsecutiveMessages?: boolean;
@@ -504,7 +506,6 @@ export interface FileNativePlayPresetView {
   revision: string;
   files: Record<string, string>;
   validation: PlayPresetValidation;
-  enabled: boolean;
   scriptsEnabled: boolean;
   /** A read-only application template; copy to customize. */
   builtinKey?: string;
@@ -521,8 +522,7 @@ export interface FileNativePlayPresetView {
 }
 
 export interface FileNativePlayPresetLibrary {
-  schemaVersion: 1;
-  currentPresetId: string;
+  schemaVersion: 2;
   presets: FileNativePlayPresetView[];
 }
 
@@ -544,9 +544,7 @@ export class FileNativePlayPresetError extends RuntimeDomainError {
                 "play.draft.discard",
                 "play.rename",
                 "play.delete",
-                "play.enable",
                 "play.scripts",
-                "play.select",
                 "play.apply",
                 "play.export",
                 "play.import",
@@ -635,7 +633,6 @@ interface StoredPreset {
   draftHead?: string;
   /** Confirms the last prepared editor publication even after a manual save. */
   editorReceipt?: string;
-  enabled: boolean;
   scriptsEnabled: boolean;
   /** Runtime-owned seed that may track the selected application locale. */
   builtinDefault?: true;
@@ -650,7 +647,6 @@ export interface OrchestrationDraftTarget {
   currentRevision: string;
   epoch: string;
   head: string;
-  current: boolean;
   hasDraft: boolean;
   files: Record<string, string>;
   currentFiles: Record<string, string>;
@@ -689,8 +685,7 @@ export class OrchestrationDraftConflict extends RuntimeDomainError {
 }
 
 interface StoredDocument {
-  schemaVersion: 1;
-  currentPresetId: string;
+  schemaVersion: 1 | 2;
   presets: StoredPreset[];
   sillyTavernImports?: Record<
     string,
@@ -723,6 +718,10 @@ export class FileNativePlayPresetStore {
   readonly #root: string;
   readonly #limits: PortableContentTreeLimits;
   readonly #locale: () => AppLocale;
+  readonly #usedMembers:
+    (() => Promise<Map<string, PromptSwitch[]>>) | undefined;
+  readonly #reconcileMembers:
+    ((members: Map<string, PlayPresetDefinition>) => Promise<void>) | undefined;
   readonly #sillyTavernSources: SillyTavernSourceStore;
   readonly #orchestrationProvenance: OrchestrationProvenanceStore;
   #tail: Promise<void> = Promise.resolve();
@@ -738,6 +737,10 @@ export class FileNativePlayPresetStore {
     options: {
       limits?: Partial<PortableContentTreeLimits>;
       locale?: () => AppLocale;
+      usedMembers?: () => Promise<Map<string, PromptSwitch[]>>;
+      reconcileMembers?: (
+        members: Map<string, PlayPresetDefinition>,
+      ) => Promise<void>;
     } = {},
   ) {
     this.#root = root;
@@ -749,6 +752,8 @@ export class FileNativePlayPresetStore {
       ...options.limits,
     };
     this.#locale = options.locale ?? (() => defaultAppLocale);
+    this.#usedMembers = options.usedMembers;
+    this.#reconcileMembers = options.reconcileMembers;
   }
 
   /**
@@ -758,9 +763,14 @@ export class FileNativePlayPresetStore {
   async initialize(): Promise<void> {
     await this.#change(async () => {
       const document = await this.#read();
+      const migrated =
+        document.schemaVersion === 1
+          ? await this.#migrateMembers(document)
+          : false;
       const changed = this.#synchronizeBuiltinDefault(document);
       const templatesChanged = this.#synchronizeBuiltinTemplates(document);
       if (
+        migrated ||
         changed ||
         templatesChanged ||
         document.presets.some(
@@ -770,6 +780,10 @@ export class FileNativePlayPresetStore {
         )
       )
         await this.#write(document);
+      if (migrated || changed || templatesChanged)
+        await this.#reconcileMembers?.(
+          this.#memberDefinitions(document.presets),
+        );
       await this.#removeOrphanSources(document);
       await this.#removeOrphanProvenance(document);
     });
@@ -784,7 +798,12 @@ export class FileNativePlayPresetStore {
       const document = await this.#read();
       const changed = this.#synchronizeBuiltinDefault(document);
       const templatesChanged = this.#synchronizeBuiltinTemplates(document);
-      if (changed || templatesChanged) await this.#write(document);
+      if (changed || templatesChanged) {
+        await this.#write(document);
+        await this.#reconcileMembers?.(
+          this.#memberDefinitions(document.presets),
+        );
+      }
     });
   }
 
@@ -792,8 +811,7 @@ export class FileNativePlayPresetStore {
     await this.#tail;
     const document = await this.#read();
     return {
-      schemaVersion: 1,
-      currentPresetId: document.currentPresetId,
+      schemaVersion: 2,
       presets: document.presets.map((preset) => this.#view(preset)),
     };
   }
@@ -801,7 +819,7 @@ export class FileNativePlayPresetStore {
   async create(
     name: string,
     files?: Record<string, string>,
-  ): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
+  ): Promise<{ preset: FileNativePlayPresetView }> {
     return this.#change(async () => {
       const document = await this.#read();
       const stored = this.#stored(
@@ -812,15 +830,12 @@ export class FileNativePlayPresetStore {
       document.presets.push(stored);
       await this.#write(document);
       return {
-        currentPresetId: document.currentPresetId,
         preset: this.#view(stored),
       };
     });
   }
 
-  async copy(
-    id: string,
-  ): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
+  async copy(id: string): Promise<{ preset: FileNativePlayPresetView }> {
     return this.#change(async () => {
       const document = await this.#read();
       const source = findStored(document, id);
@@ -865,7 +880,6 @@ export class FileNativePlayPresetStore {
         () => this.#publishWithSource(document, stored.id, snapshot),
       );
       return {
-        currentPresetId: document.currentPresetId,
         preset: this.#view(stored),
       };
     });
@@ -878,7 +892,7 @@ export class FileNativePlayPresetStore {
     files: Record<string, string>;
     structure?: unknown;
     expectedRevision?: string;
-  }): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
+  }): Promise<{ preset: FileNativePlayPresetView }> {
     return this.#change(async () => {
       const document = await this.#read();
       const stored = findStored(document, input.presetId);
@@ -904,7 +918,6 @@ export class FileNativePlayPresetStore {
         this.#write(document),
       );
       return {
-        currentPresetId: document.currentPresetId,
         preset: this.#view(stored),
       };
     });
@@ -927,7 +940,6 @@ export class FileNativePlayPresetStore {
         currentRevision: preset.currentRevision,
         epoch: preset.draftEpoch ?? "",
         head: preset.draftHead ?? "",
-        current: document.currentPresetId === id,
         hasDraft: preset.draftRevision !== undefined,
         files: cloneFiles(preset.revisions[revision]!),
         currentFiles: cloneFiles(preset.revisions[preset.currentRevision]!),
@@ -1044,8 +1056,7 @@ export class FileNativePlayPresetStore {
       await this.#write(document);
       await this.#removeOrphanProvenance(document);
       return {
-        schemaVersion: 1,
-        currentPresetId: document.currentPresetId,
+        schemaVersion: 2,
         presets: document.presets.map((preset) => this.#view(preset)),
       };
     });
@@ -1082,6 +1093,7 @@ export class FileNativePlayPresetStore {
       files = applyPlayPresetStructuredEditor(input.files, structure);
     }
     assertWritableFormat(files, this.#locale());
+    files = migratePresetMembers(files);
     const candidate = parsePlayPresetFiles(files, this.#limits);
     if (
       candidate.kind === "valid" &&
@@ -1106,18 +1118,11 @@ export class FileNativePlayPresetStore {
     return files;
   }
 
-  async apply(
-    id: string,
-  ): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
+  async apply(id: string): Promise<{ preset: FileNativePlayPresetView }> {
     return this.#change(async () => {
       const document = await this.#read();
       const stored = findStored(document, id);
       assertEditableTemplate(stored.id);
-      if (!stored.enabled)
-        throw new FileNativePlayPresetError(
-          "preset_disabled",
-          "A disabled orchestration cannot become the current selection",
-        );
       const preset = this.#view(stored);
       const candidateValidation = preset.draft?.validation ?? preset.validation;
       if (candidateValidation.status === "invalid")
@@ -1142,61 +1147,22 @@ export class FileNativePlayPresetStore {
         delete stored.draftHead;
       }
       await this.#write(document);
+      await this.#reconcileMembers?.(this.#memberDefinitions([stored]));
       return {
-        currentPresetId: document.currentPresetId,
         preset: this.#view(stored),
       };
     });
   }
 
-  /** Select an already-applied scheme as workspace default, without applying drafts. */
-  async select(
-    id: string,
-  ): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
-    return this.#change(async () => {
-      const document = await this.#read();
-      const stored = findStored(document, id);
-      const preset = this.#view(stored);
-      if (!stored.enabled)
-        throw new FileNativePlayPresetError(
-          "preset_disabled",
-          "Choose an enabled orchestration",
-        );
-      if (preset.validation.status !== "valid")
-        throw new FileNativePlayPresetError(
-          "invalid_play_preset",
-          "Choose an enabled, valid applied orchestration",
-        );
-      document.currentPresetId = id;
-      await this.#write(document);
-      return { currentPresetId: id, preset };
-    });
-  }
-
-  async bindCurrent(): Promise<PlayPresetBinding> {
-    return this.bindApplied();
-  }
-
-  async bindApplied(id?: string): Promise<PlayPresetBinding> {
+  async bindApplied(id: string): Promise<PlayPresetBinding> {
     await this.#tail;
     const document = await this.#read();
-    const stored = findStored(document, id ?? document.currentPresetId);
-    if (!stored.enabled)
-      throw new FileNativePlayPresetError(
-        "preset_disabled",
-        id === undefined
-          ? "The current orchestration is disabled; enable it or choose another orchestration"
-          : `The specified orchestration (${stored.name}) is disabled. Enable it, choose another orchestration, or follow the workspace default.`,
-      );
+    const stored = findStored(document, id);
     return this.#binding(
       stored,
       stored.currentRevision,
       await this.#revisionFiles(stored, stored.currentRevision),
     );
-  }
-
-  async bindCurrentFiles(): Promise<PlayPresetBinding> {
-    return this.bindCurrent();
   }
 
   async bindRevision(
@@ -1222,7 +1188,6 @@ export class FileNativePlayPresetStore {
     current: PlayPresetBinding;
     selected: PlayPresetBinding;
     selectedKind: "current" | "draft" | "stored" | "candidate";
-    isCurrentPreset: boolean;
   }> {
     await this.#tail;
     const document = await this.#read();
@@ -1233,7 +1198,6 @@ export class FileNativePlayPresetStore {
       stored.currentRevision,
       stored.revisions[stored.currentRevision]!,
     );
-    const isCurrentPreset = document.currentPresetId === stored.id;
     if (input.candidate !== undefined) {
       const files = this.#prepareDraftFiles(stored, input.candidate);
       const selected = this.#binding(
@@ -1241,7 +1205,7 @@ export class FileNativePlayPresetStore {
         revisionForFiles(files, this.#limits),
         files,
       );
-      return { current, selected, selectedKind: "candidate", isCurrentPreset };
+      return { current, selected, selectedKind: "candidate" };
     }
     return {
       current,
@@ -1255,7 +1219,6 @@ export class FileNativePlayPresetStore {
           : input.revision === stored.draftRevision
             ? "draft"
             : "stored",
-      isCurrentPreset,
     };
   }
 
@@ -1301,7 +1264,7 @@ export class FileNativePlayPresetStore {
   async rename(
     id: string,
     name: string,
-  ): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
+  ): Promise<{ preset: FileNativePlayPresetView }> {
     return this.#change(async () => {
       const document = await this.#read();
       const stored = findStored(document, id);
@@ -1310,36 +1273,6 @@ export class FileNativePlayPresetStore {
       stored.name = normalizeName(name);
       await this.#write(document);
       return {
-        currentPresetId: document.currentPresetId,
-        preset: this.#view(stored),
-      };
-    });
-  }
-
-  async setEnabled(
-    id: string,
-    enabled: boolean,
-  ): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
-    return this.#change(async () => {
-      const document = await this.#read();
-      const stored = findStored(document, id);
-      assertEditableTemplate(stored.id);
-      stored.enabled = enabled;
-      if (!enabled && document.currentPresetId === id) {
-        const fallback = document.presets.find(
-          (candidate) => candidate.id !== id && candidate.enabled,
-        );
-        if (fallback === undefined) {
-          throw new FileNativePlayPresetError(
-            "cannot_disable_current_preset",
-            "The only current orchestration cannot be disabled; select another enabled orchestration first",
-          );
-        }
-        document.currentPresetId = fallback.id;
-      }
-      await this.#write(document);
-      return {
-        currentPresetId: document.currentPresetId,
         preset: this.#view(stored),
       };
     });
@@ -1348,7 +1281,7 @@ export class FileNativePlayPresetStore {
   async setScriptsEnabled(
     id: string,
     enabled: boolean,
-  ): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
+  ): Promise<{ preset: FileNativePlayPresetView }> {
     return this.#change(async () => {
       const document = await this.#read();
       const stored = findStored(document, id);
@@ -1356,40 +1289,23 @@ export class FileNativePlayPresetStore {
       stored.scriptsEnabled = enabled;
       await this.#write(document);
       return {
-        currentPresetId: document.currentPresetId,
         preset: this.#view(stored),
       };
     });
   }
 
-  async delete(
-    id: string,
-  ): Promise<{ currentPresetId: string; deleted: true }> {
+  async delete(id: string): Promise<{ deleted: true }> {
     return this.#change(async () => {
       const document = await this.#read();
       findStored(document, id);
       assertEditableTemplate(id);
       document.presets = document.presets.filter((preset) => preset.id !== id);
-      // Deleting the last preset — or the last enabled one — rebuilds the
-      // default rather than refusing. Nothing a user deletes should leave the
-      // library in a state they cannot get out of.
-      const restored = document.presets.some(({ enabled }) => enabled)
-        ? document
-        : this.#defaultDocument();
-      if (document.sillyTavernImports !== undefined)
-        restored.sillyTavernImports = document.sillyTavernImports;
-      if (
-        restored.presets.every(
-          ({ id: kept }) => kept !== restored.currentPresetId,
-        )
-      )
-        restored.currentPresetId = restored.presets.find(
-          ({ enabled }) => enabled,
-        )!.id;
-      await this.#write(restored);
-      await this.#removeOrphanSources(restored);
-      await this.#removeOrphanProvenance(restored);
-      return { currentPresetId: restored.currentPresetId, deleted: true };
+      // The application-owned templates are always available.
+      this.#synchronizeBuiltinTemplates(document);
+      await this.#write(document);
+      await this.#removeOrphanSources(document);
+      await this.#removeOrphanProvenance(document);
+      return { deleted: true };
     });
   }
 
@@ -1397,25 +1313,12 @@ export class FileNativePlayPresetStore {
     return this.bindRevision(id, revision);
   }
 
-  /** Freeze a revision for a model operation; later drafts cannot alter it. */
-  async freeze(
-    input: { presetId?: string; revision?: string } = {},
-  ): Promise<PlayPresetBinding> {
-    await this.#tail;
-    const document = await this.#read();
-    return this.bindRevision(
-      input.presetId ?? document.currentPresetId,
-      input.revision,
-    );
-  }
-
-  async freezeRevision(
-    input: {
-      presetId?: string;
-      revision?: string;
-    } = {},
-  ): Promise<PlayPresetBinding> {
-    return this.freeze(input);
+  /** Freeze an explicitly selected revision for a model operation. */
+  async freeze(input: {
+    presetId: string;
+    revision?: string;
+  }): Promise<PlayPresetBinding> {
+    return this.bindRevision(input.presetId, input.revision);
   }
 
   /** Portable export deliberately contains no id, revision, world, operation or provider state. */
@@ -1446,8 +1349,8 @@ export class FileNativePlayPresetStore {
   async importPortable(input: {
     name: string;
     files: readonly ContentTreeFile[] | Record<string, string>;
-  }): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
-    const files = toFileMap(input.files, this.#limits);
+  }): Promise<{ preset: FileNativePlayPresetView }> {
+    const files = migratePresetMembers(toFileMap(input.files, this.#limits));
     assertWritableFormat(files, this.#locale());
     assertCurrentOrchestration(files, this.#limits, this.#locale());
     return this.#change(async () => {
@@ -1460,7 +1363,6 @@ export class FileNativePlayPresetStore {
       document.presets.push(stored);
       await this.#write(document);
       return {
-        currentPresetId: document.currentPresetId,
         preset: this.#view(stored),
       };
     });
@@ -1471,7 +1373,7 @@ export class FileNativePlayPresetStore {
     files: Record<string, string>;
     snapshot: SillyTavernSourceSnapshot;
     operationId?: string;
-  }): Promise<{ currentPresetId: string; preset: FileNativePlayPresetView }> {
+  }): Promise<{ preset: FileNativePlayPresetView }> {
     assertCurrentOrchestration(input.files, this.#limits, this.#locale());
     return this.#change(async () => {
       const document = await this.#read();
@@ -1503,7 +1405,6 @@ export class FileNativePlayPresetStore {
         // A receipt stays valid when its copy has been deliberately deleted.
         // findStored rejects a delayed retry rather than recreating that copy.
         return {
-          currentPresetId: document.currentPresetId,
           preset: this.#view(findStored(document, existing.presetId)),
         };
       }
@@ -1520,7 +1421,7 @@ export class FileNativePlayPresetStore {
       const preset = this.#view(stored);
       document.presets.push(stored);
       await this.#publishWithSource(document, stored.id, input.snapshot);
-      return { currentPresetId: document.currentPresetId, preset };
+      return { preset };
     });
   }
 
@@ -1912,6 +1813,65 @@ export class FileNativePlayPresetStore {
     };
   }
 
+  #memberDefinitions(
+    presets: StoredPreset[],
+  ): Map<string, PlayPresetDefinition> {
+    const definitions = new Map<string, PlayPresetDefinition>();
+    for (const preset of presets) {
+      const parsed = parsePlayPresetFiles(
+        preset.revisions[preset.currentRevision]!,
+        this.#limits,
+      );
+      if (parsed.kind === "valid")
+        definitions.set(preset.id, parsed.definition);
+    }
+    return definitions;
+  }
+
+  async #migrateMembers(document: StoredDocument): Promise<boolean> {
+    const usage = await this.#usedMembers?.();
+    for (const stored of document.presets) {
+      // Official templates are replaced by the application-owned version.
+      if (builtinOrchestrationKeyForId(stored.id) !== undefined) continue;
+      // Capture each published version independently; keep historic bytes.
+      for (const field of ["currentRevision", "draftRevision"] as const) {
+        const previous = stored[field];
+        if (previous === undefined) continue;
+        const files = stored.revisions[previous]!;
+        const converted = migratePresetMembers(files, usage?.get(stored.id));
+        if (converted === files) continue;
+        const revision = revisionForFiles(converted, this.#limits);
+        const provenanceField =
+          field === "currentRevision" ? "currentProvenance" : "draftProvenance";
+        const provenance = stored[provenanceField];
+        const rows = await this.#orchestrationProvenance.read(
+          stored.id,
+          previous,
+          provenance,
+        );
+        await this.#archiveRevision(stored.id, previous, files, provenance);
+        if (rows.length > 0 && provenance !== undefined)
+          await this.#orchestrationProvenance.write(
+            stored.id,
+            revision,
+            provenance,
+            rows,
+          );
+        stored.revisions[revision] = converted;
+        stored[field] = revision;
+      }
+      if (
+        stored.draftRevision === stored.currentRevision &&
+        stored.draftProvenance === stored.currentProvenance
+      ) {
+        delete stored.draftRevision;
+        delete stored.draftProvenance;
+      }
+    }
+    document.schemaVersion = 2;
+    return true;
+  }
+
   #defaultDocument(): StoredDocument {
     const stored = this.#stored(
       randomUUID(),
@@ -1920,8 +1880,7 @@ export class FileNativePlayPresetStore {
     );
     stored.builtinDefault = true;
     const document: StoredDocument = {
-      schemaVersion: 1,
-      currentPresetId: stored.id,
+      schemaVersion: 2,
       presets: [stored],
     };
     this.#synchronizeBuiltinTemplates(document);
@@ -1977,6 +1936,7 @@ export class FileNativePlayPresetStore {
     files: Record<string, string>,
   ): StoredPreset {
     const name = normalizeName(rawName);
+    files = migratePresetMembers(files);
     assertWritableFormat(files, this.#locale());
     const revision = revisionForFiles(files, this.#limits);
     return {
@@ -1984,7 +1944,6 @@ export class FileNativePlayPresetStore {
       name,
       currentRevision: revision,
       revisions: { [revision]: cloneFiles(files) },
-      enabled: true,
       scriptsEnabled: true,
     };
   }
@@ -2003,7 +1962,6 @@ export class FileNativePlayPresetStore {
       revision: stored.currentRevision,
       files: cloneFiles(files),
       ...editorProjection(files, this.#limits, this.#locale()),
-      enabled: stored.enabled,
       scriptsEnabled: stored.scriptsEnabled,
       ...(builtinKey === undefined ? {} : { builtinKey }),
       ...(stored.builtinDefault === true &&
@@ -2138,6 +2096,7 @@ export class FileNativePlayPresetStore {
   }
 
   async #write(document: StoredDocument): Promise<void> {
+    document.schemaVersion = 2;
     for (const preset of document.presets) {
       if (preset.legacySillyTavernRevision === undefined) {
         const revision = originalLegacySourceRevision(preset);
@@ -2149,8 +2108,7 @@ export class FileNativePlayPresetStore {
     const temporary = `${this.#path}.${randomUUID()}.tmp`;
     const raw = `${JSON.stringify(
       {
-        schemaVersion: document.schemaVersion,
-        currentOrchestrationId: document.currentPresetId,
+        schemaVersion: 2,
         orchestrations: document.presets,
         sillyTavernImports: document.sillyTavernImports,
       },
@@ -2236,7 +2194,9 @@ export function toPlayPresetStructuredEditor(
     authorPrompts: structuredClone(
       definition.authorPrompts === undefined
         ? legacyAuthorPrompts(definition)
-        : withModelPrompt(definition.authorPrompts, "author"),
+        : definition.format === orchestrationFormat
+          ? definition.authorPrompts
+          : withModelPrompt(definition.authorPrompts, "author"),
     ),
     playPrompts: structuredClone(
       definition.playPrompts === undefined
@@ -2249,7 +2209,9 @@ export function toPlayPresetStructuredEditor(
               ...definition.followups.map((followup) => followup.prompt.path),
             ],
           )
-        : withModelPrompt(definition.playPrompts, "play"),
+        : definition.format === orchestrationFormat
+          ? definition.playPrompts
+          : withModelPrompt(definition.playPrompts, "play"),
     ),
     callChainPath: definition.callChainPath,
     ...(definition.settingImprovementPrompt === undefined
@@ -2313,23 +2275,10 @@ export function applyPlayPresetStructuredEditor(
       parseMessageMerging(input.mergeConsecutiveMessages),
     );
   if (input.authorPrompts !== undefined)
-    preset.set(
-      "authorPrompts",
-      customizePromptArrangement(
-        parseOrderedAuthorPrompts(input.authorPrompts),
-        builtinAuthorPrompts("en"),
-        false,
-      ),
-    );
+    preset.set("authorPrompts", parseOrderedAuthorPrompts(input.authorPrompts));
   if (input.playPrompts !== undefined) {
     preset.set("format", orchestrationFormat);
-    preset.set(
-      "playPrompts",
-      customizePromptArrangement(
-        parseOrderedPlayPrompts(input.playPrompts),
-        builtinPlayPrompts("en"),
-      ),
-    );
+    preset.set("playPrompts", parseOrderedPlayPrompts(input.playPrompts));
   }
   preset.set("callChain", input.callChainPath);
   if (input.settingImprovementPrompt === undefined)
@@ -2540,6 +2489,96 @@ export function parsePlayPresetStructuredEditor(
   };
 }
 
+function parseExplicitPromptMembers(
+  value: unknown,
+  catalog: ReturnType<typeof builtinPlayPrompts>,
+  worldRequired = true,
+): OrderedPlayPrompt[] {
+  const entries = parseOrderedPlayPrompts(value, catalog, worldRequired);
+  const groups = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind !== "builtin" || !entry.enabled) continue;
+    const group = catalog.find((item) => item.id === entry.builtin)?.group;
+    if (group === undefined) continue;
+    if (groups.has(group))
+      throw new Error("Only one member of each prompt group may be enabled");
+    groups.add(group);
+  }
+  return entries;
+}
+
+/** Convert an active released overlay once. The original files remain in the
+ * revision archive; explicit v2 lists never use the legacy resolver. */
+function migratePresetMembers(
+  files: Record<string, string>,
+  used: readonly PromptSwitch[] = [],
+): Record<string, string> {
+  const source = files[orchestrationManifest];
+  if (source === undefined) return files;
+  const document = parseDocument(source);
+  if (document.get("format") !== legacyOrchestrationFormat) return files;
+  const parsed = parsePlayPresetFiles(files);
+  // An invalid draft remains inspectable. Do not invent an effective state.
+  if (parsed.kind !== "valid") return files;
+  const structure = toPlayPresetStructuredEditor(parsed.definition);
+  for (const surface of ["play", "author"] as const) {
+    const key = surface === "play" ? "playPrompts" : "authorPrompts";
+    const catalog =
+      surface === "play"
+        ? builtinPlayPrompts("en")
+        : builtinAuthorPrompts("en");
+    const arrangement = document.get(key) as unknown;
+    const raw = isRecord(arrangement) ? arrangement : {};
+    // yaml.get returns AST nodes; use toJS to inspect the authored overlay.
+    const manifest = document.toJS() as Record<string, unknown>;
+    const overlay = isRecord(manifest[key]) ? manifest[key] : raw;
+    const customized = new Set(
+      Array.isArray(overlay.overrides)
+        ? overlay.overrides.flatMap((item) =>
+            isRecord(item) && typeof item.builtin === "string"
+              ? [item.builtin]
+              : [],
+          )
+        : [],
+    );
+    const order = Array.isArray(overlay.order) ? overlay.order : [];
+    const positions = new Map(
+      catalog.map((item, index) => ["builtin:" + item.id, index]),
+    );
+    // Only inversions are explicit order customizations, not every catalog
+    // neighbor serialized in the old order array.
+    for (let i = 0; i < order.length; i++) {
+      const a = positions.get(order[i]);
+      if (a === undefined) continue;
+      for (let j = i + 1; j < order.length; j++) {
+        const b = positions.get(order[j]);
+        if (b !== undefined && a > b) {
+          customized.add(String(order[i]).slice(8));
+          customized.add(String(order[j]).slice(8));
+        }
+      }
+    }
+    const entries = (structure[key] ?? []).filter(
+      (entry) =>
+        entry.kind !== "builtin" ||
+        entry.enabled ||
+        customized.has(entry.builtin) ||
+        catalog.find((item) => item.id === entry.builtin)?.required ||
+        used.some(
+          (item) =>
+            item.surface === surface &&
+            item.entry === promptArrangementKey(entry) &&
+            item.enabled,
+        ),
+    );
+    document.set(key, entries);
+  }
+  document.set("format", orchestrationFormat);
+  const next = { ...files, [orchestrationManifest]: document.toString() };
+  const verified = parsePlayPresetFiles(next);
+  return verified.kind === "valid" ? next : files;
+}
+
 export function parsePlayPresetFiles(
   files: Record<string, string>,
   limits: Partial<PortableContentTreeLimits> = {},
@@ -2579,11 +2618,13 @@ export function parsePlayPresetFiles(
       );
     if (
       (preset.format !== orchestrationFormat &&
+        preset.format !== legacyOrchestrationFormat &&
         preset.format !== "narraeon.play-preset/v1" &&
         preset.format !== "narraeon.play-preset/v2" &&
         preset.format !== "narraeon.play-preset/v3") ||
       (path === orchestrationManifest) !==
-        (preset.format === orchestrationFormat)
+        (preset.format === orchestrationFormat ||
+          preset.format === legacyOrchestrationFormat)
     )
       invalid(
         "preset_format_invalid",
@@ -2681,10 +2722,16 @@ export function parsePlayPresetFiles(
           ? {
               playPrompts: isPromptOverlay(preset.format)
                 ? parsePromptArrangement(preset.playPrompts)
-                : parseReleasedOrderedPrompts(preset.playPrompts),
+                : preset.format === orchestrationFormat
+                  ? parseExplicitPromptMembers(
+                      preset.playPrompts,
+                      builtinPlayPrompts("en"),
+                    )
+                  : parseReleasedOrderedPrompts(preset.playPrompts),
             }
           : {}),
-        ...(preset.authorPrompts === undefined
+        ...(preset.authorPrompts === undefined &&
+        preset.format !== orchestrationFormat
           ? {}
           : {
               authorPrompts: isPromptOverlay(preset.format)
@@ -2693,11 +2740,17 @@ export function parsePlayPresetFiles(
                     builtinAuthorPrompts("en"),
                     false,
                   )
-                : parseReleasedOrderedPrompts(
-                    preset.authorPrompts,
-                    builtinAuthorPrompts("en"),
-                    false,
-                  ),
+                : preset.format === orchestrationFormat
+                  ? parseExplicitPromptMembers(
+                      preset.authorPrompts,
+                      builtinAuthorPrompts("en"),
+                      false,
+                    )
+                  : parseReleasedOrderedPrompts(
+                      preset.authorPrompts,
+                      builtinAuthorPrompts("en"),
+                      false,
+                    ),
             }),
         name: name.trim(),
         callChainPath,
@@ -4125,7 +4178,9 @@ function presetManifest(
 }
 
 function isPromptOverlay(format: unknown): boolean {
-  return format === orchestrationFormat || format === "narraeon.play-preset/v3";
+  return (
+    format === legacyOrchestrationFormat || format === "narraeon.play-preset/v3"
+  );
 }
 
 function assertRequiredPresetFiles(
@@ -4327,23 +4382,21 @@ function parseStoredDocument(
     !isRecord(value) ||
     !hasExactKeys(
       value,
-      ["schemaVersion", "currentOrchestrationId", "orchestrations"],
-      ["sillyTavernImports"],
+      ["schemaVersion", "orchestrations"],
+      [
+        "sillyTavernImports",
+        ...(value.schemaVersion === 1 ? ["currentOrchestrationId"] : []),
+      ],
     ) ||
-    value.schemaVersion !== 1
+    (value.schemaVersion !== 1 && value.schemaVersion !== 2)
   )
     throw new FileNativePlayPresetError(
       "store_invalid",
       "File-native orchestration library has an invalid or unsupported schema",
     );
-  const selected = value.currentOrchestrationId;
+  const legacy = value.schemaVersion === 1;
   const records = value.orchestrations;
-  if (
-    typeof selected !== "string" ||
-    selected.trim() === "" ||
-    !Array.isArray(records) ||
-    records.length === 0
-  )
+  if (!Array.isArray(records) || records.length === 0)
     throw new FileNativePlayPresetError(
       "store_invalid",
       "File-native orchestration library has an invalid selection or list",
@@ -4359,8 +4412,8 @@ function parseStoredDocument(
           "name",
           "currentRevision",
           "revisions",
-          "enabled",
           "scriptsEnabled",
+          ...(legacy ? ["enabled"] : []),
         ],
         [
           "draftRevision",
@@ -4384,7 +4437,7 @@ function parseStoredDocument(
       !namePattern.test(raw.name) ||
       raw.name !== raw.name.trim() ||
       raw.name.includes(String.fromCharCode(0)) ||
-      typeof raw.enabled !== "boolean" ||
+      (legacy && typeof raw.enabled !== "boolean") ||
       typeof raw.scriptsEnabled !== "boolean" ||
       (raw.currentProvenance !== undefined &&
         (typeof raw.currentProvenance !== "string" ||
@@ -4468,7 +4521,6 @@ function parseStoredDocument(
       name: raw.name,
       currentRevision: raw.currentRevision,
       revisions,
-      enabled: raw.enabled,
       scriptsEnabled: raw.scriptsEnabled,
       ...(raw.draftEpoch === undefined ? {} : { draftEpoch: raw.draftEpoch }),
       ...(raw.draftHead === undefined ? {} : { draftHead: raw.draftHead }),
@@ -4493,20 +4545,8 @@ function parseStoredDocument(
         : { draftProvenance: raw.draftProvenance }),
     };
   });
-  const current = presets.find(({ id }) => id === selected);
-  if (current === undefined)
-    throw new FileNativePlayPresetError(
-      "store_invalid",
-      "Current orchestration does not exist",
-    );
-  if (!current.enabled)
-    throw new FileNativePlayPresetError(
-      "store_invalid",
-      "Current orchestration cannot be a disabled identity",
-    );
   const document: StoredDocument = {
-    schemaVersion: 1,
-    currentPresetId: selected,
+    schemaVersion: value.schemaVersion,
     presets,
   };
   if (value.sillyTavernImports !== undefined) {
@@ -4628,7 +4668,14 @@ function assertReadonlyPromptsRetained(
   candidate: readonly OrderedPlayPrompt[],
 ): void {
   for (const entry of previous) {
-    if (entry.kind !== "builtin" && entry.kind !== "world") continue;
+    if (
+      entry.kind !== "world" &&
+      (entry.kind !== "builtin" ||
+        ![...builtinPlayPrompts("en"), ...builtinAuthorPrompts("en")].find(
+          (item) => item.id === entry.builtin,
+        )?.required)
+    )
+      continue;
     const retained = candidate.find((item) => item.id === entry.id);
     if (
       retained?.kind !== entry.kind ||
@@ -4638,7 +4685,7 @@ function assertReadonlyPromptsRetained(
     )
       throw new FileNativePlayPresetError(
         "readonly_prompt_removed",
-        "System prompts and the world placeholder cannot be deleted or replaced; disable optional prompts or clone them instead",
+        "Required prompts and the world placeholder cannot be deleted or replaced",
       );
   }
 }

@@ -4,6 +4,7 @@ import {
   applicationPresetFilesForLocale,
   orchestrationFormat,
   orchestrationManifest,
+  defaultPresetMembers,
 } from "./application-preset-files.ts";
 import { defaultFollowupItems } from "./ordered-followups.ts";
 
@@ -19,8 +20,7 @@ export function firstPartyArtifactDebuggerPresetFilesForLocale(
       format: orchestrationFormat,
       name: "artifact-debugger",
       callChain: "call-chain.yaml",
-      playPrompts: {},
-      authorPrompts: {},
+      ...defaultPresetMembers(),
       mergeConsecutiveMessages: false,
       mounts: { [channel]: "debug" },
       extensions: [],

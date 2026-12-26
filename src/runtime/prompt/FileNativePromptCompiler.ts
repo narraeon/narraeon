@@ -1,3 +1,4 @@
+import { orchestrationFormat } from "../../shared/application-preset-files.ts";
 import {
   playHistoryMetadata,
   type PlayHistoryMetadata,
@@ -1548,10 +1549,12 @@ export function effectivePlayPromptEntries(
 ) {
   const catalog = builtinPlayPrompts(locale);
   return applyObjectPromptSwitches(
-    withModelPrompt(
-      parseOrderedPlayPrompts(binding.definition.playPrompts, catalog),
-      "play",
-    ),
+    binding.definition.format === orchestrationFormat
+      ? parseOrderedPlayPrompts(binding.definition.playPrompts, catalog)
+      : withModelPrompt(
+          parseOrderedPlayPrompts(binding.definition.playPrompts, catalog),
+          "play",
+        ),
     catalog,
     "play",
     binding.promptSwitches,
@@ -1625,11 +1628,13 @@ export function effectiveAuthorPromptEntries(
 ) {
   const catalog = builtinAuthorPrompts(locale, target);
   return applyObjectPromptSwitches(
-    withModelPrompt(
-      binding.definition.authorPrompts ??
-        legacyAuthorPrompts(binding.definition),
-      "author",
-    ),
+    binding.definition.format === orchestrationFormat
+      ? (binding.definition.authorPrompts ?? [])
+      : withModelPrompt(
+          binding.definition.authorPrompts ??
+            legacyAuthorPrompts(binding.definition),
+          "author",
+        ),
     catalog,
     "author",
     binding.promptSwitches,

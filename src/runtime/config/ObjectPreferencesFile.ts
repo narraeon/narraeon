@@ -19,6 +19,9 @@ export async function readObjectPreferences(
       ...(value.connectionId === undefined
         ? {}
         : { connectionId: value.connectionId }),
+      ...(value.promptOverride === undefined
+        ? {}
+        : { promptOverride: value.promptOverride }),
       ...(value.prompts === undefined ? {} : { prompts: value.prompts }),
     };
   } catch (error) {
@@ -39,10 +42,15 @@ export async function writeObjectPreferences(
 ): Promise<void> {
   const temporary = join(root, `.preferences-${randomUUID()}.tmp`);
   try {
-    await writeFile(temporary, JSON.stringify({ schemaVersion: 1, ...value }), {
-      mode: 0o600,
-      flag: "wx",
-    });
+    const { prompts: _legacy, ...current } = value;
+    await writeFile(
+      temporary,
+      JSON.stringify({ schemaVersion: 2, ...current }),
+      {
+        mode: 0o600,
+        flag: "wx",
+      },
+    );
     await rename(temporary, join(root, filename));
   } finally {
     await rm(temporary, { force: true }).catch(() => undefined);
@@ -72,14 +80,19 @@ export function isPromptSwitches(value: unknown): boolean {
 
 function isObjectPreferences(
   value: unknown,
-): value is ObjectPreferences & { schemaVersion: 1 } {
+): value is ObjectPreferences & { schemaVersion: 1 | 2 } {
   return (
     record(value) &&
-    value.schemaVersion === 1 &&
+    (value.schemaVersion === 1 || value.schemaVersion === 2) &&
     (value.presetId === undefined || identity(value.presetId)) &&
     (value.connectionId === undefined || identity(value.connectionId)) &&
+    (value.promptOverride === undefined ||
+      (record(value.promptOverride) &&
+        identity(value.promptOverride.presetId) &&
+        isPromptSwitches(value.promptOverride.switches))) &&
     (value.prompts === undefined ||
-      (Array.isArray(value.prompts) &&
+      (value.schemaVersion === 1 &&
+        Array.isArray(value.prompts) &&
         value.prompts.every(
           (item: unknown) =>
             record(item) &&

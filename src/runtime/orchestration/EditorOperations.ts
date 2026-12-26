@@ -17,7 +17,7 @@ import {
   type BuiltinPlayPrompt,
   type OrderedPlayPrompt,
 } from "../../shared/ordered-play-prompts.ts";
-import { customizePromptArrangement } from "../../shared/prompt-arrangement.ts";
+
 import {
   parseOrderedAuthorPrompts,
   parsePlayPresetFiles,
@@ -193,10 +193,7 @@ export function writeEditorEntries(
     const entries = play
       ? parseOrderedPlayPrompts(after[surface])
       : parseOrderedAuthorPrompts(after[surface]);
-    document.set(
-      surface,
-      customizePromptArrangement(entries, promptCatalog(surface, "en"), play),
-    );
+    document.set(surface, entries);
   }
   const next = { ...files, [orchestrationManifest]: document.toString() };
   const parsed = parsePlayPresetFiles(next);
@@ -463,8 +460,14 @@ export function applyEditOperation(input: {
 
   switch (op.op) {
     case "delete":
-      if (existing.kind !== "user" && existing.kind !== "tail")
-        throw new Error("Only user and tail blocks can be deleted");
+      if (
+        existing.kind === "world" ||
+        (existing.kind === "builtin" &&
+          catalog.find((item) => item.id === existing.builtin)?.required)
+      )
+        throw new Error(
+          "Required prompts and the world placeholder cannot be deleted",
+        );
       entries.splice(index, 1);
       break;
     case "move": {

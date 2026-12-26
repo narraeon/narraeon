@@ -1,3 +1,4 @@
+import type { PromptGroup } from "../shared/ordered-play-prompts.ts";
 import type { WorkspaceStamp } from "./playWorkspace.ts";
 export interface ObjectTarget {
   kind: "package" | "world";
@@ -15,6 +16,8 @@ export interface PromptSwitch {
 export interface ObjectPreferences {
   presetId?: string;
   connectionId?: string;
+  promptOverride?: { presetId: string; switches: PromptSwitch[] };
+  /** Read only during migration of the released preference file. */
   prompts?: { presetId: string; switches: PromptSwitch[] }[];
 }
 
@@ -27,6 +30,14 @@ export type ObjectPreferenceChange =
       surface: ObjectPromptSurface;
       entry: string;
       enabled: boolean | null;
+    }
+  | {
+      kind: "prompt-group";
+      presetId: string;
+      surface: ObjectPromptSurface;
+      group: PromptGroup;
+      /** null follows defaults, false disables the current members; an ID selects it. */
+      selection: string | false | null;
     };
 
 export interface EffectiveObjectChoice {
@@ -39,6 +50,8 @@ export interface ObjectPromptChoice {
   entry: string;
   name: string;
   enabled: boolean;
+  defaultEnabled: boolean;
+  group?: PromptGroup;
   applies: boolean;
   required: boolean;
   local: boolean | null;
@@ -47,9 +60,8 @@ export interface ObjectPromptChoice {
 export interface ObjectPreferencesView {
   viewStamp?: Pick<WorkspaceStamp, "instance" | "version">;
   preset: Omit<EffectiveObjectChoice, "source"> & {
-    source: "workspace" | "local" | "recommendation" | "fallback";
+    source: "local" | "recommendation" | "fallback";
     revision: string | null;
-    disabled?: true;
     unknownTemplateKey?: string;
   };
   connection: EffectiveObjectChoice & { available: boolean };

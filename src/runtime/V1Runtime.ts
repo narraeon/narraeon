@@ -1,3 +1,4 @@
+import { builtinOrchestrationId } from "../shared/builtin-orchestration-templates.ts";
 import { PlayWorkspaceProjection } from "./play/PlayWorkspaceProjection.ts";
 import type { BackgroundRequest } from "../protocol/backgrounds.ts";
 import { ConversationReadPending } from "./ConversationReadPending.ts";
@@ -124,6 +125,9 @@ export class V1Runtime {
     });
     this.#playPresets = new FileNativePlayPresetStore(input.configRoot, {
       locale: () => this.#locale,
+      usedMembers: () => this.#objectConfiguration.usedPromptMembers(),
+      reconcileMembers: (members) =>
+        this.#objectConfiguration.reconcilePromptMembers(members),
     });
     this.#worlds = new FileNativeWorldStore(input.dataRoot);
     this.backgrounds = new BackgroundLibrary(
@@ -204,7 +208,10 @@ export class V1Runtime {
             .connectionId,
         ),
       bindExistingModelHost: (binding) => this.#retryModelHost(binding),
-      bindPlayPreset: () => this.#playPresets.freeze(),
+      bindPlayPreset: () =>
+        this.#playPresets.freeze({
+          presetId: builtinOrchestrationId("interactive-fiction"),
+        }),
       bindConfiguration: (id) => this.#bindObject({ kind: "package", id }),
       preview: (snapshot, modelBinding, playPreset, modelPrompt) =>
         this.#compiler.preview(
@@ -253,7 +260,10 @@ export class V1Runtime {
             .connectionId,
         ),
       bindExistingModelHost: (binding) => this.#retryModelHost(binding),
-      bindPlayPreset: () => this.#playPresets.freeze(),
+      bindPlayPreset: () =>
+        this.#playPresets.freeze({
+          presetId: builtinOrchestrationId("interactive-fiction"),
+        }),
       bindConfiguration: (id) => this.#bindObject({ kind: "world", id }),
       preview: ({
         snapshot,

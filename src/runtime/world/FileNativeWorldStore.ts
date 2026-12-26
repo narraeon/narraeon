@@ -497,6 +497,10 @@ export class FileNativeWorldStore {
     return worlds.sort(compareWorldActivity);
   }
 
+  async listPreferenceWorldIds(): Promise<string[]> {
+    return (await this.#listWorldDirectories()).map((entry) => entry.name);
+  }
+
   async #listWorldDirectories() {
     await mkdir(this.#worldsRoot, { recursive: true, mode: 0o700 });
     return (await readdir(this.#worldsRoot, { withFileTypes: true })).filter(

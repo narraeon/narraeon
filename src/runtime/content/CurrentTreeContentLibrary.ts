@@ -367,6 +367,10 @@ export class CurrentTreeContentLibrary {
     return packages;
   }
 
+  listPreferencePackageIds(): Promise<string[]> {
+    return this.#listPackageIds();
+  }
+
   async #listPackageIds(): Promise<string[]> {
     let entries;
     try {

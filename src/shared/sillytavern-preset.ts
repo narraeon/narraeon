@@ -3,13 +3,14 @@ import type { AppLocale } from "../protocol/appPreferences.ts";
 import {
   applicationPresetFilesForLocale,
   orchestrationFormat,
+  defaultPresetMembers,
   orchestrationManifest,
 } from "./application-preset-files.ts";
 import {
   builtinPlayPrompts,
   type OrderedPlayPrompt,
 } from "./ordered-play-prompts.ts";
-import { customizePromptArrangement } from "./prompt-arrangement.ts";
+
 import type { SillyTavernSourceSnapshot } from "./sillytavern-source.ts";
 
 export const sillyTavernImportReportPath =
@@ -535,24 +536,13 @@ export function prepareSillyTavernPresetImport(
     });
   }
   entries.push({ id: "world", kind: "world" });
-  entries.push(
-    ...catalog
-      .filter((item) => !item.required && item.dynamic !== "model-prompt")
-      .map((item): OrderedPlayPrompt => ({
-        id: item.id,
-        kind: "builtin",
-        builtin: item.id,
-        enabled: false,
-      })),
-  );
-  const arrangement = customizePromptArrangement(entries, catalog);
   const files = applicationPresetFilesForLocale(options.locale);
   files[orchestrationManifest] = stringify({
     format: orchestrationFormat,
     name: options.name,
     callChain: "call-chain.yaml",
-    playPrompts: arrangement,
-    authorPrompts: {},
+    playPrompts: entries,
+    authorPrompts: defaultPresetMembers().authorPrompts,
     mergeConsecutiveMessages: false,
     mounts: [],
     extensions: [],

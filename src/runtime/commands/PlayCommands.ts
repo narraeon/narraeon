@@ -95,11 +95,6 @@ export class PlayCommands {
         return this.#services.orchestrationSessions.deletePreset(
           request.presetId,
         );
-      case "play.enable":
-        return this.#services.playPresets.setEnabled(
-          request.presetId,
-          request.enabled,
-        );
       case "play.scripts":
         return this.#services.playPresets.setScriptsEnabled(
           request.presetId,
@@ -107,8 +102,6 @@ export class PlayCommands {
         );
       case "play.apply":
         return this.#services.playPresets.apply(request.presetId);
-      case "play.select":
-        return this.#services.playPresets.select(request.presetId);
       case "play.export":
         return {
           files: await this.#services.playPresets.exportPortable(
@@ -210,10 +203,20 @@ export class PlayCommands {
           request,
         );
       case "play.workbench.read": {
+        if (request.presetId === undefined && request.worldId === undefined)
+          throw new V1ProtocolError(
+            "invalid_request",
+            "Choose an orchestration before reading its workbench",
+          );
         const binding =
           request.presetId === undefined
             ? request.worldId === undefined
-              ? await this.#services.playPresets.bindCurrent()
+              ? (() => {
+                  throw new V1ProtocolError(
+                    "invalid_request",
+                    "Choose an orchestration",
+                  );
+                })()
               : await this.#services.objectConfiguration.preset({
                   kind: "world",
                   id: request.worldId,

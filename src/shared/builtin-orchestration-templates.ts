@@ -4,12 +4,13 @@ import { parseDocument } from "yaml";
 import {
   applicationPresetFilesForLocale,
   orchestrationManifest,
+  defaultPresetMembers,
 } from "./application-preset-files.ts";
 import {
   playPromptCombinations,
   type PlayPromptCombinationId,
 } from "./play-prompt-combinations.ts";
-import type { PromptArrangement } from "./prompt-arrangement.ts";
+import { builtinPlayPrompts } from "./ordered-play-prompts.ts";
 
 interface Template {
   labels: Record<AppLocale, string>;
@@ -27,23 +28,30 @@ function recommendedTemplate(
     files(locale) {
       const files = applicationPresetFilesForLocale(locale);
       const choices = playPromptCombinations[combination].groups;
-      const playPrompts: PromptArrangement = {
-        groups: Object.fromEntries(
-          Object.entries(choices).map(([group, id]) => [group, [id]]),
-        ),
-      };
-      const overrides: NonNullable<PromptArrangement["overrides"]> = [];
-      if (tabletopHosting)
-        overrides.push({ builtin: "play.host-tabletop", enabled: true });
-      // These combinations contribute one additional tail. Retain the full
-      // ending body, but omit its repeated tail to keep official choices
-      // within the normal tail budget even when world check tools are enabled.
-      if (tabletopHosting || choices.format === "play.format-dialogue")
-        overrides.push({ builtin: "play.ending", turnGuide: "" });
-      if (overrides.length > 0) playPrompts.overrides = overrides;
+      const director = combination.startsWith("director-");
+      const { playPrompts, authorPrompts } = defaultPresetMembers(
+        director,
+        tabletopHosting,
+      );
+      const catalog = builtinPlayPrompts(locale);
+      for (const entry of playPrompts) {
+        if (entry.kind !== "builtin") continue;
+        const group = catalog.find((item) => item.id === entry.builtin)?.group;
+        if (group !== undefined)
+          entry.enabled = choices[group] === entry.builtin;
+        if (tabletopHosting && entry.builtin === "play.host-tabletop")
+          entry.enabled = true;
+        // Keep official choices within the normal turn-guide budget.
+        if (
+          (tabletopHosting || choices.format === "play.format-dialogue") &&
+          entry.builtin === "play.ending"
+        )
+          entry.turnGuide = "";
+      }
       const manifest = parseDocument(files[orchestrationManifest]!);
       manifest.set("name", labels[locale]);
       manifest.set("playPrompts", playPrompts);
+      manifest.set("authorPrompts", authorPrompts);
       files[orchestrationManifest] = manifest.toString();
       return files;
     },

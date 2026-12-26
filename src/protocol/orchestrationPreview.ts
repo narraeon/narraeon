@@ -108,7 +108,6 @@ export interface OrchestrationPreviewComparison {
 export interface OrchestrationPreviewResult {
   presetId: string;
   presetName: string;
-  isCurrentPreset: boolean;
   selected: CompiledOrchestrationPreview;
   selectedKind: "current" | "draft" | "stored" | "candidate";
   candidateBaseRevision?: string;
