@@ -484,6 +484,7 @@ async function configure(
     page,
     {
       type: "model.save",
+      activate: true,
       connection: {
         name: model,
         presetId: "custom",

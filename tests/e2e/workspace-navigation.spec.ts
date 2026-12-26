@@ -58,6 +58,7 @@ test("手机工作区从明确的内容包快捷创建世界，并保护编辑�
   await runtime(page, { type: "preferences.save", locale: "zh-CN" });
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "导航验收模型",
       presetId: "custom",
@@ -324,6 +325,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await runtime(page, { type: "preferences.save", locale });
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: {
         name: "Navigation menu fixture",
         presetId: "custom",

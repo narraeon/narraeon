@@ -39,7 +39,7 @@
 
 Android App 的模型设置在手机系统浏览器发起授权，回调仅监听手机的 HTTP `127.0.0.1`。启动浏览器经已验证的 WebView 主文档与原生桥，桥仅传一次性入口标识和回环端口。套餐凭据存于 App 私有目录，排除在系统备份和设备迁移之外。
 
-桌面主机上的 Runtime 以 Narraeon 的名义在主机浏览器发起授权，登录回调仅监听 HTTP `127.0.0.1`。无桌面的自托管主机可导入同一用户和工作区在本机完成的授权。Runtime 按账号及工作区对应的注册保存并刷新凭据。只有已授予套餐使用权限的连接能派发。模型列表来自所选账号。OAuth 凭据仅用于官方服务；Web 接口、请求预览、故障记录和世界归档均不得携带凭据。账号退出后，该连接停止派发。[动态注册](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) · [账号与会话](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
+桌面主机上的 Runtime 以 Narraeon 的名义在主机浏览器发起授权，登录回调仅监听 HTTP `127.0.0.1`。桌面与 Android 的等待界面均可取消本次登录；确认取消、回调已完成或超时以 Runtime 返回的真实终态为准，取消或超时后允许重新登录。无桌面的自托管主机可导入同一用户和工作区在本机完成的授权。Runtime 按账号及工作区对应的注册保存并刷新凭据。只有已授予套餐使用权限的连接能派发。模型列表来自所选账号。OAuth 凭据仅用于官方服务；Web 接口、请求预览、故障记录和世界归档均不得携带凭据。账号退出后，该连接停止派发。[动态注册](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) · [账号与会话](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 
 套餐派发使用公开的 Responses 端点，开启流式传输，设置 `store: false`，每次携带本轮所需的完整输入。按订阅通道支持的形式传送工具定义及原生回执，系统材料用开发者消息或 `instructions` 表达。请求省略 `max_output_tokens`。需收到成功完成事件才结算本步，额度不足或授权失效由用户处理。试发只发一次。[模型与推理](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) · [订阅通道限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 
@@ -63,6 +63,8 @@ Android App 的模型设置在手机系统浏览器发起授权，回调仅监�
 - `requires_continuation` 在同一逻辑 exchange 内使用冻结的 `store: false` 输入、配置与内存中的 token 有界续接，最多 **16 跳**、总时限 **1 小时**。每一跳均须具有完整生命周期；缺失 token、重复 token、中断、超时或非完成终态均安全停止。所有 `steps` 保持原序，仅在最终完整响应到达后才结算工具或正文。
 - Google 已返回成功终态且有序步骤全部闭合、通过协议校验时，收尾断线可以正常结算。
 - Google usage 仅保留已知数值字段与缺失值，不把未报告字段计为零，逐跳计量按 Provider 报告聚合。
+
+**文本连接保存与选择**：`model.save` 写入指定连接并返回实际 `savedConnectionId` 与模型库投影；除首次省略选择意图且连接库为空外，只在显式 `activate: true` 时同时更新工作区默认连接（同一次写入）。显式 `false` 仅保存，不切换；修改已经选中的连接自然更新该默认连接的配置。其余选择操作沿用 `model.select`。实际绑定该连接的对象可在下次正常发送采用新配置；跟随工作区默认的对象、在途冻结请求以及独立生图库不因保存备用连接而切换。
 
 ## 2. Provider 续传载荷与模型调用投影
 

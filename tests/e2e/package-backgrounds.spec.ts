@@ -74,11 +74,13 @@ test("a player chooses between authored backgrounds in an independently imported
     } as const;
     const library = await rpc<ModelConnectionLibraryView>(page, {
       type: "model.save",
+      activate: true,
       connection: textConnection,
     });
     const packageWriter = library.activeConnectionId!;
     await rpc(page, {
       type: "model.save",
+      activate: true,
       connection: {
         ...textConnection,
         name: "Workspace writer",

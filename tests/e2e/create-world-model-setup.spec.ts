@@ -313,6 +313,7 @@ test("create and reopen before model setup, then send the preserved action once"
     // Change the active connection after setup has returned to the world.
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: {
         ...model,
         baseUrl,
@@ -413,11 +414,13 @@ for (const leaveWhileEnabling of [false, true]) {
       page,
       {
         type: "model.save",
+        activate: true,
         connection: { ...model, name: connectionName },
       },
     );
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: { ...model, name: "Second connection" },
     });
     // Reload the workspace projection in this visit by changing its language.
@@ -492,6 +495,7 @@ test.describe("rejected model setup", () => {
     const routePattern = "**/api/runtime/v1";
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: { ...model, name: "Saved elsewhere" },
     });
     await page.route(routePattern, async (route) => {

@@ -82,6 +82,7 @@ async function verifyHistoryEdit(page: Page, locale: "zh-CN" | "en") {
   const worldsBefore = (await workspace()).worlds.length;
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "History branch fixture",
       presetId: "custom",
@@ -466,6 +467,7 @@ test("故事模式开关持久化，最新检查点自动预选且取消后只�
   await page.locator(".workspace-locale-picker select").selectOption("zh-CN");
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "Checkpoint fixture",
       presetId: "custom",
