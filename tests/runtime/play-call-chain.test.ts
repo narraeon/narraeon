@@ -19960,9 +19960,18 @@ test("frozen action identities survive changed orchestration, locale, replays, f
   )!;
   const stagedFiles =
     builtinOrchestrationTemplates["dialogue-roleplay"].files("en");
-  stagedFiles["orchestration.yaml"] = stagedFiles[
-    "orchestration.yaml"
-  ]!.replace("play.continue-advance", "play.continue-stage");
+  const { parseDocument } = await import("yaml");
+  const stagedManifest = parseDocument(stagedFiles["orchestration.yaml"]!);
+  const stagedMembers = stagedManifest.toJS()
+    .playPrompts as OrderedPlayPrompt[];
+  for (const member of stagedMembers) {
+    if (member.kind === "builtin" && member.builtin === "play.continue-stage")
+      member.enabled = true;
+    if (member.kind === "builtin" && member.builtin === "play.continue-advance")
+      member.enabled = false;
+  }
+  stagedManifest.set("playPrompts", stagedMembers);
+  stagedFiles["orchestration.yaml"] = stagedManifest.toString();
   const stagedDialogue = playPreset(stagedFiles);
   const stagedHost = new ScriptedModelHost({
     binding,
