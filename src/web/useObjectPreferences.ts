@@ -56,7 +56,7 @@ export function useObjectPreferences(
     revision: number;
   }>();
   const revision = useRef(0);
-  const [saving, setSaving] = useState<object | null>(null);
+  const [saving, setSaving] = useState<{ key: string } | null>(null);
   const apply = useCallback(
     (view: ObjectPreferencesView) => {
       const next = { key, source, view, revision: ++revision.current };
@@ -97,11 +97,11 @@ export function useObjectPreferences(
     }, [client, kind, id, modelInstance, modelVersion]),
     apply,
   );
-  const currentTarget = useRef(target);
+  const currentTarget = useRef({ key, target });
   useLayoutEffect(() => {
-    currentTarget.current = target;
-  }, [target]);
-  const savingTarget = saving === target;
+    currentTarget.current = { key, target };
+  }, [key, target]);
+  const savingObject = saving?.key === key;
   useEffect(() => {
     if (key !== "") void target.read();
   }, [target, key]);
@@ -110,7 +110,7 @@ export function useObjectPreferences(
   // configuration (or local preference write) awaits a matching authoritative read.
   const pending =
     key !== "" &&
-    (savingTarget || result?.key !== key || result.source !== source);
+    (savingObject || result?.key !== key || result.source !== source);
   return {
     view,
     pending,
@@ -119,7 +119,8 @@ export function useObjectPreferences(
     syncError,
     reload: () => target.recover(),
     async change(change: ObjectPreferenceChange) {
-      setSaving(target);
+      const operation = { key };
+      setSaving(operation);
       try {
         const view = await target.command(() =>
           client.request<ObjectPreferencesView>({
@@ -128,14 +129,21 @@ export function useObjectPreferences(
             change,
           }),
         );
-        if (currentTarget.current === target) {
+        if (currentTarget.current.target === target) {
           // The command returns the complete effective preference view. Use
           // it directly, invalidating earlier reads instead of discarding it.
           target.accept();
           apply(view);
         }
       } finally {
-        setSaving((current) => (current === target ? null : current));
+        const current = currentTarget.current;
+        // The same object may have acquired a new read target while the write
+        // was in flight (for example, when its content tree arrived). Its
+        // earlier read is not evidence of this settled write. Recover it once,
+        // without applying the old target's closure or replaying the write.
+        if (current.key === key && current.target !== target)
+          await current.target.recover();
+        setSaving((active) => (active === operation ? null : active));
       }
     },
   };
