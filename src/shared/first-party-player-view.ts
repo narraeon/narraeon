@@ -1,16 +1,6 @@
 import type { AppLocale } from "../protocol/appPreferences.ts";
-import {
-  applicationPresetFilesForLocale,
-  orchestrationFormat,
-  orchestrationManifest,
-  defaultPresetMembersYaml,
-} from "./application-preset-files.ts";
-
-/**
- * Ordinary, copyable player-view panel assets. Runtime understands only the
- * generic playerViewPanels contract; this is not a privileged status system.
- */
-export function firstPartyStatusPanelPresetFilesForLocale(
+/** Application-owned generic style assets, independent of concrete world identity. */
+export function firstPartyStatusPanelAssetsForLocale(
   locale: AppLocale,
 ): Record<string, string> {
   const currentStatus = locale === "zh-CN" ? "当前状态" : "Current status";
@@ -21,40 +11,6 @@ export function firstPartyStatusPanelPresetFilesForLocale(
   const diagnosticsSuffix =
     locale === "zh-CN" ? " 项视图诊断" : " player-view diagnostics";
   return {
-    ...applicationPresetFilesForLocale(locale),
-    [orchestrationManifest]: `format: ${orchestrationFormat}
-name: status-panel-recommended
-callChain: call-chain.yaml
-${defaultPresetMembersYaml()}mergeConsecutiveMessages: false
-mounts: []
-playerViewPanels:
-  - id: current_view
-    source:
-      kind: player_view
-      view: status
-    channel: player.view.current
-    key: current
-    mount: sidebar
-    renderer: renderers/player-view-status.html
-    rendererRevision: v1
-    rendererMode: app
-    scripts:
-      - scripts/player-view-status.js
-    assets:
-      - assets/player-view-status.css
-    config:
-      title: ${currentStatus}
-      layout: stack
-      theme: parchment
-      empty: message
-      emptyMessage: ${emptyMessage}
-      groups: []
-extensions:
-  - renderers/player-view-status.html
-  - scripts/player-view-status.js
-  - assets/player-view-status.css
-`,
-
     "renderers/player-view-status.html": `<!doctype html>
 <html><head><meta charset="utf-8"><title>${currentStatus}</title></head><body>
 <main id="player-view-panel-root" aria-label="${currentStatus}"></main>
@@ -173,6 +129,3 @@ extensions:
 `,
   };
 }
-
-export const firstPartyStatusPanelPresetFiles =
-  firstPartyStatusPanelPresetFilesForLocale("en");

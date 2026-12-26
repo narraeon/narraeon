@@ -121,8 +121,8 @@ export function editPlayerViewControl(
         edit.path[0] === "views" &&
         edit.path[2] === "items"
       ) {
-        const itemId = document.getIn([...edit.path, "id"]);
-        const groups = document.getIn(
+        const itemId: unknown = document.getIn([...edit.path, "id"]);
+        const groups: unknown = document.getIn(
           ["views", edit.path[1]!, "presentation", "config", "groups"],
           true,
         );

@@ -35,7 +35,11 @@ export interface PlayerViewPresentation {
   };
 }
 
-type ControlFile = { path: string; contents: string; encoding?: string };
+interface ControlFile {
+  path: string;
+  contents: string;
+  encoding?: string;
+}
 
 export function playerViewResources(files: readonly ControlFile[]) {
   return Object.fromEntries(

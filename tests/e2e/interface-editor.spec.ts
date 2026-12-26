@@ -1,13 +1,23 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createServer } from "node:http";
-import { firstPartyStatusPanelPresetFilesForLocale } from "../../src/shared/first-party-player-view.ts";
+import { firstPartyStatusPanelAssetsForLocale } from "../../src/shared/first-party-player-view.ts";
 import { parse, stringify } from "yaml";
-import type { WorldReadView } from "../../src/web/WorldPlayStore.ts";
+import type {
+  FrontendPlayerViewPanelProjection,
+  previewLocalPlayerViews,
+} from "../../src/runtime/extension/PlayerViewPanelProjector.ts";
+import type { WorldExtensionsView } from "../../src/protocol/worldExtensions.ts";
+interface WorldReadView {
+  head: string;
+  playerViewPanels: FrontendPlayerViewPanelProjection[];
+  suppressedPlayerViewIds: string[];
+  extensionControls?: WorldExtensionsView;
+}
+type LocalPlayerViewPreview = ReturnType<typeof previewLocalPlayerViews>;
 import type {
   V1Request,
   V1WorldRevisionOverview,
 } from "../../src/protocol/v1.ts";
-import type { LocalPlayerViewPreview } from "../../src/web/PlayerViewEditor.tsx";
 
 test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字段提交后更新", async ({
   page,
@@ -369,12 +379,14 @@ function contentFiles() {
         'format: narraeon.player-views/v1\nviews:\n  - id: status\n    title: 状态默认卡片\n    items:\n      - id: situation\n        label: 当前字段\n        select: { document: "@current-situation", locator: { yaml: [Situation] } }\n  - id: other\n    title: 其他默认卡片\n    items:\n      - id: other-item\n        label: 其他字段\n        select: { document: "@current-situation", locator: { yaml: [Situation] } }\n',
     },
   ];
-  const firstParty = firstPartyStatusPanelPresetFilesForLocale("zh-CN");
+  const firstParty = firstPartyStatusPanelAssetsForLocale("zh-CN");
   const control = files.find(
     ({ path }) => path === "control/player-views.yaml",
   )!;
-  const parsed = parse(control.contents);
-  parsed.views[0].presentation = {
+  const parsed = parse(control.contents) as {
+    views: Record<string, unknown>[];
+  };
+  parsed.views[0]!.presentation = {
     mount: "composer_below",
     rendererMode: "app",
     renderer: "renderers/player-view-status.html",

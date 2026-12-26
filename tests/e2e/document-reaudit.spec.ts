@@ -95,7 +95,9 @@ for (const locale of ["en", "zh-CN"] as const) {
     const source = content.files.find(
       ({ path }) => path === "control/player-views.yaml",
     )!;
-    const control = parse(source.contents);
+    const control = parse(source.contents) as {
+      views: Record<string, unknown>[];
+    };
     control.views = [longId, "diagnostic-second"].map((id, index) => ({
       ...control.views[0],
       id,

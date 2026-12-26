@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { migrateLegacyPlayerViews } from "../../src/runtime/extension/LegacyPlayerViewMigration.ts";
 import type { PlayPresetPlayerViewPanel } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import {
@@ -249,7 +250,6 @@ test("legacy migration moves only a complete exact declaration and preserves old
 
 test("startup migrates a legacy world exactly once, archives original files, never transfers grants and rewind stays ordinary", async () => {
   const { mkdtemp, readFile, writeFile, rm } = await import("node:fs/promises");
-  const { join } = await import("node:path");
   const { tmpdir } = await import("node:os");
   const { V1Runtime } = await import("../../src/runtime/V1Runtime.ts");
   const { FileNativeWorldStore } =
@@ -263,7 +263,7 @@ test("startup migrates a legacy world exactly once, archives original files, nev
   const { createMinimalFileNativePreviewInput } =
     await import("../../src/runtime/prompt/FileNativePromptCompiler.ts");
   const { firstPartyStatusPanelPresetFilesForLocale } =
-    await import("../../src/shared/first-party-player-view.ts");
+    await import("../support/legacyStatusPanelFiles.ts");
   const root = await mkdtemp(join(tmpdir(), "narraeon-panel-migration-"));
   const options = { dataRoot: root, configRoot: join(root, "config") };
   try {
@@ -323,7 +323,10 @@ test("startup migrates a legacy world exactly once, archives original files, nev
       options.configRoot,
       "file-native-orchestrations.json",
     );
-    const raw = JSON.parse(await readFile(libraryPath, "utf8"));
+    const raw = JSON.parse(await readFile(libraryPath, "utf8")) as {
+      schemaVersion: number;
+      orchestrations: unknown[];
+    };
     raw.schemaVersion = 2;
     raw.orchestrations.push({
       id: presetId,
@@ -333,10 +336,12 @@ test("startup migrates a legacy world exactly once, archives original files, nev
       scriptsEnabled: true,
     });
     await writeFile(libraryPath, JSON.stringify(raw));
-    await worlds.updatePreferences(worldId, async (previous) => ({
-      ...previous,
-      presetId,
-    }));
+    await worlds.updatePreferences(worldId, (previous) =>
+      Promise.resolve({
+        ...previous,
+        presetId,
+      }),
+    );
     await WorldExtensionControls.write(
       join(root, "worlds-file-native", worldId),
       {
@@ -393,15 +398,13 @@ test("startup migrates a legacy world exactly once, archives original files, nev
         ),
         "utf8",
       ),
-    );
+    ) as { path: string; contents: string }[];
     expect(
       Object.fromEntries(
-        backup.files.map(
-          ({ path, contents }: { path: string; contents: string }) => [
-            path,
-            contents,
-          ],
-        ),
+        backup.map(({ path, contents }: { path: string; contents: string }) => [
+          path,
+          contents,
+        ]),
       ),
     ).toEqual(legacyFiles);
     const restarted = new V1Runtime(options);
@@ -423,13 +426,20 @@ test("startup migrates a legacy world exactly once, archives original files, nev
       worldId,
       enabled: true,
     });
-    await worlds.updatePreferences(worldId, async (previous) => ({
-      ...previous,
-      presetId: "missing-preset",
-    }));
+    await worlds.updatePreferences(worldId, (previous) =>
+      Promise.resolve({
+        ...previous,
+        presetId: "missing-preset",
+      }),
+    );
     expect(
       (await read(restarted)).playerViewPanels[0]?.frontend.trustedLocalCode,
     ).toBe(true);
+    expect(
+      (await restarted.handle({ type: "world.read", worldId })).result,
+    ).toMatchObject({
+      playerViewPanels: [{ frontend: { trustedLocalCode: true } }],
+    });
     // The old immutable endpoint was never edited and no startup/ordinary read remigrates it.
     await worlds.rewindPlayerRevision(worldId, oldHead);
     const rewound = await read(restarted);

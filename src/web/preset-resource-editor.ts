@@ -19,11 +19,11 @@ export interface PresetResourceDraft {
   files: Record<string, string>;
   structure: PlayPresetStructuredEditor;
 }
-export type PresetDisplayTarget = {
+export interface PresetDisplayTarget {
   kind: "artifact";
   requestId: string;
   output: string;
-};
+}
 type ResourceKind = "renderer" | "regex" | "scripts" | "assets";
 export type PresetDisplayEdit =
   | { type: "bind" | "unbind"; kind: ResourceKind; path: string }

@@ -30,7 +30,7 @@ import {
   simulateArtifactProjection,
 } from "../../src/runtime/play/PlayPresetWorkbench.ts";
 import { firstPartyActionChoicesPresetFiles } from "../../src/shared/first-party-action-choices.ts";
-import { firstPartyStatusPanelPresetFilesForLocale } from "../../src/shared/first-party-player-view.ts";
+import { firstPartyStatusPanelPresetFilesForLocale } from "../support/legacyStatusPanelFiles.ts";
 import { firstPartyGenericPanelsPresetFiles } from "../../src/shared/first-party-generic-panels.ts";
 import {
   defaultSettingImprovementPrompt,

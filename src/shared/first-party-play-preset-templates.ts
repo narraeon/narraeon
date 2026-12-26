@@ -2,7 +2,6 @@ import type { AppLocale } from "../protocol/appPreferences.ts";
 import { firstPartyActionChoicesPresetFilesForLocale } from "./first-party-action-choices.ts";
 import { firstPartyArtifactDebuggerPresetFilesForLocale } from "./first-party-artifact-debugger.ts";
 import { firstPartyGenericPanelsPresetFilesForLocale } from "./first-party-generic-panels.ts";
-import { firstPartyStatusPanelPresetFilesForLocale } from "./first-party-player-view.ts";
 import {
   builtinExtensionFollowupIds,
   type BuiltinExtensionFollowupId,
@@ -31,8 +30,6 @@ const templates = {
   },
   [builtinStatusPanelId]: {
     labels: { "zh-CN": "状态栏样式", en: "Status panel style" },
-    entryId: "current_view",
-    files: firstPartyStatusPanelPresetFilesForLocale,
   },
 };
 
@@ -44,7 +41,7 @@ export function builtinExtensionLabel(
 }
 
 export function builtinExtensionTemplateForLocale(
-  id: BuiltinExtensionId,
+  id: BuiltinExtensionFollowupId,
   locale: AppLocale,
 ) {
   const entry = templates[id];
@@ -57,9 +54,7 @@ export function builtinExtensionTemplateForLocale(
 }
 
 export function builtinExtensionTemplatesForLocale(locale: AppLocale) {
-  const ids: readonly BuiltinExtensionId[] = [
-    ...builtinExtensionFollowupIds,
-    builtinStatusPanelId,
-  ];
-  return ids.map((id) => builtinExtensionTemplateForLocale(id, locale));
+  return builtinExtensionFollowupIds.map((id) =>
+    builtinExtensionTemplateForLocale(id, locale),
+  );
 }
