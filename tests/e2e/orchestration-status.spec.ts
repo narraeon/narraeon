@@ -168,6 +168,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       };
       await runtime(page, {
         type: "model.save",
+        activate: true,
         connection: {
           ...model,
           name: "Status fixture",

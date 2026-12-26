@@ -203,7 +203,9 @@ test("keeps saved credentials on their origin and the active connection unchange
       exact: true,
     });
     const base = form.getByLabel("Base URL", { exact: true });
-    const status = form.getByRole("status");
+    const status = form
+      .getByRole("status")
+      .and(form.locator(".form-actions + div.field-note"));
 
     expect(source.requests).toHaveLength(0);
     expect(other.requests).toHaveLength(0);

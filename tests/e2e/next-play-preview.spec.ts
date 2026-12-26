@@ -50,6 +50,7 @@ for (const locale of ["zh-CN", "en"] as const) {
       });
       await runtime(page, {
         type: "model.save",
+        activate: true,
         connection: {
           name: "Lantern fixture",
           presetId: "custom",

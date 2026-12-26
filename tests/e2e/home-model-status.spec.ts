@@ -49,6 +49,7 @@ test("home and library keep their current connection and content-package status 
   for (const name of ["Local east", "Local west"]) {
     await runtime(page, {
       type: "model.save",
+      activate: true,
       connection: {
         name,
         presetId: "custom",

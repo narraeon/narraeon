@@ -231,7 +231,7 @@ for (const { locale, route, width } of [
     await expect(zipPicker).toHaveAccessibleDescription("invalid.zip · 11 B");
     await submit.click();
     await expect(
-      page.locator(".workspace-feedback").getByRole("status"),
+      page.locator(".workspace-feedback").getByRole("alert"),
     ).toBeVisible();
     await expect(status).toHaveText("invalid.zip · 11 B");
     await expect(zipPicker).toBeEnabled();
