@@ -92,7 +92,9 @@ for (const locale of ["zh-CN", "en"] as const) {
         await respond(
           request.type === "workspace.read"
             ? { ...result, model: library }
-            : library,
+            : request.type === "model.save"
+              ? { ...library, savedConnectionId: saved?.id }
+              : library,
         );
       } else if (request.type === "model.chatgpt.accounts") {
         await respond(
@@ -148,9 +150,7 @@ for (const locale of ["zh-CN", "en"] as const) {
     const probe = form.getByRole("button", {
       name: t("试发一条消息", "Send a test message"),
     });
-    const save = form.getByRole("button", {
-      name: t("保存模型连接并启用", "Save and enable model connection"),
-    });
+    const save = form.locator("button.primary-button[type=submit]");
     await expect(probe).toBeDisabled();
     await expect(save).toBeDisabled();
     await expect(form.getByLabel("API Key", { exact: true })).toHaveCount(0);

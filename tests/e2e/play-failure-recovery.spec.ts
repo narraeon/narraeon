@@ -688,6 +688,7 @@ for (const locale of ["zh-CN", "en"] as const)
     ) =>
       runtime(page, {
         type: "model.save",
+        activate: true,
         connection: {
           name: `${locale} ${name}`,
           presetId: "custom",
@@ -914,6 +915,7 @@ test("model settings on the failure card confirms leaving a control draft", asyn
   } as const;
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       ...model,
       name: "Failure recovery fixture",
@@ -1012,6 +1014,7 @@ async function openRecoveryWorld(
   await page.locator(".workspace-locale-picker select").selectOption(locale);
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "Failure recovery fixture",
       presetId: "custom",

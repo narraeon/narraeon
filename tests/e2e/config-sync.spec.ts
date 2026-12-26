@@ -17,6 +17,7 @@ test.beforeEach(async ({ page }) => {
   await runtime(page, { type: "preferences.save", locale: "zh-CN" });
   await runtime(page, {
     type: "model.save",
+    activate: true,
     connection: {
       name: "同步测试模型",
       presetId: "custom",
@@ -136,7 +137,7 @@ test("model save and delete lost receipts reconcile the library once, and endpoi
   });
   await page.goto("/#/models");
   await page.getByLabel("配置名称").fill("后端已保存但回包丢失");
-  await page.getByRole("button", { name: "保存模型连接并启用" }).click();
+  await page.getByRole("button", { name: "保存修改" }).click();
   await expect(page.locator(".model-active-summary strong")).toHaveText(
     "后端已保存但回包丢失",
   );

@@ -428,7 +428,9 @@ test("unknown portable template survives imported world backup, displays the act
 });
 
 async function createModel(page: Page, name: string) {
-  const result = await command<ModelConnectionLibraryView>(page, {
+  const result = await command<
+    ModelConnectionLibraryView & { savedConnectionId: string }
+  >(page, {
     type: "model.save",
     connection: {
       provider: "chat_completions",
@@ -441,7 +443,7 @@ async function createModel(page: Page, name: string) {
       maxOutputTokens: 10_000,
     },
   });
-  return result.activeConnectionId!;
+  return result.savedConnectionId;
 }
 
 async function command<T = unknown>(

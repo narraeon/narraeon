@@ -33,6 +33,7 @@ import {
   type ModelConnectionAuthMode,
   type ModelConnectionLibraryView,
   type ModelConnectionView,
+  type SaveModelConnectionResult,
   type ModelAssistantPrefillMode,
   type ModelProviderDialect,
   type ModelProviderKind,
@@ -156,6 +157,7 @@ export function ModelConnectionScreen({
   library,
   onLibraryChange,
   onConnectionActivated,
+  setup = false,
   onOpenImages,
   onReturnToWorld,
   onReturnToOrchestration,
@@ -167,6 +169,7 @@ export function ModelConnectionScreen({
   library: ModelConnectionLibraryView;
   onLibraryChange: (library: ModelConnectionLibraryView) => void;
   onConnectionActivated?: () => void;
+  setup?: boolean;
   onOpenImages?: () => void;
   onReturnToWorld?: () => void;
   onReturnToOrchestration?: () => void;
@@ -262,6 +265,10 @@ export function ModelConnectionScreen({
   const active = library.connections.find(
     ({ id }) => id === library.activeConnectionId,
   );
+  const activateOnSave = library.connections.length === 0 || setup;
+  const editingCurrent =
+    form.connectionId !== null &&
+    form.connectionId === library.activeConnectionId;
   const selectedPreset = useMemo(
     () => library.presets.find(({ id }) => id === form.presetId),
     [form.presetId, library.presets],
@@ -506,11 +513,16 @@ export function ModelConnectionScreen({
       return;
     }
     const settings = requestSettings(form);
+    const activate =
+      activateOnSave ||
+      (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
+        "activate";
     setPending("save");
     try {
-      const next = await target.command(() =>
-        client.request<ModelConnectionLibraryView>({
+      const { savedConnectionId, ...next } = await target.command(() =>
+        client.request<SaveModelConnectionResult>({
           type: "model.save",
+          activate,
           connection: {
             ...settings,
             ...(form.connectionId === null
@@ -524,12 +536,22 @@ export function ModelConnectionScreen({
       );
       acceptLibrary(next);
       setDirty(false);
-      const saved = next.connections.find(
-        ({ id }) => id === next.activeConnectionId,
-      );
+      const saved = next.connections.find(({ id }) => id === savedConnectionId);
       if (saved !== undefined) edit(saved);
-      onNotice(uiText("模型连接已保存并启用；后续请求只使用当前配置。"), true);
-      if (next.configured && saved !== undefined) onConnectionActivated?.();
+      const activated =
+        activate &&
+        saved !== undefined &&
+        next.activeConnectionId === savedConnectionId &&
+        next.configured;
+      onNotice(
+        uiText(
+          activated
+            ? "模型连接已保存并启用；后续请求只使用当前配置。"
+            : "模型连接已保存。",
+        ),
+        true,
+      );
+      if (activated) onConnectionActivated?.();
     } catch (error: unknown) {
       const options = advancedOptions.current;
       if (
@@ -1813,8 +1835,24 @@ export function ModelConnectionScreen({
             >
               {pending === "save"
                 ? uiText("正在保存…")
-                : uiText("保存模型连接并启用")}
+                : uiText(
+                    activateOnSave
+                      ? "保存模型连接并启用"
+                      : form.connectionId === null
+                        ? "保存模型连接"
+                        : "保存修改",
+                  )}
             </button>
+            {!activateOnSave && !editingCurrent && (
+              <button
+                className="secondary-button"
+                disabled={pending !== null || (chatGpt && !canUseChatGpt)}
+                type="submit"
+                value="activate"
+              >
+                {uiText("保存并设为当前")}
+              </button>
+            )}
             <button
               className="secondary-button"
               type="button"

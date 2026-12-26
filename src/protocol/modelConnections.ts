@@ -464,6 +464,11 @@ export interface ModelConnectionLibraryView {
   presets: readonly ModelProviderPreset[];
 }
 
+/** Save returns the exact saved identity, whether or not it is current. */
+export interface SaveModelConnectionResult extends ModelConnectionLibraryView {
+  savedConnectionId: string;
+}
+
 export interface CopyModelConnectionResult {
   library: ModelConnectionLibraryView;
   copiedConnectionId: string;
