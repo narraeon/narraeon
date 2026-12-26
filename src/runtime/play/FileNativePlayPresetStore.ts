@@ -2558,11 +2558,10 @@ function migratePresetMembers(
       surface === "play"
         ? builtinPlayPrompts("en")
         : builtinAuthorPrompts("en");
-    const arrangement = document.get(key) as unknown;
-    const raw = isRecord(arrangement) ? arrangement : {};
     // yaml.get returns AST nodes; use toJS to inspect the authored overlay.
-    const manifest = document.toJS() as Record<string, unknown>;
-    const overlay = isRecord(manifest[key]) ? manifest[key] : raw;
+    const manifest: unknown = document.toJS();
+    const overlay =
+      isRecord(manifest) && isRecord(manifest[key]) ? manifest[key] : {};
     const customized = new Set(
       Array.isArray(overlay.overrides)
         ? overlay.overrides.flatMap((item) =>
@@ -2572,7 +2571,11 @@ function migratePresetMembers(
           )
         : [],
     );
-    const order = Array.isArray(overlay.order) ? overlay.order : [];
+    const order = Array.isArray(overlay.order)
+      ? (overlay.order as unknown[]).filter(
+          (item): item is string => typeof item === "string",
+        )
+      : [];
     const positions = new Map(
       catalog.map((item, index) => ["builtin:" + item.id, index]),
     );
@@ -2594,7 +2597,7 @@ function migratePresetMembers(
         entry.kind !== "builtin" ||
         entry.enabled ||
         customized.has(entry.builtin) ||
-        catalog.find((item) => item.id === entry.builtin)?.required ||
+        catalog.find((item) => item.id === entry.builtin)?.required === true ||
         used.some(
           (item) =>
             item.surface === surface &&

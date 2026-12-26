@@ -461,11 +461,15 @@ test("a future catalog identity cannot quarantine a preset with an existing buil
   await store.initialize();
   const files = defaultPlayPresetFilesForLocale("en");
   const document = parseDocument(files["orchestration.yaml"]!);
-  const members = document.toJS().playPrompts as {
-    id: string;
-    builtin?: string;
-    enabled?: boolean;
-  }[];
+  const members = (
+    document.toJS() as {
+      playPrompts: {
+        id: string;
+        builtin?: string;
+        enabled?: boolean;
+      }[];
+    }
+  ).playPrompts;
   const alias = members.find((entry) => entry.builtin === "play.prose")!;
   alias.id = "play.future";
   alias.enabled = false;

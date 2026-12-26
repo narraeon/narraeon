@@ -1457,10 +1457,17 @@ test("legacy active and draft overlays migrate once, preserving meaningful local
     "config",
     "file-native-orchestrations.json",
   );
-  const stored = JSON.parse(await readFile(rawLibraryPath, "utf8"));
-  const rawPreset = stored.orchestrations.find(
-    ({ id }: { id: string }) => id === p.id,
-  );
+  const stored = JSON.parse(await readFile(rawLibraryPath, "utf8")) as {
+    schemaVersion: number;
+    currentOrchestrationId?: string;
+    orchestrations: {
+      id: string;
+      enabled?: boolean;
+      currentRevision: string;
+      revisions: Record<string, Record<string, string>>;
+    }[];
+  };
+  const rawPreset = stored.orchestrations.find(({ id }) => id === p.id)!;
   const legacyFiles = { ...p.files };
   const manifest = parseDocument(legacyFiles["orchestration.yaml"]!);
   manifest.set("format", "narraeon.orchestration/v1");

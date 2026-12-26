@@ -140,10 +140,11 @@ export class ObjectConfiguration {
     const raw = await this.rawPreferences(target);
     const choice = await this.choose(target, raw, metadata);
     // Copy only switches belonging to the actual starting solution.
-    const { prompts: _legacy, promptOverride: _old, ...remaining } = raw;
     const switches = switchesFor(raw, choice.id).promptSwitches;
     const preferences = {
-      ...remaining,
+      ...(raw.connectionId === undefined
+        ? {}
+        : { connectionId: raw.connectionId }),
       presetId: choice.bindingId,
       ...(switches === undefined
         ? {}

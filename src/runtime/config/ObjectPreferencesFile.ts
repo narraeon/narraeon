@@ -42,10 +42,14 @@ export async function writeObjectPreferences(
 ): Promise<void> {
   const temporary = join(root, `.preferences-${randomUUID()}.tmp`);
   try {
-    const { prompts: _legacy, ...current } = value;
     await writeFile(
       temporary,
-      JSON.stringify({ schemaVersion: 2, ...current }),
+      JSON.stringify({
+        schemaVersion: 2,
+        presetId: value.presetId,
+        connectionId: value.connectionId,
+        promptOverride: value.promptOverride,
+      }),
       {
         mode: 0o600,
         flag: "wx",

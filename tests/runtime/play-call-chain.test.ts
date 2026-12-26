@@ -19962,8 +19962,9 @@ test("frozen action identities survive changed orchestration, locale, replays, f
     builtinOrchestrationTemplates["dialogue-roleplay"].files("en");
   const { parseDocument } = await import("yaml");
   const stagedManifest = parseDocument(stagedFiles["orchestration.yaml"]!);
-  const stagedMembers = stagedManifest.toJS()
-    .playPrompts as OrderedPlayPrompt[];
+  const stagedMembers = (
+    stagedManifest.toJS() as { playPrompts: OrderedPlayPrompt[] }
+  ).playPrompts;
   for (const member of stagedMembers) {
     if (member.kind === "builtin" && member.builtin === "play.continue-stage")
       member.enabled = true;
@@ -20379,7 +20380,8 @@ test("v2 rejects a default-enabled stage-player and direct continuation combinat
   const { parseDocument } = await import("yaml");
   const files = builtinOrchestrationTemplates["dialogue-roleplay"].files("en");
   const manifest = parseDocument(files["orchestration.yaml"]!);
-  const members = manifest.toJS().playPrompts as OrderedPlayPrompt[];
+  const members = (manifest.toJS() as { playPrompts: OrderedPlayPrompt[] })
+    .playPrompts;
   const staged = members.find((entry) => entry.id === "play.continue-stage")!;
   if (staged.kind === "builtin") staged.enabled = true;
   manifest.set("playPrompts", members);
