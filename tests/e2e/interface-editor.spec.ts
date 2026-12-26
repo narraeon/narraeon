@@ -89,7 +89,7 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     const statusStyle = page.getByRole("checkbox", { name: "启用 状态栏样式" });
     await expect(statusStyle).not.toBeChecked();
     await statusStyle.check();
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await expect(page.getByText("编排方案已保存。")).toBeVisible();
     await page.getByRole("button", { name: /状态栏样式/u }).click();
     await page.getByLabel("预览世界").selectOption(worldId);
@@ -101,7 +101,7 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
         .getByText("Alex is folding a jersey.", { exact: true }),
     ).toBeVisible();
     await statusStyle.uncheck();
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await expect(page.getByText("编排方案已保存。")).toBeVisible();
     const styleLibrary = await runtime<FileNativePlayPresetLibrary>(page, {
       type: "play.read",
@@ -124,7 +124,7 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
       .getByLabel("提示词名称", { exact: true })
       .fill("界面组合作者提示");
     await page.getByLabel("提示词正文", { exact: true }).fill(authorText);
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     const authorLibrary = await runtime<FileNativePlayPresetLibrary>(page, {
       type: "play.read",
     });
@@ -179,7 +179,7 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     await expect(
       page.locator(".interface-extension-preview iframe"),
     ).toHaveCount(0);
-    await page.getByRole("button", { name: "保存修改", exact: true }).click();
+    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     const interfaceLibrary = await runtime<FileNativePlayPresetLibrary>(page, {
       type: "play.read",
     });
@@ -230,7 +230,7 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     ).toBeVisible();
     await added.getByRole("button", { name: "删除面板", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: "保存修改", exact: true }),
+      page.getByRole("button", { name: "仅保存草稿", exact: true }),
     ).toBeDisabled();
     await page
       .getByRole("button", { name: "应用方案修改", exact: true })
@@ -243,9 +243,7 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     const appliedLibrary = await runtime<FileNativePlayPresetLibrary>(page, {
       type: "play.read",
     });
-    expect(appliedLibrary.currentPresetId).toBe(
-      interfaceLibrary.currentPresetId,
-    );
+    expect(appliedLibrary).not.toHaveProperty("currentPresetId");
     expect(
       appliedLibrary.presets.find(({ id }) => id === interfacePreset.id)?.draft,
     ).toBeUndefined();

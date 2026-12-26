@@ -24,14 +24,13 @@ test("clean current orchestration leaves room for both prompt editors", async ({
     type: "play.copy",
     presetId: "builtin-template-interactive-fiction",
   });
-  await runtime(page, { type: "play.select", presetId: preset.id });
   for (const { width, height, widerText } of [
     { width: 390, height: 844, widerText: true },
     { width: 390, height: 844 },
     { width: 1440, height: 900 },
   ]) {
     await page.setViewportSize({ width, height });
-    await page.goto("/#/orchestrations");
+    await page.goto(`/#/orchestrations/${preset.id}`);
     // Exercise text wrapping and the measured footprint of wider navigation
     // labels without depending on the fonts installed on the host.
     const textSpacing = widerText
@@ -106,10 +105,13 @@ test("clean current orchestration leaves room for both prompt editors", async ({
       expect(visibleHeight, layout).toBeGreaterThan(44);
       expect(visibleLines, layout).toBeGreaterThanOrEqual(3);
       await expect(
-        page.getByRole("button", { name: "Save changes" }),
+        page.getByRole("button", { name: "Save draft only" }),
       ).toHaveCount(0);
       await expect(
         page.getByRole("button", { name: "Apply orchestration changes" }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Save and apply" }),
       ).toHaveCount(0);
       await summary.press("Enter");
       await expect(status).toHaveAttribute("open", "");
@@ -192,7 +194,6 @@ for (const locale of ["en", "zh-CN"] as const) {
         });
       const { preset: a } = await create("Preset A");
       const { preset: b } = await create("Preset B");
-      await runtime(page, { type: "play.select", presetId: a.id });
       const chooseWorld = (id: string) =>
         runtime(page, {
           type: "object-preferences.set",
@@ -234,7 +235,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         ? "请应用已保存的草稿以使其在选择此方案的对象中生效。"
         : "Apply the saved draft to use it in objects that select this orchestration.";
       const save = editor.getByRole("button", {
-        name: cn ? "保存修改" : "Save changes",
+        name: cn ? "仅保存草稿" : "Save draft only",
         exact: true,
       });
       const apply = editor.getByRole("button", {
@@ -250,7 +251,7 @@ for (const locale of ["en", "zh-CN"] as const) {
           status.getByText(activeHint, { exact: true }),
         ).toBeVisible();
       };
-      const addPrompt = async (body: string) => {
+      const addPrompt = async (body: string, publish = false) => {
         await editor
           .getByRole("button", {
             name: cn ? "新增提示词" : "Add prompt",
@@ -263,9 +264,18 @@ for (const locale of ["en", "zh-CN"] as const) {
             exact: true,
           })
           .fill(body);
-        await save.click();
-        await expect(save).toBeDisabled();
-        await expect(apply).toBeEnabled();
+        if (publish) {
+          await editor
+            .getByRole("button", {
+              name: cn ? "保存并应用" : "Save and apply",
+              exact: true,
+            })
+            .press("Enter");
+        } else {
+          await save.click();
+          await expect(save).toBeDisabled();
+          await expect(apply).toBeEnabled();
+        }
       };
       const send = async (turn: number) => {
         await page.goto(`/#/world/${worldId}`);
@@ -292,19 +302,20 @@ for (const locale of ["en", "zh-CN"] as const) {
 
       await open(a.id);
       const aPrompt = "A applied revision marker.";
-      await addPrompt(aPrompt);
-      await apply.press("Enter");
+      await addPrompt(aPrompt, true);
       await expectApplied();
 
       await open(b.id);
+      await editor
+        .locator(".play-preset-editor-actions details summary")
+        .click();
       await expect(editor.getByText(activeHint, { exact: true })).toBeVisible();
       const appliedPrompt = "B applied revision marker.";
       await addPrompt(appliedPrompt);
       await expect(
         editor.getByText(savedDraftHint, { exact: true }),
       ).toBeVisible();
-      // Setting a workspace default neither applies B's draft nor changes an existing world.
-      await runtime(page, { type: "play.select", presetId: b.id });
+      // Editing B neither applies its draft nor changes the existing world binding to A.
       const aRequest = await send(1);
       expect(aRequest).toContain(aPrompt);
       expect(aRequest).not.toContain(appliedPrompt);

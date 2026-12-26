@@ -341,14 +341,19 @@ for (const locale of ["zh-CN", "en"] as const)
       const after = await runtime<FileNativePlayPresetLibrary>(page, {
         type: "play.read",
       });
-      expect(after.currentPresetId).toBe(before.currentPresetId);
+      expect(after).not.toHaveProperty("currentPresetId");
+      expect(
+        after.presets.filter(({ id }) =>
+          before.presets.some((old) => old.id === id),
+        ),
+      ).toEqual(before.presets);
       const imported = after.presets.find(
         (preset) => !before.presets.some((old) => old.id === preset.id),
       )!;
       expect(imported.name).toBe("silly");
       expect(imported.scriptsEnabled).toBe(false);
       expect(imported.files["orchestration.yaml"]).toContain(
-        "narraeon.orchestration/v1",
+        "narraeon.orchestration/v2",
       );
       expect(imported.files["preset.yaml"]).toBeUndefined();
       expect(JSON.stringify(imported.files)).toContain("Plain original");
@@ -524,7 +529,9 @@ test("Prompt Manager defaults open an editable unconnected orchestration and set
   await page
     .getByLabel("Prompt text", { exact: true })
     .fill("Locally edited with no connection.");
-  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Save draft only", exact: true })
+    .click();
   await expect(
     page.getByText("Orchestration saved.", { exact: true }),
   ).toBeVisible();
@@ -592,7 +599,7 @@ test("Prompt Manager defaults open an editable unconnected orchestration and set
   const imported = library.presets.find(
     ({ name }) => name === "offline-manager",
   );
-  expect(imported?.id).not.toBe(library.currentPresetId);
+  expect(library).not.toHaveProperty("currentPresetId");
   expect(imported?.draft?.files["orchestration.yaml"]).toContain(
     "Locally edited with no connection.",
   );

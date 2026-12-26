@@ -137,7 +137,7 @@ for (const locale of appLocales) {
     );
     await page
       .getByRole("button", {
-        name: label("保存修改", "Save changes"),
+        name: label("仅保存草稿", "Save draft only"),
         exact: true,
       })
       .click();
@@ -165,7 +165,6 @@ for (const locale of appLocales) {
       )?.enabled,
     ).toBe(false);
 
-    const previousDefault = (await library()).currentPresetId;
     await page
       .getByRole("button", {
         name: label("应用方案修改", "Apply orchestration changes"),
@@ -173,21 +172,18 @@ for (const locale of appLocales) {
       })
       .click();
     await expect.poll(async () => (await readPreset(id)).draft).toBeUndefined();
-    expect((await library()).currentPresetId).toEqual(previousDefault);
+    expect(await library()).not.toHaveProperty("currentPresetId");
     await page
       .getByText(label("编排方案操作", "Orchestration actions"), {
         exact: true,
       })
       .click();
-    await page
-      .getByRole("button", {
+    await expect(
+      page.getByRole("button", {
         name: label("设为工作区默认", "Set as workspace default"),
         exact: true,
-      })
-      .click();
-    await expect
-      .poll(async () => (await library()).currentPresetId)
-      .toEqual(id);
+      }),
+    ).toHaveCount(0);
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page
@@ -280,7 +276,6 @@ for (const locale of appLocales) {
         contextWindowTokens: 64000,
         maxOutputTokens: 8192,
       } as const;
-      await runtime(page, { type: "play.select", presetId: imported.id });
       await runtime(page, {
         type: "model.save",
         connection: {
