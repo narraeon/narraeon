@@ -3477,6 +3477,21 @@ const orchestrationWorkbenchEnglishMessages: Record<string, string> = {
   作者提示词: "Author prompts",
   不适用于当前玩法: "Unavailable for this gameplay",
   跟随方案: "Follow orchestration",
+  "跟随方案（{name}）": "Follow orchestration ({name})",
+  不启用: "Disabled",
+  从内置目录添加: "Add from built-in catalog",
+  尚未加入的提示词: "Prompts not included",
+  请选择提示词: "Choose a prompt",
+  添加到方案: "Add to orchestration",
+  保存并应用: "Save and apply",
+  仅保存草稿: "Save draft only",
+  "应用会同时发布此草稿的手动及 AI 改动。":
+    "Applying publishes this draft's manual and AI changes together.",
+  "保存并应用后，修改在绑定该方案的对象下一次正常发送时生效。":
+    "Saving and applying makes changes effective on the next normal send for objects using this orchestration.",
+  "草稿需要修复，已应用版本不变。":
+    "The draft needs repair. The applied version is unchanged.",
+  "编排方案已删除。": "Orchestration deleted.",
   跟随工作区: "Follow workspace",
   本页指定: "Selected here",
   工作区默认: "Workspace default",

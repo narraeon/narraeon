@@ -1,4 +1,7 @@
-import type { BuiltinPlayPrompt } from "../shared/ordered-play-prompts.ts";
+import type {
+  BuiltinPlayPrompt,
+  PromptGroup,
+} from "../shared/ordered-play-prompts.ts";
 import type { ObjectPromptChoice } from "../protocol/objectPreferences.ts";
 import type {
   PromptModeChoiceFamily,
@@ -16,7 +19,7 @@ const comboNames = {
   "roleplay-dialogue": "角色扮演 · 对话剧",
   "director-dialogue": "导演沙盒 · 对话剧",
 };
-const groupNames: Record<string, string> = {
+export const groupNames: Record<PromptGroup, string> = {
   person: "叙事人称",
   viewpoint: "镜头范围",
   format: "呈现形式",
@@ -61,11 +64,22 @@ export function promptModeFamilies(
     {
       label: uiText("游玩组合"),
       managed: groups.flatMap((group) => group.managed),
-      choices: Object.entries(combinations).map(([id, { groups }]) => ({
-        id,
-        enabled: Object.values(groups),
-        label: uiText(comboNames[id as keyof typeof comboNames] ?? id),
-      })),
+      choices: Object.entries(combinations).flatMap(
+        ([id, { groups: choices }]) => {
+          const enabled = Object.values(choices);
+          return enabled.every((id) => catalog.some((item) => item.id === id))
+            ? [
+                {
+                  id,
+                  enabled,
+                  label: uiText(
+                    comboNames[id as keyof typeof comboNames] ?? id,
+                  ),
+                },
+              ]
+            : [];
+        },
+      ),
     },
     ...groups,
   ];
@@ -118,7 +132,7 @@ export function playPromptModeConflicts(
             },
           },
         ]
-      : [];
+      : [{ ...conflict, label: uiText(conflict.label) }];
   });
 }
 

@@ -75,37 +75,65 @@ export function PlayPromptModes({
   );
   const familyGrid = (items: readonly PromptModeChoiceFamily[]) => (
     <div className="play-prompt-mode-grid">
-      {items.map((family) => {
-        const selection = classifyPromptCombination(switches, family);
-        return (
-          <label key={family.label}>
-            {family.label}
-            <select
-              disabled={readOnly}
-              value={selection ?? ""}
-              onChange={(event) =>
-                onChange(
-                  applyPromptCombination(
-                    entries,
-                    family,
-                    event.target.value,
-                    catalog,
-                  ),
-                )
-              }
-            >
-              <option value="" disabled>
-                {uiText("自定义/混合")}
-              </option>
-              {family.choices.map((choice) => (
-                <option key={choice.id} value={choice.id}>
-                  {choice.label}
+      {items
+        .filter((family) => family.choices.length > 0)
+        .map((family) => {
+          const selection = classifyPromptCombination(switches, family);
+          if (family.managed.length === 1) {
+            const item = family.choices.find((choice) =>
+              choice.enabled.includes(family.managed[0]!),
+            );
+            if (item !== undefined)
+              return (
+                <label key={family.label}>
+                  <input
+                    type="checkbox"
+                    disabled={readOnly}
+                    checked={selection === item.id}
+                    onChange={(event) =>
+                      onChange(
+                        applyPromptCombination(
+                          entries,
+                          family,
+                          event.target.checked ? item.id : "none",
+                          catalog,
+                        ),
+                      )
+                    }
+                  />
+                  {item.label}
+                </label>
+              );
+          }
+          return (
+            <label key={family.label}>
+              {family.label}
+              <select
+                disabled={readOnly}
+                value={selection ?? ""}
+                onChange={(event) =>
+                  onChange(
+                    applyPromptCombination(
+                      entries,
+                      family,
+                      event.target.value,
+                      catalog,
+                    ),
+                  )
+                }
+              >
+                <option value="" disabled>
+                  {uiText("自定义/混合")}
                 </option>
-              ))}
-            </select>
-          </label>
-        );
-      })}
+                {family.choices.map((choice) => (
+                  <option key={choice.id} value={choice.id}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          );
+        })}
     </div>
   );
   return (
@@ -119,7 +147,9 @@ export function PlayPromptModes({
         </p>
       )}
       {familyGrid(families.filter((family) => !family.secondary))}
-      {families.some((family) => family.secondary) && (
+      {families.some(
+        (family) => family.secondary && family.choices.length > 0,
+      ) && (
         <details>
           <summary>{uiText("更多玩法选项")}</summary>
           {familyGrid(families.filter((family) => family.secondary))}

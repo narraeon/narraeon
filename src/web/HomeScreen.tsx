@@ -64,7 +64,6 @@ export function HomeScreen({
     onImportPackage,
   },
   model: { modelConfigured, onConfigureModel },
-  currentPresetName,
   onOpenPlayPresets = () => undefined,
 }: {
   libraryOnly?: boolean;
@@ -103,7 +102,6 @@ export function HomeScreen({
     modelConfigured: boolean;
     onConfigureModel: () => void;
   };
-  currentPresetName: string | null;
   onOpenPlayPresets?: () => void;
 }): React.JSX.Element {
   const [renamingWorldId, setRenamingWorldId] = useState<string | null>(null);
@@ -741,7 +739,7 @@ export function HomeScreen({
       </div>
       <footer className="home-status-line" aria-label={uiText("工作区状态")}>
         <button type="button" disabled={pending} onClick={onOpenPlayPresets}>
-          {uiText("当前编排方案")} · {currentPresetName ?? uiText("尚未选择")}
+          {uiText("编排方案")}
         </button>
         <span>
           {uiText("可用内容包")} · {usablePackageCount}

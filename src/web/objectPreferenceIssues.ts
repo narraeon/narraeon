@@ -11,10 +11,6 @@ export function objectPreferenceIssues(
     issues.push(
       uiText("指定的编排方案已删除。请选择其他方案，或使用默认方案。"),
     );
-  else if (preset.disabled)
-    issues.push(
-      uiText("指定的编排方案已停用。请重新启用该方案，或选择其他方案。"),
-    );
   else if (preset.name !== null && preset.revision === null)
     issues.push(uiText("当前编排方案无法使用。请选择可用的编排方案。"));
   if (connection.source === "local" && connection.name === null)
@@ -26,7 +22,9 @@ export function objectPreferenceIssues(
 
 /** Shared truthful labels for the effective orchestration/connection source. */
 export function objectPreferenceSourceLabel(
-  source: ObjectPreferencesView["preset"]["source"],
+  source:
+    | ObjectPreferencesView["preset"]["source"]
+    | ObjectPreferencesView["connection"]["source"],
 ): string {
   return uiText(
     source === "local"

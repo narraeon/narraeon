@@ -383,13 +383,7 @@ function PreviewResult({ result }: { result: OrchestrationPreviewResult }) {
         </ol>
       </details>
       <details open>
-        <summary>
-          {uiText(
-            result.isCurrentPreset
-              ? "与已应用版本比较"
-              : "与该方案的当前版本比较",
-          )}
-        </summary>
+        <summary>{uiText("与已应用版本比较")}</summary>
         <p>
           <code>{comparison.baseRevision}</code> →{" "}
           <code>{comparison.selectedRevision}</code>

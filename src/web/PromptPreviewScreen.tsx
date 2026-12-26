@@ -33,12 +33,11 @@ export interface PromptPreviewPackage {
 }
 
 export interface PlayPresetLibrary {
-  currentPresetId: string;
+  schemaVersion: 2;
   presets: {
     id: string;
     name: string;
     revision: string;
-    enabled?: boolean;
     validation: { status: "valid" } | { status: "invalid"; message: string };
   }[];
 }
@@ -512,7 +511,7 @@ export function PromptPreviewScreen({
                   <span>
                     {objectPreferenceSourceLabel(
                       playPresetTarget === undefined
-                        ? (selection?.preset.source ?? "workspace")
+                        ? (selection?.preset.source ?? "fallback")
                         : "local",
                     )}
                   </span>
