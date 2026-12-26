@@ -1,6 +1,7 @@
 import { Ajv, type SchemaObject, type ValidateFunction } from "ajv";
 
 import { isPlayerActionInput } from "../shared/action-identity.ts";
+import { promptGroups } from "../shared/ordered-play-prompts.ts";
 import { appLocales, isAppReadingPreferences } from "./appPreferences.ts";
 import { maxPortableContentArchiveBase64Characters } from "./contentTree.ts";
 import { sampleContentPackageIds } from "./sampleContentPackages.ts";
@@ -66,9 +67,7 @@ const preferenceChange = {
         kind: { const: "prompt-group" },
         presetId: preferenceId,
         surface: { enum: ["play", "author"] },
-        group: {
-          enum: ["person", "viewpoint", "continue", "agency", "stop", "format"],
-        },
+        group: { enum: [...promptGroups] },
         selection: {
           anyOf: [preferenceId, { const: false }, { type: "null" }],
         },

@@ -1589,3 +1589,38 @@ test("legacy active and draft overlays migrate once, preserving meaningful local
   await f.reopen();
   expect(await readFile(rawLibraryPath, "utf8")).toBe(bytes);
 });
+
+test("forking a legacy unbound tabletop world pins its own gameplay scheme without model setup", async () => {
+  const f = await setup();
+  const { localId } = await f.send<{ localId: string }>({
+    type: "content.create",
+    gameplay: { mode: "tabletop", scheme: "d100" },
+  });
+  const { world } = await f.send<{ world: { worldId: string } }>({
+    type: "world.create",
+    packageId: localId,
+    operationId: "legacy-tabletop",
+  });
+  const sourceRoot = join(f.root, "data", "worlds-file-native", world.worldId);
+  const expected = builtinOrchestrationId("tabletop-host");
+  await writeObjectPreferences(sourceRoot, {});
+  const source = { kind: "world" as const, id: world.worldId };
+  await f.reopen();
+  expect((await f.config(source)).preset.id).toBe(expected);
+  expect((await readObjectPreferences(sourceRoot)).presetId).toBeUndefined();
+  const result = await f.send<{ world: { worldId: string } }>({
+    type: "world.derive",
+    sourceWorldId: source.id,
+    sourceHead: "genesis",
+    operationId: "legacy-tabletop-fork",
+  });
+  const forkRoot = join(
+    f.root,
+    "data",
+    "worlds-file-native",
+    result.world.worldId,
+  );
+  expect((await readObjectPreferences(sourceRoot)).presetId).toBe(expected);
+  expect((await readObjectPreferences(forkRoot)).presetId).toBe(expected);
+  expect(f.calls).toHaveLength(0);
+});

@@ -1834,7 +1834,7 @@ export class FileNativeWorldStore {
             // Resolve only when deriving a new world. A replay of a completed
             // derive may no longer have a source world at all.
             preferences.presetId = builtinOrchestrationId(
-              defaultOrchestrationKey(readGameplay(selectedControl)),
+              defaultOrchestrationKey(await readWorldGameplayAt(sourceRoot)),
             );
             await writeObjectPreferences(sourceRoot, preferences);
           }
