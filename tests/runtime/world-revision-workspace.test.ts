@@ -4945,3 +4945,118 @@ test("first revision preview uses the actual readonly Authority preload without 
     }),
   );
 });
+
+test.each(["apply", "discard"] as const)(
+  "sealed epoch keeps the precise content revision for %s",
+  async (action) => {
+    const { root, worldId, worlds, workspace } = await createdWorld();
+    const r1 = await workspace.open(worldId);
+    const r2 = await workspace.replace({
+      worldId,
+      epochId: r1.epochId,
+      expectedRevision: r1.revision,
+      files: replaceContents(
+        r1.files,
+        "control/blocks/world.md",
+        (s) => s + "\nA new control note.\n",
+      ),
+    });
+    expect(r2.revision).not.toBe(r1.revision);
+    const runtime = await revisionRuntime(root);
+    const args = {
+      type:
+        action === "apply"
+          ? ("world.revision.apply" as const)
+          : ("world.revision.discard" as const),
+      worldId,
+      epochId: r1.epochId,
+    };
+    await runtime.handle({ ...args, expectedRevision: r2.revision });
+    for (const expectedRevision of [r1.revision, r2.revision]) {
+      await expect(
+        runtime.handle({ ...args, expectedRevision }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+    }
+    const got = await runtime.handle({
+      type: "world.revision.overview",
+      worldId,
+    });
+    expect(got.result).toMatchObject({
+      epoch: {
+        epochId: r2.epochId,
+        revision: r2.revision,
+        lifecycle: action === "apply" ? "applied" : "discarded",
+        locked: false,
+      },
+      sealedEpochs: [
+        {
+          epochId: r2.epochId,
+          lifecycle: action === "apply" ? "applied" : "discarded",
+        },
+      ],
+    });
+    expect(await worlds.readWorldRevisionLock(worldId)).toBeNull();
+  },
+);
+
+test("retry after interrupted apply returns a Runtime rejection after recovering the exact revision", async () => {
+  const { root, worldId, worlds, workspace } = await createdWorld();
+  const r1 = await workspace.open(worldId);
+  const r2 = await workspace.replace({
+    worldId,
+    epochId: r1.epochId,
+    expectedRevision: r1.revision,
+    files: replaceContents(
+      r1.files,
+      "control/blocks/world.md",
+      (s) => s + "\nCommit before interrupted response.\n",
+    ),
+  });
+  const runtime = await revisionRuntime(root);
+  const args = {
+    type: "world.revision.apply" as const,
+    worldId,
+    epochId: r2.epochId,
+    expectedRevision: r2.revision,
+  };
+  const epochPath = join(
+    root,
+    "world-revisions",
+    "epochs",
+    `${r2.epochId}.json`,
+  );
+  const publish = vi.mocked(rename).getMockImplementation()!;
+  vi.mocked(rename).mockImplementation(async (source, target) => {
+    if (
+      target === epochPath &&
+      (await readFile(source, "utf8")).includes('"phase": "committed"')
+    )
+      throw Object.assign(new Error("Apply receipt write failed"), {
+        code: "EIO",
+      });
+    return publish(source, target);
+  });
+  try {
+    await expect(runtime.handle(args)).rejects.toThrow(
+      "Apply receipt write failed",
+    );
+    expect(await worlds.currentHead(worldId)).toBe("commit:1");
+  } finally {
+    vi.mocked(rename).mockReset();
+  }
+  await expect(runtime.handle(args)).rejects.toMatchObject({
+    code: "invalid_request",
+    message: "The world-revision epoch is no longer active",
+  });
+  expect(
+    (await runtime.handle({ type: "world.revision.overview", worldId })).result,
+  ).toMatchObject({
+    epoch: {
+      epochId: r2.epochId,
+      revision: r2.revision,
+      lifecycle: "applied",
+      locked: false,
+    },
+  });
+  expect(await worlds.currentHead(worldId)).toBe("commit:1");
+});

@@ -94,23 +94,29 @@ function fixture(kind: "setting" | "revision") {
   let latest = view("recent");
   let coreRevision = 0;
   let version = 0;
+  let currentEpochId = "epoch";
   let sealedEpochs: V1WorldRevisionSealedEpochView[] = [];
-  const epoch = (): V1WorldRevisionEpochView => ({
-    epochId: "epoch",
-    worldId: "target",
-    lifecycle: "active",
-    locked: true,
-    baseHead: "commit:1",
-    revision: files[0]!.contents,
-    files,
-    diff: [],
-    diagnostics: [],
-    changes: [],
-    createdAt: 1,
-    updatedAt: 1,
-    finishedAt: null,
-    appliedHead: null,
-  });
+  const epoch = (): V1WorldRevisionEpochView => {
+    const sealed = sealedEpochs.find(
+      ({ epochId }) => epochId === currentEpochId,
+    );
+    return {
+      epochId: currentEpochId,
+      worldId: "target",
+      lifecycle: sealed?.lifecycle ?? "active",
+      locked: sealed === undefined,
+      baseHead: "commit:1",
+      revision: files[0]!.contents,
+      files,
+      diff: [],
+      diagnostics: [],
+      changes: [],
+      createdAt: 1,
+      updatedAt: sealed?.finishedAt ?? 1,
+      finishedAt: sealed?.finishedAt ?? null,
+      appliedHead: sealed?.appliedHead ?? null,
+    };
+  };
   const overview = () => ({
     latest,
     history: ["recent", "old"].map((sessionId) => ({
@@ -127,9 +133,7 @@ function fixture(kind: "setting" | "revision") {
     })),
     ...(kind === "revision"
       ? {
-          epoch: sealedEpochs.some(({ epochId }) => epochId === "epoch")
-            ? null
-            : epoch(),
+          epoch: epoch(),
           sealedEpochs,
         }
       : {}),
@@ -272,6 +276,11 @@ function fixture(kind: "setting" | "revision") {
     subscribers,
     view,
     overview,
+    setCurrentEpochId: (id: string) => {
+      currentEpochId = id;
+      coreRevision++;
+      version++;
+    },
     setSealedEpochs: (value: V1WorldRevisionSealedEpochView[]) => {
       sealedEpochs = value;
       coreRevision++;
@@ -1595,6 +1604,74 @@ test.each(["apply", "discard"] as const)(
         ([input]) => input.type === `world.revision.${action}`,
       ),
     ).toHaveLength(1);
+    f.workspace.close();
+  },
+);
+
+test.each([
+  ["apply", "same revision", true],
+  ["apply", "another revision", false],
+  ["apply", "another current epoch", false],
+  ["discard", "same revision", true],
+  ["discard", "another revision", false],
+  ["discard", "another current epoch", false],
+] as const)(
+  "world %s recovers a Runtime error only for the exact sealed worktree (%s)",
+  async (action, state, confirmed) => {
+    const f = fixture("revision");
+    await f.workspace.open();
+    const original = f.request.getMockImplementation()!;
+    const lifecycle = action === "apply" ? "applied" : "discarded";
+    const revision =
+      state === "another revision" ? "different revision" : "saved";
+    const epochId = state === "another current epoch" ? "next-epoch" : "epoch";
+    f.request.mockImplementation(async (input) => {
+      if (input.type === `world.revision.${action}`) {
+        if (revision !== "saved") f.setFiles(revision);
+        f.setSealedEpochs([
+          {
+            epochId: "epoch",
+            lifecycle,
+            worldId: "target",
+            baseHead: "commit:1",
+            diff: [],
+            changes: [],
+            createdAt: 1,
+            finishedAt: 2,
+            appliedHead: lifecycle === "applied" ? "commit:1" : null,
+          },
+        ]);
+        if (epochId !== "epoch") f.setCurrentEpochId(epochId);
+        throw new RuntimeRequestError("Runtime refusal", {
+          kind: "runtime",
+          protocolCode: "invalid_request",
+        });
+      }
+      return original(input);
+    });
+    expect(await f.workspace.finish(action)).toEqual(
+      confirmed ? { changed: false } : null,
+    );
+    expect(f.workspace.getSnapshot()).toMatchObject({
+      applying: false,
+      syncFailed: false,
+      requestFailure: confirmed ? null : "Runtime refusal",
+      target: { revision: { epoch: { epochId, revision } } },
+    });
+    expect(
+      f.request.mock.calls.filter(
+        ([input]) => input.type === `world.revision.${action}`,
+      ),
+    ).toEqual([
+      [
+        {
+          type: `world.revision.${action}`,
+          worldId: "target",
+          epochId: "epoch",
+          expectedRevision: "saved",
+        },
+      ],
+    ]);
     f.workspace.close();
   },
 );

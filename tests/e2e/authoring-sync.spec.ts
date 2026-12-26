@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import type { AuthoringConversationView } from "../../src/web/AuthoringTarget.ts";
+import type { ModelConnectionLibraryView } from "../../src/protocol/modelConnections.ts";
 import type {
   V1Request,
   V1WorldRevisionOverview,
@@ -18,6 +19,7 @@ test.use({ runtimeScope: "authoring-sync" });
 type Kind = "setting" | "revision";
 let provider: Server;
 let providerUrl = "";
+let modelConnectionId: string | null = null;
 let providerCalls = 0;
 let rejectModel = false;
 let holdText: Promise<void> | null = null;
@@ -1567,8 +1569,15 @@ test("world revision hides unconfirmed finish actions until a successful reread"
   expect(writes).toBe(0);
 });
 
-for (const action of ["apply", "discard"] as const) {
-  test(`world revision confirms a successful ${action} with a lost response`, async ({
+for (const [action, responseKind] of [
+  ["apply", "lost response"],
+  ["discard", "lost response"],
+  ["apply", "Runtime rejection after same revision"],
+  ["discard", "Runtime rejection after same revision"],
+  ["apply", "Runtime rejection after another revision"],
+  ["discard", "Runtime rejection after another revision"],
+] as const) {
+  test(`world revision reconciles ${action} with ${responseKind}`, async ({
     page,
   }) => {
     const target = await prepare(page, "revision");
@@ -1594,16 +1603,58 @@ for (const action of ["apply", "discard"] as const) {
     const epoch = (await overview()).epoch!;
     const tools = page.getByRole("navigation", { name: "世界修订工具" });
     let attempts = 0;
-    // Neither the mutation nor its receipt is mocked: Runtime really seals the
-    // epoch, then the browser loses only the response.
+    let finalEdit = edit;
+    let finalRevision = epoch.revision;
+    const sameRevision =
+      responseKind !== "Runtime rejection after another revision";
+    // Exercise real Runtime outcomes while withholding SSE. An already sealed
+    // worktree rejects a repeated request, even if its requested revision committed.
     await silenceObservation(page);
     await page.route("**/api/runtime/v1", async (route) => {
-      if (runtimeInput(route)?.type !== `world.revision.${action}`)
+      const input = runtimeInput(route);
+      if (
+        (input?.type !== "world.revision.apply" &&
+          input?.type !== "world.revision.discard") ||
+        input.type !== `world.revision.${action}`
+      )
         return route.continue();
       attempts++;
+      expect(input).toMatchObject({
+        epochId: epoch.epochId,
+        expectedRevision: epoch.revision,
+      });
+      if (responseKind === "lost response") {
+        const response = await route.fetch();
+        expect(response.ok(), await response.text()).toBe(true);
+        await route.abort("failed");
+        return;
+      }
+      if (!sameRevision) {
+        finalEdit += "\nAnother operation changed this worktree.\n";
+        const changed = await runtime<V1WorldRevisionOverview>(page, {
+          type: "world.revision.files.replace",
+          worldId: target.id,
+          epochId: epoch.epochId,
+          expectedRevision: epoch.revision,
+          files: epoch.files.map((file) =>
+            file.path === "control/blocks/world.md"
+              ? { ...file, contents: finalEdit }
+              : file,
+          ),
+        });
+        finalRevision = changed.epoch!.revision;
+        expect(finalRevision).not.toBe(epoch.revision);
+      }
+      await runtime(page, { ...input, expectedRevision: finalRevision });
+      // The browser's original command receives a genuine structured Runtime
+      // rejection, not a fabricated transport error or mocked worktree.
       const response = await route.fetch();
-      expect(response.ok(), await response.text()).toBe(true);
-      await route.abort("failed");
+      expect(response.ok()).toBe(false);
+      expect(await response.json()).toMatchObject({
+        protocol: "narraeon.runtime/v1",
+        error: { code: "invalid_request" },
+      });
+      await route.fulfill({ response });
     });
     if (action === "apply") {
       await tools
@@ -1616,17 +1667,36 @@ for (const action of ["apply", "discard"] as const) {
         .getByRole("button", { name: "放弃", exact: true })
         .click();
     }
-    await expect(
-      page.getByText(
-        action === "apply"
-          ? "世界修订已应用并解锁。再次继续原对话时，AI 会先重新读取当前世界。"
-          : "这次世界修订已放弃，原世界保持不变并已解锁。",
-        { exact: true },
-      ),
-    ).toBeVisible();
-    await expect(tools).toHaveCount(0);
+    const success = page.getByText(
+      action === "apply"
+        ? "世界修订已应用并解锁。再次继续原对话时，AI 会先重新读取当前世界。"
+        : "这次世界修订已放弃，原世界保持不变并已解锁。",
+      { exact: true },
+    );
+    if (sameRevision) {
+      await expect(success).toBeVisible();
+      await expect(tools).toHaveCount(0);
+    } else {
+      await expect(page.locator(".setting-conversation-failure")).toBeVisible();
+      await expect(success).toHaveCount(0);
+      await expect(tools).toBeVisible();
+      // Recovery adopted the authoritative unlocked epoch, but did not
+      // pretend that this browser submitted its now sealed newer revision.
+      await expect(
+        tools.getByRole("button", { name: "应用并解锁", exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        tools.getByRole("button", { name: "放弃", exact: true }),
+      ).toHaveCount(0);
+      await expect(syncNotice(page)).toHaveCount(0);
+    }
     const sealed = await overview();
-    expect(sealed.epoch?.locked ?? false).toBe(false);
+    expect(sealed.epoch).toMatchObject({
+      epochId: epoch.epochId,
+      revision: finalRevision,
+      lifecycle: action === "apply" ? "applied" : "discarded",
+      locked: false,
+    });
     expect(sealed.sealedEpochs).toMatchObject([
       {
         epochId: epoch.epochId,
@@ -1645,7 +1715,7 @@ for (const action of ["apply", "discard"] as const) {
     expect(
       authority.find(({ path }) => path === "control/blocks/world.md")
         ?.contents,
-    ).toBe(action === "apply" ? edit : source);
+    ).toBe(action === "apply" ? finalEdit : source);
     expect(attempts).toBe(1);
     expect(providerCalls).toBe(0);
   });
@@ -2121,9 +2191,14 @@ async function prepare(
 ) {
   const chinese = locale === "zh-CN";
   await runtime(page, { type: "preferences.save", locale });
-  await runtime(page, {
+  // Every test uses the same provider and model on this isolated worker;
+  // reuse its connection instead of exhausting the stored-connection limit.
+  const library = await runtime<ModelConnectionLibraryView>(page, {
     type: "model.save",
     connection: {
+      ...(modelConnectionId === null
+        ? {}
+        : { connectionId: modelConnectionId }),
       name: "Authoring fixture",
       presetId: "custom",
       provider: "chat_completions",
@@ -2134,6 +2209,7 @@ async function prepare(
       maxOutputTokens: 8192,
     },
   });
+  modelConnectionId = library.activeConnectionId;
   const pack = await runtime<{ localId: string }>(page, {
     type: "content.create-sample",
     locale: "zh-CN",

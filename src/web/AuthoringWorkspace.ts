@@ -821,15 +821,16 @@ export class AuthoringWorkspace {
       if (valid()) {
         await this.recoverCommand(valid);
         if (!valid()) return null;
-        // An HTTP failure can hide a completed operation. In the single-world
-        // workspace, the requested epoch's immutable seal proves its outcome.
+        // A command error can hide a completed operation. Confirm the exact
+        // worktree revision in the current Runtime projection, not merely a
+        // seal for the same epoch in its history.
         const lifecycle = action === "apply" ? "applied" : "discarded";
+        const sealed = this.state.target?.revision?.epoch;
         if (
-          this.state.target?.revision?.sealedEpochs.some(
-            (sealed) =>
-              sealed.epochId === epoch.epochId &&
-              sealed.lifecycle === lifecycle,
-          )
+          sealed?.epochId === epoch.epochId &&
+          sealed.revision === epoch.revision &&
+          sealed.lifecycle === lifecycle &&
+          !sealed.locked
         )
           return { changed: epoch.diff.length > 0 };
         this.update({ requestFailure: errorMessage(error) });

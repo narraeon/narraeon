@@ -112,7 +112,7 @@ AI 使用受管工具（`setting_list` / `setting_search` / `setting_read` / `se
 
 - **应用（`world.revision.apply`）**：校验整棵工作树及生产等价 Prompt Preview → 将全部 `state/`（含物理删除前像）与 `control/` 变化作为同一轮 `revision_apply` 推进 Authority（[ADR-0045](../adr/0045-world-history-is-current-files-plus-a-turn-ledger.md)） → epoch 标记 `applied` 后释放独占锁。推进途中崩溃时，打开世界的轮账本恢复使该轮要么完整成立、要么完全不存在（未成立时 epoch 保持活动，可再次应用）。回退至应用前端点即可恢复被删除的文档。
 - **放弃（`world.revision.discard`）**：将 epoch 标记 `discarded` 并释放锁，不改变 Authority、`state/` 或 `control/`。
-- 应用与放弃均封存当前 epoch：历史继续只读可查，全部回滚入口失效。
+- 应用与放弃均封存当前 epoch：历史继续只读可查，全部回滚入口失效。命令出错后前端只读同步 Runtime 当前投影；仅当 epoch、工作树 revision 及封存结果均与本次命令吻合且已解锁时，确认本次操作成功。否则保留错误提示，不重新发起写命令。
 
 ### 4.3 跨 Epoch 对话、预载授权、历史只读导航与消息修改
 
