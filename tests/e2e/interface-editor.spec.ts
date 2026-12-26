@@ -1,8 +1,13 @@
-import { openWorkspaceCreationTool } from "../support/workspaceNavigation.ts";
 import { expect, test, type Page } from "@playwright/test";
 import { createServer } from "node:http";
-import type { FileNativePlayPresetLibrary } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
-import type { V1Request } from "../../src/protocol/v1.ts";
+import { firstPartyStatusPanelPresetFilesForLocale } from "../../src/shared/first-party-player-view.ts";
+import { parse, stringify } from "yaml";
+import type { WorldReadView } from "../../src/web/WorldPlayStore.ts";
+import type {
+  V1Request,
+  V1WorldRevisionOverview,
+} from "../../src/protocol/v1.ts";
+import type { LocalPlayerViewPreview } from "../../src/web/PlayerViewEditor.tsx";
 
 test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字段提交后更新", async ({
   page,
@@ -60,6 +65,51 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
       packageId: content.localId,
       name: `界面验证世界42-${Date.now()}`,
     });
+    const beforePreview = await runtime<{ treeRevision: string }>(page, {
+      type: "content.read",
+      packageId: content.localId,
+    });
+    const draft = await runtime<LocalPlayerViewPreview>(page, {
+      type: "player-view.preview",
+      target: { kind: "package", id: content.localId },
+      files: contentFiles(),
+    });
+    expect(draft.panels[0]?.frontend.trustedLocalCode).toBe(false);
+    expect(
+      (
+        await runtime<{ treeRevision: string }>(page, {
+          type: "content.read",
+          packageId: content.localId,
+        })
+      ).treeRevision,
+    ).toBe(beforePreview.treeRevision);
+    // The real authoring page previews the current package without selecting a world.
+    await page.reload();
+    await page
+      .getByRole("button", { name: /打开内容包：界面验证世界42-/u })
+      .click();
+    await page
+      .getByRole("navigation", { name: "设定完善工具" })
+      .getByRole("button", { name: "编辑", exact: true })
+      .click();
+    const editor = page.getByRole("complementary", { name: "内容包文件编辑" });
+    await editor
+      .getByRole("button", {
+        name: "打开 control/player-views.yaml",
+        exact: true,
+      })
+      .click();
+    const previewRegion = editor.getByRole("region", {
+      name: "玩家视图草稿预览",
+    });
+    await previewRegion.getByRole("button", { name: "预览自定义呈现" }).click();
+    await expect(
+      previewRegion.getByText("自定义玩家界面需要脚本授权，当前显示普通视图。"),
+    ).toBeVisible();
+    await expect(
+      previewRegion.getByText("Alex is folding a jersey.", { exact: true }),
+    ).toBeVisible();
+    expect(requests).toBe(0);
     const created = await runtime<{ world: { worldId: string } }>(page, {
       type: "world.create",
       operationId: `interface-world-${Date.now()}`,
@@ -78,180 +128,33 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     const worldTitle = workspace.worlds.find(
       (world) => world.worldId === worldId,
     )!.title;
-    await page.reload();
-    await openWorkspaceCreationTool(page);
-    await page.getByText("编排方案管理", { exact: true }).click();
-    await page.getByLabel("新编排方案名称").fill("状态栏编辑测试");
-    await page
-      .getByRole("button", { name: "新建空白编排方案", exact: true })
-      .click();
-    await page.getByRole("button", { name: "高级编排", exact: true }).click();
-    const statusStyle = page.getByRole("checkbox", { name: "启用 状态栏样式" });
-    await expect(statusStyle).not.toBeChecked();
-    await statusStyle.check();
-    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
-    await expect(page.getByText("编排方案已保存。")).toBeVisible();
-    await page.getByRole("button", { name: /状态栏样式/u }).click();
-    await page.getByLabel("预览世界").selectOption(worldId);
-    await page.getByRole("button", { name: "预览界面", exact: true }).click();
-    await expect(
-      page
-        .locator(".interface-extension-preview")
-        .frameLocator('iframe[title="builtin:status-panel"]')
-        .getByText("Alex is folding a jersey.", { exact: true }),
-    ).toBeVisible();
-    await statusStyle.uncheck();
-    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
-    await expect(page.getByText("编排方案已保存。")).toBeVisible();
-    const styleLibrary = await runtime<FileNativePlayPresetLibrary>(page, {
-      type: "play.read",
-    });
-    const stylePreset = styleLibrary.presets.find(
-      (preset) => preset.name === "状态栏编辑测试",
+    const read = () =>
+      runtime<WorldReadView>(page, { type: "world.read", worldId });
+    const initial = await read();
+    const local = initial.playerViewPanels.find(
+      (panel) => panel.panelId === "status",
     )!;
-    expect(
-      (stylePreset.draft ?? stylePreset).structure?.statusPanelEnabled,
-    ).toBe(false);
-    expect(requests).toBe(0);
-
-    await page.getByRole("button", { name: /状态栏样式/u }).click();
-    await page.getByRole("button", { name: "克隆状态栏", exact: true }).click();
-    // Integration with #38: interface editing must retain both prompt lists.
-    const authorText = `AUTHOR_INTERFACE_ROUNDTRIP_${Date.now()}`;
-    await page.getByRole("tab", { name: /设定完善/u }).click();
-    await page.getByRole("button", { name: "新增提示词", exact: true }).click();
-    await page
-      .getByLabel("提示词名称", { exact: true })
-      .fill("界面组合作者提示");
-    await page.getByLabel("提示词正文", { exact: true }).fill(authorText);
-    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
-    const authorLibrary = await runtime<FileNativePlayPresetLibrary>(page, {
-      type: "play.read",
+    expect(local).toMatchObject({
+      lifecycle: "current_view",
+      head: initial.head,
+      frontend: { trustedLocalCode: false },
     });
-    const authorPreset = authorLibrary.presets.find((preset) =>
-      (preset.draft ?? preset).structure?.authorPrompts?.some(
-        (entry) => entry.kind === "user" && entry.body === authorText,
-      ),
-    )!;
-    expect(authorPreset).toBeDefined();
-    await page.getByRole("tab", { name: /游玩/u }).click();
-    await page.getByRole("button", { name: "高级编排", exact: true }).click();
-    await page
-      .locator(".preset-directory-group")
-      .last()
-      .getByRole("button", { name: "当前状态", exact: true })
-      .click();
-    await expect(page.getByText(/先在“调用链”新增后置请求/u)).toHaveCount(0);
-    await page.getByLabel("玩家视图面板 1 标题").fill("未保存状态栏42");
-    await page
-      .getByLabel("玩家视图面板 1 显示位置")
-      .selectOption("composer_below");
-    await page.getByText("player-view-status.css", { exact: true }).click();
-    await page
-      .getByLabel("player-view-status.css", { exact: true })
-      .fill("body { color: rgb(120, 0, 120); }");
-    await page.getByLabel("预览世界").selectOption(worldId);
-    await page.getByRole("button", { name: "预览界面", exact: true }).click();
-    const preview = page
-      .locator(".interface-extension-preview")
-      .frameLocator('iframe[title^="panel_"]');
-    await expect(
-      preview.getByRole("heading", { name: "未保存状态栏42" }),
-    ).toBeVisible();
-    await expect(
-      preview.getByText("Alex is folding a jersey.", { exact: true }),
-    ).toBeVisible();
-
-    await page
-      .locator('.interface-extension-preview iframe[title^="panel_"]')
-      .scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: test.info().outputPath("A-interface.png"),
-      fullPage: true,
-    });
-    await expect(preview.locator("body")).toHaveCSS(
-      "color",
-      "rgb(120, 0, 120)",
+    expect(initial.suppressedPlayerViewIds).toContain("status");
+    const style = initial.extensionControls?.items.find(
+      (item) => item.id === "builtin:status-panel",
     );
-    await expect(preview.locator("style")).toHaveCount(1);
-    expect(requests).toBe(0);
-    await page.getByLabel("玩家视图面板 1 标题").fill("已保存状态栏42");
-    await expect(
-      page.locator(".interface-extension-preview iframe"),
-    ).toHaveCount(0);
-    await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
-    const interfaceLibrary = await runtime<FileNativePlayPresetLibrary>(page, {
-      type: "play.read",
-    });
-    const interfacePreset = interfaceLibrary.presets.find(
-      (preset) => preset.id === authorPreset.id,
-    )!;
+    if (style)
+      await runtime(page, {
+        type: "world.extensions.set",
+        worldId,
+        key: style.key,
+        value: "on",
+      });
     expect(
-      (interfacePreset.draft ?? interfacePreset).structure?.authorPrompts,
-    ).toEqual((authorPreset.draft ?? authorPreset).structure?.authorPrompts);
-    expect(
-      (interfacePreset.draft ?? interfacePreset).structure?.playPrompts,
-    ).toEqual((authorPreset.draft ?? authorPreset).structure?.playPrompts);
-    await page.getByRole("button", { name: "预览界面", exact: true }).click();
-    await expect(
-      preview.getByRole("heading", { name: "已保存状态栏42" }),
-    ).toBeVisible();
-    await page.getByText("编排方案操作", { exact: true }).click();
-    await page
-      .getByRole("button", { name: "停用 JavaScript", exact: true })
-      .click();
-    await expect(
-      page.locator(".interface-extension-preview iframe"),
-    ).toHaveCount(0);
-    await page
-      .getByRole("button", {
-        name: "启用 JavaScript（本地可信代码）",
-        exact: true,
-      })
-      .click();
-    await expect(
-      page.locator(".interface-extension-preview iframe"),
-    ).toHaveCount(0);
-    await page.getByRole("button", { name: "新增纯界面", exact: true }).click();
-    await page.getByLabel("玩家视图面板 1 标题").fill("内置面板42");
-    await page.getByLabel("玩家视图面板 1 视图").fill("other");
-    const added = page.locator(".play-preset-player-panel-card");
-    await added.getByLabel("排列方式").selectOption("grid");
-    await page.getByRole("button", { name: "预览界面", exact: true }).click();
-    await expect(
-      page
-        .locator(".interface-extension-preview")
-        .getByRole("heading", { name: "内置面板42", exact: true }),
-    ).toBeVisible();
-    await expect(
-      page
-        .locator('[data-player-view-layout="grid"]')
-        .getByText("Alex is folding a jersey.", { exact: true }),
-    ).toBeVisible();
-    await added.getByRole("button", { name: "删除面板", exact: true }).click();
-    await expect(
-      page.getByRole("button", { name: "仅保存草稿", exact: true }),
-    ).toBeDisabled();
-    await page
-      .getByRole("button", { name: "应用方案修改", exact: true })
-      .click();
-    await expect(
-      page.getByText("已应用此编排方案；游玩修改将在下一次正常发送时生效。", {
-        exact: true,
-      }),
-    ).toBeVisible();
-    const appliedLibrary = await runtime<FileNativePlayPresetLibrary>(page, {
-      type: "play.read",
-    });
-    expect(appliedLibrary).not.toHaveProperty("currentPresetId");
-    expect(
-      appliedLibrary.presets.find(({ id }) => id === interfacePreset.id)?.draft,
-    ).toBeUndefined();
-    await runtime(page, {
-      type: "object-preferences.set",
-      target: { kind: "world", id: worldId },
-      change: { kind: "preset", id: interfacePreset.id },
-    });
+      (await read()).playerViewPanels.filter(
+        (panel) => panel.source.viewId === "status",
+      ),
+    ).toHaveLength(1);
     await page.goto("/");
     await page
       .getByRole("button", { name: `打开世界：${worldTitle}`, exact: true })
@@ -259,26 +162,36 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     const composerBelow = page.locator(
       '.world-composer-dock [data-extension-mount="composer_below"]',
     );
+    await expect(
+      composerBelow.getByText("自定义玩家界面需要脚本授权，当前显示普通视图。"),
+    ).toBeVisible();
+    await expect(composerBelow.locator("iframe")).toHaveCount(0);
+    await expect(
+      composerBelow.getByText("Alex is folding a jersey.", { exact: true }),
+    ).toBeVisible();
+    await composerBelow
+      .getByRole("button", { name: "内容包脚本权限", exact: true })
+      .click();
+    await expect(page.getByRole("dialog", { name: "世界管理" })).toBeVisible();
+    await runtime(page, {
+      type: "world.package-scripts.set",
+      worldId,
+      enabled: true,
+    });
+    await page.reload();
     const panelToggle = composerBelow.locator(
       ".artifact-extension-group-toggle",
     );
     await expect(panelToggle).toHaveAttribute("aria-expanded", "false");
     await panelToggle.click();
-    const belowPanel = (await composerBelow.boundingBox())!;
-    const actionBox = (await page.getByLabel("你的行动").boundingBox())!;
-    expect(belowPanel.y).toBeGreaterThanOrEqual(actionBox.y + actionBox.height);
-    const panel = composerBelow.frameLocator('iframe[title^="panel_"]');
+    const panel = composerBelow.frameLocator('iframe[title="status"]');
     await expect(
-      panel.getByRole("heading", { name: "已保存状态栏42" }),
+      panel.getByRole("heading", { name: "状态默认卡片" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "此刻", exact: true }).click();
     await expect(
-      page.getByRole("heading", { name: "状态默认卡片", exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("heading", { name: "其他默认卡片", exact: true }),
+      panel.getByText("Alex is folding a jersey.", { exact: true }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "此刻", exact: true }).click();
+    expect((await read()).head).toBe(initial.head);
     expect(requests).toBe(0);
     await page.getByLabel("你的行动").fill("Say hello.");
     await page
@@ -302,6 +215,101 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     await expect(
       panel.getByText("Updated saved field 42", { exact: true }),
     ).toBeVisible();
+    const updated = await read();
+    await runtime(page, {
+      type: "world.extensions.set",
+      worldId,
+      key: "view:status",
+      value: "off",
+    });
+    const hidden = await read();
+    expect(
+      hidden.playerViewPanels.some((entry) => entry.panelId === "status"),
+    ).toBe(false);
+    expect(hidden.suppressedPlayerViewIds).toContain("status");
+    expect(hidden.head).toBe(updated.head);
+    await runtime(page, {
+      type: "world.extensions.set",
+      worldId,
+      key: "view:status",
+      value: "on",
+    });
+    await runtime(page, {
+      type: "world.package-scripts.set",
+      worldId,
+      enabled: false,
+    });
+    await page.reload();
+    await expect(
+      composerBelow.getByText("自定义玩家界面需要脚本授权，当前显示普通视图。"),
+    ).toBeVisible();
+    await expect(
+      composerBelow.getByText("Updated saved field 42", { exact: true }),
+    ).toBeVisible();
+    expect((await read()).head).toBe(updated.head);
+    await runtime(page, {
+      type: "world.package-scripts.set",
+      worldId,
+      enabled: true,
+    });
+    const opened = await runtime<V1WorldRevisionOverview>(page, {
+      type: "world.revision.open",
+      worldId,
+    });
+    const epoch = opened.epoch!;
+    const revisionFiles = epoch.files.map((file) =>
+      file.path.endsWith("player-view-status.css")
+        ? { ...file, contents: file.contents + "\nbody {color:rgb(120,0,120)}" }
+        : file,
+    );
+    const changedPreview = await runtime<LocalPlayerViewPreview>(page, {
+      type: "player-view.preview",
+      target: { kind: "world", id: worldId },
+      files: revisionFiles,
+    });
+    expect(changedPreview.panels[0]?.frontend.trustedLocalCode).toBe(false);
+    expect((await read()).head).toBe(updated.head);
+    const revision = await runtime<V1WorldRevisionOverview>(page, {
+      type: "world.revision.files.replace",
+      worldId,
+      epochId: epoch.epochId,
+      expectedRevision: epoch.revision,
+      files: revisionFiles,
+    });
+    await runtime(page, {
+      type: "world.revision.apply",
+      worldId,
+      epochId: epoch.epochId,
+      expectedRevision: revision.epoch!.revision,
+    });
+    const afterRevision = await read();
+    expect(afterRevision.head).not.toBe(updated.head);
+    expect(
+      afterRevision.playerViewPanels.find(
+        (entry) => entry.panelId === "status",
+      ),
+    ).toMatchObject({
+      head: afterRevision.head,
+      frontend: { trustedLocalCode: false },
+    });
+    await page.reload();
+    await expect(
+      composerBelow.getByText("自定义玩家界面需要脚本授权，当前显示普通视图。"),
+    ).toBeVisible();
+    await runtime(page, {
+      type: "world.package-scripts.set",
+      worldId,
+      enabled: true,
+    });
+    await page.reload();
+    await panelToggle.click();
+    await expect(panel.locator("body")).toHaveCSS("color", "rgb(120, 0, 120)");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(composerBelow).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    expect((await read()).head).toBe(afterRevision.head);
     expect(requests).toBe(2);
   } finally {
     provider.closeAllConnections();
@@ -334,7 +342,7 @@ async function runtime<T = unknown>(
 }
 
 function contentFiles() {
-  return [
+  const files = [
     {
       path: "opening.md",
       contents:
@@ -361,4 +369,21 @@ function contentFiles() {
         'format: narraeon.player-views/v1\nviews:\n  - id: status\n    title: 状态默认卡片\n    items:\n      - id: situation\n        label: 当前字段\n        select: { document: "@current-situation", locator: { yaml: [Situation] } }\n  - id: other\n    title: 其他默认卡片\n    items:\n      - id: other-item\n        label: 其他字段\n        select: { document: "@current-situation", locator: { yaml: [Situation] } }\n',
     },
   ];
+  const firstParty = firstPartyStatusPanelPresetFilesForLocale("zh-CN");
+  const control = files.find(
+    ({ path }) => path === "control/player-views.yaml",
+  )!;
+  const parsed = parse(control.contents);
+  parsed.views[0].presentation = {
+    mount: "composer_below",
+    rendererMode: "app",
+    renderer: "renderers/player-view-status.html",
+    scripts: ["scripts/player-view-status.js"],
+    assets: ["assets/player-view-status.css"],
+  };
+  control.contents = stringify(parsed);
+  for (const [path, contents] of Object.entries(firstParty))
+    if (/^(renderers|scripts|assets)\//u.test(path))
+      files.push({ path: `control/${path}`, contents });
+  return files;
 }

@@ -72,7 +72,6 @@ export function projectPlayerViewPanels(
   const panels: FrontendPlayerViewPanelProjection[] = [];
   if (statusStyle !== undefined) {
     const view = builtinStatusPanelView(
-      input.binding,
       input.playerViews.views.filter(
         ({ id }) =>
           !statusStyle.hiddenViewIds?.has(id) &&

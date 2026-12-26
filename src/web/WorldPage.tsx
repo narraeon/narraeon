@@ -325,6 +325,8 @@ export function WorldPage({
   useAndroidBack(leftRailOpen, closeLeftRail);
   useAndroidBack(rightRailOpen, closeRightRail);
   const [dialog, setDialog] = useState<WorldDialog>(null);
+  const [playerViewPermissionRevision, setPlayerViewPermissionRevision] =
+    useState(0);
   const [protagonistCustomization, setProtagonistCustomization] = useState(
     () =>
       readProtagonistCustomization(worldId) ??
@@ -2192,6 +2194,19 @@ export function WorldPage({
               files,
             })) as LocalPlayerViewPreview,
           mode: "world-revision",
+          permissionRevision: playerViewPermissionRevision,
+          scriptPermission: (
+            <PackageScriptPermissionControl
+              key={worldId}
+              client={client}
+              kind="world"
+              id={worldId}
+              dirty={revisionDirty || epoch !== null}
+              onChange={() =>
+                setPlayerViewPermissionRevision((revision) => revision + 1)
+              }
+            />
+          ),
           files: revisionFiles,
           revisionBase: epoch ?? { files: authoring.serverFiles },
           revisionLocked: epoch !== null,
@@ -3225,7 +3240,10 @@ export function WorldPage({
                   kind="world"
                   id={worldId}
                   dirty={controlDirty}
-                  onChange={() => invalidateDecorations()}
+                  onChange={() => {
+                    invalidateDecorations();
+                    setPlayerViewPermissionRevision((revision) => revision + 1);
+                  }}
                 />
               }
               feedback={feedbackNotice}

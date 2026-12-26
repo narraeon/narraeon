@@ -246,3 +246,200 @@ test("legacy migration moves only a complete exact declaration and preserves old
       .files,
   ).toEqual(conflict);
 });
+
+test("startup migrates a legacy world exactly once, archives original files, never transfers grants and rewind stays ordinary", async () => {
+  const { mkdtemp, readFile, writeFile, rm } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { V1Runtime } = await import("../../src/runtime/V1Runtime.ts");
+  const { FileNativeWorldStore } =
+    await import("../../src/runtime/world/FileNativeWorldStore.ts");
+  const { FileNativePlayPresetStore, revisionForPlayPresetFiles } =
+    await import("../../src/runtime/play/FileNativePlayPresetStore.ts");
+  const { WorldExtensionControls } =
+    await import("../../src/runtime/extension/WorldExtensionControls.ts");
+  const { minimalFileNativeContentScaffold } =
+    await import("../../src/runtime/content/ContentWorkspace.ts");
+  const { createMinimalFileNativePreviewInput } =
+    await import("../../src/runtime/prompt/FileNativePromptCompiler.ts");
+  const { firstPartyStatusPanelPresetFilesForLocale } =
+    await import("../../src/shared/first-party-player-view.ts");
+  const root = await mkdtemp(join(tmpdir(), "narraeon-panel-migration-"));
+  const options = { dataRoot: root, configRoot: join(root, "config") };
+  try {
+    const runtime = new V1Runtime(options);
+    await runtime.initialize();
+    const files = minimalFileNativeContentScaffold().map((file) =>
+      file.path === "control/player-views.yaml"
+        ? {
+            ...file,
+            contents: stringify({
+              format: "narraeon.player-views/v1",
+              views: [
+                {
+                  id: "status",
+                  title: "Status",
+                  items: [
+                    {
+                      id: "current",
+                      label: "Situation",
+                      select: { document: "@current-situation" },
+                    },
+                  ],
+                },
+              ],
+            }),
+          }
+        : file,
+    );
+    const preview = createMinimalFileNativePreviewInput({
+      provider: "chat_completions",
+      modelId: "fixture",
+      contextWindowTokens: 64000,
+      maxOutputTokens: 8192,
+      playerInput: "hello",
+      playerInputPlacement: "append",
+    });
+    const worlds = new FileNativeWorldStore(root);
+    const created = await worlds.createFromContentPackage({
+      operationId: "create-legacy",
+      sourcePackageId: "source",
+      sourcePackageTitle: "Legacy world",
+      packageFiles: files,
+      prompt: {
+        hostBinding: preview.hostBinding,
+        modelBinding: {
+          ...preview.modelBinding,
+          endpointFingerprint: "fixture",
+        },
+      },
+    });
+    const worldId = created.world.worldId;
+    const oldHead = await worlds.currentHead(worldId);
+    const legacyFiles = firstPartyStatusPanelPresetFilesForLocale("en");
+    const presetId = "legacy-view-preset";
+    const revision = revisionForPlayPresetFiles(legacyFiles);
+    const libraryPath = join(
+      options.configRoot,
+      "file-native-orchestrations.json",
+    );
+    const raw = JSON.parse(await readFile(libraryPath, "utf8"));
+    raw.schemaVersion = 2;
+    raw.orchestrations.push({
+      id: presetId,
+      name: "Legacy",
+      currentRevision: revision,
+      revisions: { [revision]: legacyFiles },
+      scriptsEnabled: true,
+    });
+    await writeFile(libraryPath, JSON.stringify(raw));
+    await worlds.updatePreferences(worldId, async (previous) => ({
+      ...previous,
+      presetId,
+    }));
+    await WorldExtensionControls.write(
+      join(root, "worlds-file-native", worldId),
+      {
+        schemaVersion: 1,
+        revision: 1,
+        entries: {
+          [`preset:${presetId}:panel:current_view`]: {
+            generation: 1,
+            enabled: false,
+            override: false,
+          },
+        },
+      },
+    );
+    const cold = new V1Runtime(options);
+    await cold.initialize();
+    const afterHead = await worlds.currentHead(worldId);
+    expect(afterHead).not.toBe(oldHead);
+    const read = async (rt: InstanceType<typeof V1Runtime>) => {
+      const answer = await rt.handle({
+        type: "world.play-decorations.read",
+        worldId,
+      });
+      return answer.result as {
+        head: string;
+        playerViewPanels: ReturnType<typeof projectWorldPlayerViewPanels>;
+        suppressedPlayerViewIds: string[];
+        extensionControls: { items: { key: string; enabled: boolean }[] };
+      };
+    };
+    const hidden = await read(cold);
+    expect(hidden.playerViewPanels).toHaveLength(0);
+    expect(hidden.suppressedPlayerViewIds).toContain("status");
+    expect(
+      hidden.extensionControls.items.some(({ key }) =>
+        key.includes("panel:current_view"),
+      ),
+    ).toBe(false);
+    const updatedStore = new FileNativePlayPresetStore(options.configRoot);
+    expect(
+      (await updatedStore.bindApplied(presetId)).files["orchestration.yaml"],
+    ).not.toContain("playerViewPanels:");
+    expect((await updatedStore.readRevision(presetId, revision)).files).toEqual(
+      legacyFiles,
+    );
+    const backup = JSON.parse(
+      await readFile(
+        join(
+          options.configRoot,
+          "migration-backups",
+          "player-view-panels",
+          presetId,
+          revision + ".json",
+        ),
+        "utf8",
+      ),
+    );
+    expect(
+      Object.fromEntries(
+        backup.files.map(
+          ({ path, contents }: { path: string; contents: string }) => [
+            path,
+            contents,
+          ],
+        ),
+      ),
+    ).toEqual(legacyFiles);
+    const restarted = new V1Runtime(options);
+    await restarted.initialize();
+    expect((await read(restarted)).head).toBe(afterHead);
+    await restarted.handle({
+      type: "world.extensions.set",
+      worldId,
+      key: "view:status",
+      value: "on",
+    });
+    expect((await read(restarted)).playerViewPanels[0]).toMatchObject({
+      lifecycle: "current_view",
+      head: afterHead,
+      frontend: { trustedLocalCode: false },
+    });
+    await restarted.handle({
+      type: "world.package-scripts.set",
+      worldId,
+      enabled: true,
+    });
+    await worlds.updatePreferences(worldId, async (previous) => ({
+      ...previous,
+      presetId: "missing-preset",
+    }));
+    expect(
+      (await read(restarted)).playerViewPanels[0]?.frontend.trustedLocalCode,
+    ).toBe(true);
+    // The old immutable endpoint was never edited and no startup/ordinary read remigrates it.
+    await worlds.rewindPlayerRevision(worldId, oldHead);
+    const rewound = await read(restarted);
+    expect(rewound.head).toBe(oldHead);
+    expect(rewound.playerViewPanels).toHaveLength(0);
+    expect(rewound.suppressedPlayerViewIds).not.toContain("status");
+    const final = new V1Runtime(options);
+    await final.initialize();
+    expect((await read(final)).head).toBe(oldHead);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

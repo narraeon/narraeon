@@ -109,13 +109,9 @@ export function trustedBuiltinFollowupCode(
 
 /** Existing author panels retain ownership of their exact selectors. */
 export function builtinStatusPanelView(
-  binding: PlayPresetBinding,
   views: readonly RenderedPlayerView[],
 ): RenderedPlayerView | undefined {
-  const covered = new Set(
-    binding.definition.playerViewPanels.map((panel) => panel.source.view),
-  );
-  const available = views.filter((view) => !covered.has(view.id));
+  const available = views;
   return (
     available.find((view) => view.id === "status") ??
     available.find((view) => view.id === "scene-status") ??
