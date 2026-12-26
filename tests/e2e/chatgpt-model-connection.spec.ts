@@ -298,3 +298,101 @@ for (const locale of ["zh-CN", "en"] as const) {
     expect(signInRequests).toEqual([false, true, false]);
   });
 }
+
+test("desktop pending sign-in can be cancelled and started again", async ({
+  page,
+}) => {
+  await page.request.post("/api/runtime/v1", {
+    data: {
+      protocol: v1Protocol,
+      request: { type: "preferences.save", locale: "en" },
+    },
+  });
+  let attempts = 0;
+  let cancelled: string | null = null;
+  const account: ChatGptAccount = {
+    id: "desktop-account",
+    label: "Desktop fixture",
+    status: "plan_authorized",
+  };
+  let completed = false;
+  await page.route("**/api/runtime/v1", async (route) => {
+    const { request } = route.request().postDataJSON() as {
+      request: V1Request;
+    };
+    const respond = (result: unknown) =>
+      route.fulfill({ json: { protocol: v1Protocol, result } });
+    switch (request.type) {
+      case "model.chatgpt.accounts":
+        return respond(completed ? [account] : []);
+      case "model.chatgpt.sign-in":
+        return respond({ attemptId: `desktop-${++attempts}` });
+      case "model.chatgpt.sign-in-status":
+        if (request.attemptId === "desktop-2")
+          return respond({
+            status: "expired",
+            message: "Authorization timed out.",
+          });
+        if (
+          request.attemptId === "desktop-3" &&
+          cancelled === request.attemptId
+        ) {
+          completed = true;
+          return respond({ status: "completed", account });
+        }
+        return respond({
+          status: cancelled === request.attemptId ? "denied" : "pending",
+        });
+      case "model.chatgpt.sign-in-cancel":
+        cancelled = request.attemptId;
+        // The third callback is already being consumed; cancellation does not
+        // imply denial, and polling must still accept a successful terminal state.
+        return respond({
+          status: request.attemptId === "desktop-3" ? "pending" : "denied",
+        });
+      case "model.chatgpt.models":
+        return respond([{ id: "fixture-model", displayName: "Fixture model" }]);
+      default:
+        return route.continue();
+    }
+  });
+  await page.goto("/#/models");
+  await page.locator("#model-preset").selectOption("chatgpt-plan");
+  const signIn = page.getByRole("button", { name: "Continue with ChatGPT" });
+  await expect(page.locator("#chatgpt-account")).toHaveCount(0);
+  await expect(signIn).toHaveClass(/primary-button/u);
+  await signIn.click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: /Finish signing in to ChatGPT/u }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Cancel sign-in" })
+    .click({ timeout: 2000 });
+  await expect(
+    page.getByText("ChatGPT sign-in was canceled.", { exact: true }),
+  ).toBeVisible();
+  await expect(signIn).toBeEnabled();
+  await expect(signIn).toBeFocused();
+  expect(cancelled).toBe("desktop-1");
+  await signIn.click();
+  await expect(
+    page.getByText("Authorization timed out.", { exact: true }),
+  ).toBeVisible();
+  await expect(signIn).toBeEnabled();
+  await signIn.click();
+  await page.getByRole("button", { name: "Cancel sign-in" }).click();
+  const intro = page.getByRole("dialog", {
+    name: "You’ve enabled ChatGPT plan usage",
+  });
+  await expect(intro).toBeVisible();
+  await intro.getByRole("button", { name: "Got it" }).click();
+  await expect(page.locator("#chatgpt-account")).toHaveValue(account.id);
+  await expect(page.locator("#chatgpt-account")).toBeFocused();
+  await expect(
+    page.getByText("ChatGPT sign-in was canceled.", { exact: true }),
+  ).toHaveCount(0);
+  expect(attempts).toBe(3);
+  expect(cancelled).toBe("desktop-3");
+});

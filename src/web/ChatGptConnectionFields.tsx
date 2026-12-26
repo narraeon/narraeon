@@ -72,6 +72,9 @@ export function ChatGptConnectionFields({
     useState<HTMLButtonElement | null>(null);
   const [showIntro, setShowIntro] = useState(false);
   const accountSelect = useRef<HTMLSelectElement>(null);
+  const signInButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const restoreCancelFocus = useRef(false);
   const introOpener = useRef<HTMLElement>(null);
   const account = accounts?.find(({ id }) => id === accountId);
   const authorized = account?.status === "plan_authorized";
@@ -142,6 +145,8 @@ export function ChatGptConnectionFields({
           timer = window.setTimeout(() => void poll(id), 1_000);
           return;
         }
+        restoreCancelFocus.current =
+          document.activeElement === cancelButton.current;
         setAttemptId(null);
         if (result.account !== undefined) {
           const signedIn = result.account;
@@ -165,6 +170,8 @@ export function ChatGptConnectionFields({
         void settled.current.onAuthChanged();
       } catch (error: unknown) {
         if (!current) return;
+        restoreCancelFocus.current =
+          document.activeElement === cancelButton.current;
         setAttemptId(null);
         setNotice(errorText(error));
         setAccountsReload((revision) => revision + 1);
@@ -176,6 +183,12 @@ export function ChatGptConnectionFields({
       window.clearTimeout(timer);
     };
   }, [attemptId, client]);
+
+  useLayoutEffect(() => {
+    if (attemptId !== null || !restoreCancelFocus.current) return;
+    restoreCancelFocus.current = false;
+    if (!showIntro) (signInButton.current ?? accountSelect.current)?.focus();
+  }, [attemptId, showIntro]);
 
   async function cancelSignIn(id: string): Promise<void> {
     try {
@@ -283,25 +296,29 @@ export function ChatGptConnectionFields({
           {uiText("符合条件的请求将使用你的 ChatGPT 套餐或额度。")}{" "}
           <ChatGptUsageLink />
         </p>
-        <label htmlFor="chatgpt-account">{uiText("ChatGPT 账号")}</label>
-        <select
-          ref={accountSelect}
-          id="chatgpt-account"
-          disabled={accounts === null || working}
-          value={account?.id ?? ""}
-          onChange={(event) => {
-            onCatalog(null);
-            onAccountChange(event.target.value);
-            setNotice("");
-          }}
-        >
-          <option value="">{uiText("选择 ChatGPT 账号")}</option>
-          {accounts?.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.email ?? entry.label}
-            </option>
-          ))}
-        </select>
+        {accounts?.length !== 0 && (
+          <>
+            <label htmlFor="chatgpt-account">{uiText("ChatGPT 账号")}</label>
+            <select
+              ref={accountSelect}
+              id="chatgpt-account"
+              disabled={accounts === null || working}
+              value={account?.id ?? ""}
+              onChange={(event) => {
+                onCatalog(null);
+                onAccountChange(event.target.value);
+                setNotice("");
+              }}
+            >
+              <option value="">{uiText("选择 ChatGPT 账号")}</option>
+              {accounts?.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.email ?? entry.label}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
         <p className="field-note">
           {account === undefined
             ? uiText(
@@ -332,8 +349,9 @@ export function ChatGptConnectionFields({
           )}
         </p>
         <div className="form-actions">
-          {android && attemptId !== null && (
+          {attemptId !== null && (
             <button
+              ref={cancelButton}
               className="secondary-button"
               type="button"
               onClick={() => void cancelSignIn(attemptId)}
@@ -343,7 +361,10 @@ export function ChatGptConnectionFields({
           )}
           {!authorized && (
             <button
-              className="secondary-button"
+              ref={signInButton}
+              className={
+                accounts?.length === 0 ? "primary-button" : "secondary-button"
+              }
               type="button"
               disabled={working}
               data-oai-siwc-button=""
@@ -464,7 +485,7 @@ export function ChatGptConnectionFields({
       )}
       {showIntro && (
         <ChatGptPlanIntro
-          opener={introOpener}
+          opener={introOpener.current === null ? accountSelect : introOpener}
           onDismiss={() => {
             if (account !== undefined) rememberIntro(account.id);
             setShowIntro(false);
