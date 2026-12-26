@@ -42,7 +42,7 @@ export function defaultPresetMembers(director = false, tabletop = false) {
           member("play.agency-strict", false),
           member("play.agency-open", false),
         ]),
-    member("play.ooc-buffer", false),
+    ...(director ? [member("play.ooc-buffer", false)] : []),
     member("play.stop-beat", !director),
     member("play.stop-scene", false),
     ...(director ? [member("play.stop-ensemble")] : []),

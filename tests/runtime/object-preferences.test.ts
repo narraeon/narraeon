@@ -1287,6 +1287,20 @@ test("member selection is one atomic delta; removed members stay removed from un
   const b = await f.createWorld("b-members");
   await choose(a, select(B));
   await choose(target, select(B));
+  await choose(a, {
+    kind: "prompt",
+    presetId: p.id,
+    surface: "play",
+    entry: A,
+    enabled: false,
+  });
+  await choose(target, {
+    kind: "prompt",
+    presetId: p.id,
+    surface: "play",
+    entry: A,
+    enabled: false,
+  });
   expect((await raw(a)).promptOverride?.switches).toEqual([
     { surface: "play", entry: B, enabled: true },
   ]);
@@ -1630,4 +1644,174 @@ test("forking a legacy unbound tabletop world pins its own gameplay scheme witho
   expect((await readObjectPreferences(sourceRoot)).presetId).toBe(expected);
   expect((await readObjectPreferences(forkRoot)).presetId).toBe(expected);
   expect(f.calls).toHaveLength(0);
+});
+
+test("startup resumes preference migration after the v2 library was already published", async () => {
+  const f = await setup();
+  await f.choose(f.target, { kind: "preset", id: f.p.id });
+  const world = await f.createWorld("interrupted-member-migration");
+  const root = join(f.root, "data", "worlds-file-native", world.id);
+  const switches = [
+    { surface: "play", entry: "builtin:play.prose", enabled: false },
+  ];
+  // This is the durable boundary after library publication and before object migration.
+  await writeFile(
+    join(root, "local-preferences.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      presetId: f.p.id,
+      prompts: [{ presetId: f.p.id, switches }],
+    }),
+  );
+  await f.reopen();
+  expect(await readObjectPreferences(root)).toMatchObject({
+    promptOverride: { presetId: f.p.id, switches },
+  });
+  expect((await readObjectPreferences(root)).prompts).toBeUndefined();
+  await f.choose(world, { kind: "connection", id: null });
+  expect(
+    (await f.config(world)).prompts.play.find(
+      ({ entry }) => entry === "builtin:play.prose",
+    ),
+  ).toMatchObject({ enabled: false, local: false });
+  const bytes = await readFile(join(root, "local-preferences.json"), "utf8");
+  await f.reopen();
+  expect(await readFile(join(root, "local-preferences.json"), "utf8")).toBe(
+    bytes,
+  );
+});
+
+test("unresolved legacy scheme keeps its preferences on an unrelated model edit", async () => {
+  const f = await setup();
+  const world = await f.createWorld("legacy-missing-binding");
+  const root = join(f.root, "data", "worlds-file-native", world.id);
+  const prompts = [
+    {
+      presetId: "missing-scheme",
+      switches: [
+        { surface: "play", entry: "builtin:play.prose", enabled: false },
+      ],
+    },
+  ];
+  await writeFile(
+    join(root, "local-preferences.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      presetId: "missing-scheme",
+      prompts,
+    }),
+  );
+  await f.reopen();
+  await f.choose(world, { kind: "connection", id: null });
+  expect((await readObjectPreferences(root)).prompts).toEqual(prompts);
+  await f.choose(world, { kind: "preset", id: f.p.id });
+  expect((await readObjectPreferences(root)).prompts).toBeUndefined();
+});
+
+test("removed legacy ensemble group selection returns to the new applied default", async () => {
+  const f = await setup();
+  const world = await f.createWorld("legacy-ensemble");
+  const root = join(f.root, "data", "worlds-file-native", world.id);
+  const presetId = builtinOrchestrationId("director-sandbox");
+  const other = {
+    surface: "play",
+    entry: "builtin:play.prose",
+    enabled: false,
+  };
+  await writeFile(
+    join(root, "local-preferences.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      presetId,
+      prompts: [
+        {
+          presetId,
+          switches: [
+            {
+              surface: "play",
+              entry: "builtin:play.person-ensemble",
+              enabled: false,
+            },
+            {
+              surface: "play",
+              entry: "builtin:play.person-second",
+              enabled: true,
+            },
+            other,
+          ],
+        },
+      ],
+    }),
+  );
+  await f.reopen();
+  expect((await readObjectPreferences(root)).promptOverride?.switches).toEqual([
+    other,
+  ]);
+  const entries = (await f.config(world)).prompts.play;
+  expect(
+    entries.find(({ entry }) => entry === "builtin:play.person-ensemble"),
+  ).toMatchObject({ enabled: true, local: null });
+  expect(
+    entries.some(({ entry }) => entry === "builtin:play.person-second"),
+  ).toBe(false);
+  expect(entries.find(({ entry }) => entry === other.entry)?.enabled).toBe(
+    false,
+  );
+});
+
+test("publishing skips damaged packages without applicable local switches", async () => {
+  const f = await setup();
+  const { localId } = await f.send<{ localId: string }>({
+    type: "content.create",
+    gameplay: fictionGameplay,
+  });
+  const root = join(f.root, "data", "content", "packages", localId);
+  await rm(join(root, "local.json"));
+  const unrelated = await f.send<{ localId: string }>({
+    type: "content.create",
+    gameplay: fictionGameplay,
+  });
+  const otherRoot = join(
+    f.root,
+    "data",
+    "content",
+    "packages",
+    unrelated.localId,
+  );
+  await f.choose(
+    { kind: "package", id: unrelated.localId },
+    { kind: "preset", id: f.q.id },
+  );
+  await f.choose(
+    { kind: "package", id: unrelated.localId },
+    promptSwitch(f.q, false),
+  );
+  const otherPrefs = await readFile(
+    join(otherRoot, "local-preferences.json"),
+    "utf8",
+  );
+  await rm(join(otherRoot, "local.json"));
+  await f.send({
+    type: "play.save",
+    presetId: f.p.id,
+    name: f.p.name,
+    files: f.p.files,
+    structure: {
+      ...f.p.structure!,
+      playPrompts: f.p.structure!.playPrompts!.filter(
+        ({ id }) => id !== "monologue",
+      ),
+    },
+  });
+  const { preset } = await f.send<{ preset: FileNativePlayPresetView }>({
+    type: "play.apply",
+    presetId: f.p.id,
+  });
+  expect(
+    preset.structure?.playPrompts?.some(({ id }) => id === "monologue"),
+  ).toBe(false);
+  await f.reopen();
+  expect(
+    await readFile(join(otherRoot, "local-preferences.json"), "utf8"),
+  ).toBe(otherPrefs);
 });

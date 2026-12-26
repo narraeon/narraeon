@@ -797,10 +797,9 @@ export class FileNativePlayPresetStore {
         )
       )
         await this.#write(document);
-      if (migrated || changed || templatesChanged)
-        await this.#reconcileMembers?.(
-          this.#memberDefinitions(document.presets),
-        );
+      // Each preference file is an independent publication. Resume reconciliation
+      // even if an earlier startup already published the migrated library.
+      await this.#reconcileMembers?.(this.#memberDefinitions(document.presets));
       await this.#removeOrphanSources(document);
       await this.#removeOrphanProvenance(document);
     });
@@ -1110,7 +1109,7 @@ export class FileNativePlayPresetStore {
       files = applyPlayPresetStructuredEditor(input.files, structure);
     }
     assertWritableFormat(files, this.#locale());
-    files = migratePresetMembers(files);
+    files = migratePresetMembers(files, this.#limits);
     const candidate = parsePlayPresetFiles(files, this.#limits);
     if (
       candidate.kind === "valid" &&
@@ -1367,7 +1366,10 @@ export class FileNativePlayPresetStore {
     name: string;
     files: readonly ContentTreeFile[] | Record<string, string>;
   }): Promise<{ preset: FileNativePlayPresetView }> {
-    const files = migratePresetMembers(toFileMap(input.files, this.#limits));
+    const files = migratePresetMembers(
+      toFileMap(input.files, this.#limits),
+      this.#limits,
+    );
     assertWritableFormat(files, this.#locale());
     assertCurrentOrchestration(files, this.#limits, this.#locale());
     return this.#change(async () => {
@@ -1928,7 +1930,11 @@ export class FileNativePlayPresetStore {
         const previous = stored[field];
         if (previous === undefined) continue;
         const files = stored.revisions[previous]!;
-        const converted = migratePresetMembers(files, usage?.get(stored.id));
+        const converted = migratePresetMembers(
+          files,
+          this.#limits,
+          usage?.get(stored.id),
+        );
         if (converted === files) continue;
         const revision = revisionForFiles(converted, this.#limits);
         const provenanceField =
@@ -2042,7 +2048,7 @@ export class FileNativePlayPresetStore {
     files: Record<string, string>,
   ): StoredPreset {
     const name = normalizeName(rawName);
-    files = migratePresetMembers(files);
+    files = migratePresetMembers(files, this.#limits);
     assertWritableFormat(files, this.#locale());
     const revision = revisionForFiles(files, this.#limits);
     return {
@@ -2616,6 +2622,7 @@ function parseExplicitPromptMembers(
  * revision archive; explicit v2 lists never use the legacy resolver. */
 function migratePresetMembers(
   files: Record<string, string>,
+  limits: Partial<PortableContentTreeLimits>,
   used: readonly PromptSwitch[] = [],
 ): Record<string, string> {
   const source = files[orchestrationManifest];
@@ -2631,7 +2638,7 @@ function migratePresetMembers(
     files = { ...files, [orchestrationManifest]: document.toString() };
   }
   if (document.get("format") !== legacyOrchestrationFormat) return files;
-  const parsed = parsePlayPresetFiles(files);
+  const parsed = parsePlayPresetFiles(files, limits);
   // An invalid draft remains inspectable. Do not invent an effective state.
   if (parsed.kind !== "valid") return files;
   const structure = toPlayPresetStructuredEditor(parsed.definition);
@@ -2703,7 +2710,7 @@ function migratePresetMembers(
   }
   document.set("format", orchestrationFormat);
   const next = { ...files, [orchestrationManifest]: document.toString() };
-  const verified = parsePlayPresetFiles(next);
+  const verified = parsePlayPresetFiles(next, limits);
   return verified.kind === "valid" ? next : files;
 }
 
