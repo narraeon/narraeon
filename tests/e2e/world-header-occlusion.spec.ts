@@ -48,6 +48,7 @@ for (const width of [1440, 375]) {
       });
       await runtime(page, {
         type: "model.save",
+        activate: true,
         connection: {
           name: "Header occlusion fixture",
           presetId: "custom",

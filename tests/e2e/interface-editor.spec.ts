@@ -505,7 +505,19 @@ test("advanced world control editor previews the local presentation and opens ex
   // ordinary values visible and report the missing resource only for its view.
   const picker = dialog.getByRole("combobox", { name: "选择控制文件" });
   await picker.selectOption("control/assets/data.json");
-  await dialog.getByRole("button", { name: "删除文件", exact: true }).click();
+  const deleteResource = dialog.getByRole("button", {
+    name: "删除文件",
+    exact: true,
+  });
+  // A destructive action for the world-owned presentation is visibly distinct.
+  await expect(deleteResource).toHaveCSS("color", "rgb(161, 62, 53)");
+  await expect(deleteResource).toHaveCSS(
+    "background-color",
+    "rgb(251, 237, 235)",
+  );
+  await expect(deleteResource).toHaveCSS("border-color", "rgb(161, 62, 53)");
+  await expect(deleteResource).toHaveCSS("border-width", "1px");
+  await deleteResource.click();
   await page
     .locator("dialog.confirmation-dialog")
     .getByRole("button", { name: "删除文件", exact: true })

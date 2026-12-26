@@ -1,5 +1,9 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import type { V1Request } from "../../src/protocol/v1.ts";
+import { test } from "../support/isolatedRuntimeTest.ts";
+
+// The creation dialog assigns a default title shared by other fixtures.
+test.use({ runtimeScope: "tabletop" });
 
 async function runtime<T>(page: Page, request: V1Request): Promise<T> {
   const response = await page.request.post("/api/runtime/v1", {

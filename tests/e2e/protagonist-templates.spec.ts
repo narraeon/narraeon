@@ -130,13 +130,19 @@ async function setup(
       },
     });
   } else {
-    const { connections } = await runtime<ModelConnectionLibraryView>(page, {
-      type: "model.read",
-    });
-    for (const connection of connections)
+    const { connections, activeConnectionId } =
+      await runtime<ModelConnectionLibraryView>(page, {
+        type: "model.read",
+      });
+    // The selected connection can only be deleted after its backups.
+    const ids = connections
+      .map(({ id }) => id)
+      .filter((id) => id !== activeConnectionId);
+    if (activeConnectionId !== null) ids.push(activeConnectionId);
+    for (const connectionId of ids)
       await runtime(page, {
         type: "model.delete",
-        connectionId: connection.id,
+        connectionId,
       });
   }
   const source = await runtime<{ localId: string }>(page, {
