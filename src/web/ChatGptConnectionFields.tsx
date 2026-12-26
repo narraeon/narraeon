@@ -62,7 +62,7 @@ export function ChatGptConnectionFields({
   const android = isAndroidApp();
   const [accounts, setAccounts] = useState<ChatGptAccount[] | null>(null);
   const [action, setAction] = useState<
-    "sign-in" | "refresh" | "disconnect" | null
+    "sign-in" | "cancel" | "refresh" | "disconnect" | null
   >(null);
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -74,6 +74,7 @@ export function ChatGptConnectionFields({
   const accountSelect = useRef<HTMLSelectElement>(null);
   const signInButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const cancelAttempt = useRef<string | null>(null);
   const restoreCancelFocus = useRef(false);
   const introOpener = useRef<HTMLElement>(null);
   const account = accounts?.find(({ id }) => id === accountId);
@@ -134,6 +135,15 @@ export function ChatGptConnectionFields({
     if (attemptId === null) return;
     let current = true;
     let timer: number | undefined;
+    function retireAttempt(): void {
+      restoreCancelFocus.current =
+        document.activeElement === cancelButton.current ||
+        (restoreCancelFocus.current &&
+          document.activeElement === document.body);
+      cancelAttempt.current = null;
+      setAction(null);
+      setAttemptId(null);
+    }
     async function poll(id: string): Promise<void> {
       try {
         const result = await client.request<ChatGptSignInResult>({
@@ -145,9 +155,7 @@ export function ChatGptConnectionFields({
           timer = window.setTimeout(() => void poll(id), 1_000);
           return;
         }
-        restoreCancelFocus.current =
-          document.activeElement === cancelButton.current;
-        setAttemptId(null);
+        retireAttempt();
         if (result.account !== undefined) {
           const signedIn = result.account;
           const previous = settled.current.accounts?.find(
@@ -170,9 +178,7 @@ export function ChatGptConnectionFields({
         void settled.current.onAuthChanged();
       } catch (error: unknown) {
         if (!current) return;
-        restoreCancelFocus.current =
-          document.activeElement === cancelButton.current;
-        setAttemptId(null);
+        retireAttempt();
         setNotice(errorText(error));
         setAccountsReload((revision) => revision + 1);
       }
@@ -185,12 +191,22 @@ export function ChatGptConnectionFields({
   }, [attemptId, client]);
 
   useLayoutEffect(() => {
-    if (attemptId !== null || !restoreCancelFocus.current) return;
+    if (action === "cancel" || !restoreCancelFocus.current) return;
     restoreCancelFocus.current = false;
-    if (!showIntro) (signInButton.current ?? accountSelect.current)?.focus();
-  }, [attemptId, showIntro]);
+    if (showIntro) return;
+    if (attemptId === null)
+      (signInButton.current ?? accountSelect.current)?.focus();
+    else if (document.activeElement === document.body)
+      cancelButton.current?.focus();
+  }, [action, attemptId, showIntro]);
 
   async function cancelSignIn(id: string): Promise<void> {
+    if (cancelAttempt.current !== null) return;
+    cancelAttempt.current = id;
+    restoreCancelFocus.current =
+      document.activeElement === cancelButton.current;
+    setNotice("");
+    setAction("cancel");
     try {
       // Polling consumes the terminal state, including a callback already in progress.
       await client.request({
@@ -198,7 +214,11 @@ export function ChatGptConnectionFields({
         attemptId: id,
       });
     } catch (error: unknown) {
+      // A terminal poll may have already retired the attempt, even during this RPC.
+      if (cancelAttempt.current !== id) return;
+      cancelAttempt.current = null;
       setNotice(errorText(error));
+      setAction(null);
     }
   }
 
@@ -296,7 +316,7 @@ export function ChatGptConnectionFields({
           {uiText("符合条件的请求将使用你的 ChatGPT 套餐或额度。")}{" "}
           <ChatGptUsageLink />
         </p>
-        {accounts?.length !== 0 && (
+        {(accounts?.length ?? 0) > 0 && (
           <>
             <label htmlFor="chatgpt-account">{uiText("ChatGPT 账号")}</label>
             <select
@@ -354,6 +374,7 @@ export function ChatGptConnectionFields({
               ref={cancelButton}
               className="secondary-button"
               type="button"
+              disabled={action === "cancel"}
               onClick={() => void cancelSignIn(attemptId)}
             >
               {uiText("取消登录")}
@@ -412,11 +433,14 @@ export function ChatGptConnectionFields({
         </div>
         <div className="field-note" role="status">
           {attemptId !== null
-            ? uiText(
-                android
-                  ? "请在手机系统浏览器中完成登录，然后返回 Narraeon。"
-                  : "请在运行 Narraeon 的电脑上打开的浏览器中完成 ChatGPT 登录。",
-              )
+            ? action === "cancel"
+              ? uiText("正在取消登录…")
+              : notice ||
+                uiText(
+                  android
+                    ? "请在手机系统浏览器中完成登录，然后返回 Narraeon。"
+                    : "请在运行 Narraeon 的电脑上打开的浏览器中完成 ChatGPT 登录。",
+                )
             : action === "sign-in"
               ? uiText(
                   android

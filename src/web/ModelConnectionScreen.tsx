@@ -513,11 +513,11 @@ export function ModelConnectionScreen({
       return;
     }
     const settings = requestSettings(form);
-    const activate =
-      activateOnSave ||
+    const activateRequested =
       (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
-        "activate";
-    setPending("save");
+      "activate";
+    const activate = activateOnSave || activateRequested;
+    setPending(activateRequested ? "save:activate" : "save");
     try {
       const { savedConnectionId, ...next } = await target.command(() =>
         client.request<SaveModelConnectionResult>({
@@ -1850,7 +1850,9 @@ export function ModelConnectionScreen({
                 type="submit"
                 value="activate"
               >
-                {uiText("保存并设为当前")}
+                {pending === "save:activate"
+                  ? uiText("正在保存…")
+                  : uiText("保存并设为当前")}
               </button>
             )}
             <button

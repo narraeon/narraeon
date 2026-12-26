@@ -187,3 +187,127 @@ test("editing a backup model keeps the current model selected", async ({
     connection: { connectionId: created?.id },
   });
 });
+
+for (const activate of [false, true]) {
+  test(`save intent activate=${activate} handles rejection and lost receipts without replay`, async ({
+    page,
+  }) => {
+    await runtime(page, { type: "preferences.save", locale: "en" });
+    const initial = await runtime<ModelConnectionLibraryView>(page, {
+      type: "model.save",
+      connection: { ...fixture, name: `Intent current ${activate}` },
+      activate: true,
+    });
+    const currentId = initial.activeConnectionId;
+    const backup = await runtime<ModelConnectionLibraryView>(page, {
+      type: "model.save",
+      connection: { ...fixture, name: `Intent backup ${activate}` },
+      activate: false,
+    });
+    const backupId = backup.connections.find(
+      ({ name }) => name === `Intent backup ${activate}`,
+    )!.id;
+    const gate = Promise.withResolvers<void>();
+    const saves: V1Request[] = [];
+    let reads = 0;
+    await page.route("**/api/runtime/v1", async (route) => {
+      const { request } = route.request().postDataJSON() as {
+        request: V1Request;
+      };
+      if (request.type === "model.read") reads++;
+      if (request.type !== "model.save") return route.continue();
+      saves.push(request);
+      if (saves.length === 1) {
+        await gate.promise;
+        return route.fulfill({
+          status: 400,
+          json: {
+            protocol: "narraeon.runtime/v1",
+            error: {
+              code: "invalid_request",
+              message: "The save was rejected.",
+            },
+          },
+        });
+      }
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.abort("failed");
+    });
+    const draft = `Edited intent ${activate}`;
+    try {
+      await page.goto("/#/models");
+      await page
+        .locator(".config-card")
+        .filter({
+          has: page.getByRole("heading", {
+            name: `Intent backup ${activate}`,
+            exact: true,
+          }),
+        })
+        .getByRole("button", { name: "Edit", exact: true })
+        .click();
+      const name = page.getByLabel("Configuration name", { exact: true });
+      await name.fill(draft);
+      const primary = page.locator(
+        "form.config-form button.primary-button[type=submit]",
+      );
+      const secondary = page.locator("form.config-form button[value=activate]");
+      const clicked = activate ? secondary : primary;
+      const other = activate ? primary : secondary;
+      await clicked.click();
+      await expect(clicked).toHaveText("Saving…");
+      await expect(other).toHaveText(
+        activate ? "Save changes" : "Save and set as current",
+      );
+      await expect(clicked).toBeDisabled();
+      await expect(other).toBeDisabled();
+      gate.resolve();
+      await expect(
+        page.getByText("The save was rejected.", { exact: true }),
+      ).toBeVisible();
+      await expect(name).toHaveValue(draft);
+      await expect(clicked).toBeEnabled();
+      let actual = await runtime<ModelConnectionLibraryView>(page, {
+        type: "model.read",
+      });
+      expect(actual.activeConnectionId).toBe(currentId);
+      expect(actual.connections.find(({ id }) => id === backupId)?.name).toBe(
+        `Intent backup ${activate}`,
+      );
+      expect(reads).toBe(1); // one recovery (initial load uses workspace.read)
+
+      await clicked.click();
+      await expect(
+        page.getByText(/Could not confirm the outcome/u),
+      ).toBeVisible();
+      await expect(name).toHaveValue(draft);
+      await expect(page.locator(".model-active-summary strong")).toHaveText(
+        activate ? draft : `Intent current ${activate}`,
+      );
+      await expect(primary).toBeEnabled();
+      actual = await runtime<ModelConnectionLibraryView>(page, {
+        type: "model.read",
+      });
+      expect(actual.activeConnectionId).toBe(activate ? backupId : currentId);
+      expect(actual.connections.find(({ id }) => id === backupId)?.name).toBe(
+        draft,
+      );
+      expect(reads).toBe(2); // one read after each failed receipt
+      expect(saves).toMatchObject([
+        {
+          type: "model.save",
+          activate,
+          connection: { connectionId: backupId },
+        },
+        {
+          type: "model.save",
+          activate,
+          connection: { connectionId: backupId },
+        },
+      ]);
+    } finally {
+      gate.resolve();
+    }
+  });
+}

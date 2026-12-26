@@ -255,6 +255,7 @@ const englishMessages: Record<string, string> = {
   "无法打开系统浏览器。请确认手机上已安装浏览器，然后重试。":
     "Could not open the system browser. Check that a browser is installed on your phone, then try again.",
   取消登录: "Cancel sign-in",
+  "正在取消登录…": "Canceling sign-in…",
   "ChatGPT 登录已取消。": "ChatGPT sign-in was canceled.",
   "ChatGPT 模型": "ChatGPT model",
   "此账号没有可用的 ChatGPT 模型。":

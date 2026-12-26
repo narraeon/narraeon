@@ -395,3 +395,205 @@ test("desktop pending sign-in can be cancelled and started again", async ({
   expect(attempts).toBe(3);
   expect(cancelled).toBe("desktop-3");
 });
+
+test("pending cancel exposes failure, guards rapid retries, and follows the terminal poll", async ({
+  page,
+}) => {
+  await page.request.post("/api/runtime/v1", {
+    data: {
+      protocol: v1Protocol,
+      request: { type: "preferences.save", locale: "en" },
+    },
+  });
+  const accountsGate = Promise.withResolvers<void>();
+  const cancelGate = Promise.withResolvers<void>();
+  const lateCancelGate = Promise.withResolvers<void>();
+  let attempts = 0;
+  let cancels = 0;
+  let terminal = false;
+  let nextAttemptPolls = 0;
+  await page.route("**/api/runtime/v1", async (route) => {
+    const { request } = route.request().postDataJSON() as {
+      request: V1Request;
+    };
+    const respond = (result: unknown) =>
+      route.fulfill({ json: { protocol: v1Protocol, result } });
+    const reject = (message: string) =>
+      route.fulfill({
+        status: 400,
+        json: {
+          protocol: v1Protocol,
+          error: { code: "invalid_request", message },
+        },
+      });
+    if (request.type === "model.chatgpt.accounts") {
+      await accountsGate.promise;
+      return respond([]);
+    }
+    if (request.type === "model.chatgpt.sign-in")
+      return respond({ attemptId: `cancel-${++attempts}` });
+    if (request.type === "model.chatgpt.sign-in-status") {
+      if (request.attemptId === "cancel-2") nextAttemptPolls++;
+      return respond({
+        status:
+          request.attemptId === "cancel-1" && terminal ? "denied" : "pending",
+      });
+    }
+    if (request.type === "model.chatgpt.sign-in-cancel") {
+      cancels++;
+      if (cancels === 1) {
+        await cancelGate.promise;
+        return reject("The cancel request failed.");
+      }
+      if (cancels === 2) {
+        terminal = true;
+        await lateCancelGate.promise;
+        return reject("Late cancel failure.");
+      }
+      return reject("Unexpected duplicate cancellation.");
+    }
+    return route.continue();
+  });
+  try {
+    await page.goto("/#/models");
+    await page.locator("#model-preset").selectOption("chatgpt-plan");
+    await expect(page.getByText("Loading ChatGPT accounts…")).toBeVisible();
+    await expect(page.locator("#chatgpt-account")).toHaveCount(0);
+    accountsGate.resolve();
+    const signIn = page.getByRole("button", { name: "Continue with ChatGPT" });
+    await expect(signIn).toHaveClass(/primary-button/u);
+    await signIn.click();
+    const cancel = page.getByRole("button", { name: "Cancel sign-in" });
+    await cancel.click();
+    await expect.poll(() => cancels).toBe(1);
+    await expect(cancel).toBeDisabled();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Canceling sign-in…" }),
+    ).toBeVisible();
+    // A rapid second click while the first RPC has not returned must do nothing.
+    await cancel.evaluate((button: HTMLButtonElement) => button.click());
+    cancelGate.resolve();
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "The cancel request failed." }),
+    ).toBeVisible();
+    await expect(cancel).toBeEnabled();
+    await expect(cancel).toBeFocused();
+    expect(cancels).toBe(1);
+
+    await cancel.click();
+    await expect.poll(() => cancels).toBe(2);
+    await expect(signIn).toBeEnabled();
+    await expect(signIn).toBeFocused();
+    await expect(
+      page.getByText("ChatGPT sign-in was canceled.", { exact: true }),
+    ).toBeVisible();
+    // The terminal poll won the race. A late RPC failure must not affect the
+    // next attempt, even if the first cancellation had no HTTP receipt.
+    await signIn.click();
+    await expect(cancel).toBeEnabled();
+    const lateResponse = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/runtime/v1") &&
+        (response.request().postDataJSON() as { request: V1Request }).request
+          .type === "model.chatgpt.sign-in-cancel",
+    );
+    lateCancelGate.resolve();
+    expect((await lateResponse).status()).toBe(400);
+    const pollsAtResponse = nextAttemptPolls;
+    await expect.poll(() => nextAttemptPolls).toBeGreaterThan(pollsAtResponse);
+    await expect(
+      page.getByText("Late cancel failure.", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: /Finish signing in to ChatGPT/u }),
+    ).toBeVisible();
+    expect(attempts).toBe(2);
+    expect(cancels).toBe(2);
+  } finally {
+    accountsGate.resolve();
+    cancelGate.resolve();
+    lateCancelGate.resolve();
+  }
+});
+
+test("mobile pending sign-in to another account can be cancelled without losing the selected account", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.request.post("/api/runtime/v1", {
+    data: {
+      protocol: v1Protocol,
+      request: { type: "preferences.save", locale: "en" },
+    },
+  });
+  // Simulate the native bridge receipt; the browser must never open an actual
+  // OAuth provider while exercising the shared mobile cancellation form.
+  await page.addInitScript(() => {
+    class Bridge extends EventTarget {
+      postMessage(message: string): void {
+        if (message.startsWith("open-chatgpt-browser:")) {
+          const attemptId = message.split(":")[2];
+          this.dispatchEvent(
+            new MessageEvent("message", {
+              data: `chatgpt-browser-opened:${attemptId}`,
+            }),
+          );
+        }
+      }
+    }
+    Object.defineProperty(window, "NarraeonAndroid", { value: new Bridge() });
+  });
+  const accounts: ChatGptAccount[] = [
+    {
+      id: "active-account",
+      label: "Existing account",
+      status: "plan_authorized",
+    },
+    { id: "other-account", label: "Other account", status: "signed_out" },
+  ];
+  let cancelled = false;
+  await page.route("**/api/runtime/v1", async (route) => {
+    const { request } = route.request().postDataJSON() as {
+      request: V1Request;
+    };
+    const respond = (result: unknown) =>
+      route.fulfill({ json: { protocol: v1Protocol, result } });
+    if (request.type === "model.chatgpt.accounts") return respond(accounts);
+    if (request.type === "model.chatgpt.models")
+      return respond([{ id: "fixture-model", displayName: "Fixture model" }]);
+    if (request.type === "model.chatgpt.sign-in")
+      return respond({
+        attemptId: "mobile-attempt",
+        androidBrowserPort: 12345,
+      });
+    if (request.type === "model.chatgpt.sign-in-status")
+      return respond({ status: cancelled ? "denied" : "pending" });
+    if (request.type === "model.chatgpt.sign-in-cancel") {
+      expect(request.attemptId).toBe("mobile-attempt");
+      cancelled = true;
+      return respond({ status: "denied" });
+    }
+    return route.continue();
+  });
+  await page.goto("/#/models");
+  await page.locator("#model-preset").selectOption("chatgpt-plan");
+  const account = page.locator("#chatgpt-account");
+  await account.selectOption("active-account");
+  await page
+    .getByRole("button", { name: "Sign in to another ChatGPT account" })
+    .click();
+  await expect(
+    page.getByRole("status").filter({ hasText: /Finish signing in/u }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Cancel sign-in" }).click();
+  await expect(
+    page.getByText("ChatGPT sign-in was canceled.", { exact: true }),
+  ).toBeVisible();
+  await expect(account).toHaveValue("active-account");
+  await expect(account).toBeFocused();
+  expect(cancelled).toBe(true);
+});
