@@ -118,6 +118,7 @@ test.each(["en", "zh-CN"] as const)(
           "play.person-ensemble",
           "play.continue-director",
           "play.agency-director",
+          "play.ooc-buffer",
           "play.stop-ensemble",
           "play.host-tabletop",
         ].includes(id)
@@ -161,6 +162,12 @@ test.each(["en", "zh-CN"] as const)(
         });
         for (const key of builtinOrchestrationKeys) {
           const preset = await presets.bindApplied(builtinOrchestrationId(key));
+          expect(
+            preset.definition.playPrompts!.some(
+              ({ id }) => id === "play.ooc-buffer",
+            ),
+            key,
+          ).toBe(key.startsWith("director-"));
           const actual = preset.definition
             .playPrompts!.filter(
               (e) =>

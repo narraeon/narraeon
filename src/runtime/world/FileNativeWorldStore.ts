@@ -506,11 +506,14 @@ export class FileNativeWorldStore {
       const root = join(this.#worldsRoot, entry.name);
       // No ledger/history reads or migrations while pruning local metadata.
       if (
-        (await hasCurrentWorldStorage(root)) &&
         (await stat(join(root, "local-preferences.json")).then(
           () => true,
-          () => false,
-        ))
+          (error: unknown) => {
+            if (isNodeError(error) && error.code === "ENOENT") return false;
+            throw error;
+          },
+        )) &&
+        (await hasCurrentWorldStorage(root))
       )
         result.push(entry.name);
     }
@@ -594,12 +597,18 @@ export class FileNativeWorldStore {
     );
   }
 
+  /** Maintenance only: inspect the local file before opening an unrelated world. */
+  readPreferenceFile(worldId: string): Promise<ObjectPreferences> {
+    assertIdentity(worldId, "World ID", RuntimeRequestRejection);
+    return readObjectPreferences(join(this.#worldsRoot, worldId));
+  }
+
   async readPreferences(worldId: string): Promise<ObjectPreferences> {
     assertIdentity(worldId, "World ID", RuntimeRequestRejection);
     const root = join(this.#worldsRoot, worldId);
     await readPublicationAt(root);
     await this.ensureCurrentStorage(worldId);
-    return readObjectPreferences(root);
+    return this.readPreferenceFile(worldId);
   }
 
   updatePreferences(

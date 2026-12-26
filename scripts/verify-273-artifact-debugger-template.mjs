@@ -1,4 +1,7 @@
-// Run from the repo root after npm run build:web and npx playwright install chromium.
+// Historical #273/#280 evidence: run from the repo at 6b0592680b0099e9659c5616bc1a125be7176fbe.
+// The workbench and global orchestration selection in this experiment have been replaced.
+// Current version coverage: tests/e2e/artifact-debugger-template.spec.ts.
+// Run from that repo root after npm run build:web and npx playwright install chromium.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";

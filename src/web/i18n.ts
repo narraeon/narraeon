@@ -1945,6 +1945,7 @@ const promptPreviewEnglishMessages: Record<string, string> = {
   重新生成真实预览: "Regenerate real preview",
   本次固定绑定: "Bindings fixed for this preview",
   没有当前编排方案: "No current orchestration",
+  尚未选择编排方案: "No orchestration selected",
   工作区当前选择: "Current workspace selection",
   没有当前模型: "No current model",
   请先配置并启用模型: "Configure and enable a model first",

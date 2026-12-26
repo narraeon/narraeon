@@ -45,7 +45,10 @@ export async function writeObjectPreferences(
     await writeFile(
       temporary,
       JSON.stringify({
-        schemaVersion: 2,
+        // An unresolved old binding may still carry its migration source.
+        // Only the reconciliation (or explicit rebind) may discard it.
+        schemaVersion: value.prompts === undefined ? 2 : 1,
+        prompts: value.prompts,
         presetId: value.presetId,
         connectionId: value.connectionId,
         promptOverride: value.promptOverride,

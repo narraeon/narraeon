@@ -13,10 +13,7 @@ import type {
   ObjectTarget,
   PromptSwitch,
 } from "../../protocol/objectPreferences.ts";
-import {
-  builtinPlayPrompts,
-  type OrderedPlayPrompt,
-} from "../../shared/ordered-play-prompts.ts";
+import { builtinPlayPrompts } from "../../shared/ordered-play-prompts.ts";
 import { builtinAuthorPrompts } from "../../shared/ordered-author-prompts.ts";
 import { promptArrangementKey } from "../../shared/prompt-arrangement.ts";
 import type { ContentWorkspace } from "../content/ContentWorkspace.ts";
@@ -55,13 +52,12 @@ export class ObjectConfiguration {
     this.#locale = locale;
   }
 
-  private rawPreferences({
-    kind,
-    id,
-  }: ObjectTarget): Promise<ObjectPreferences> {
-    return (kind === "package" ? this.#content : this.#worlds).readPreferences(
-      id,
-    );
+  private rawPreferences(
+    { kind, id }: ObjectTarget,
+    scanning = false,
+  ): Promise<ObjectPreferences> {
+    const store = kind === "package" ? this.#content : this.#worlds;
+    return scanning ? store.readPreferenceFile(id) : store.readPreferences(id);
   }
 
   private async targetMetadata(
@@ -77,24 +73,26 @@ export class ObjectConfiguration {
     preferences: ObjectPreferences,
     metadata?: { gameplay: Gameplay; recommended?: string },
   ) {
-    const { gameplay, recommended } =
-      metadata ?? (await this.targetMetadata(target));
-    const fallback = builtinOrchestrationId(defaultOrchestrationKey(gameplay));
-    if (preferences.presetId !== undefined) {
-      const key = builtinOrchestrationKeyForId(preferences.presetId);
-      if (key !== undefined && !isBuiltinOrchestrationKey(key))
-        return {
-          source: "fallback" as const,
-          id: fallback,
-          unknownTemplateKey: key,
-          bindingId: preferences.presetId,
-        };
+    const key = builtinOrchestrationKeyForId(preferences.presetId);
+    if (
+      preferences.presetId !== undefined &&
+      (key === undefined || isBuiltinOrchestrationKey(key))
+    )
       return {
         source: "local" as const,
         id: preferences.presetId,
         bindingId: preferences.presetId,
       };
-    }
+    const { gameplay, recommended } =
+      metadata ?? (await this.targetMetadata(target));
+    const fallback = builtinOrchestrationId(defaultOrchestrationKey(gameplay));
+    if (preferences.presetId !== undefined && key !== undefined)
+      return {
+        source: "fallback" as const,
+        id: fallback,
+        unknownTemplateKey: key,
+        bindingId: preferences.presetId,
+      };
     if (recommended !== undefined) {
       const bindingId = builtinOrchestrationId(recommended);
       if (isBuiltinOrchestrationKey(recommended))
@@ -354,8 +352,9 @@ export class ObjectConfiguration {
       const next = { ...current };
       delete next.prompts;
       delete next.promptOverride;
-      if (switches.length > 0)
-        next.promptOverride = { presetId: binding.id, switches };
+      const normalized = normalizeMemberSwitches(switches, binding.definition);
+      if (normalized.length > 0)
+        next.promptOverride = { presetId: binding.id, switches: normalized };
       return next;
     });
     return this.view(target);
@@ -378,7 +377,7 @@ export class ObjectConfiguration {
   async usedPromptMembers(): Promise<Map<string, PromptSwitch[]>> {
     const used = new Map<string, PromptSwitch[]>();
     for (const target of await this.preferenceTargets()) {
-      const raw = await this.rawPreferences(target);
+      const raw = await this.rawPreferences(target, true);
       if (raw.prompts === undefined && raw.promptOverride === undefined)
         continue;
       const choice = await this.choose(target, raw);
@@ -394,7 +393,7 @@ export class ObjectConfiguration {
     definitions: Map<string, PlayPresetDefinition>,
   ): Promise<void> {
     for (const target of await this.preferenceTargets()) {
-      const raw = await this.rawPreferences(target);
+      const raw = await this.rawPreferences(target, true);
       if (raw.prompts === undefined && raw.promptOverride === undefined)
         continue;
       const choice = await this.choose(target, raw);
@@ -513,20 +512,22 @@ function normalizeMemberSwitches(
     const entryMap = new Map(
       entries.map((entry) => [promptArrangementKey(entry), entry]),
     );
-    const groupOf = (entry: OrderedPlayPrompt | undefined) =>
-      entry?.kind === "builtin"
-        ? catalog.find((item) => item.id === entry.builtin)?.group
-        : undefined;
+    const groupOf = (key: string) =>
+      catalog.find((item) => "builtin:" + item.id === key)?.group;
     const matching = switches.filter(
       (item) => item.surface === surface && entryMap.has(item.entry),
     );
     const chosen = new Map<string, string>();
-    for (const item of matching) {
-      const group = groupOf(entryMap.get(item.entry));
+    // Recognize the original selection before membership filtering: when
+    // that selected alternative is removed, its passive off switches must
+    // not prevent the new default from taking effect.
+    for (const item of switches) {
+      if (item.surface !== surface) continue;
+      const group = groupOf(item.entry);
       if (group !== undefined && item.enabled) chosen.set(group, item.entry);
     }
     return matching.filter((item) => {
-      const group = groupOf(entryMap.get(item.entry));
+      const group = groupOf(item.entry);
       return (
         group === undefined ||
         !chosen.has(group) ||

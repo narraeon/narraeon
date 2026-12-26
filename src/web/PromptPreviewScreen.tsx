@@ -503,10 +503,10 @@ export function PromptPreviewScreen({
             <h3 id="prompt-preview-binding-title">{uiText("本次固定绑定")}</h3>
             <dl>
               <div>
-                <dt>{uiText("当前编排方案")}</dt>
+                <dt>{uiText("编排方案")}</dt>
                 <dd>
                   <strong>
-                    {currentPreset?.name ?? uiText("没有当前编排方案")}
+                    {currentPreset?.name ?? uiText("尚未选择编排方案")}
                   </strong>
                   <span>
                     {objectPreferenceSourceLabel(

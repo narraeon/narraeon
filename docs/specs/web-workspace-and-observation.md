@@ -14,7 +14,7 @@
 | 内容库 | `#/library` | 展示内容包列表和创建、导入入口 |
 | 世界页 | `#/world/<worldId>` | 内部子面板不写入 Hash |
 | 内容编辑 | `#/content/<packageId>` | 缺少内容包身份的地址绝不自动新建内容包 |
-| 编排方案工作台 | `#/orchestrations`、`#/orchestrations/<id>` | 列表地址默认显示当前方案，详情地址打开指定方案 |
+| 编排方案工作台 | `#/orchestrations`、`#/orchestrations/<id>` | 列表地址展示可选方案，详情地址打开指定方案 |
 | 新建世界 | `#/create` | 预览所选内容包已保存开场；切换来源立即使旧预览失效 |
 | 提示词预览 | `#/preview` | 只读真实编译器预览 |
 | 模型连接 | `#/models` | 工作区设置，非第五个内容任务 |

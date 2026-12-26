@@ -434,9 +434,14 @@ export class CurrentTreeContentLibrary {
     }
   }
 
+  /** Maintenance only: inspect the local file before opening an unrelated package. */
+  readPreferenceFile(localId: string): Promise<ObjectPreferences> {
+    return readObjectPreferences(this.#packageRoot(localId));
+  }
+
   async readPreferences(localId: string): Promise<ObjectPreferences> {
     await this.#readPackageMetadata(localId);
-    return readObjectPreferences(this.#packageRoot(localId));
+    return this.readPreferenceFile(localId);
   }
 
   async readPreferencesGameplay(localId: string): Promise<Gameplay> {
