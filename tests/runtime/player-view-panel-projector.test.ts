@@ -60,129 +60,20 @@ extensions:
 }
 
 describe("player-view-backed panel projector", () => {
-  test("只投影已提交安全 view 值，保留精确诊断与 current preset provenance", () => {
+  test("历史编排世界专用绑定仅可解码，不能用于当前投影", () => {
     const panelBinding = binding();
-    const result = projectPlayerViewPanels({
+    expect(panelBinding.definition.playerViewPanels).toHaveLength(1);
+    const projected = projectPlayerViewPanels({
       worldId: "world-1",
       head: "head-2",
       binding: panelBinding,
       playerViews: {
-        views: [
-          {
-            id: "status",
-            title: "当前信息",
-            items: [
-              { id: "clothes", label: "衣着", value: "白色背心" },
-              {
-                id: "stats",
-                label: "属性",
-                value: { stamina: 3, tags: ["quiet"] },
-              },
-              { id: "secret", label: "秘密", value: "不应被读取" },
-            ],
-          },
-        ],
-        diagnostics: [
-          {
-            code: "unresolved_selector",
-            viewId: "status",
-            itemId: "missing",
-            message: "精确 selector 当前无法解析",
-          },
-        ],
-      },
-    });
-    expect(result).toHaveLength(1);
-    const panel = result[0]!;
-    expect(panel.channel).toBe("panel.current");
-    expect(panel.key).toBe("current");
-    expect(panel.lifecycle).toBe("current_preset");
-    expect(panel.authority).toBe("committed_player_view_projection");
-    expect(panel.frontend.source).toBe("player_view");
-    expect(panel.frontend.authority).toBe("committed_player_view_projection");
-    expect(panel.payload).toMatchObject({
-      title: "当前信息",
-      viewId: "status",
-      items: [
-        { id: "clothes", value: "白色背心" },
-        { id: "stats", value: { stamina: 3, tags: ["quiet"] } },
-      ],
-      diagnostics: [{ itemId: "missing" }],
-    });
-    expect(JSON.stringify(panel.payload)).not.toContain("不应被读取");
-  });
-
-  test("同 key 更新只改变 payload，保持 upsert instance contract 与 renderer revision", () => {
-    const panelBinding = binding();
-    const make = (value: string) =>
-      projectPlayerViewPanels({
-        worldId: "world-1",
-        head: "head-2",
-        binding: panelBinding,
-        playerViews: {
-          views: [
-            {
-              id: "status",
-              title: "当前信息",
-              items: [{ id: "clothes", label: "衣着", value }],
-            },
-          ],
-          diagnostics: [],
-        },
-      })[0]!;
-    const first = make("白色背心");
-    const second = make("蓝色外套");
-    expect(first.channel).toBe(second.channel);
-    expect(first.key).toBe(second.key);
-    expect(first.projection).toBe("upsert");
-    expect(first.frontend.preset).toEqual(second.frontend.preset);
-    expect(first.payload).not.toEqual(second.payload);
-  });
-
-  test("缺失 view、精确 item 和越界 group 都生成稳定 unresolved diagnostics", () => {
-    const panelBinding = binding();
-    const panel = panelBinding.definition.playerViewPanels[0]!;
-    panel.source = {
-      kind: "player_view",
-      view: "missing_view",
-      itemIds: ["missing_item"],
-    };
-    panel.config.groups = [
-      { id: "missing_group", label: "缺失分组", itemIds: ["group_item"] },
-    ];
-    const [projected] = projectPlayerViewPanels({
-      worldId: "world-1",
-      head: "head-2",
-      binding: panelBinding,
-      playerViews: {
-        views: [],
+        views: [{ id: "status", title: "Status", items: [] }],
         diagnostics: [],
       },
     });
-    expect(projected?.diagnostics).toEqual([
-      expect.objectContaining({
-        code: "unresolved_selector",
-        viewId: "missing_view",
-        message:
-          "The exact player view cannot currently be resolved: missing_view",
-      }),
-      expect.objectContaining({
-        code: "unresolved_selector",
-        viewId: "missing_view",
-        itemId: "missing_item",
-        message:
-          "The exact selector cannot currently be resolved: missing_view/missing_item",
-      }),
-      expect.objectContaining({
-        code: "unresolved_selector",
-        viewId: "missing_view",
-        itemId: "group_item",
-        message:
-          "An item referenced by the player-view group cannot currently be resolved: missing_view/group_item",
-      }),
-    ]);
+    expect(projected).toEqual([]);
   });
-
   test("缺少 playerViewPanels 时不生成空面板，资源声明错误静态拒绝", () => {
     const base = structuredClone(defaultPlayPresetFiles);
     const parsed = parsePlayPresetFiles(base);

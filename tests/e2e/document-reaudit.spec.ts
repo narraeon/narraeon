@@ -1,8 +1,7 @@
 import { expect, type Page } from "@playwright/test";
-import { stringify } from "yaml";
+import { parse, stringify } from "yaml";
 
 import type { ContentTreeFile, V1Request } from "../../src/protocol/v1.ts";
-import { defaultPlayPresetFiles } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { createZip } from "../support/createZip.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
 
@@ -89,43 +88,33 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(debug).toHaveCount(0);
 
     const longId = `diagnostic-${"x".repeat(100)}`;
-    const panels = [longId, "diagnostic-second"].map((id, index) => ({
+    const content = await runtime<{
+      files: ContentTreeFile[];
+      treeRevision: string;
+    }>(page, { type: "content.read", packageId: localId });
+    const source = content.files.find(
+      ({ path }) => path === "control/player-views.yaml",
+    )!;
+    const control = parse(source.contents);
+    control.views = [longId, "diagnostic-second"].map((id, index) => ({
+      ...control.views[0],
       id,
-      source: { kind: "player_view", view: "status" },
-      channel: `diagnostic-panel-${index}`,
-      key: `diagnostic-key-${index}`,
-      mount: "sidebar",
-      config: {
-        title: `Diagnostic panel ${index}`,
-        layout: "stack",
-        theme: "calm",
-        empty: "message",
-        emptyMessage: "Empty",
-        groups: [],
-      },
+      title: `Diagnostic panel ${index}`,
+      presentation: { rendererMode: "document", mount: "sidebar" },
     }));
-    const { preset } = await runtime<{ preset: { id: string } }>(page, {
-      type: "play.create",
-      name: `Diagnostic fixture ${locale}`,
-      files: {
-        ...defaultPlayPresetFiles,
-        "orchestration.yaml": stringify({
-          format: "narraeon.orchestration/v1",
-          name: "diagnostic-fixture",
-          playPrompts: {},
-          callChain: "call-chain.yaml",
-          mounts: [],
-          playerViewPanels: panels,
-        }),
-      },
-    });
     await runtime(page, {
-      type: "object-preferences.set",
-      target: { kind: "world", id: worldId },
-      change: { kind: "preset", id: preset.id },
+      type: "content.replace",
+      packageId: localId,
+      baseTreeRevision: content.treeRevision,
+      files: content.files.map((file) =>
+        file.path === source.path
+          ? { ...file, contents: stringify(control) }
+          : file,
+      ),
     });
-    await page.reload();
-
+    const newWorldId = await createWorld(page, localId);
+    await page.goto(`/#/world/${newWorldId}`);
+    await enableDetails();
     const diagnostics = debug.getByRole("region", {
       name: t("Player-view panel diagnostics", "玩家视图面板诊断"),
     });

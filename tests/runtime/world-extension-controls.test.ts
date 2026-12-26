@@ -20,7 +20,11 @@ afterEach(async () => {
     roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   );
 });
-async function setup(extraRequests: string[] = [], viewId = "status") {
+async function setup(
+  extraRequests: string[] = [],
+  viewId = "status",
+  customPresentation = false,
+) {
   const root = await mkdtemp(join(tmpdir(), "world-extension-controls-"));
   roots.push(root);
   const options = { dataRoot: root, configRoot: join(root, "config") };
@@ -63,6 +67,15 @@ async function setup(extraRequests: string[] = [], viewId = "status") {
                 {
                   id: viewId,
                   title: "Current fields",
+                  ...(customPresentation
+                    ? {
+                        presentation: {
+                          mount: "sidebar",
+                          rendererMode: "document",
+                          config: { title: "Current panel", layout: "stack" },
+                        },
+                      }
+                    : {}),
                   items: [
                     {
                       id: "current",
@@ -573,7 +586,6 @@ test("旧世界可组合打开内置扩展，选择仅影响当前世界，状�
     });
   await set(builtinStatusPanelId, "default");
   expect(await readDecorations(cold)).toMatchObject({
-    playerViewPanels: [],
     suppressedPlayerViewIds: [],
   });
   const originalOptions = projections.find(
@@ -663,46 +675,7 @@ test("旧世界可组合打开内置扩展，选择仅影响当前世界，状�
 });
 
 test("纯界面关闭抑制 fallback，重开读取当前字段；同端点通知、重启及 fork 偏好独立且零模型请求", async () => {
-  const { runtime, options, worlds, worldId } = await setup();
-  const store = new FileNativePlayPresetStore(options.configRoot);
-  const { preset: localPreset } = await store.copy(
-    "builtin-template-interactive-fiction",
-  );
-  const preset = await store.bindApplied(localPreset.id);
-  await runtime.handle({
-    type: "object-preferences.set",
-    target: { kind: "world", id: worldId },
-    change: { kind: "preset", id: preset.id },
-  });
-  const files = { ...preset.files };
-  const manifest = parse(files["orchestration.yaml"]!) as Record<
-    string,
-    unknown
-  >;
-  manifest.playerViewPanels = [
-    {
-      id: "current",
-      source: { kind: "player_view", view: "status" },
-      channel: "current",
-      key: "current",
-      mount: "sidebar",
-      config: {
-        title: "Current panel",
-        layout: "stack",
-        theme: "calm",
-        empty: "message",
-        emptyMessage: "Empty",
-        groups: [],
-      },
-    },
-  ];
-  files["orchestration.yaml"] = stringify(manifest);
-  await store.save({ presetId: preset.id, name: preset.name, files });
-  await store.apply(preset.id);
-
-  expect(
-    (await store.bindApplied(preset.id)).definition.playerViewPanels,
-  ).toHaveLength(1);
+  const { runtime, options, worlds, worldId } = await setup([], "status", true);
   interface Decorations {
     head: string;
     playerViews: { views: RenderedPlayerView[]; diagnostics: [] };
@@ -716,7 +689,7 @@ test("纯界面关闭抑制 fallback，重开读取当前字段；同端点通�
   const before = await read();
   expect(before.playerViewPanels).toHaveLength(1);
   const panel = before.extensionControls.items.find(
-    (item) => item.kind === "panel",
+    (item) => item.kind === "view" && item.id === "status",
   )!;
   const observedBefore = await runtime.readConversation({
     kind: "play",

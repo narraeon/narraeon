@@ -649,11 +649,16 @@ function validateDraftPath(
   const gameplayFileAllowed =
     path === gameplayPath &&
     (kind === "content-package" || currentPath === gameplayPath);
-  if (/\.json$/iu.test(path) && path !== gameplayPath)
+  const frontendResource =
+    /^control\/(?:renderers\/[A-Za-z0-9][A-Za-z0-9._-]*\.html|scripts\/[A-Za-z0-9][A-Za-z0-9._-]*\.js|regex\/[A-Za-z0-9][A-Za-z0-9._-]*\.yaml|assets\/[A-Za-z0-9][A-Za-z0-9._/-]*)$/u.test(
+      path,
+    );
+  if (/\.json$/iu.test(path) && path !== gameplayPath && !frontendResource)
     return uiText("当前文件原生 V1 不接受 manifest 或 JSON 内容文件。");
   if (
     kind === "world-revision" &&
     !gameplayFileAllowed &&
+    !frontendResource &&
     !/^state\/.+\.(?:ya?ml|md)$/u.test(path) &&
     path !== "control/frame.yaml" &&
     path !== "control/player-views.yaml" &&
