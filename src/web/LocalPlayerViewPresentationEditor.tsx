@@ -90,6 +90,13 @@ export function LocalPlayerViewPresentationEditor({
           </option>
         </select>
       </label>
+      {mode === "document" && (
+        <p className="field-note">
+          {uiText(
+            "模板用 <!-- narraeon:content --> 放置显示后内容；命名资源按声明引用提供给宿主。解绑保留原资源及其他引用。",
+          )}
+        </p>
+      )}
       {!hasRenderer && (
         <p className="field-note">
           {uiText(

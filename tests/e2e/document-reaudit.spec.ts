@@ -99,7 +99,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       views: Record<string, unknown>[];
     };
     control.views = [longId, "diagnostic-second"].map((id, index) => ({
-      ...control.views[0],
+      ...structuredClone(control.views[0]!),
       id,
       title: `Diagnostic panel ${index}`,
       presentation: { rendererMode: "document", mount: "sidebar" },
@@ -110,7 +110,10 @@ for (const locale of ["en", "zh-CN"] as const) {
       baseTreeRevision: content.treeRevision,
       files: content.files.map((file) =>
         file.path === source.path
-          ? { ...file, contents: stringify(control) }
+          ? {
+              ...file,
+              contents: stringify(control, { aliasDuplicateObjects: false }),
+            }
           : file,
       ),
     });
