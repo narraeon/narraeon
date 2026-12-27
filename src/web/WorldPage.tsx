@@ -410,7 +410,10 @@ export function WorldPage({
   } | null>(null);
   const cancelledExchangeRef = useRef<string | null>(null);
   const playSubmissionInFlight = useRef(false);
-  const unconfirmedSubmission = useRef<PlayCommand | null>(null);
+  const unconfirmedSubmission = useRef<{
+    request: PlayCommand;
+    clearDraft: () => boolean;
+  } | null>(null);
   const [worldNameDraft, setWorldNameDraft] = useState(worldTitle);
   const [lastWorldTitle, setLastWorldTitle] = useState(worldTitle);
   if (lastWorldTitle !== worldTitle) {
@@ -527,30 +530,27 @@ export function WorldPage({
     return () => onNavigationProtectionChange?.(idleWorkspaceNavigation);
   }, [onNavigationProtectionChange, navigationDirty, navigationBusy]);
 
-  const onWorldRead = useCallback(
-    (next: WorldReadView) => {
-      const submission = unconfirmedSubmission.current;
-      if (
-        submission?.worldId === next.worldId &&
-        recordedPlaySubmission(
-          submission,
-          next.playCallChain,
-          next.playTimeline,
-        )
-      ) {
-        unconfirmedSubmission.current = null;
-        clearSubmittedPlayerText(submission.playerText, submission.action);
-        setFeedback((current) =>
-          current?.submission === submission.exchangeId ? null : current,
-        );
-      }
-      if (next.state.length > 0)
-        setSelectedDocument((current) =>
-          selectedStateDocument(next.state, current),
-        );
-    },
-    [clearSubmittedPlayerText],
-  );
+  const onWorldRead = useCallback((next: WorldReadView) => {
+    const submission = unconfirmedSubmission.current;
+    if (
+      submission?.request.worldId === next.worldId &&
+      recordedPlaySubmission(
+        submission.request,
+        next.playCallChain,
+        next.playTimeline,
+      )
+    ) {
+      unconfirmedSubmission.current = null;
+      submission.clearDraft();
+      setFeedback((current) =>
+        current?.submission === submission.request.exchangeId ? null : current,
+      );
+    }
+    if (next.state.length > 0)
+      setSelectedDocument((current) =>
+        selectedStateDocument(next.state, current),
+      );
+  }, []);
   const onCancellationObserved = useCallback(() => {
     if (cancelledExchangeRef.current !== null)
       setFeedback({ kind: "status", text: uiText("模型生成已取消。") });
@@ -1157,7 +1157,11 @@ export function WorldPage({
             ...(newAction ? actionRequestField(playerAction) : {}),
             ...turnNoteField(submittedTurnNote ?? ""),
           } satisfies Extract<V1Request, { type: "play.chain.append" }>);
-      unconfirmedSubmission.current = request;
+      // Capture the draft owner at dispatch: a later configuration publication
+      // may change the default identity before the accepted input is observed.
+      const clearDraft = () =>
+        clearSubmittedPlayerText(submittedText, request.action);
+      unconfirmedSubmission.current = { request, clearDraft };
       const { chain, outcome, playerAccepted } = await submitPlay(
         client,
         request,
@@ -1217,7 +1221,7 @@ export function WorldPage({
       }
       if (newAction && playerAccepted) {
         unconfirmedSubmission.current = null;
-        clearSubmittedPlayerText(submittedText, request.action);
+        clearDraft();
       }
       if (
         outcome.kind === "ready" &&

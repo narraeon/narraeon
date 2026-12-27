@@ -214,3 +214,21 @@ test("a cleared default draft follows the next projection but an explicit nondef
     actorName: "Aya",
   });
 });
+
+test("a delayed submission acknowledgement uses the default identity at dispatch", () => {
+  const draft = renderHook(
+    ({ fallback }: { fallback: V1PlayerActionInput }) =>
+      useLocalPlayDraft("delayed-identity", fallback),
+    { initialProps: { fallback: { intent: "observe" } } },
+  );
+  act(() => draft.result.current.setAction({ intent: "roleplay" }));
+  act(() => draft.result.current.setText("Walk in"));
+  const clearSubmittedAtDispatch = draft.result.current.clearSubmitted;
+  draft.rerender({ fallback: { intent: "roleplay" } });
+  act(() => expect(clearSubmittedAtDispatch("Walk in")).toBe(true));
+  draft.rerender({ fallback: { intent: "observe" } });
+  expect(draft.result.current).toMatchObject({
+    text: "",
+    action: { intent: "roleplay" },
+  });
+});
