@@ -168,27 +168,25 @@ test("内容包页面可修改历史消息并选择撤回文件改动", async ()
 });
 
 describe("内容包 Gameplay 区块", () => {
-  test("互动式小说只读显示玩法，没有判定方案控件", () => {
+  test("无机械判定工具的内容包也可独立切换判定工具", () => {
+    const onChangeScheme = vi.fn(() => Promise.resolve());
     render(
       createElement(PackageGameplaySection, {
         gameplay: { mode: "interactive-fiction" },
         disabled: false,
-        onChangeScheme: vi.fn(),
+        onChangeScheme,
       }),
     );
-
-    const section = screen.getByRole("region", { name: "玩法" });
-    expect(within(section).getByText("互动式小说")).toBeTruthy();
+    const section = screen.getByRole("region", { name: "判定工具" });
+    expect(
+      within(section).getByText("无（叙事裁决）", { selector: "strong" }),
+    ).toBeTruthy();
     openGameplayOptions(section);
     expect(
-      within(section).getByText(
-        /玩法模式在创建时固定，不能在互动式小说与跑团之间切换/u,
-      ),
-    ).toBeTruthy();
-    expect(
-      within(section).queryByRole("group", { name: "判定方案" }),
-    ).toBeNull();
-    expect(within(section).queryByRole("radio")).toBeNull();
+      within(section).getByRole("radio", { name: "无（叙事裁决）" }),
+    ).toMatchObject({ checked: true });
+    fireEvent.click(within(section).getByRole("radio", { name: "d20" }));
+    expect(onChangeScheme).toHaveBeenCalledWith("d20");
   });
 
   test("跑团显示当前方案，改选会提交新方案，点选当前方案不提交", () => {
@@ -201,19 +199,21 @@ describe("内容包 Gameplay 区块", () => {
       }),
     );
 
-    const section = screen.getByRole("region", { name: "玩法" });
-    expect(within(section).getByText("跑团 · d100")).toBeTruthy();
-    openGameplayOptions(section);
+    const section = screen.getByRole("region", { name: "判定工具" });
     expect(
-      within(section).getByText(/已有世界保持创建时的判定方案/u),
+      within(section).getByText("d100", { selector: "strong" }),
     ).toBeTruthy();
+    openGameplayOptions(section);
+    expect(within(section).getByText(/已有世界和历史不受影响/u)).toBeTruthy();
     const d100 = within(section).getByRole("radio", { name: "d100" });
     expect((d100 as HTMLInputElement).checked).toBe(true);
     fireEvent.click(d100);
     expect(onChangeScheme).not.toHaveBeenCalled();
 
-    fireEvent.click(within(section).getByRole("radio", { name: "d20" }));
-    expect(onChangeScheme).toHaveBeenCalledWith("d20");
+    fireEvent.click(
+      within(section).getByRole("radio", { name: "无（叙事裁决）" }),
+    );
+    expect(onChangeScheme).toHaveBeenCalledWith(null);
   });
 
   test("锁定时方案控件整体禁用，提交期间也不能重复改选", async () => {
@@ -231,7 +231,7 @@ describe("内容包 Gameplay 区块", () => {
         onChangeScheme,
       }),
     );
-    const section = screen.getByRole("region", { name: "玩法" });
+    const section = screen.getByRole("region", { name: "判定工具" });
     openGameplayOptions(section);
     expect(
       within(section).getByRole("radio", { name: "d20" }).closest("fieldset")
@@ -263,7 +263,7 @@ describe("内容包 Gameplay 区块", () => {
     );
   });
 
-  test("在内容包页改判定方案后刷新玩法标签，失败则在通知区显示错误", async () => {
+  test("在内容包页改判定工具后刷新玩法标签，失败则在通知区显示错误", async () => {
     let gameplay: Gameplay = { mode: "tabletop", scheme: "d100" };
     let schemeFailure: string | null = null;
     const request = vi.fn(async (input: V1Request): Promise<unknown> => {
@@ -289,7 +289,10 @@ describe("内容包 Gameplay 区块", () => {
         return { entries: [], enabled: false };
       if (input.type === "content.gameplay.set") {
         if (schemeFailure !== null) throw new Error(schemeFailure);
-        gameplay = { mode: "tabletop", scheme: input.scheme };
+        gameplay =
+          input.scheme === null
+            ? { mode: "interactive-fiction" }
+            : { mode: "tabletop", scheme: input.scheme };
         return packageDetail(gameplay);
       }
       throw new Error(`unexpected request: ${input.type}`);
@@ -303,9 +306,11 @@ describe("内容包 Gameplay 区块", () => {
     await screen.findByRole("heading", { name: "世界工作区" });
     fireEvent.click(screen.getByRole("button", { name: "打开内容包：跑团包" }));
     await screen.findByRole("heading", { name: "跑团包 · AI 设定完善" });
-    const section = await screen.findByRole("region", { name: "玩法" });
+    const section = await screen.findByRole("region", { name: "判定工具" });
     await waitFor(() =>
-      expect(within(section).getByText("跑团 · d100")).toBeTruthy(),
+      expect(
+        within(section).getByText("d100", { selector: "strong" }),
+      ).toBeTruthy(),
     );
 
     openGameplayOptions(section);
@@ -318,10 +323,12 @@ describe("内容包 Gameplay 区块", () => {
       }),
     );
     await waitFor(() =>
-      expect(within(section).getByText("跑团 · 混乱袋")).toBeTruthy(),
+      expect(
+        within(section).getByText("混乱袋", { selector: "strong" }),
+      ).toBeTruthy(),
     );
     expect(
-      screen.getByText("判定方案已保存；已有世界保持原方案。"),
+      screen.getByText("判定工具已保存；已有世界保持原工具。"),
     ).toBeTruthy();
 
     schemeFailure = "玩法模式固定，不能切换";
@@ -329,10 +336,12 @@ describe("内容包 Gameplay 区块", () => {
     await waitFor(() =>
       expect(screen.getByText("玩法模式固定，不能切换")).toBeTruthy(),
     );
-    expect(within(section).getByText("跑团 · 混乱袋")).toBeTruthy();
+    expect(
+      within(section).getByText("混乱袋", { selector: "strong" }),
+    ).toBeTruthy();
   });
 
-  test("互动式小说内容包没有判定方案控件，也不会请求方案修改", async () => {
+  test("无判定工具的内容包在未操作设置前不会请求修改", async () => {
     const request = vi.fn(async (input: V1Request): Promise<unknown> => {
       await Promise.resolve();
       if (input.type === "workspace.read")
@@ -368,9 +377,14 @@ describe("内容包 Gameplay 区块", () => {
     await screen.findByRole("heading", { name: "世界工作区" });
     fireEvent.click(screen.getByRole("button", { name: "打开内容包：跑团包" }));
     await screen.findByRole("heading", { name: "跑团包 · AI 设定完善" });
-    const section = await screen.findByRole("region", { name: "玩法" });
-    expect(within(section).getByText("互动式小说")).toBeTruthy();
-    expect(within(section).queryByRole("radio")).toBeNull();
+    const section = await screen.findByRole("region", { name: "判定工具" });
+    expect(
+      within(section).getByText("无（叙事裁决）", { selector: "strong" }),
+    ).toBeTruthy();
+    openGameplayOptions(section);
+    expect(
+      within(section).getByRole("radio", { name: "无（叙事裁决）" }),
+    ).toMatchObject({ checked: true });
     expect(
       request.mock.calls.some(
         ([input]) => input.type === "content.gameplay.set",
@@ -458,7 +472,7 @@ function packageDetail(gameplay: Gameplay) {
   };
 }
 
-describe("判定方案保存期间的文件草稿", () => {
+describe("判定工具保存期间的文件草稿", () => {
   test("保存期间编辑入口关闭，已打开的编辑器也不能开始草稿，结束后恢复", async () => {
     let gameplay: Gameplay = { mode: "tabletop", scheme: "d100" };
     let finishSave: () => void = () => undefined;
@@ -486,7 +500,10 @@ describe("判定方案保存期间的文件草稿", () => {
       if (input.type === "content.gameplay.set")
         return new Promise((resolve) => {
           finishSave = () => {
-            gameplay = { mode: "tabletop", scheme: input.scheme };
+            gameplay =
+              input.scheme === null
+                ? { mode: "interactive-fiction" }
+                : { mode: "tabletop", scheme: input.scheme };
             resolve(packageDetail(gameplay));
           };
         });
@@ -501,7 +518,7 @@ describe("判定方案保存期间的文件草稿", () => {
     await screen.findByRole("heading", { name: "世界工作区" });
     fireEvent.click(screen.getByRole("button", { name: "打开内容包：跑团包" }));
     await screen.findByRole("heading", { name: "跑团包 · AI 设定完善" });
-    const section = await screen.findByRole("region", { name: "玩法" });
+    const section = await screen.findByRole("region", { name: "判定工具" });
     const tools = screen.getByRole("navigation", { name: "设定完善工具" });
     const editTool = within(tools).getByRole("button", { name: "编辑" });
     await waitFor(() => expect(editTool.matches(":disabled")).toBe(false));
@@ -528,14 +545,16 @@ describe("判定方案保存期间的文件草稿", () => {
 
     finishSave();
     await waitFor(() =>
-      expect(within(section).getByText("跑团 · 混乱袋")).toBeTruthy(),
+      expect(
+        within(section).getByText("混乱袋", { selector: "strong" }),
+      ).toBeTruthy(),
     );
     expect(
       within(tools).getByRole("button", { name: "编辑" }).matches(":disabled"),
     ).toBe(false);
     expect(screen.queryByText("有未保存修改")).toBeNull();
     expect(
-      screen.getByText("判定方案已保存；已有世界保持原方案。"),
+      screen.getByText("判定工具已保存；已有世界保持原工具。"),
     ).toBeTruthy();
   });
 });

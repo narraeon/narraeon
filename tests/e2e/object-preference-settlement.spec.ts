@@ -45,9 +45,9 @@ async function openPreference(page: Page) {
     .locator(".object-preferences");
   await settings
     .locator("summary")
-    .filter({ hasText: "编排与模型偏好" })
+    .filter({ hasText: "玩法与模型偏好" })
     .click();
-  const select = settings.getByLabel("编排方案", { exact: true });
+  const select = settings.getByLabel("玩法", { exact: true });
   await expect(select).toBeEnabled();
   return { settings, select };
 }
@@ -125,15 +125,16 @@ for (const outcome of ["confirmed", "lost receipt", "not delivered"] as const) {
       const before = reads.length;
       contentGate.release();
       // Let the new ReadTarget read the old selection before the user's one
-      // write reaches Runtime. No fabricated preference response is used.
+      // write reaches Runtime. Creation explicitly chose the recommended
+      // playstyle; no fabricated preference response is used.
       await expect.poll(() => reads.length).toBeGreaterThan(before);
-      expect(reads.at(-1)).toBe("fallback");
+      expect(reads.at(-1)).toBe("recommendation");
       await expect(select).toBeDisabled();
       // The authoring composer must not become eligible based on the new
       // target's pre-write configuration, even though its content has loaded.
       await page
         .locator("summary")
-        .filter({ hasText: "内容包推荐编排" })
+        .filter({ hasText: "内容包推荐玩法" })
         .click();
       await expect(page.getByLabel("推荐内置模板")).toBeEnabled();
       await page
@@ -162,7 +163,7 @@ for (const outcome of ["confirmed", "lost receipt", "not delivered"] as const) {
       expect(reads.length).toBe(before + 2);
       const persisted = await readPreference(page, packageId);
       expect(persisted.preset.source).toBe(
-        expected === "" ? "fallback" : "local",
+        expected === "" ? "recommendation" : "local",
       );
       if (expected !== "") expect(persisted.preset.id).toBe(expected);
     } finally {
@@ -223,7 +224,7 @@ test("settling an old package preference does not read or overwrite the newly op
       .click();
     const current = await openPreference(page);
     // Detail has arrived, so the new package has no pending initial source swap.
-    await page.locator("summary").filter({ hasText: "内容包推荐编排" }).click();
+    await page.locator("summary").filter({ hasText: "内容包推荐玩法" }).click();
     await expect(page.getByLabel("推荐内置模板")).toBeEnabled();
     await expect(current.select).toBeEnabled();
     await expect(current.select).toHaveValue("");

@@ -145,7 +145,7 @@ export type V1Request =
   | { type: "model.delete"; connectionId: string }
   | ({ type: "model.models" } & ListProviderModelsInput)
   | { type: "model.test"; connection: TestModelConnectionInput }
-  | { type: "content.create"; gameplay?: Gameplay }
+  | { type: "content.create"; gameplay?: Gameplay; templateKey?: string }
   | {
       type: "content.orchestration.set";
       packageId: string;
@@ -154,7 +154,7 @@ export type V1Request =
   | {
       type: "content.gameplay.set";
       packageId: string;
-      scheme: ResolutionScheme;
+      scheme: ResolutionScheme | null;
     }
   | {
       type: "content.create-sample";

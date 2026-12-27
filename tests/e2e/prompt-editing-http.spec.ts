@@ -45,7 +45,7 @@ for (const tab of ["游玩", "设定完善"]) {
       );
       await openWorkspaceCreationTool(page);
       await page
-        .getByRole("combobox", { name: "切换编排方案", exact: true })
+        .getByRole("combobox", { name: "切换玩法", exact: true })
         .selectOption(presetId);
       await page.getByRole("tab", { name: new RegExp(tab, "u") }).click();
       if (tab === "游玩") await openAdvancedPromptEditor(page);
@@ -88,12 +88,12 @@ for (const tab of ["游玩", "设定完善"]) {
         .getByRole("button", { name: "仅保存草稿", exact: true })
         .click();
       await expect(
-        page.getByText("编排方案已保存。", { exact: true }),
+        page.getByText("玩法已保存。", { exact: true }),
       ).toBeVisible();
       await page.reload();
       await openWorkspaceCreationTool(page);
       await page
-        .getByRole("combobox", { name: "切换编排方案", exact: true })
+        .getByRole("combobox", { name: "切换玩法", exact: true })
         .selectOption(presetId);
       await page.getByRole("tab", { name: new RegExp(tab, "u") }).click();
       if (tab === "游玩") await openAdvancedPromptEditor(page);

@@ -194,7 +194,7 @@ export function OrchestrationPreviewPanel({
     >
       <summary>{uiText("发送给 AI 的内容预览")}</summary>
       <section className="orchestration-preview" aria-labelledby={titleId}>
-        <h4 id={titleId}>{uiText("编排预览")}</h4>
+        <h4 id={titleId}>{uiText("玩法预览")}</h4>
         <p>
           {uiText("按当前编排展开可确定的提示词。世界与创作目标只显示占位。")}
         </p>
@@ -215,7 +215,7 @@ export function OrchestrationPreviewPanel({
             </select>
           </label>
           <label>
-            {uiText("预览玩法")}
+            {uiText("预览判定工具")}
             <select
               value={gameplay.mode === "tabletop" ? gameplay.scheme : "fiction"}
               onChange={(event) => {
@@ -225,10 +225,10 @@ export function OrchestrationPreviewPanel({
                 else setGameplay(fictionGameplay);
               }}
             >
-              <option value="fiction">{uiText("互动式小说")}</option>
-              <option value="d20">{uiText("跑团 · d20")}</option>
-              <option value="d100">{uiText("跑团 · d100")}</option>
-              <option value="bag">{uiText("跑团 · 混乱袋")}</option>
+              <option value="fiction">{uiText("无（叙事裁决）")}</option>
+              <option value="d20">{"d20"}</option>
+              <option value="d100">{"d100"}</option>
+              <option value="bag">{uiText("混乱袋")}</option>
             </select>
           </label>
           {surface === "author" && (
@@ -381,7 +381,7 @@ function PreviewResult({ result }: { result: OrchestrationPreviewResult }) {
         </details>
       )}
       <details>
-        <summary>{uiText("全部编排条目")}</summary>
+        <summary>{uiText("全部玩法条目")}</summary>
         <ol>
           {selected.entries.map((entry) => (
             <li key={entry.identity}>
@@ -448,7 +448,11 @@ function Entry({
         {row.messageRole && <strong>{row.messageRole}</strong>}{" "}
         <small>
           {uiText(
-            !row.enabled ? "已停用" : !row.applies ? "此玩法不适用" : "已启用",
+            !row.enabled
+              ? "已停用"
+              : !row.applies
+                ? "当前判定工具不适用"
+                : "已启用",
           )}
         </small>
       </summary>

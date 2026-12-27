@@ -9,6 +9,7 @@ import type { AppLocale } from "../../protocol/appPreferences.ts";
 import { defaultAppLocale } from "../../protocol/appPreferences.ts";
 import { settingTitleMechanics } from "../../shared/ordered-author-prompts.ts";
 import {
+  assertSameGameplay,
   fictionGameplay,
   gameplayLabel,
   gameplayPath,
@@ -16,7 +17,6 @@ import {
   type Gameplay,
 } from "../../protocol/gameplay.ts";
 import { isMap, isScalar, isSeq, parseDocument, stringify } from "yaml";
-import { tabletopSchemeReceipt } from "../play/TabletopRules.ts";
 import type { ContentTreeFile } from "../content/ContentTreeFile.ts";
 import { inspectContentPackageCurrentTree } from "../content/FileNativeContentTree.ts";
 import type { ModelHostToolCall } from "../model/ModelHost.ts";
@@ -240,20 +240,16 @@ export const settingAuthorContractExamples = {
   playerViews: playerViewsExample,
 } as const;
 
-/**
- * Model-facing mention of control/gameplay.json. Only a tabletop package may
- * change the scheme, so fiction packages never see the file in their contract
- * or tool text. Runtime validation of the path is unaffected.
- */
+/** Model-facing read-only resolution setting; no-tools packages need no such file. */
 function gameplayFileZh(tabletop: boolean): string {
   return tabletop
-    ? "、control/blocks/*.md 和 control/gameplay.json（只能修改跑团判定方案，玩法模式不可改）"
+    ? "、control/blocks/*.md（control/gameplay.json 是只读的判定工具设置，由作者在界面中切换）"
     : " 和 control/blocks/*.md";
 }
 
 function gameplayFileEn(tabletop: boolean): string {
   return tabletop
-    ? ", control/blocks/*.md, and control/gameplay.json (only a tabletop resolution scheme may change)"
+    ? ", and control/blocks/*.md (control/gameplay.json is a read-only resolution setting selected by the author)"
     : ", and control/blocks/*.md";
 }
 
@@ -591,7 +587,7 @@ const toolDescriptionsEn = (
   read: "Read a complete world document by world/ path or @ref, or read a complete opening/control file by exact path. Existing document selectors are projected to @refs. The result is never truncated or paginated.",
   create:
     "Create one world/ .yaml or .md document. Supply a unique lowercase ASCII ref, title, summary, aliases, and body without a technical header; Runtime completes the storage envelope. The created document is already fully read.",
-  write_file: `Replace a completely read world/ .yaml or .md document body while preserving its identity and metadata, or create/replace opening.md, control/frame.yaml, control/player-views.yaml, ${tabletop ? "control/blocks/*.md, or control/gameplay.json (only a tabletop resolution scheme may change)" : "or control/blocks/*.md"}, plus control/followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations. path may also be an @ref. On a valid document, title, summary, and aliases may be given in the same write to update metadata (any subset; omitted fields are kept), but ref never changes. To repair a damaged world document, provide ref, title, summary, and aliases together; Runtime preserves any recoverable storage identity. Create new world documents with setting_create.`,
+  write_file: `Replace a completely read world/ .yaml or .md document body while preserving its identity and metadata, or create/replace opening.md, control/frame.yaml, control/player-views.yaml, or control/blocks/*.md${tabletop ? " (control/gameplay.json is read-only; its resolution tools are selected by the author)" : ""}, plus control/followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations. path may also be an @ref. On a valid document, title, summary, and aliases may be given in the same write to update metadata (any subset; omitted fields are kept), but ref never changes. To repair a damaged world document, provide ref, title, summary, and aliases together; Runtime preserves any recoverable storage identity. Create new world documents with setting_create.`,
   patch: patchDescription.en,
   move: "Move a completely read world document to a new world/ .yaml or .md logical path while preserving its identity and contents.",
   delete:
@@ -607,7 +603,7 @@ const toolDescriptionsZhCN = (
   read: "按 world/ 路径或 @ref 完整读取世界文档，或按精确路径完整读取 opening/control；既有文档选择值自动投影为 @ref。结果不会截断或分页。",
   create:
     "创建一份 world/ 下的 .yaml 或 .md 文档；提供唯一的小写 ASCII ref、标题、摘要、别名和不含技术头的正文，Runtime 自行完成存储封装。创建成功的文档视为已经完整读取。",
-  write_file: `整份替换已完整读取的 world/ .yaml 或 .md 正文并保留身份和元信息，或创建／替换 opening.md、control/frame.yaml、control/player-views.yaml、control/blocks/*.md${tabletop ? "、control/gameplay.json（只能修改跑团判定方案，玩法模式不可改）" : ""}，以及 control/followups.yaml 和后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。path 也可以是 @ref。有效文档可在同一次写入中提供 title、summary、aliases 的任意子集更新元信息，未提供的保持不变，但 ref 不能改。修复损坏世界文档时同时提供 ref、title、summary、aliases，Runtime 会保留仍可恢复的存储身份。新建世界文档使用 setting_create。`,
+  write_file: `整份替换已完整读取的 world/ .yaml 或 .md 正文并保留身份和元信息，或创建／替换 opening.md、control/frame.yaml、control/player-views.yaml、control/blocks/*.md${tabletop ? "（control/gameplay.json 只读，判定工具由作者在界面选择）" : ""}，以及 control/followups.yaml 和后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。path 也可以是 @ref。有效文档可在同一次写入中提供 title、summary、aliases 的任意子集更新元信息，未提供的保持不变，但 ref 不能改。修复损坏世界文档时同时提供 ref、title、summary、aliases，Runtime 会保留仍可恢复的存储身份。新建世界文档使用 setting_create。`,
   patch: patchDescription["zh-CN"],
   move: "把已完整读取的世界文档移动到新的 world/ .yaml 或 .md 逻辑路径，并保留身份与内容。",
   delete:
@@ -2227,13 +2223,21 @@ function writeOpaque(
   locale: AppLocale,
 ): { snapshot: WorldDocumentStore; markdown: string } {
   const path = safePath(requiredString(call.arguments.path, "path"), surface);
+  if (path === gameplayPath && surface.opening)
+    throw new SettingAuthoringError(
+      localized(
+        locale,
+        "control/gameplay.json is read-only during authoring. The author can change resolution tools from the idle content-package settings.",
+        "设定完善期间 control/gameplay.json 只读；作者可在内容包闲置时通过设置切换判定工具。",
+      ),
+    );
   if (!writableOpaquePath(path, surface))
     throw new SettingAuthoringError(
       surface.opening
         ? localized(
             locale,
-            "Special-file writes accept only opening.md, control/frame.yaml, control/player-views.yaml, control/blocks/*.md, or control/gameplay.json",
-            "专用文件只允许写入 opening.md、control/frame.yaml、control/player-views.yaml、control/blocks/*.md 或 control/gameplay.json",
+            "Special-file writes accept only opening.md, control/frame.yaml, control/player-views.yaml, or control/blocks/*.md",
+            "专用文件只允许写入 opening.md、control/frame.yaml、control/player-views.yaml 或 control/blocks/*.md",
           )
         : localized(
             locale,
@@ -2249,7 +2253,7 @@ function writeOpaque(
   assertNoLiteralUnicodeEscapes(authoredContents, locale);
   const contents = projectOpaqueDocumentIds(snapshot, path, authoredContents);
   if (path === gameplayPath)
-    assertGameplayWriteKeepsMode(snapshot.files, contents, locale);
+    assertGameplayWriteKeepsIdentity(snapshot.files, contents, locale);
   const next = cloneFiles(snapshot.files);
   const existing = next.find((file) => file.path === path);
   if (existing !== undefined && !reads.opaquePaths.has(path))
@@ -2286,34 +2290,31 @@ function writeOpaque(
         : [
             localized(
               locale,
-              `Current gameplay: ${gameplayLabel(gameplay, locale)}.`,
-              `当前玩法：${gameplayLabel(gameplay, locale)}。`,
+              `Current resolution tools: ${gameplayLabel(gameplay, locale)}.`,
+              `当前判定工具：${gameplayLabel(gameplay, locale)}。`,
             ),
-            // Mid-conversation the model learns the new scheme's rules here (ADR-0037 append-only).
-            ...(gameplay.mode === "tabletop"
-              ? [tabletopSchemeReceipt(gameplay, locale)]
-              : []),
           ]),
     ].join("\n\n"),
   };
 }
 
-/** The gameplay mode is fixed; a write may only keep it or change a tabletop scheme. */
-function assertGameplayWriteKeepsMode(
+/** A world always keeps its original resolution tools, even in revision. */
+function assertGameplayWriteKeepsIdentity(
   files: readonly ContentTreeFile[],
   contents: string,
   locale: AppLocale,
 ): void {
-  const before = readGameplay(files);
-  const after = readGameplay([{ path: gameplayPath, contents }]);
-  if (before.mode !== after.mode)
+  try {
+    assertSameGameplay(files, [{ path: gameplayPath, contents }]);
+  } catch (cause) {
     throw new SettingAuthoringError(
       localized(
         locale,
-        "Gameplay mode is fixed; control/gameplay.json may change only the resolution scheme of a tabletop package",
-        "玩法模式固定；control/gameplay.json 只能修改跑团的判定方案，不能在互动式小说与跑团之间切换",
+        `World resolution tools are fixed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        `世界判定工具固定：${cause instanceof Error ? cause.message : String(cause)}`,
       ),
     );
+  }
 }
 
 function writableOpaquePath(

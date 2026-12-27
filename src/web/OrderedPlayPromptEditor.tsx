@@ -587,7 +587,7 @@ export function OrderedPlayPromptEditor({
                     </small>
                     {entry.kind !== "world" &&
                       orderedPromptScope(entry, catalog) !== undefined && (
-                        <small>{uiText("仅跑团")}</small>
+                        <small>{uiText("需判定工具")}</small>
                       )}
                     {entry.kind !== "world" && !entry.enabled && (
                       <small>{uiText("已停用")}</small>
@@ -650,7 +650,7 @@ export function OrderedPlayPromptEditor({
                         )
                       }
                     />
-                    {uiText("仅跑团世界生效")}
+                    {uiText("仅有判定工具时生效")}
                   </label>
                 )}
                 {selected.kind !== "world" && (
@@ -934,7 +934,7 @@ export function OrderedPlayPromptEditor({
                     <small>
                       {name(item.entry)}
                       {orderedPromptScope(item.entry, catalog) !== undefined
-                        ? ` · ${uiText("仅跑团")}`
+                        ? ` · ${uiText("需判定工具")}`
                         : ""}
                     </small>
                     {warnings.some(

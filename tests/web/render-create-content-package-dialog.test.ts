@@ -46,7 +46,7 @@ function renderDialog(
   overrides: Partial<{
     pending: boolean;
     onCancel: () => void;
-    onCreate: (gameplay: Gameplay) => Promise<void>;
+    onCreate: (gameplay: Gameplay, templateKey: string) => Promise<void>;
   }> = {},
 ) {
   const onCancel = overrides.onCancel ?? vi.fn();
@@ -63,57 +63,59 @@ function renderDialog(
 }
 
 describe("新建内容包对话框", () => {
-  test("默认互动式小说，不显示判定方案；选择跑团后同一对话框出现 d100 默认方案", () => {
+  test("推荐玩法独立于默认无判定工具及其他机械选项", () => {
     renderDialog();
-
     const dialog = screen.getByRole("dialog", { name: "新建内容包" });
+    const recommendation = within(dialog).getByRole<HTMLSelectElement>(
+      "combobox",
+      { name: "推荐玩法" },
+    );
+    expect(recommendation.value).toBe("interactive-fiction");
     expect(
-      within(dialog).getByRole("radio", { name: "互动式小说" }),
-    ).toBeTruthy();
+      within(recommendation).getByRole("option", {
+        name: "角色扮演 · 亲自扮演",
+      }),
+    ).toMatchObject({ value: "interactive-fiction", selected: true });
     expect(
-      within(dialog)
-        .getByRole("radio", {
-          name: "互动式小说",
-        })
+      within(recommendation).getByRole("option", {
+        name: "角色扮演 · 托管推演",
+      }),
+    ).toMatchObject({ value: "interactive-fiction-coplay" });
+    const scheme = within(dialog).getByRole("group", { name: "判定工具" });
+    expect(
+      within(scheme)
+        .getByRole("radio", { name: "无（叙事裁决）" })
         .matches(":checked"),
     ).toBe(true);
+    fireEvent.change(recommendation, { target: { value: "director-sandbox" } });
     expect(
-      within(dialog).queryByRole("group", { name: "判定方案" }),
-    ).toBeNull();
-
-    fireEvent.click(within(dialog).getByRole("radio", { name: "跑团" }));
-
-    const scheme = within(dialog).getByRole("group", { name: "判定方案" });
-    expect(
-      within(scheme).getByRole("radio", { name: "d100" }).matches(":checked"),
+      within(scheme)
+        .getByRole("radio", { name: "无（叙事裁决）" })
+        .matches(":checked"),
     ).toBe(true);
-    expect(
-      within(scheme).getByRole("radio", { name: "d20" }).matches(":checked"),
-    ).toBe(false);
+    fireEvent.click(within(scheme).getByRole("radio", { name: "d20" }));
+    expect(recommendation.value).toBe("director-sandbox");
     expect(within(scheme).getByRole("radio", { name: "混乱袋" })).toBeTruthy();
-    const describedBy = scheme
-      .querySelector('input[value="d100"]')
-      ?.getAttribute("aria-describedby");
-    expect(document.getElementById(describedBy ?? "")?.textContent).toContain(
-      "默认方案",
-    );
-    expect(within(dialog).getByText(/默认方案。掷一颗个位骰/u)).toBeTruthy();
+    expect(within(dialog).getByText(/掷一颗个位骰/u)).toBeTruthy();
     expect(within(dialog).getByText(/掷一颗 d20 加修正/u)).toBeTruthy();
     expect(within(dialog).getByText(/从混乱袋抽一枚标记/u)).toBeTruthy();
   });
 
-  test("提交跑团时把所选判定方案交给创建流程，取消不创建", () => {
+  test("提交时同时传递独立推荐玩法与判定工具", () => {
     const { onCreate } = renderDialog();
     const dialog = screen.getByRole("dialog", { name: "新建内容包" });
-
-    fireEvent.click(within(dialog).getByRole("radio", { name: "跑团" }));
+    fireEvent.change(within(dialog).getByLabelText("推荐玩法"), {
+      target: { value: "director-dialogue" },
+    });
     fireEvent.click(within(dialog).getByRole("radio", { name: "混乱袋" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
-
-    expect(onCreate).toHaveBeenCalledWith({ mode: "tabletop", scheme: "bag" });
+    expect(onCreate).toHaveBeenCalledWith(
+      { mode: "tabletop", scheme: "bag" },
+      "director-dialogue",
+    );
   });
 
-  test("互动式小说提交时不带判定方案", () => {
+  test("默认提交显式推荐且无机械判定工具", () => {
     const { onCreate } = renderDialog();
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "新建内容包" })).getByRole(
@@ -121,7 +123,10 @@ describe("新建内容包对话框", () => {
         { name: "创建" },
       ),
     );
-    expect(onCreate).toHaveBeenCalledWith({ mode: "interactive-fiction" });
+    expect(onCreate).toHaveBeenCalledWith(
+      { mode: "interactive-fiction" },
+      "interactive-fiction",
+    );
   });
 
   test("Esc 与取消关闭对话框，但创建进行中时两者都不生效", () => {
@@ -151,7 +156,7 @@ describe("新建内容包对话框", () => {
         .matches(":disabled"),
     ).toBe(true);
     const tabletopRadio = within(pendingDialog).getByRole("radio", {
-      name: "跑团",
+      name: "d20",
     });
     expect(tabletopRadio.closest("fieldset")?.disabled).toBe(true);
   });
@@ -161,7 +166,6 @@ describe("新建内容包对话框", () => {
     renderDialog({ onCreate });
     const dialog = screen.getByRole("dialog", { name: "新建内容包" });
 
-    fireEvent.click(within(dialog).getByRole("radio", { name: "跑团" }));
     fireEvent.click(within(dialog).getByRole("radio", { name: "d20" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
 
@@ -179,14 +183,17 @@ describe("新建内容包对话框", () => {
     const dialog = screen.getByRole("dialog", {
       name: "Create content package",
     });
-    fireEvent.click(within(dialog).getByRole("radio", { name: "Tabletop" }));
 
     expect(
-      within(dialog).getByRole("group", { name: "Resolution scheme" }),
-    ).toBeTruthy();
+      within(dialog).getByRole("option", { name: "Roleplay · Direct play" }),
+    ).toMatchObject({ value: "interactive-fiction", selected: true });
     expect(
-      within(dialog).getByText(/Default\. Roll one units die/u),
+      within(dialog).getByRole("option", { name: "Roleplay · Co-play" }),
+    ).toMatchObject({ value: "interactive-fiction-coplay" });
+    expect(
+      within(dialog).getByRole("group", { name: "Resolution tools" }),
     ).toBeTruthy();
+    expect(within(dialog).getByText(/Roll one units die/u)).toBeTruthy();
     expect(
       within(dialog).getByRole("radio", { name: "Chaos bag" }),
     ).toBeTruthy();
@@ -258,7 +265,6 @@ describe("主页入口打开新建内容包对话框", () => {
       request.mock.calls.some(([input]) => input.type === "content.create"),
     ).toBe(false);
 
-    fireEvent.click(within(dialog).getByRole("radio", { name: "跑团" }));
     fireEvent.click(within(dialog).getByRole("radio", { name: "d20" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
 
@@ -267,6 +273,7 @@ describe("主页入口打开新建内容包对话框", () => {
     expect(request).toHaveBeenCalledWith({
       type: "content.create",
       gameplay: { mode: "tabletop", scheme: "d20" },
+      templateKey: "interactive-fiction",
     });
   });
 

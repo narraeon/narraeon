@@ -25,7 +25,7 @@ test("orchestration reveals prompt status and highlights the available draft act
   await page.goto(`/#/orchestrations/${preset.id}`);
   await openAdvancedPromptEditor(page);
 
-  const editor = page.getByRole("region", { name: "编排方案编辑器" });
+  const editor = page.getByRole("region", { name: "玩法编辑器" });
   const firstOptional = page
     .locator(".ordered-play-editor li")
     .filter({
@@ -39,7 +39,7 @@ test("orchestration reveals prompt status and highlights the available draft act
     has: page.getByRole("button", { name: promptName!, exact: true }),
   });
   const save = page.getByRole("button", { name: "仅保存草稿", exact: true });
-  const apply = page.getByRole("button", { name: "应用方案修改", exact: true });
+  const apply = page.getByRole("button", { name: "应用玩法修改", exact: true });
   const saveAndApply = page.getByRole("button", {
     name: "保存并应用",
     exact: true,
@@ -88,17 +88,17 @@ test("orchestration reveals prompt status and highlights the available draft act
   await page.setViewportSize({ width: 1440, height: 844 });
   await page
     .locator("summary")
-    .filter({ hasText: /^编排方案操作$/u })
+    .filter({ hasText: /^玩法操作$/u })
     .click();
   await expect(
-    page.getByRole("button", { name: "停用编排方案", exact: true }),
+    page.getByRole("button", { name: "停用玩法", exact: true }),
   ).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "设为工作区默认", exact: true }),
   ).toHaveCount(0);
   await page
     .locator("summary")
-    .filter({ hasText: /^编排方案操作$/u })
+    .filter({ hasText: /^玩法操作$/u })
     .click();
   await prompt.getByRole("checkbox").check();
   await saveAndApply.click();
@@ -122,9 +122,9 @@ test("orchestration AI leaves usable editing width and closes from every view", 
 
   const launch = page.getByRole("button", { name: "AI 编辑", exact: true });
   const close = page.getByRole("button", { name: "关闭 AI 编辑", exact: true });
-  const views = page.getByRole("navigation", { name: "编排编辑视图" });
+  const views = page.getByRole("navigation", { name: "玩法编辑视图" });
   const editor = page.locator(".ordered-play-content");
-  const ai = page.getByRole("region", { name: "编排方案 AI 编辑" });
+  const ai = page.getByRole("region", { name: "玩法 AI 编辑" });
   await page.getByRole("button", { name: "新增提示词", exact: true }).click();
   const body = page.getByRole("textbox", { name: "提示词正文", exact: true });
   await body.fill("在三个视图间切换后保留这段草稿。");
@@ -154,7 +154,7 @@ test("orchestration AI leaves usable editing width and closes from every view", 
   await expect(ai).toBeVisible();
   await expect(views).toBeHidden();
   expect((await body.boundingBox())!.width).toBeGreaterThanOrEqual(550);
-  const workspace = page.getByRole("region", { name: "编排方案编辑器" });
+  const workspace = page.getByRole("region", { name: "玩法编辑器" });
   await workspace.evaluate((element) => {
     element.style.maxWidth = "1000px";
   });
@@ -189,25 +189,23 @@ test("retained resources open in the file editor and keep draft and export seman
     }).map(([path, contents]) => ({ path, contents })),
   });
   await page.goto(`/#/orchestrations/${preset.id}`);
-  const actions = page
-    .locator("summary")
-    .filter({ hasText: /^编排方案操作$/u });
+  const actions = page.locator("summary").filter({ hasText: /^玩法操作$/u });
   await actions.press("Enter");
   await page
     .getByRole("button", { name: "保留的资源", exact: true })
     .press("Enter");
-  const files = page.getByRole("tabpanel", { name: "完整编排方案文件" });
+  const files = page.getByRole("tabpanel", { name: "完整玩法文件" });
   await expect(page.locator(".play-preset-operations")).toHaveJSProperty(
     "open",
     false,
   );
   await expect(
-    files.getByRole("heading", { name: "完整编排方案文件" }),
+    files.getByRole("heading", { name: "完整玩法文件" }),
   ).toBeFocused();
-  const selector = files.getByRole("combobox", { name: "编排方案文件" });
+  const selector = files.getByRole("combobox", { name: "玩法文件" });
   await selector.selectOption(path);
   const source = files.getByRole("textbox", {
-    name: `编辑编排方案文件 ${path}`,
+    name: `编辑玩法文件 ${path}`,
   });
   await expect(source).toHaveValue(initial);
   expect((await source.boundingBox())!.width).toBeGreaterThanOrEqual(340);
@@ -217,14 +215,12 @@ test("retained resources open in the file editor and keep draft and export seman
   await expect(source).toHaveValue(edited);
   await page.setViewportSize({ width: 1440, height: 844 });
   await files
-    .getByRole("button", { name: `打开编排方案文件 ${otherPath}` })
+    .getByRole("button", { name: `打开玩法文件 ${otherPath}` })
     .click();
-  await files.getByRole("button", { name: `打开编排方案文件 ${path}` }).click();
+  await files.getByRole("button", { name: `打开玩法文件 ${path}` }).click();
   await expect(source).toHaveValue(edited);
   await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
-  await expect(
-    page.getByText("编排方案已保存。", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("玩法已保存。", { exact: true })).toBeVisible();
 
   const saved = await runtime<FileNativePlayPresetLibrary>(page, {
     type: "play.read",
@@ -257,16 +253,16 @@ test("orchestration management opens within the viewport and restores keyboard f
     name,
   });
   await page.goto(`/#/orchestrations/${preset.id}`);
-  const opener = page.getByText("Manage orchestrations", {
+  const opener = page.getByText("Manage playstyles", {
     exact: true,
   });
   const menu = page.getByRole("region", {
-    name: "Create and import orchestrations",
+    name: "Create and import playstyles",
   });
   for (const width of [390, 800, 801, 900, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(
-      page.getByRole("combobox", { name: "Switch orchestration" }),
+      page.getByRole("combobox", { name: "Switch playstyle" }),
     ).toHaveValue(preset.id);
     await opener.press("Enter");
     await expect(menu).toBeVisible();
@@ -275,7 +271,7 @@ test("orchestration management opens within the viewport and restores keyboard f
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     expect(box.y + box.height).toBeLessThanOrEqual(844);
     await page.keyboard.press("Tab");
-    await expect(menu.getByLabel("New orchestration name")).toBeFocused();
+    await expect(menu.getByLabel("New playstyle name")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
     await expect(opener).toBeFocused();
@@ -449,7 +445,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
       .click();
     await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await page
-      .getByRole("button", { name: "应用方案修改", exact: true })
+      .getByRole("button", { name: "应用玩法修改", exact: true })
       .click();
     const library = await runtime<FileNativePlayPresetLibrary>(page, {
       type: "play.read",
@@ -541,7 +537,7 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
     await page.getByLabel("启用 A45 多产物 副本", { exact: true }).uncheck();
     await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await page
-      .getByRole("button", { name: "应用方案修改", exact: true })
+      .getByRole("button", { name: "应用玩法修改", exact: true })
       .click();
     const clonedLibrary = await runtime<FileNativePlayPresetLibrary>(page, {
       type: "play.read",
@@ -558,10 +554,10 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
       saved.files[followup.artifacts[0]!.renderer!],
     );
     // Export and re-import through the actual browser file controls.
-    await page.getByText("编排方案操作", { exact: true }).click();
+    await page.getByText("玩法操作", { exact: true }).click();
     const [download] = await Promise.all([
       page.waitForEvent("download"),
-      page.getByRole("button", { name: "导出编排方案", exact: true }).click(),
+      page.getByRole("button", { name: "导出玩法", exact: true }).click(),
     ]);
     expect(download.suggestedFilename()).toMatch(/\.orchestration\.json$/u);
     const portable = await readFile(await download.path());
@@ -569,14 +565,14 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
       path: "orchestration.yaml",
       contents: expect.stringContaining("format: narraeon.orchestration/v2"),
     });
-    await page.getByText("编排方案操作", { exact: true }).click();
-    await page.getByText("编排方案管理", { exact: true }).click();
-    await page.getByLabel("选择要导入的编排方案").setInputFiles({
+    await page.getByText("玩法操作", { exact: true }).click();
+    await page.getByText("玩法管理", { exact: true }).click();
+    await page.getByLabel("选择要导入的玩法").setInputFiles({
       name: "A45-import.orchestration.json",
       mimeType: "application/json",
       buffer: portable,
     });
-    await expect(page.getByText(/编排方案已导入为独立副本/)).toBeVisible();
+    await expect(page.getByText(/玩法已导入为独立副本/)).toBeVisible();
     const imported = (
       await runtime<FileNativePlayPresetLibrary>(page, { type: "play.read" })
     ).presets.find(
@@ -690,15 +686,15 @@ test("A 工作台真实保存、独立三产物、正则、JS、导入及下一�
     await new Promise<void>((resolve) => provider.close(() => resolve()));
   }
 });
-test("旧预设导入显示升级指引并保留现有编排方案", async ({ page }) => {
+test("旧预设导入显示升级指引并保留现有玩法", async ({ page }) => {
   await page.goto("/");
   await runtime(page, { type: "preferences.save", locale: "zh-CN" });
   const before = await runtime<FileNativePlayPresetLibrary>(page, {
     type: "play.read",
   });
   await page.goto("/#/orchestrations");
-  await page.getByText("编排方案管理", { exact: true }).click();
-  await page.getByLabel("选择要导入的编排方案").setInputFiles({
+  await page.getByText("玩法管理", { exact: true }).click();
+  await page.getByLabel("选择要导入的玩法").setInputFiles({
     name: "旧方案.play-preset.json",
     mimeType: "application/json",
     buffer: Buffer.from(
@@ -768,8 +764,8 @@ test("repairing imported orchestration source exposes a named panel with real la
     ({ id }) => id === builtinOrchestrationId("interactive-fiction"),
   )!;
   await page.goto(`/#/orchestrations/${fixture.id}`);
-  await page.getByText("编排方案管理", { exact: true }).click();
-  await page.getByLabel("选择要导入的编排方案").setInputFiles({
+  await page.getByText("玩法管理", { exact: true }).click();
+  await page.getByLabel("选择要导入的玩法").setInputFiles({
     name: "待修复.orchestration.json",
     mimeType: "application/json",
     buffer: Buffer.from(
@@ -781,7 +777,7 @@ test("repairing imported orchestration source exposes a named panel with real la
       ),
     ),
   });
-  await expect(page.getByText(/编排方案已导入为独立副本/u)).toBeVisible();
+  await expect(page.getByText(/玩法已导入为独立副本/u)).toBeVisible();
   const imported = (
     await runtime<FileNativePlayPresetLibrary>(page, {
       type: "play.read",
@@ -807,19 +803,17 @@ test("repairing imported orchestration source exposes a named panel with real la
       .filter((id) => !document.getElementById(id)),
   );
   expect(unresolvedLabels).toEqual([]);
-  await expect(filesPanel).toHaveAccessibleName("完整编排方案文件");
+  await expect(filesPanel).toHaveAccessibleName("完整玩法文件");
   await expect(
-    page.getByRole("tabpanel", { name: "完整编排方案文件" }),
+    page.getByRole("tabpanel", { name: "完整玩法文件" }),
   ).toBeVisible();
   const source = filesPanel.getByRole("textbox", {
-    name: "编辑编排方案文件 orchestration.yaml",
+    name: "编辑玩法文件 orchestration.yaml",
   });
   await expect(source).toHaveValue(brokenManifest);
   await source.fill(imported.files["orchestration.yaml"]!);
   await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
-  await expect(
-    page.getByText("编排方案检查通过", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("玩法检查通过", { exact: true })).toBeVisible();
 
   for (const name of ["游玩", "设定完善"]) {
     const tab = page.getByRole("tab", { name, exact: true });
@@ -871,8 +865,8 @@ async function openReviewOrchestration(page: Page, locale: "en" | "zh-CN") {
 
 for (const locale of ["en", "zh-CN"] as const) {
   const cn = locale === "zh-CN";
-  const actionsLabel = cn ? "编排方案操作" : "Orchestration actions";
-  const filesLabel = cn ? "完整编排方案文件" : "Complete orchestration files";
+  const actionsLabel = cn ? "玩法操作" : "Playstyle actions";
+  const filesLabel = cn ? "完整玩法文件" : "Complete playstyle files";
   const retainedLabel = cn ? "保留的资源" : "Retained assets";
   const danger = "rgb(161, 62, 53)";
   const dangerFill = "rgb(251, 237, 235)";
@@ -908,10 +902,10 @@ for (const locale of ["en", "zh-CN"] as const) {
         : "Enable JavaScript (trusted local code)",
     );
     await expect(scripts).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    const deletePreset = button(cn ? "删除编排方案" : "Delete orchestration");
+    const deletePreset = button(cn ? "删除玩法" : "Delete playstyle");
     await deletePreset.click();
     const dialog = page.getByRole("dialog", {
-      name: cn ? /删除编排方案/ : /Delete orchestration/,
+      name: cn ? /删除玩法/ : /Delete playstyle/,
     });
     const message = dialog.getByText(reviewName, { exact: false });
     const cancel = dialog.getByRole("button", {
@@ -964,8 +958,8 @@ for (const locale of ["en", "zh-CN"] as const) {
     ).toBeFocused();
     const asset = files.getByRole("button", {
       name: cn
-        ? `打开编排方案文件 ${reviewResource}`
-        : `Open orchestration file ${reviewResource}`,
+        ? `打开玩法文件 ${reviewResource}`
+        : `Open playstyle file ${reviewResource}`,
     });
     await asset.click();
     const deleteResource = button(
@@ -979,14 +973,14 @@ for (const locale of ["en", "zh-CN"] as const) {
       .getByText(cn ? "新增修复文件" : "Add a repair file", { exact: true })
       .click();
     const path = files.getByRole("textbox", {
-      name: cn ? "新增编排方案文件路径" : "New play-file path",
+      name: cn ? "新增玩法文件路径" : "New play-file path",
     });
     const addFile = button(cn ? "加入文件草稿" : "Add file to draft");
     await path.fill(reviewResource);
     await addFile.click();
     const error = page.getByRole("alert").filter({
       hasText: cn
-        ? "该编排方案文件路径已经存在。"
+        ? "该玩法文件路径已经存在。"
         : "That play-file path already exists.",
     });
     await expect(error).toBeVisible();
@@ -1038,7 +1032,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     const actions = page.getByText(actionsLabel, { exact: true });
     const options = page.locator(".play-preset-operations-content");
     const name = options.getByRole("textbox", {
-      name: cn ? "编排方案名称" : "Orchestration name",
+      name: cn ? "玩法名称" : "Playstyle name",
     });
     const verticalBounds = () =>
       Promise.all(
@@ -1162,7 +1156,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       files.getByRole("heading", { name: filesLabel }),
     ).toBeFocused();
     const jump = files.getByRole("combobox", {
-      name: cn ? "编排方案文件" : "Orchestration files",
+      name: cn ? "玩法文件" : "Playstyle files",
     });
     const list = files.locator(".play-preset-file-browser > aside");
     const pane = files.locator(".play-preset-file-editor-pane");
@@ -1197,8 +1191,8 @@ for (const locale of ["en", "zh-CN"] as const) {
     }
     const source = files.getByRole("textbox", {
       name: cn
-        ? `编辑编排方案文件 ${reviewResource}`
-        : `Edit orchestration file ${reviewResource}`,
+        ? `编辑玩法文件 ${reviewResource}`
+        : `Edit playstyle file ${reviewResource}`,
     });
     await jump.selectOption(reviewResource);
     await jump.press("Tab");
@@ -1212,17 +1206,13 @@ for (const locale of ["en", "zh-CN"] as const) {
       .toBeGreaterThan(0);
     const notes = "assets/review-notes.txt";
     const otherFile = list.getByRole("button", {
-      name: cn
-        ? `打开编排方案文件 ${notes}`
-        : `Open orchestration file ${notes}`,
+      name: cn ? `打开玩法文件 ${notes}` : `Open playstyle file ${notes}`,
     });
     await otherFile.click();
     await expect(otherFile).toHaveAttribute("aria-pressed", "true");
     await expect(
       files.getByRole("textbox", {
-        name: cn
-          ? `编辑编排方案文件 ${notes}`
-          : `Edit orchestration file ${notes}`,
+        name: cn ? `编辑玩法文件 ${notes}` : `Edit playstyle file ${notes}`,
       }),
     ).toHaveValue("Review notes");
   });

@@ -3,7 +3,8 @@ import {
   objectPreferenceSourceLabel,
 } from "./objectPreferenceIssues.ts";
 import { useObjectPreferences } from "./useObjectPreferences.ts";
-import { gameplayLabel, type Gameplay } from "../protocol/gameplay.ts";
+import type { Gameplay } from "../protocol/gameplay.ts";
+import { resolutionToolsLabel } from "./gameplayChoices.ts";
 import { turnGuideWarnings } from "../shared/turn-guide.ts";
 import type { PlayBehavior } from "../shared/ordered-play-prompts.ts";
 import { PlayBehaviorSummary } from "./PlayBehaviorSummary.tsx";
@@ -185,7 +186,7 @@ const roleDescriptions: Record<
   },
   author_instruction: {
     title: "创作指令",
-    description: "当前编排方案、世界专属创作政策与玩法叙事规则。",
+    description: "当前玩法、世界专属创作政策与玩法叙事规则。",
   },
   world_context: {
     title: "世界上下文",
@@ -411,7 +412,9 @@ export function PromptPreviewScreen({
                     className="prompt-preview-gameplay"
                     id="prompt-preview-gameplay"
                   >
-                    {gameplayLabel(selectedPackage.gameplay, getWebLocale())}
+                    {uiText("判定工具：{name}", {
+                      name: resolutionToolsLabel(selectedPackage.gameplay),
+                    })}
                   </p>
                 )}
               </div>
@@ -506,10 +509,10 @@ export function PromptPreviewScreen({
             <h3 id="prompt-preview-binding-title">{uiText("本次固定绑定")}</h3>
             <dl>
               <div>
-                <dt>{uiText("编排方案")}</dt>
+                <dt>{uiText("玩法")}</dt>
                 <dd>
                   <strong>
-                    {currentPreset?.name ?? uiText("尚未选择编排方案")}
+                    {currentPreset?.name ?? uiText("尚未选择玩法")}
                   </strong>
                   <span>
                     {objectPreferenceSourceLabel(
@@ -573,12 +576,12 @@ export function PromptPreviewScreen({
                 </dd>
               </div>
               <div>
-                <dt>{uiText("已绑定的编排方案")}</dt>
+                <dt>{uiText("已绑定的玩法")}</dt>
                 <dd>
                   <strong>{currentPreset?.name ?? "default"}</strong>
                   <span>
                     {currentPreset === undefined
-                      ? uiText("使用内置编排方案的完整工具集合")
+                      ? uiText("使用内置玩法的完整工具集合")
                       : `revision ${playPresetTarget?.revision ?? currentPreset.revision}`}
                   </span>
                 </dd>
@@ -599,7 +602,7 @@ export function PromptPreviewScreen({
         <PromptPreviewResult
           preview={preview}
           packageName={selectedPackage?.title ?? packageId}
-          hostName={currentPreset?.name ?? uiText("未知编排方案")}
+          hostName={currentPreset?.name ?? uiText("未知玩法")}
           modelName={
             activeConnection?.name ?? preview.diagnosticBinding.modelId
           }
@@ -736,7 +739,7 @@ function PromptPreviewResult({
           <ResultButton
             active={section === "callChain"}
             count={preview.playPreset.toolUniverse.length}
-            label={uiText("编排方案绑定")}
+            label={uiText("玩法绑定")}
             onClick={() => setSection("callChain")}
           />
         )}
@@ -878,7 +881,7 @@ function PlayPresetCallChain({
       <div className="prompt-preview-detail-heading">
         <div>
           <h3 id="play-preset-call-chain-title">
-            {uiText("编排方案绑定与调用链工具")}
+            {uiText("玩法绑定与调用链工具")}
           </h3>
         </div>
         <p>
@@ -998,7 +1001,7 @@ function TurnGuidePanel({
         </div>
         <p>
           {uiText(
-            "各行按编排方案顺序编排，仅用于本次发送。实际发送位置见 Provider 映射。",
+            "各行按玩法顺序编排，仅用于本次发送。实际发送位置见 Provider 映射。",
           )}
         </p>
       </div>

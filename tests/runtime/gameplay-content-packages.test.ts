@@ -69,7 +69,7 @@ describe("内容包玩法身份", () => {
     ).toContainEqual(gameplayFile({ mode: "tabletop", scheme: "bag" }));
   });
 
-  test("设定完善保存可以改判定方案，但拒绝改玩法模式且不发布部分树", async () => {
+  test("普通保存拒绝变更任意判定身份，保留原树", async () => {
     const workspace = new ContentWorkspace(join(await temporaryRoot(), "data"));
     const created = await workspace.createCurrentTreeContentPackage({
       mode: "tabletop",
@@ -79,52 +79,30 @@ describe("内容包玩法身份", () => {
       created.localId,
     );
 
-    const retargeted = await workspace.replaceCurrentTreeContentPackage(
-      created.localId,
-      current.files.map((file) =>
-        file.path === gameplayPath
-          ? gameplayFile({ mode: "tabletop", scheme: "d20" })
-          : file,
-      ),
-      {
-        baseTreeRevision: (
-          await workspace.readCurrentTreeContentPackage(created.localId)
-        ).treeRevision,
-      },
-    );
-    expect(retargeted.gameplay).toEqual({ mode: "tabletop", scheme: "d20" });
-
+    for (const next of [
+      { mode: "tabletop", scheme: "d20" } as const,
+      { mode: "interactive-fiction" } as const,
+    ])
+      await expect(
+        workspace.replaceCurrentTreeContentPackage(
+          created.localId,
+          [
+            ...current.files.filter(({ path }) => path !== gameplayPath),
+            gameplayFile(next),
+          ],
+          { baseTreeRevision: current.treeRevision },
+        ),
+      ).rejects.toThrow(InvalidContentTreeError);
     await expect(
       workspace.replaceCurrentTreeContentPackage(
         created.localId,
-        retargeted.files.filter(({ path }) => path !== gameplayPath),
-        {
-          baseTreeRevision: (
-            await workspace.readCurrentTreeContentPackage(created.localId)
-          ).treeRevision,
-        },
+        current.files.filter(({ path }) => path !== gameplayPath),
+        { baseTreeRevision: current.treeRevision },
       ),
     ).rejects.toThrow(InvalidContentTreeError);
-    await expect(
-      workspace.replaceCurrentTreeContentPackage(
-        created.localId,
-        [
-          ...retargeted.files.filter(({ path }) => path !== gameplayPath),
-          gameplayFile({ mode: "interactive-fiction" }),
-        ],
-        {
-          baseTreeRevision: (
-            await workspace.readCurrentTreeContentPackage(created.localId)
-          ).treeRevision,
-        },
-      ),
-    ).rejects.toThrow(/Gameplay mode is fixed/u);
     expect(
       await workspace.readCurrentTreeContentPackage(created.localId),
-    ).toMatchObject({
-      gameplay: { mode: "tabletop", scheme: "d20" },
-      files: retargeted.files,
-    });
+    ).toEqual(current);
   });
 
   test("玩法文件损坏时检查报告 invalid_gameplay，且不把它当成不支持的 JSON", () => {
@@ -262,7 +240,7 @@ describe("内容包玩法 V1 请求", () => {
     ).toEqual({ mode: "tabletop", scheme: "bag" });
   });
 
-  test("content.gameplay.set 拒绝互动式小说包，默认 content.create 仍是小说", async () => {
+  test("content.gameplay.set 可在闲置内容包切换无判定和各类判定工具", async () => {
     const root = await temporaryRoot();
     const runtime = new V1Runtime({
       dataRoot: root,
@@ -273,19 +251,30 @@ describe("内容包玩法 V1 请求", () => {
       gameplay: unknown;
     };
     expect(fiction.gameplay).toEqual({ mode: "interactive-fiction" });
-
-    const rejected = runtime.handle({
-      type: "content.gameplay.set",
-      packageId: fiction.localId,
-      scheme: "d20",
-    });
-    await expect(rejected).rejects.toBeInstanceOf(V1ProtocolError);
-    await expect(rejected).rejects.toThrow(/判定方案/u);
-    const read = (await call(runtime, {
-      type: "content.read",
-      packageId: fiction.localId,
-    })) as { files: { path: string }[] };
-    expect(read.files.map(({ path }) => path)).not.toContain(gameplayPath);
+    for (const scheme of ["d20", "d100", "bag", null] as const) {
+      const details = (await call(runtime, {
+        type: "content.gameplay.set",
+        packageId: fiction.localId,
+        scheme,
+      })) as { gameplay: unknown; files: { path: string; contents: string }[] };
+      expect(details.gameplay).toEqual(
+        scheme === null
+          ? { mode: "interactive-fiction" }
+          : { mode: "tabletop", scheme },
+      );
+      if (scheme === null)
+        expect(details.files.map(({ path }) => path)).not.toContain(
+          gameplayPath,
+        );
+      else
+        expect(details.files).toContainEqual(
+          gameplayFile({ mode: "tabletop", scheme }),
+        );
+      expect(details.files).toContainEqual({
+        path: "control/orchestration.yaml",
+        contents: "recommended: interactive-fiction\n",
+      });
+    }
   });
 
   test("示例内容包是互动式小说：创建、工作区摘要与导入导出往返都报告互动式小说", async () => {
@@ -323,7 +312,7 @@ describe("内容包玩法 V1 请求", () => {
       expect(item.gameplay).toEqual(fiction);
   });
 
-  test("content.replace 改变玩法模式时返回 invalid_request，而不是内部错误", async () => {
+  test("content.replace 改变判定工具时返回 invalid_request，而不是内部错误", async () => {
     const root = await temporaryRoot();
     const runtime = new V1Runtime({
       dataRoot: root,
@@ -354,9 +343,7 @@ describe("内容包玩法 V1 请求", () => {
     });
     await expect(rejected).rejects.toBeInstanceOf(V1ProtocolError);
     await expect(rejected).rejects.toMatchObject({ code: "invalid_request" });
-    await expect(rejected).rejects.toThrow(
-      /Gameplay mode is fixed.*玩法模式不能/su,
-    );
+    await expect(rejected).rejects.toThrow(/Resolution tools are fixed here/su);
     expect(
       (await call(runtime, {
         type: "content.read",
@@ -374,6 +361,13 @@ describe("内容包玩法 V1 请求", () => {
     expect(() =>
       request({ type: "content.gameplay.set", packageId: "p" }),
     ).toThrow(V1ProtocolError);
+    expect(() =>
+      request({ type: "content.create", templateKey: "not-registered" }),
+    ).toThrow(/content\.create\.templateKey is invalid/u);
+    expect(
+      request({ type: "content.gameplay.set", packageId: "p", scheme: null })
+        .request,
+    ).toEqual({ type: "content.gameplay.set", packageId: "p", scheme: null });
     expect(() =>
       request({ type: "content.create", gameplay: { mode: "tabletop" } }),
     ).toThrow(/content\.create\.gameplay is invalid/u);

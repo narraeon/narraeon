@@ -5,6 +5,7 @@ const freshContextReasons = [
   "files_changed",
   "world_changed",
   "revision_closed",
+  "resolution_tools_changed",
 ] as const;
 export type FreshContextReason = (typeof freshContextReasons)[number];
 export function isFreshContextReason(

@@ -111,7 +111,7 @@ function outputs() {
 
 test("遗留编排整理说明使用独立警告卡片，不宣告明确错误", () => {
   const preset = fixture();
-  const message = "这份旧编排方案需要整理后才能复制或导出。";
+  const message = "这份旧玩法需要整理后才能复制或导出。";
   preset.structure!.migrationNotice = message;
   setup(preset);
   const notice = screen.getByText(message);
@@ -120,13 +120,12 @@ test("遗留编排整理说明使用独立警告卡片，不宣告明确错误",
   expect(notice.classList.contains("feedback-warning")).toBe(true);
 });
 
-test("保存冲突读回最新编排方案并保留名称与正文草稿及拒绝原因", async () => {
+test("保存冲突读回最新玩法并保留名称与正文草稿及拒绝原因", async () => {
   const initial = fixture();
   const latest = { ...fixture(), name: "后台新名称", revision: "rev-new" };
   const request = vi.fn(async (input: V1Request) => {
     await Promise.resolve();
-    if (input.type === "play.save")
-      throw new Error("版本冲突；请检查最新编排方案");
+    if (input.type === "play.save") throw new Error("版本冲突；请检查最新玩法");
     if (input.type === "play.read")
       return { schemaVersion: 2 as const, presets: [latest] };
     return {};
@@ -139,8 +138,8 @@ test("保存冲突读回最新编排方案并保留名称与正文草稿及拒�
       onNavigationProtectionChange: vi.fn(),
     }),
   );
-  fireEvent.click(screen.getByText("编排方案操作", { selector: "summary" }));
-  fireEvent.change(screen.getByLabelText("编排方案名称"), {
+  fireEvent.click(screen.getByText("玩法操作", { selector: "summary" }));
+  fireEvent.change(screen.getByLabelText("玩法名称"), {
     target: { value: "我的名称草稿" },
   });
   openAdvanced();
@@ -149,9 +148,9 @@ test("保存冲突读回最新编排方案并保留名称与正文草稿及拒�
     target: { value: "我的正文草稿也必须保留" },
   });
   fireEvent.click(screen.getByRole("button", { name: "仅保存草稿" }));
-  await screen.findByText("版本冲突；请检查最新编排方案");
+  await screen.findByText("版本冲突；请检查最新玩法");
   expect(screen.getByRole("option", { name: "后台新名称" })).toBeTruthy();
-  expect(screen.getByLabelText<HTMLInputElement>("编排方案名称").value).toBe(
+  expect(screen.getByLabelText<HTMLInputElement>("玩法名称").value).toBe(
     "我的名称草稿",
   );
   expect(screen.getByText("未保存修改")).toBeTruthy();
@@ -164,9 +163,9 @@ test("保存冲突读回最新编排方案并保留名称与正文草稿及拒�
   ]);
 });
 
-test("被动重读不重复报告当前选择，主动切换和编排方案删除仍报告真实选择变化", async () => {
+test("被动重读不重复报告当前选择，主动切换和玩法删除仍报告真实选择变化", async () => {
   const first = fixture();
-  const second = { ...first, id: "second", name: "第二份编排方案" };
+  const second = { ...first, id: "second", name: "第二份玩法" };
   const onSelectionChange = vi.fn();
   const props = {
     client: { request: <T>() => Promise.resolve({} as T) },
@@ -187,7 +186,7 @@ test("被动重读不重复报告当前选择，主动切换和编排方案删�
   );
   await screen.findByRole("option", { name: "读回的新名称" });
   expect(onSelectionChange).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText("切换编排方案"), {
+  fireEvent.change(screen.getByLabelText("切换玩法"), {
     target: { value: second.id },
   });
   expect(onSelectionChange).toHaveBeenLastCalledWith(second.id);
@@ -198,7 +197,7 @@ test("被动重读不重复报告当前选择，主动切换和编排方案删�
     }),
   );
   await waitFor(() =>
-    expect(screen.getByLabelText<HTMLSelectElement>("切换编排方案").value).toBe(
+    expect(screen.getByLabelText<HTMLSelectElement>("切换玩法").value).toBe(
       first.id,
     ),
   );
@@ -221,20 +220,21 @@ test("删除一个自定义方案只从库中移除该方案，不建立新的�
       onNavigationProtectionChange: vi.fn(),
     }),
   );
-  fireEvent.click(screen.getByText("编排方案操作", { selector: "summary" }));
-  fireEvent.click(screen.getByRole("button", { name: "删除编排方案" }));
+  fireEvent.click(screen.getByText("玩法操作", { selector: "summary" }));
+  fireEvent.click(screen.getByRole("button", { name: "删除玩法" }));
   expect(request).not.toHaveBeenCalled();
   fireEvent.click(
-    within(
-      screen.getByRole("dialog", { name: /删除编排方案“工作台”/u }),
-    ).getByRole("button", { name: "删除" }),
+    within(screen.getByRole("dialog", { name: /删除玩法“工作台”/u })).getByRole(
+      "button",
+      { name: "删除" },
+    ),
   );
-  await screen.findByText("编排方案已删除。");
+  await screen.findByText("玩法已删除。");
   expect(onLibraryChange).toHaveBeenLastCalledWith({
     schemaVersion: 2,
     presets: [remaining],
   });
-  expect(screen.getByLabelText<HTMLSelectElement>("切换编排方案").value).toBe(
+  expect(screen.getByLabelText<HTMLSelectElement>("切换玩法").value).toBe(
     remaining.id,
   );
   expect(request.mock.calls.map(([r]) => r.type)).toEqual(["play.delete"]);
@@ -250,15 +250,13 @@ test("保存并应用一次操作先保存明确修改再应用此草稿", async
     target: { value: "新规则正文" },
   });
   fireEvent.click(screen.getByRole("button", { name: "保存并应用" }));
-  await screen.findByText(
-    "已应用此编排方案；游玩修改将在下一次正常发送时生效。",
-  );
+  await screen.findByText("已应用此玩法；游玩修改将在下一次正常发送时生效。");
   expect(
     request.mock.calls
       .map(([r]) => r.type)
       .filter((type) => type === "play.save" || type === "play.apply"),
   ).toEqual(["play.save", "play.apply"]);
-  expect(screen.queryByRole("button", { name: "应用方案修改" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "应用玩法修改" })).toBeNull();
 });
 
 test("保存成功而应用失败，仍显示真实已保存草稿而不声称发布", async () => {
@@ -274,7 +272,7 @@ test("保存成功而应用失败，仍显示真实已保存草稿而不声称�
     screen.getByText("应用会同时发布此草稿的手动及 AI 改动。"),
   ).toBeTruthy();
   expect(
-    screen.queryByText("已应用此编排方案；游玩修改将在下一次正常发送时生效。"),
+    screen.queryByText("已应用此玩法；游玩修改将在下一次正常发送时生效。"),
   ).toBeNull();
   expect(
     request.mock.calls
@@ -465,15 +463,9 @@ test("system example is fully read-only, clone becomes independently editable an
 test("dirty draft cannot switch and cancel restores source and metadata", () => {
   setup();
   addFollowup();
-  expect(screen.getByLabelText("切换编排方案")).toHaveProperty(
-    "disabled",
-    true,
-  );
+  expect(screen.getByLabelText("切换玩法")).toHaveProperty("disabled", true);
   fireEvent.click(screen.getByRole("button", { name: "撤销未保存修改" }));
-  expect(screen.getByLabelText("切换编排方案")).toHaveProperty(
-    "disabled",
-    false,
-  );
+  expect(screen.getByLabelText("切换玩法")).toHaveProperty("disabled", false);
   expect(
     within(screen.getByRole("list", { name: "后置请求" })).queryByRole(
       "button",
@@ -488,10 +480,10 @@ test("invalid imported source is retained in recovery editor and raw save does n
   preset.validation = { status: "invalid", message: "Broken imported YAML" };
   const request = setup(preset);
   fireEvent.click(screen.getByRole("button", { name: "修复导入原文" }));
-  fireEvent.change(screen.getByLabelText("编排方案文件", { exact: true }), {
+  fireEvent.change(screen.getByLabelText("玩法文件", { exact: true }), {
     target: { value: "call-chain.yaml" },
   });
-  fireEvent.change(screen.getByLabelText("编辑编排方案文件 call-chain.yaml"), {
+  fireEvent.change(screen.getByLabelText("编辑玩法文件 call-chain.yaml"), {
     target: { value: "original unrepaired content" },
   });
   fireEvent.click(screen.getByRole("button", { name: "仅保存草稿" }));
@@ -575,13 +567,11 @@ test("unused named resources can be deleted after unlinking without leaving expo
     }),
   );
   fireEvent.click(within(resource).getByRole("button", { name: "移除此引用" }));
-  fireEvent.click(screen.getByText("编排方案操作", { exact: true }));
+  fireEvent.click(screen.getByText("玩法操作", { exact: true }));
   fireEvent.click(screen.getByRole("button", { name: "保留的资源" }));
-  const files = within(
-    screen.getByRole("tabpanel", { name: "完整编排方案文件" }),
-  );
+  const files = within(screen.getByRole("tabpanel", { name: "完整玩法文件" }));
   fireEvent.click(
-    files.getByRole("button", { name: /^打开编排方案文件 assets\/named-/u }),
+    files.getByRole("button", { name: /^打开玩法文件 assets\/named-/u }),
   );
   expect(files.getByRole("heading", { name: "样式 - 雾港.css" })).toBeDefined();
   fireEvent.click(files.getByRole("button", { name: "删除未引用资源" }));
@@ -659,7 +649,7 @@ test.each(["zh-CN", "en"] as const)(
         name: cn ? "仅保存草稿" : "Save draft only",
       }),
     );
-    await screen.findByText(cn ? "编排方案已保存。" : "Orchestration saved.");
+    await screen.findByText(cn ? "玩法已保存。" : "Playstyle saved.");
     const saved = request.mock.calls
       .map(([r]) => r)
       .find(
@@ -680,17 +670,17 @@ test.each(["zh-CN", "en"] as const)(
     });
     fireEvent.click(
       screen.getByRole("button", {
-        name: cn ? "应用方案修改" : "Apply orchestration changes",
+        name: cn ? "应用玩法修改" : "Apply playstyle changes",
       }),
     );
     await screen.findByText(
       cn
-        ? "已应用此编排方案；游玩修改将在下一次正常发送时生效。"
-        : "Orchestration applied. Play changes take effect on the next normal send.",
+        ? "已应用此玩法；游玩修改将在下一次正常发送时生效。"
+        : "Playstyle applied. Play changes take effect on the next normal send.",
     );
     expect(
       screen.queryByRole("button", {
-        name: cn ? "应用方案修改" : "Apply orchestration changes",
+        name: cn ? "应用玩法修改" : "Apply playstyle changes",
       }),
     ).toBeNull();
   },
@@ -835,13 +825,11 @@ test("resource deletion button follows current source references through edits a
     'window.__NARRAEON_ASSETS__["assets/data.json"]';
   preset.structure!.extensionRefs = ["assets/data.json", "scripts/consumer.js"];
   const request = setup(preset);
-  fireEvent.click(screen.getByText("编排方案操作", { exact: true }));
+  fireEvent.click(screen.getByText("玩法操作", { exact: true }));
   fireEvent.click(screen.getByRole("button", { name: "保留的资源" }));
-  const files = within(
-    screen.getByRole("tabpanel", { name: "完整编排方案文件" }),
-  );
+  const files = within(screen.getByRole("tabpanel", { name: "完整玩法文件" }));
   const data = files.getByRole("button", {
-    name: "打开编排方案文件 assets/data.json",
+    name: "打开玩法文件 assets/data.json",
   });
   fireEvent.click(data);
   expect(files.getByRole("button", { name: "删除未引用资源" })).toHaveProperty(
@@ -849,11 +837,11 @@ test("resource deletion button follows current source references through edits a
     true,
   );
   fireEvent.click(
-    files.getByRole("button", { name: "打开编排方案文件 scripts/consumer.js" }),
+    files.getByRole("button", { name: "打开玩法文件 scripts/consumer.js" }),
   );
   fireEvent.change(
     files.getByRole("textbox", {
-      name: "编辑编排方案文件 scripts/consumer.js",
+      name: "编辑玩法文件 scripts/consumer.js",
     }),
     {
       target: { value: "// no resource references" },

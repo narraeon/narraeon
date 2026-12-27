@@ -31,7 +31,7 @@ test("Runtime 的预览校验原因保留到当前输入修复", async () => {
         : invalid
           ? Promise.reject(
               new RuntimeRequestError(
-                "编排方案引用的文件不存在：blocks/missing.md",
+                "玩法引用的文件不存在：blocks/missing.md",
                 {
                   protocolCode: "preset_invalid",
                 },
@@ -57,20 +57,20 @@ test("Runtime 的预览校验原因保留到当前输入修复", async () => {
     }),
   );
   await compilePreview();
-  await screen.findByText("编排方案引用的文件不存在：blocks/missing.md");
+  await screen.findByText("玩法引用的文件不存在：blocks/missing.md");
   invalid = false;
   fireEvent.change(screen.getByLabelText("预览玩家输入"), {
     target: { value: "修复后的预览输入" },
   });
   expect(
-    screen.queryByText("编排方案引用的文件不存在：blocks/missing.md"),
+    screen.queryByText("玩法引用的文件不存在：blocks/missing.md"),
   ).toBeNull();
   await compilePreview();
   await screen.findByRole("heading", { name: "编译通过" });
 });
 
 test.each(["success", "failure"])(
-  "切换编排方案后丢弃旧预览的迟到 %s，返回旧编排方案也不复活旧结果",
+  "切换玩法后丢弃旧预览的迟到 %s，返回旧玩法也不复活旧结果",
   async (outcome) => {
     const deferred = Promise.withResolvers<PromptPreviewData>();
     const readPreview = vi.fn(() => deferred.promise);
@@ -85,7 +85,7 @@ test.each(["success", "failure"])(
     library.presets.push({
       ...library.presets[0]!,
       id: "second",
-      name: "另一份编排方案",
+      name: "另一份玩法",
     });
     const component = (presetId: string) =>
       createElement(PromptPreviewScreen, {
@@ -478,7 +478,7 @@ function objectPreferencesFixture(): ObjectPreferencesView {
     preset: {
       source: "fallback",
       id: "preset-current",
-      name: "克制编排方案",
+      name: "克制玩法",
       revision: "rev-1",
     },
     connection: {
@@ -497,7 +497,7 @@ function presetLibrary() {
     presets: [
       {
         id: "preset-current",
-        name: "克制编排方案",
+        name: "克制玩法",
         revision: "rev-1",
         files: {},
         validation: { status: "valid" as const },
@@ -710,8 +710,8 @@ test("同角色的每条有序消息都可以独立打开", async () => {
 
 test.each([
   { source: "recommendation", label: "内容包推荐" },
-  { source: "fallback", label: "玩法默认" },
-  { source: "fallback", label: "玩法默认", unknownTemplateKey: "future-host" },
+  { source: "fallback", label: "默认玩法" },
+  { source: "fallback", label: "默认玩法", unknownTemplateKey: "future-host" },
 ] as const)(
   "preview describes its actual $source binding and unknown template fallback",
   async (fixture) => {

@@ -1,17 +1,14 @@
 import { useId, useState } from "react";
-
+import type { Gameplay, ResolutionScheme } from "../protocol/gameplay.ts";
 import {
-  gameplayLabel,
-  type Gameplay,
-  type ResolutionScheme,
-} from "../protocol/gameplay.ts";
-import { resolutionSchemeChoices } from "./gameplayChoices.ts";
-import { getWebLocale, uiText } from "./i18n.ts";
+  resolutionChoiceValue,
+  resolutionToolChoices,
+  resolutionToolsLabel,
+} from "./gameplayChoices.ts";
+import { uiText } from "./i18n.ts";
 
-/**
- * The package's gameplay identity. The mode is shown read-only; the resolution
- * scheme of a tabletop package can be changed while authoring is idle.
- */
+/** The package's mechanical tools can be changed while authoring is idle.
+ * Already created worlds always retain their own fixed identity. */
 export function PackageGameplaySection({
   gameplay,
   disabled,
@@ -19,70 +16,66 @@ export function PackageGameplaySection({
 }: {
   gameplay: Gameplay;
   disabled: boolean;
-  onChangeScheme: (scheme: ResolutionScheme) => Promise<void>;
+  onChangeScheme: (scheme: ResolutionScheme | null) => Promise<void>;
 }): React.JSX.Element {
   const id = useId();
-  // The chosen scheme shows while it is saved, and reverts to the saved one if the save fails.
-  const [pendingScheme, setPendingScheme] = useState<ResolutionScheme | null>(
-    null,
-  );
-  const locked = disabled || pendingScheme !== null;
+  // undefined means idle; null is an actual selection (no mechanical tools).
+  const [pendingScheme, setPendingScheme] = useState<ResolutionScheme | null>();
+  const locked = disabled || pendingScheme !== undefined;
+  const scheme = resolutionChoiceValue(gameplay);
 
-  async function change(scheme: ResolutionScheme): Promise<void> {
-    if (locked || gameplay.mode !== "tabletop" || gameplay.scheme === scheme)
-      return;
-    setPendingScheme(scheme);
+  async function change(choice: ResolutionScheme | null): Promise<void> {
+    if (locked || scheme === choice) return;
+    setPendingScheme(choice);
     try {
-      await onChangeScheme(scheme);
+      await onChangeScheme(choice);
     } finally {
-      setPendingScheme(null);
+      setPendingScheme(undefined);
     }
   }
 
   return (
-    <section className="package-gameplay" aria-label={uiText("玩法")}>
+    <section className="package-gameplay" aria-label={uiText("判定工具")}>
       <details>
         <summary>
-          {uiText("玩法")}{" "}
-          <strong>{gameplayLabel(gameplay, getWebLocale())}</strong>
+          {uiText("判定工具")} <strong>{resolutionToolsLabel(gameplay)}</strong>
         </summary>
         <div className="package-gameplay-options">
           <p className="field-note">
-            {uiText("玩法模式在创建时固定，不能在互动式小说与跑团之间切换。")}
+            {uiText(
+              "切换后下次设定完善使用新上下文。请按需整理世界规则；已有世界和历史不受影响。",
+            )}
           </p>
-          {gameplay.mode === "tabletop" && (
-            <fieldset className="package-gameplay-scheme" disabled={locked}>
-              <legend>{uiText("判定方案")}</legend>
-              {resolutionSchemeChoices().map((choice) => (
-                <div className="package-gameplay-choice" key={choice.scheme}>
-                  <label>
-                    <input
-                      type="radio"
-                      name={`${id}-scheme`}
-                      value={choice.scheme}
-                      checked={
-                        (pendingScheme ?? gameplay.scheme) === choice.scheme
-                      }
-                      aria-describedby={`${id}-${choice.scheme}-description`}
-                      onChange={() => void change(choice.scheme)}
-                    />
-                    <span>{choice.label}</span>
-                  </label>
-                  <p
-                    className="field-note"
-                    id={`${id}-${choice.scheme}-description`}
-                  >
-                    {choice.description}
-                  </p>
-                </div>
-              ))}
-              <p className="field-note">
-                {uiText(
-                  "已有世界保持创建时的判定方案；修改只影响之后从这份内容包新建的世界。",
-                )}
-              </p>
-            </fieldset>
-          )}
+          <fieldset className="package-gameplay-scheme" disabled={locked}>
+            <legend>{uiText("判定工具")}</legend>
+            {resolutionToolChoices().map((choice) => (
+              <div
+                className="package-gameplay-choice"
+                key={choice.scheme ?? "none"}
+              >
+                <label>
+                  <input
+                    type="radio"
+                    name={`${id}-scheme`}
+                    value={choice.scheme ?? "none"}
+                    checked={
+                      (pendingScheme === undefined ? scheme : pendingScheme) ===
+                      choice.scheme
+                    }
+                    aria-describedby={`${id}-${choice.scheme ?? "none"}-description`}
+                    onChange={() => void change(choice.scheme)}
+                  />
+                  <span>{choice.label}</span>
+                </label>
+                <p
+                  className="field-note"
+                  id={`${id}-${choice.scheme ?? "none"}-description`}
+                >
+                  {choice.description}
+                </p>
+              </div>
+            ))}
+          </fieldset>
         </div>
       </details>
     </section>

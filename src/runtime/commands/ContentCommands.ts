@@ -14,13 +14,19 @@ import {
 import type { CommandFor } from "./Command.ts";
 
 export async function handleContentCommand(
-  request: Exclude<CommandFor<"content">, CommandFor<"content.backgrounds">>,
+  request: Exclude<
+    CommandFor<"content">,
+    CommandFor<"content.backgrounds"> | { type: "content.gameplay.set" }
+  >,
   content: ContentWorkspace,
   locale: AppLocale,
 ): Promise<unknown> {
   switch (request.type) {
     case "content.create":
-      return content.createCurrentTreeContentPackage(request.gameplay);
+      return content.createCurrentTreeContentPackage(
+        request.gameplay,
+        request.templateKey,
+      );
     case "content.orchestration.set":
       if (
         request.templateKey !== null &&
@@ -33,11 +39,6 @@ export async function handleContentCommand(
       return content.setOrchestrationRecommendation(
         request.packageId,
         request.templateKey,
-      );
-    case "content.gameplay.set":
-      return content.setCurrentTreeContentGameplayScheme(
-        request.packageId,
-        request.scheme,
       );
     case "content.create-sample":
       return content.createSampleContentPackage(

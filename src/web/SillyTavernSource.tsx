@@ -78,7 +78,7 @@ export function SillyTavernSource({
         <>
           <p>
             {uiText(
-              "此编排方案保留了旧版导入报告。选择匹配的源文件以恢复原文和顺序。",
+              "此玩法保留了旧版导入报告。选择匹配的源文件以恢复原文和顺序。",
             )}
           </p>
           <label>

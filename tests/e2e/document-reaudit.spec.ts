@@ -184,9 +184,15 @@ for (const locale of ["en", "zh-CN"] as const) {
       name: t("Opening preview", "开场白预览"),
     });
     const heading = preview.getByRole("heading", { level: 2 });
-    const gameplay = preview.getByText(t("Interactive fiction", "互动式小说"), {
-      exact: true,
-    });
+    const gameplay = preview.getByText(
+      t(
+        "Resolution tools: None (narrative adjudication)",
+        "判定工具：无（叙事裁决）",
+      ),
+      {
+        exact: true,
+      },
+    );
     await expect(gameplay).toHaveCount(0);
     const body = preview.locator(".create-world-opening");
     for (const width of [320, 1280]) {

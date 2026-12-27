@@ -6,6 +6,7 @@ import { appLocales, isAppReadingPreferences } from "./appPreferences.ts";
 import { maxPortableContentArchiveBase64Characters } from "./contentTree.ts";
 import { sampleContentPackageIds } from "./sampleContentPackages.ts";
 import { parseGameplay, resolutionSchemes } from "./gameplay.ts";
+import { isBuiltinOrchestrationKey } from "../shared/builtin-orchestration-templates.ts";
 import type { V1Request } from "./v1.ts";
 
 type Command = V1Request["type"];
@@ -147,7 +148,10 @@ const requiredFields = {
     packageId: text,
     templateKey: { type: ["string", "null"] },
   },
-  "content.gameplay.set": { packageId: text, scheme: text },
+  "content.gameplay.set": {
+    packageId: text,
+    scheme: { enum: [...resolutionSchemes, null] },
+  },
   "content.read": { packageId: text },
   "content.replace": {
     packageId: text,
@@ -596,6 +600,12 @@ const contentChecks: Partial<Record<Command, readonly Check[]>> = {
   ],
   "content.create": [
     (request) => {
+      if (
+        request.templateKey !== undefined &&
+        (typeof request.templateKey !== "string" ||
+          !isBuiltinOrchestrationKey(request.templateKey))
+      )
+        return { message: "content.create.templateKey is invalid" };
       if (request.gameplay === undefined) return;
       try {
         parseGameplay(request.gameplay);
@@ -604,7 +614,6 @@ const contentChecks: Partial<Record<Command, readonly Check[]>> = {
       }
     },
   ],
-  "content.gameplay.set": [field("scheme", { enum: resolutionSchemes })],
   "player-view.preview": [
     field("files", {
       type: "array",

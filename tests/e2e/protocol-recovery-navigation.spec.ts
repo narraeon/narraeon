@@ -318,7 +318,7 @@ for (const surface of surfaces) {
         .filter({ hasText: /^发送给 AI 的内容预览$/u })
         .click();
       const preview = page.getByRole("region", {
-        name: "编排预览",
+        name: "玩法预览",
         exact: true,
       });
       await expect(preview.getByRole("status")).toHaveText(
@@ -328,7 +328,7 @@ for (const surface of surfaces) {
         page.getByRole("button", { name, exact: true });
       await button("保存并应用").click();
       await expect(
-        page.getByText("已应用此编排方案；游玩修改将在下一次正常发送时生效。", {
+        page.getByText("已应用此玩法；游玩修改将在下一次正常发送时生效。", {
           exact: true,
         }),
       ).toBeVisible();
@@ -414,7 +414,7 @@ function reply(call: number) {
 }
 
 function viewOrchestration(page: Page) {
-  return page.getByRole("button", { name: "查看编排", exact: true });
+  return page.getByRole("button", { name: "查看玩法", exact: true });
 }
 
 function browserCommand(request: Request): V1Request | undefined {

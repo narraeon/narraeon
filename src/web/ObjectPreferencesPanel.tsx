@@ -50,7 +50,7 @@ export function ObjectPreferencesPanel({
   const issues = objectPreferenceIssues(view);
   return (
     <details className="object-preferences">
-      <summary>{uiText("编排与模型偏好")}</summary>
+      <summary>{uiText("玩法与模型偏好")}</summary>
       <SyncNotice
         failed={preferences.syncFailed}
         reason={preferences.syncError}
@@ -63,7 +63,7 @@ export function ObjectPreferencesPanel({
       ) : (
         <fieldset disabled={saving || preferences.pending}>
           <legend className="visually-hidden">
-            {uiText("编排与模型偏好")}
+            {uiText("玩法与模型偏好")}
           </legend>
           {issues.map((issue) => (
             <p key={issue} role="status">
@@ -72,10 +72,10 @@ export function ObjectPreferencesPanel({
           ))}
           <div className="object-preferences-choices">
             <Choice
-              label={uiText("编排方案")}
+              label={uiText("玩法")}
               choice={view.preset}
               presetResetLabel={uiText(
-                kind === "world" ? "使用玩法默认" : "跟随内容包推荐",
+                kind === "world" ? "使用默认玩法" : "跟随内容包推荐",
               )}
               options={presets.presets.filter(
                 ({ validation }) => validation.status === "valid",
@@ -214,7 +214,7 @@ function ObjectPromptGroup({
   const optionName = (member: ObjectPromptChoice) =>
     member.applies
       ? member.name
-      : member.name + " · " + uiText("不适用于当前玩法");
+      : member.name + " · " + uiText("不适用于当前判定工具");
   const defaultMember = members.find(({ defaultEnabled }) => defaultEnabled);
   const defaultName = defaultMember
     ? optionName(defaultMember)
@@ -247,7 +247,7 @@ function ObjectPromptGroup({
         }}
       >
         <option value="inherit">
-          {uiText("跟随方案（{name}）", { name: defaultName })}
+          {uiText("跟随玩法（{name}）", { name: defaultName })}
         </option>
         {partialOff && (
           <option value="custom" disabled>
@@ -280,7 +280,7 @@ function ObjectPromptSwitch({
       </label>
       <span id={inputId + "-status"}>
         {!prompt.applies
-          ? uiText("不适用于当前玩法")
+          ? uiText("不适用于当前判定工具")
           : prompt.enabled
             ? uiText("已启用")
             : uiText("已停用")}
@@ -299,7 +299,7 @@ function ObjectPromptSwitch({
           }}
         >
           <option value="inherit">
-            {uiText("跟随方案（{name}）", {
+            {uiText("跟随玩法（{name}）", {
               name: uiText(prompt.defaultEnabled ? "开启" : "关闭提示词"),
             })}
           </option>

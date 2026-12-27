@@ -21,7 +21,7 @@ function tabletopFiles(scheme: "d20" | "d100" | "bag" = "d100") {
   ];
 }
 
-test("设定完善可以读取并改写跑团判定方案，回执说明新方案", () => {
+test("设定完善可以读取判定工具，但完整读取也不能改变身份", () => {
   const baseFiles = tabletopFiles("d100");
   const transaction = new SettingAuthoringTransaction({
     baseFiles,
@@ -45,21 +45,16 @@ test("设定完善可以读取并改写跑团判定方案，回执说明新方�
     },
   ]);
 
-  expect(results.map(({ isError }) => isError)).toEqual([false, false]);
-  expect(results[1]?.markdown).toContain("Updated control/gameplay.json");
-  expect(results[1]?.markdown).toContain(
-    "Current gameplay: Tabletop · Chaos bag.",
-  );
-  expect(results[1]?.changes).toEqual([
-    expect.objectContaining({ path: gameplayPath, kind: "modify" }),
-  ]);
-  expect(transaction.files()).toContainEqual(
-    gameplayFile({ mode: "tabletop", scheme: "bag" }),
-  );
+  expect(results.map(({ isError }) => isError)).toEqual([false, true]);
+  expect(results[0]?.markdown).toContain("d100");
+  expect(results[1]?.markdown).toContain("read-only");
+  expect(results[1]?.changes).toEqual([]);
+  expect(transaction.files()).toHaveLength(baseFiles.length);
+  expect(transaction.files()).toEqual(expect.arrayContaining(baseFiles));
   expect(transaction.review()).toMatchObject({ status: "usable" });
 });
 
-test("修改玩法文件前必须完整读取它", () => {
+test("设定完善不直接写判定工具文件", () => {
   const transaction = new SettingAuthoringTransaction({
     baseFiles: tabletopFiles("d100"),
     locale: "zh-CN",
@@ -79,7 +74,7 @@ test("修改玩法文件前必须完整读取它", () => {
 
   expect(result).toMatchObject({ isError: true, changes: [] });
   expect(result?.markdown).toContain("control/gameplay.json");
-  expect(result?.markdown).toContain("完整读取");
+  expect(result?.markdown).toContain("只读");
 });
 
 test("改变玩法模式是工具错误，不回滚同一响应中的成功调用", () => {
@@ -128,7 +123,7 @@ test("改变玩法模式是工具错误，不回滚同一响应中的成功调�
     true,
     false,
   ]);
-  expect(results[2]?.markdown).toContain("Gameplay mode is fixed");
+  expect(results[2]?.markdown).toContain("read-only");
   expect(results[2]?.changes).toEqual([]);
   expect(transaction.files()).toContainEqual(
     gameplayFile({ mode: "tabletop", scheme: "d100" }),
@@ -158,7 +153,7 @@ test("损坏的玩法文件和写入普通包的跑团文件都作为工具错�
     },
   ]);
   expect(addTabletop).toMatchObject({ isError: true, changes: [] });
-  expect(addTabletop?.markdown).toContain("Gameplay mode is fixed");
+  expect(addTabletop?.markdown).toContain("read-only");
   expect(fictionTransaction.files().map(({ path }) => path)).not.toContain(
     gameplayPath,
   );
@@ -182,13 +177,13 @@ test("损坏的玩法文件和写入普通包的跑团文件都作为工具错�
   ]);
   expect(read?.isError).toBe(false);
   expect(broken).toMatchObject({ isError: true, changes: [] });
-  expect(broken?.markdown).toContain("valid JSON");
+  expect(broken?.markdown).toContain("read-only");
   expect(tabletopTransaction.files()).toContainEqual(
     gameplayFile({ mode: "tabletop", scheme: "d100" }),
   );
 });
 
-test("跑团包的工具描述与运行时契约提及玩法文件，只说明可修改的判定方案", () => {
+test("跑团包的工具描述与运行时契约说明判定工具设置只读", () => {
   const tabletop = { mode: "tabletop", scheme: "d100" } as const;
   for (const locale of ["en", "zh-CN"] as const) {
     const write = settingImprovementToolDefinitions(locale, tabletop).find(
@@ -196,19 +191,17 @@ test("跑团包的工具描述与运行时契约提及玩法文件，只说明�
     );
     expect(write?.description).toContain("control/gameplay.json");
     expect(write?.description).toContain(
-      locale === "zh-CN"
-        ? "只能修改跑团判定方案，玩法模式不可改"
-        : "only a tabletop resolution scheme may change",
+      locale === "zh-CN" ? "只读" : "read-only",
     );
     expect(settingImprovementRuntimeContract(locale, tabletop)).toContain(
       "control/gameplay.json",
     );
   }
   expect(settingImprovementRuntimeContract("en", tabletop)).toContain(
-    "only a tabletop resolution scheme may change",
+    "read-only",
   );
   expect(settingImprovementRuntimeContract("zh-CN", tabletop)).toContain(
-    "只能修改跑团判定方案，玩法模式不可改",
+    "只读",
   );
 });
 

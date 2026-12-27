@@ -29,7 +29,10 @@ import {
   recoverAuthoringDispatch,
 } from "../authoring/AuthoringRetry.ts";
 import { authoringActiveBinding } from "../authoring/AuthoringRequestSnapshot.ts";
-import { readGameplay } from "../../protocol/gameplay.ts";
+import {
+  readGameplay,
+  type ResolutionScheme,
+} from "../../protocol/gameplay.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import { emptyAggregatedModelUsage } from "../../protocol/modelUsage.ts";
@@ -221,6 +224,44 @@ export class SettingImprovementSession {
     this.#preview = input.preview;
   }
 
+  /**
+   * Guard the owner-only change with the authoring mutation queue, not just the
+   * package lease: live model calls intentionally release the lease between
+   * settlements. Reconcile saved publication intents before retiring the old
+   * context. Changing tools never re-dispatches a model request.
+   */
+  async setGameplayScheme(packageId: string, scheme: ResolutionScheme | null) {
+    return this.#authoring.mutate(async () => {
+      const summaries = await this.#store.listSummariesByPackage(packageId);
+      if (
+        summaries.some(({ sessionId }) =>
+          this.#authoring.conversation.isRunning(sessionId),
+        )
+      )
+        throw new RuntimeDomainError(
+          "Resolution tools can only be changed while the content package is idle / 内容包闲置时才能切换判定工具",
+          {
+            receipt: {
+              code: "operation_conflict",
+              commands: ["content.gameplay.set"],
+            },
+          },
+        );
+      for (const summary of summaries)
+        if (summary.needsRecovery && !summary.damagedContinuation)
+          await this.#recoverIfNeeded(
+            await this.#store.read(summary.sessionId),
+          );
+      const result = await this.#content.setCurrentTreeContentGameplayScheme(
+        packageId,
+        scheme,
+        { waitForLease: false },
+      );
+      this.#changed(packageId, true);
+      return result;
+    });
+  }
+
   /** Latest conversation for compatibility with the original read endpoint. */
   async read(packageId: string): Promise<SettingImprovementView | null> {
     return this.#authoring.mutate(async () => {
@@ -322,13 +363,18 @@ export class SettingImprovementSession {
       const selectedView =
         selected === null
           ? null
-          : this.#view(selected, contentTreeFingerprint(content.files), false);
+          : this.#view(
+              selected,
+              contentTreeFingerprint(content.files),
+              false,
+              selected.resolutionRevision !== content.resolutionRevision,
+            );
       const compatible = compatibleAuthoringSelection(
         selected,
         configuration?.host,
       );
       return {
-        revision: `${summary.revision}:${content.treeRevision}`,
+        revision: `${summary.revision}:${content.treeRevision}${content.resolutionRevision === undefined ? "" : ":" + content.resolutionRevision}`,
         selected: selected === null ? null : this.#authoring.progress(selected),
         workspace: {
           ...(configuration === undefined
@@ -410,6 +456,10 @@ export class SettingImprovementSession {
         input.packageId,
       );
       try {
+        assertCurrentResolutionContext(
+          session,
+          lease.package.resolutionRevision,
+        );
         const rollback = planAuthoringRollback(lease.package.files, change);
         if (rollback === null)
           return {
@@ -529,6 +579,10 @@ export class SettingImprovementSession {
         input.packageId,
       );
       try {
+        assertCurrentResolutionContext(
+          session,
+          lease.package.resolutionRevision,
+        );
         if (
           !isDeepStrictEqual(await this.#store.read(session.sessionId), session)
         )
@@ -701,6 +755,7 @@ export class SettingImprovementSession {
       session.packageId,
     );
     try {
+      assertCurrentResolutionContext(session, lease.package.resolutionRevision);
       if (
         !isDeepStrictEqual(await this.#store.read(session.sessionId), session)
       )
@@ -836,6 +891,9 @@ export class SettingImprovementSession {
       sessionId,
       packageId,
       contentPackageTitle: package_.title,
+      ...(package_.resolutionRevision === undefined
+        ? {}
+        : { resolutionRevision: package_.resolutionRevision }),
       locale,
       runStatus: "ready",
       createdAt: now,
@@ -1195,17 +1253,22 @@ export class SettingImprovementSession {
   async #readView(
     session: StoredSettingImprovementSession,
   ): Promise<SettingImprovementView> {
-    if (session.runStatus !== "interrupted") return this.#view(session);
     const current = await this.#content.readCurrentTreeContentPackage(
       session.packageId,
     );
-    return this.#view(session, contentTreeFingerprint(current.files));
+    return this.#view(
+      session,
+      contentTreeFingerprint(current.files),
+      true,
+      session.resolutionRevision !== current.resolutionRevision,
+    );
   }
 
   #view(
     session: StoredSettingImprovementSession,
     currentRevision?: string,
     includeLive = true,
+    resolutionChanged = false,
   ): SettingImprovementView {
     const view = this.#authoring.view(session);
     const streaming = includeLive
@@ -1223,9 +1286,37 @@ export class SettingImprovementSession {
         session.legacyDraft === null
           ? null
           : structuredClone(session.legacyDraft),
-      ...authoringRecovery(session, false, currentRevision),
+      ...(resolutionChanged
+        ? {
+            canRetry: false,
+            canContinuePartial: false,
+            freshContextReason: "resolution_tools_changed" as const,
+          }
+        : authoringRecovery(session, false, currentRevision)),
     };
   }
+}
+
+function assertCurrentResolutionContext(
+  session: StoredSettingImprovementSession,
+  revision: string | undefined,
+): void {
+  if (session.resolutionRevision !== revision)
+    throw new RuntimeDomainError(
+      "The package resolution tools have changed; start a fresh authoring context / 内容包判定工具已改变，请开启全新上下文",
+      {
+        receipt: {
+          code: "invalid_request",
+          details: { reason: "resolution_tools_changed" },
+          commands: [
+            "setting-improvement.message",
+            "setting-improvement.message.edit",
+            "setting-improvement.resume",
+            "setting-improvement.rollback",
+          ],
+        },
+      },
+    );
 }
 
 function latestSuggestedTitle(

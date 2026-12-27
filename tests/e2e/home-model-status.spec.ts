@@ -97,7 +97,9 @@ test("home and library keep their current connection and content-package status 
           : "打开内容包：Repair fixture",
         exact: true,
       });
-      const gameplay = en ? "Interactive fiction" : "互动式小说";
+      const gameplay = en
+        ? "Resolution tools: None (narrative adjudication)"
+        : "判定工具：无（叙事裁决）";
       await expect(ready).toHaveText(`Ready fixture${gameplay}`);
       await expect(ready).toHaveAccessibleDescription(gameplay);
       await expect(repair).toContainText(en ? "Needs repair" : "待修复");
@@ -107,7 +109,7 @@ test("home and library keep their current connection and content-package status 
       const footer = page.getByLabel(en ? "Workspace status" : "工作区状态");
       await expect(footer).not.toContainText(current);
       await expect(footer).not.toContainText(
-        en ? "Current orchestration" : "当前编排方案",
+        en ? "Current playstyle" : "当前玩法",
       );
       await expect(footer).toContainText(
         en ? "Usable content packages · 1" : "可用内容包 · 1",

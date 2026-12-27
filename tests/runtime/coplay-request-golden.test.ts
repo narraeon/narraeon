@@ -29,9 +29,9 @@ const expected: Record<string, string> = {
   "zh-CN/interactive-fiction-coplay":
     "9f830a53a690cfc4e671764a3c9f68bf8f858729cac51a4d0818ba758bb3dd92",
   "en/tabletop-coplay":
-    "78ed9d06b6d63f029995093bddd6e3f3e95c5848c57d8c08094b611887bc2a76",
+    "64b5305027baf19aae33f3216570505dc86605ddfbeff653b4d79b29aece8c6e",
   "zh-CN/tabletop-coplay":
-    "6f9b3ee667f7519a191207e59831f3170ddee4510d9d39f8981435ff68f3fad3",
+    "f73fcc9a1381527572769f70ef3fa4a4b3670a8d01a2fae30d85d45af45375bf",
 };
 
 test.each(cases)(

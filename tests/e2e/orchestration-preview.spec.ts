@@ -21,7 +21,7 @@ test("empty workspace previews unsaved and saved changes without accessing insta
     .locator("summary")
     .filter({ hasText: /^发送给 AI 的内容预览$/u });
   await drawer.click();
-  const panel = page.getByRole("region", { name: "编排预览", exact: true });
+  const panel = page.getByRole("region", { name: "玩法预览", exact: true });
   await expect(panel.getByRole("status")).toHaveText("协议顺序检查 · 未检查");
   await expect(panel.getByText("动态占位", { exact: true })).toBeVisible();
 
@@ -32,14 +32,14 @@ test("empty workspace previews unsaved and saved changes without accessing insta
     return (
       body?.request?.type === "play.orchestration.preview" &&
       Object.values(body.request.candidate?.structure ?? {}).some((value) =>
-        JSON.stringify(value).includes("独立编排预览未保存正文"),
+        JSON.stringify(value).includes("独立玩法预览未保存正文"),
       )
     );
   });
   await page.getByRole("button", { name: "新增提示词", exact: true }).click();
   await page
     .getByLabel("提示词正文", { exact: true })
-    .fill("独立编排预览未保存正文");
+    .fill("独立玩法预览未保存正文");
   if (!(await panel.isVisible())) await drawer.click();
   await expect(
     panel.getByRole("combobox", { name: "预览版本", exact: true }),
@@ -50,7 +50,7 @@ test("empty workspace previews unsaved and saved changes without accessing insta
   expect(candidate.selectedKind).toBe("candidate");
   expect(
     candidate.comparison.changes.some(
-      ({ after }) => after?.markdown === "独立编排预览未保存正文",
+      ({ after }) => after?.markdown === "独立玩法预览未保存正文",
     ),
   ).toBe(true);
   expect(seen.filter(({ type }) => type === "play.save")).toHaveLength(0);
@@ -107,7 +107,7 @@ test("empty workspace previews unsaved and saved changes without accessing insta
       result: { preferences: { locale: "en" } },
     });
     await drawer.click();
-    await panel.getByLabel("预览玩法").selectOption("d20");
+    await panel.getByLabel("预览判定工具").selectOption("d20");
     await expect(
       panel.getByRole("heading", { name: "预览结果" }),
     ).toBeVisible();
@@ -159,7 +159,7 @@ test("author preview switches targets in English with existing instances kept ou
     .filter({ hasText: /^Preview content sent to AI$/u })
     .click();
   const panel = page.getByRole("region", {
-    name: "Orchestration preview",
+    name: "Playstyle preview",
     exact: true,
   });
   await expect(panel.getByRole("status")).toHaveText(
@@ -172,7 +172,7 @@ test("author preview switches targets in English with existing instances kept ou
     .getByRole("combobox", { name: "Authoring target", exact: true })
     .selectOption("world-revision");
   await panel
-    .getByRole("combobox", { name: "Preview gameplay", exact: true })
+    .getByRole("combobox", { name: "Preview resolution tools", exact: true })
     .selectOption("d100");
   await panel
     .getByRole("combobox", { name: "Connection", exact: true })
@@ -293,7 +293,7 @@ test("an open preview queues latest conditions and coalesces typing without read
     const drawer = page
       .locator("summary")
       .filter({ hasText: /^发送给 AI 的内容预览$/u });
-    const panel = page.getByRole("region", { name: "编排预览", exact: true });
+    const panel = page.getByRole("region", { name: "玩法预览", exact: true });
     await expect(drawer).toBeVisible();
     await page.clock.runFor(1000);
     expect(reads).toHaveLength(0);
@@ -301,7 +301,7 @@ test("an open preview queues latest conditions and coalesces typing without read
     await page.clock.runFor(250);
     await first.promise;
     const gameplay = panel.getByRole("combobox", {
-      name: "预览玩法",
+      name: "预览判定工具",
       exact: true,
     });
     for (const scheme of ["d20", "d100", "bag"]) {

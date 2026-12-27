@@ -60,30 +60,30 @@ const englishMessages: Record<string, string> = {
   聊天气泡: "Chat bubbles",
   事件: "Event",
   导演事件: "Director event",
-  其他编排方案: "Other orchestration",
+  其他玩法: "Other playstyle",
   "选择此方案的世界或内容包将在下次正常发送使用已应用修改。":
-    "Worlds and content packages using this orchestration will use its applied changes on their next normal send.",
+    "Worlds and content packages using this playstyle will use its applied changes on their next normal send.",
   "请应用已保存的草稿以使其在选择此方案的对象中生效。":
-    "Apply the saved draft to use it in objects that select this orchestration.",
+    "Apply the saved draft to use it in objects that select this playstyle.",
   "请修复草稿后再应用；已应用方案不变。":
-    "Repair the draft before applying it. The applied orchestration is unchanged.",
+    "Repair the draft before applying it. The applied playstyle is unchanged.",
 
-  "内置编排随应用更新。复制后可独立编辑，不影响内置模板。":
-    "Built-in orchestration follows app updates. Copy it to customize independently.",
+  "内置玩法随应用更新。复制后可独立编辑，不影响内置模板。":
+    "Built-in playstyle follows app updates. Copy it to customize independently.",
   设为工作区默认: "Set as workspace default",
-  应用方案修改: "Apply orchestration changes",
-  内容包推荐编排: "Content package recommendation",
+  应用玩法修改: "Apply playstyle changes",
+  内容包推荐玩法: "Content package recommendation",
   "随内容包分享；仅影响设定完善和新建世界，不改变已有世界。":
     "Shared with the package, used for setting improvement and new worlds. Existing worlds are unaffected.",
   推荐内置模板: "Recommended built-in template",
-  使用玩法默认: "Use gameplay default",
+  使用默认玩法: "Use default playstyle",
   未知模板: "Unknown template",
   跟随内容包推荐: "Follow package recommendation",
   内容包推荐: "Package recommendation",
-  玩法默认: "Gameplay default",
+  默认玩法: "Default playstyle",
   "未知模板 {name}": "Unknown template {name}",
-  "指定的编排方案已删除。请选择其他方案，或使用默认方案。":
-    "The selected orchestration was deleted. Choose another orchestration or use the default.",
+  "指定的玩法已删除。请选择其他方案，或使用默认方案。":
+    "The selected playstyle was deleted. Choose another playstyle or use the default.",
 
   常用玩法设置: "Common play settings",
   选项组: "Option group",
@@ -313,54 +313,54 @@ const englishMessages: Record<string, string> = {
   "AI 编辑": "AI editing",
   设定完善与世界修订: "Setting improvement and world revision",
   "正在生成预览…": "Generating preview…",
-  编排编辑视图: "Orchestration editing views",
+  玩法编辑视图: "Playstyle editing views",
   编排: "Orchestration",
   对话: "Conversation",
   改动: "Changes",
-  "无法刷新编排对话。": "Could not refresh the orchestration conversation.",
-  "无法刷新编排草稿。": "Could not refresh the orchestration draft.",
-  "编排对话操作失败。": "The orchestration conversation action failed.",
-  编排对话内容: "Orchestration conversation messages",
+  "无法刷新玩法编辑对话。": "Could not refresh the playstyle conversation.",
+  "无法刷新玩法草稿。": "Could not refresh the playstyle draft.",
+  "玩法编辑对话操作失败。": "The playstyle conversation action failed.",
+  玩法编辑对话内容: "Playstyle conversation messages",
   对话记录: "Conversation history",
   开启新对话: "Start a new conversation",
   删除对话: "Delete conversation",
-  "删除此编排对话？已保存的草稿仍可继续编辑。":
-    "Delete this orchestration conversation? The saved draft will still be available for editing.",
-  "编排草稿已在别处更新。你的本地修改仍保留。":
-    "The orchestration draft was updated elsewhere. Your local changes are still here.",
-  "请先保存或放弃本地修改，再发送给编排助手。":
-    "Save or discard your local changes before sending a message to the orchestration assistant.",
+  "删除此玩法编辑对话？已保存的草稿仍可继续编辑。":
+    "Delete this playstyle conversation? The saved draft will still be available for editing.",
+  "玩法草稿已在别处更新。你的本地修改仍保留。":
+    "The playstyle draft was updated elsewhere. Your local changes are still here.",
+  "请先保存或放弃本地修改，再发送给玩法助手。":
+    "Save or discard your local changes before sending a message to the playstyle assistant.",
   保存本地修改: "Save local changes",
-  "编排助手正在工作…": "The orchestration assistant is working…",
+  "玩法助手正在工作…": "The playstyle assistant is working…",
   核对或重试同一请求: "Check or retry the same request",
   继续本次编辑: "Continue this edit",
-  发送给编排助手: "Send to the orchestration assistant",
+  发送给玩法助手: "Send to the playstyle assistant",
   草稿改动: "Draft changes",
   "此对话还没有草稿改动。": "This conversation has no draft changes yet.",
-  "{count} 项编排改动": "{count} orchestration changes",
+  "{count} 项玩法改动": "{count} playstyle changes",
   已撤销: "Undone",
   "名称、角色、位置、启停和尾部变化":
     "Changes to name, role, position, enabled status and turn guide",
   提示词正文差异: "Prompt text changes",
-  "撤销这批编排草稿改动？":
-    "Undo this batch of changes to the orchestration draft?",
+  "撤销这批玩法草稿改动？":
+    "Undo this batch of changes to the playstyle draft?",
   撤销此批改动: "Undo this batch",
   "此批已不是当前草稿的最后一批改动。":
     "This batch can be undone only while it is the latest change to the draft.",
   启停: "Enabled status",
   尾部覆盖: "Turn-guide override",
-  玩法限定: "Gameplay scope",
+  判定工具限定: "Resolution tools scope",
   已明确清空: "Explicitly cleared",
   新对话: "New conversation",
-  从已保存草稿复制: "Copy saved draft to a new orchestration",
+  从已保存草稿复制: "Copy saved draft to a new playstyle",
   导出已保存草稿: "Export saved draft",
-  "已放弃尚未应用的编排草稿。": "Discarded the unapplied orchestration draft.",
-  "放弃这份尚未应用的编排草稿？保存的手动与 AI 改动都会丢失。":
-    "Discard this unapplied orchestration draft? Saved manual and AI changes will be lost.",
+  "已放弃尚未应用的玩法草稿。": "Discarded the unapplied playstyle draft.",
+  "放弃这份尚未应用的玩法草稿？保存的手动与 AI 改动都会丢失。":
+    "Discard this unapplied playstyle draft? Saved manual and AI changes will be lost.",
   放弃已保存草稿: "Discard saved draft",
-  "编排草稿已更新。请核对最新草稿后再试。":
-    "The orchestration draft changed. Review the current draft before trying again.",
-  编排预览: "Orchestration preview",
+  "玩法草稿已更新。请核对最新草稿后再试。":
+    "The playstyle draft changed. Review the current draft before trying again.",
+  玩法预览: "Playstyle preview",
   "此条目尚未产生消息。": "This entry does not emit a message.",
   "按当前编排展开可确定的提示词。世界与创作目标只显示占位。":
     "See the prompts determined by this orchestration. World content and authoring targets appear as placeholders.",
@@ -368,7 +368,7 @@ const englishMessages: Record<string, string> = {
   当前版本: "Current version",
   已保存草稿: "Saved draft",
   未保存候选: "Unsaved candidate",
-  预览玩法: "Preview gameplay",
+  预览判定工具: "Preview resolution tools",
   "跑团 · d20": "Tabletop · d20",
   "跑团 · d100": "Tabletop · d100",
   "跑团 · 混乱袋": "Tabletop · Chaos bag",
@@ -394,7 +394,7 @@ const englishMessages: Record<string, string> = {
     "Known lines exceed the recommendation of {lines} lines and {chars} characters per line.",
   "建议最多 {lines} 行，每行 {chars} 字符。总数还取决于世界和玩家提供的行。":
     "The recommended limit is {lines} lines at {chars} characters each. World and player lines can increase the total.",
-  全部编排条目: "All orchestration entries",
+  全部玩法条目: "All playstyle entries",
   与已应用版本比较: "Compare with applied version",
   与该方案的当前版本比较: "Compare with this orchestration’s current version",
   "相邻同角色合并设置已修改。":
@@ -402,7 +402,7 @@ const englishMessages: Record<string, string> = {
   "此表面的编排一致。": "The orchestration for this surface is unchanged.",
   修改前: "Before",
   修改后: "After",
-  此玩法不适用: "Excluded for this gameplay",
+  当前判定工具不适用: "Excluded by the current resolution tools",
   "已启用的世界指令在此前缀位置展开，顺序来自世界框架。":
     "Enabled world instructions enter the prefix at this position, in world-frame order.",
   "全新上下文通过初始工具回执载入框架材料。追加沿用已载入的材料。":
@@ -577,7 +577,7 @@ const englishMessages: Record<string, string> = {
   "找不到该页面。": "Page not found.",
   "找不到该世界。": "World not found.",
   "找不到该内容包。": "Content package not found.",
-  "找不到该编排方案。": "Orchestration not found.",
+  "找不到该玩法。": "Playstyle not found.",
   "正在编辑这份内容包，请在回复完成后创建世界。":
     "Editing this content package. Wait for the reply to finish before creating a world.",
   放弃控制修改: "Discard control changes",
@@ -640,8 +640,8 @@ const englishMessages: Record<string, string> = {
     "Append player guidance to input (default)",
   "玩家本轮临时要求放入 instructions":
     "Include player guidance in instructions",
-  "编排方案和世界的固定本轮提示始终放入 instructions。GPT-6.2 在 input 之后读取该字段。开启后，玩家的临时要求和后置请求各自的任务说明也通过该字段发送。":
-    "Fixed turn guidance from the orchestration and world goes in instructions. GPT-6.2 reads that field after input. Enable this option to send temporary player guidance and each follow-up request’s own task there as well.",
+  "玩法和世界的固定本轮提示始终放入 instructions。GPT-6.2 在 input 之后读取该字段。开启后，玩家的临时要求和后置请求各自的任务说明也通过该字段发送。":
+    "Fixed turn guidance from the playstyle and world goes in instructions. GPT-6.2 reads that field after input. Enable this option to send temporary player guidance and each follow-up request’s own task there as well.",
   "CLIProxyAPI 转 Claude 的显式缓存标记":
     "Explicit cache markers for Claude via CLIProxyAPI",
   "仅当此路由将 Responses 转为支持 cache_control 的 Anthropic Messages 时开启。Codex 路由请保持关闭。":
@@ -652,23 +652,23 @@ const englishMessages: Record<string, string> = {
   编辑这份内容包: "Refine this content package",
   返回游玩: "Return to play",
 
-  编排方案管理: "Manage orchestrations",
-  编排方案检查通过: "Orchestration validated",
-  "编排方案已导出。": "Orchestration exported.",
+  玩法管理: "Manage playstyles",
+  玩法检查通过: "Playstyle validated",
+  "玩法已导出。": "Playstyle exported.",
   "JavaScript 已关闭；文本、HTML 和样式仍可预览。":
     "JavaScript disabled. Text, HTML and styles can still be previewed.",
-  "已复制为独立编排方案。": "Copied as an independent orchestration.",
-  编排方案编辑器: "Orchestration editor",
-  "已加入修复草稿，保存时将检查编排方案格式。":
-    "Added to the repair draft. The orchestration format will be checked when saving.",
+  "已复制为独立玩法。": "Copied as an independent playstyle.",
+  玩法编辑器: "Playstyle editor",
+  "已加入修复草稿，保存时将检查玩法格式。":
+    "Added to the repair draft. The playstyle format will be checked when saving.",
 
   "跨世界使用的主持规则；可在“游玩”左侧目录调整启用状态和顺序。":
     "Narrator rules shared across worlds. Change their order and enabled state in the Play directory.",
   "主叙事或后置请求使用的提示词；在“游玩”左侧选择对应条目即可编辑。":
     "Prompts for the main narration or follow-up requests. Select the corresponding item in the Play directory to edit it.",
-  "编排方案已保存。": "Orchestration saved.",
-  "已应用此编排方案；游玩修改将在下一次正常发送时生效。":
-    "Orchestration applied. Play changes take effect on the next normal send.",
+  "玩法已保存。": "Playstyle saved.",
+  "已应用此玩法；游玩修改将在下一次正常发送时生效。":
+    "Playstyle applied. Play changes take effect on the next normal send.",
   "导入 SillyTavern 角色卡或世界书":
     "Import SillyTavern character card or world book",
   选择角色卡或世界书: "Choose character card or world book",
@@ -913,7 +913,7 @@ const englishMessages: Record<string, string> = {
   导入失败: "Import failed",
   源顺序组: "Source order group",
   请选择顺序组: "Choose an order group",
-  新编排方案名称: "New orchestration name",
+  新玩法名称: "New playstyle name",
   源顺序: "Source order",
   未编排提示: "Unordered prompts",
   "未编排提示选中后会保留为停用项。":
@@ -938,7 +938,7 @@ const englishMessages: Record<string, string> = {
   "模型、端点、采样与扩展设置不会应用；凭据值不会显示或保存。":
     "Model, endpoint, sampling and extension settings are not applied; credential values are neither shown nor saved.",
   转换预览: "Conversion preview",
-  目标编排方案: "Target orchestration",
+  目标玩法: "Target playstyle",
   兼容报告: "Compatibility report",
   导入独立副本: "Import independent copy",
   "导入并用 AI 整理": "Import and organize with AI",
@@ -954,36 +954,36 @@ const englishMessages: Record<string, string> = {
   "原文片段（UTF-16 偏移）": "Original excerpts (UTF-16 offsets)",
   改写理由: "Reason for the rewrite",
   未保留的原条件: "Original conditions omitted",
-  "此编排方案保留了旧版导入报告。选择匹配的源文件以恢复原文和顺序。":
-    "This orchestration has an older import report. Choose the matching source file to restore the original text and order.",
+  "此玩法保留了旧版导入报告。选择匹配的源文件以恢复原文和顺序。":
+    "This playstyle has an older import report. Choose the matching source file to restore the original text and order.",
   "重新关联 SillyTavern 源文件": "Reconnect SillyTavern source file",
   "这个文件与原先导入的 SillyTavern 预设不匹配。":
     "This file does not match the original SillyTavern import.",
   注入位置: "Injection position",
   注入深度: "Injection depth",
-  "编排方案 AI 编辑": "AI orchestration editing",
-  给编排助手的消息: "Message to the orchestration assistant",
-  返回编排方案: "Back to orchestration",
-  "已从 SillyTavern 预设导入独立编排方案，JavaScript 默认关闭。":
-    "Imported an independent orchestration from the SillyTavern preset; JavaScript is disabled by default.",
-  导入编排方案: "Import orchestration",
-  选择要导入的编排方案: "Choose an orchestration to import",
-  "无法识别此编排方案。请选择通过“导出编排方案”生成的文件。":
-    "This orchestration could not be recognized. Choose a file created with Export orchestration.",
-  导入的编排方案: "Imported orchestration",
-  导出编排方案: "Export orchestration",
-  "编排方案已导入为独立副本，JavaScript 默认关闭；信任其内容后可在编排方案操作中启用。":
-    "Orchestration imported as an independent copy with JavaScript disabled. Enable it in orchestration actions after reviewing and trusting its contents.",
+  "玩法 AI 编辑": "AI playstyle editing",
+  给玩法助手的消息: "Message to the playstyle assistant",
+  返回玩法: "Back to playstyle",
+  "已从 SillyTavern 预设导入独立玩法，JavaScript 默认关闭。":
+    "Imported an independent playstyle from the SillyTavern preset; JavaScript is disabled by default.",
+  导入玩法: "Import playstyle",
+  选择要导入的玩法: "Choose an playstyle to import",
+  "无法识别此玩法。请选择通过“导出玩法”生成的文件。":
+    "This playstyle could not be recognized. Choose a file created with Export playstyle.",
+  导入的玩法: "Imported playstyle",
+  导出玩法: "Export playstyle",
+  "玩法已导入为独立副本，JavaScript 默认关闭；信任其内容后可在玩法操作中启用。":
+    "Playstyle imported as an independent copy with JavaScript disabled. Enable it in playstyle actions after reviewing and trusting its contents.",
   "发送给 AI 的内容预览": "Preview content sent to AI",
-  "请先保存当前修改；这里预览的是已保存且校验通过的编排方案，不包含未保存修改。":
-    "Save your changes first. This preview uses the saved, validated orchestration and excludes unsaved changes.",
-  当前使用的编排方案: "Current orchestration",
+  "请先保存当前修改；这里预览的是已保存且校验通过的玩法，不包含未保存修改。":
+    "Save your changes first. This preview uses the saved, validated playstyle and excludes unsaved changes.",
+  当前使用的玩法: "Current playstyle",
   "在同一处编辑设定完善方法、主持规则、后置请求与界面展示。":
     "Edit authoring methods, narrator rules, follow-up requests and displays in one place.",
-  "编排方案原文与表单均有修改，请先保留一种编辑结果并保存，再预览。":
-    "Both the orchestration source and forms have changed. Keep one set of edits and save before previewing.",
-  "编排方案原文与表单均有修改，请先保留一种编辑结果再保存，以免覆盖当前修改。":
-    "Both the orchestration source and forms have changed. Keep one set of edits before saving to avoid overwriting your changes.",
+  "玩法原文与表单均有修改，请先保留一种编辑结果并保存，再预览。":
+    "Both the playstyle source and forms have changed. Keep one set of edits and save before previewing.",
+  "玩法原文与表单均有修改，请先保留一种编辑结果再保存，以免覆盖当前修改。":
+    "Both the playstyle source and forms have changed. Keep one set of edits before saving to avoid overwriting your changes.",
   "这里显示此产物的数据要求。需要修改时，请在当前内容包或世界修订的文件编辑中修改 control/followups.yaml 的对应产物声明。":
     "These are the data requirements for this output. To change them, edit the corresponding output declaration in control/followups.yaml in the current content package or world revision file editor.",
   模板版本标记: "Template version marker",
@@ -1062,10 +1062,10 @@ const englishMessages: Record<string, string> = {
     "To see the context for a particular dispatch, open Reading settings on the story page and turn on Show technical information. Under the corresponding story passage, open Call details, then Context for this call for that step.",
   "正常游玩发送使用当前方案的已应用修订，失败重试保留已保存的编排。":
     "Normal play sends use the current orchestration’s applied revision. Retries keep the saved orchestration.",
-  "应用为当前编排方案后，下一次正常发送才会使用它。":
-    "Apply this orchestration to use it on the next normal send.",
-  "下一次正常发送将使用此编排方案的已应用修订。":
-    "The next normal send uses this orchestration’s applied revision.",
+  "应用为当前玩法后，下一次正常发送才会使用它。":
+    "Apply this playstyle to use it on the next normal send.",
+  "下一次正常发送将使用此玩法的已应用修订。":
+    "The next normal send uses this playstyle’s applied revision.",
   "下一次正常发送仍使用已应用的修订。请应用已保存的草稿以使其生效。":
     "The next normal send still uses the applied revision. Apply the saved draft to use it.",
   "下一次正常发送仍使用已应用的修订。请修复草稿后再应用。":
@@ -1078,8 +1078,8 @@ const englishMessages: Record<string, string> = {
   查看各次请求保存的提示材料: "Inspect saved prompt materials for each request",
   "重试保留已保存的编排和对话，使用当前世界的有效连接。":
     "Retries keep the saved orchestration and conversation and use this world’s current connection.",
-  "正常发送和空输入续写使用最新编排方案；本轮工具执行期间保持不变。":
-    "Normal sends and empty continuations use the latest orchestration; it stays fixed during this tool loop.",
+  "正常发送和空输入续写使用最新玩法；本轮工具执行期间保持不变。":
+    "Normal sends and empty continuations use the latest playstyle; it stays fixed during this tool loop.",
   "玩家视图格式无效，请检查文本处理规则。":
     "Invalid player-view data. Check the text processing rules.",
   "玩家视图、布局、资源与无模型预览":
@@ -1182,8 +1182,8 @@ const englishMessages: Record<string, string> = {
   玩家视图面板: "Player-view panels",
   "已提交玩家视图投影 · head：{head}":
     "Committed player-view projection · head: {head}",
-  "玩家视图 ID：{view} · 当前编排方案：{preset}":
-    "Player view ID: {view} · Active orchestration: {preset}",
+  "玩家视图 ID：{view} · 当前玩法：{preset}":
+    "Player view ID: {view} · Active playstyle: {preset}",
   "bridge 事件（": "Bridge events (",
   来源: "Source",
   世界端点: "World endpoint",
@@ -1389,10 +1389,10 @@ const englishMessages: Record<string, string> = {
   "编辑内容包里的开场、世界文档与控制文件。":
     "Edit a content package's opening, world documents, and control files.",
   从空白内容包开始: "Start with a blank content package",
-  编排方案: "Orchestration",
+  玩法: "Playstyle",
   "编辑提示块库、叙事规则、后置请求与扩展资源。":
     "Edit prompt blocks, narrative rules, follow-up requests, and extension resources.",
-  选择编排方案: "Choose an orchestration",
+  选择玩法: "Choose an playstyle",
   "从一份可用内容包复制出独立演化的世界。":
     "Copy a usable content package into an independently evolving world.",
   需要可用内容包: "Usable content package required",
@@ -1556,37 +1556,37 @@ const englishMessages: Record<string, string> = {
 };
 
 const playPresetEnglishMessages: Record<string, string> = {
-  编排方案操作失败: "Orchestration action failed",
-  "当前编排方案有未保存修改；请先保存或撤销，再切换编排方案。":
-    "The current orchestration has unsaved changes. Save or discard them before switching orchestrations.",
+  玩法操作失败: "Playstyle action failed",
+  "当前玩法有未保存修改；请先保存或撤销，再切换玩法。":
+    "The current playstyle has unsaved changes. Save or discard them before switching playstyles.",
   "已撤销当前未保存修改。": "Current unsaved changes were discarded.",
   "orchestration.yaml/call-chain.yaml 与结构化编辑同时修改；请保留一种编辑方式后再保存，避免静默覆盖。":
     "orchestration.yaml/call-chain.yaml and the structured editor were both changed. Keep one version before saving to avoid a silent overwrite.",
-  "编排方案业务文件已导出。": "Orchestration files were exported.",
-  "编排方案已导入为新的本地身份；请显式启用其中的 JavaScript。":
-    "The orchestration was imported as a new local identity. Enable its JavaScript explicitly if you trust it.",
+  "玩法业务文件已导出。": "Playstyle files were exported.",
+  "玩法已导入为新的本地身份；请显式启用其中的 JavaScript。":
+    "The playstyle was imported as a new local identity. Enable its JavaScript explicitly if you trust it.",
   提示词编排: "Prompt orchestration",
-  编排方案工作台: "Orchestrations",
+  玩法工作台: "Playstyles",
   "在同一处管理设定完善方法、主持规则、调用链、界面产物与可信本地代码。":
     "Manage setting-improvement methods, host rules, call chains, interface artifacts, and trusted local code in one place.",
   新调用链与设定完善当前使用:
     "New call chains and setting-improvement sessions currently use",
   "已经开始的模型会话继续使用冻结 revision":
     "Model sessions already in progress keep their frozen revision",
-  编排方案工作区: "Orchestration workspace",
-  编排方案列表: "Orchestration list",
-  本地编排方案: "Local orchestrations",
-  当前编排方案: "Current orchestration",
+  玩法工作区: "Playstyle workspace",
+  玩法列表: "Playstyle list",
+  本地玩法: "Local playstyles",
+  当前玩法: "Current playstyle",
   非当前方案: "Not current",
   结构有效: "Structure valid",
   已停用: "Disabled",
-  新建与导入编排方案: "Create and import orchestrations",
+  新建与导入玩法: "Create and import playstyles",
   新建或导入: "Create or import",
-  "已新建普通编排方案。": "A regular orchestration was created.",
-  新建空白编排方案: "Create blank orchestration",
-  导入编排方案文件: "Import orchestration file",
-  "还没有编排方案。": "There are no orchestrations yet.",
-  编排方案文件编辑器: "Orchestration file editor",
+  "已新建普通玩法。": "A regular playstyle was created.",
+  新建空白玩法: "Create blank playstyle",
+  导入玩法文件: "Import playstyle file",
+  "还没有玩法。": "There are no playstyles yet.",
+  玩法文件编辑器: "Playstyle file editor",
   "· 修改只影响之后开始的全新上下文":
     "· Changes affect only new contexts started later",
   未保存修改: "Unsaved changes",
@@ -1594,26 +1594,26 @@ const playPresetEnglishMessages: Record<string, string> = {
   "草稿已保存，待应用": "Saved draft awaiting application",
   "保存会更新草稿。应用后，修改在下一次正常发送时生效。":
     "Saving updates the draft. Applying it makes the changes effective on the next normal send.",
-  "请在编排方案操作中启用此方案，再应用。":
-    "Enable this orchestration in Orchestration actions before applying it.",
+  "请在玩法操作中启用此方案，再应用。":
+    "Enable this playstyle in Playstyle actions before applying it.",
   "关闭 AI 编辑": "Close AI editing",
   "JavaScript 已启用": "JavaScript enabled",
   "JavaScript 已停用": "JavaScript disabled",
-  编排方案名称: "Orchestration name",
-  编排方案操作: "Orchestration actions",
-  编排方案身份管理: "Orchestration identity management",
-  "这些操作只管理这份本地编排方案；内容编辑和保存仍在页面底部完成。":
-    "These actions manage only this local orchestration. Edit and save its content at the bottom of the page.",
-  "编排方案状态已更新。": "Orchestration status updated.",
-  启用编排方案: "Enable orchestration",
-  停用编排方案: "Disable orchestration",
+  玩法名称: "Playstyle name",
+  玩法操作: "Playstyle actions",
+  玩法身份管理: "Playstyle identity management",
+  "这些操作只管理这份本地玩法；内容编辑和保存仍在页面底部完成。":
+    "These actions manage only this local playstyle. Edit and save its content at the bottom of the page.",
+  "玩法状态已更新。": "Playstyle status updated.",
+  启用玩法: "Enable playstyle",
+  停用玩法: "Disable playstyle",
   启用: "Enable",
   添加: "Add",
-  切换编排方案: "Switch orchestration",
+  切换玩法: "Switch playstyle",
   保留的资源: "Retained assets",
   删除未引用资源: "Delete unused resource",
-  "未绑定资源仍随编排方案保存；可在模板编辑器重新引用。":
-    "Unbound assets are still saved with the orchestration. Reference them again from the template editor.",
+  "未绑定资源仍随玩法保存；可在模板编辑器重新引用。":
+    "Unbound assets are still saved with the playstyle. Reference them again from the template editor.",
   "导入内容无法解析；原文完整保留，可导出或打开原文修复。":
     "The imported content could not be parsed. Its source is kept intact; export it or open the source to repair it.",
   修复导入原文: "Repair imported source",
@@ -1624,37 +1624,36 @@ const playPresetEnglishMessages: Record<string, string> = {
   "停用 JavaScript": "Disable JavaScript",
   "启用 JavaScript（本地可信代码）": "Enable JavaScript (trusted local code)",
   "已复制为独立本地身份。": "Copied as an independent local identity.",
-  复制为新编排方案: "Copy as new orchestration",
+  复制为新玩法: "Copy as new playstyle",
   导出业务文件: "Export files",
-  "编排方案已删除；删空后会自动重建默认编排方案。":
-    "The orchestration was deleted. Deleting the last orchestration automatically rebuilds the default.",
-  删除编排方案: "Delete orchestration",
-  "删除编排方案“{name}”？它的修订和草稿都会从编排方案库移除，且无法撤销。":
-    "Delete orchestration “{name}”? Its revisions and drafts will be removed from the orchestration library. This cannot be undone.",
+  "玩法已删除；删空后会自动重建默认玩法。":
+    "The playstyle was deleted. Deleting the last playstyle automatically rebuilds the default.",
+  删除玩法: "Delete playstyle",
+  "删除玩法“{name}”？它的修订和草稿都会从玩法库移除，且无法撤销。":
+    "Delete playstyle “{name}”? Its revisions and drafts will be removed from the playstyle library. This cannot be undone.",
   "导入的 JavaScript 默认停用；启用表示你信任这些本地文件，而不是获得安全沙箱保证。":
     "Imported JavaScript is disabled by default. Enabling it means you trust these local files; it does not provide a security sandbox.",
-  编排方案摘要: "Orchestration summary",
+  玩法摘要: "Playstyle summary",
   后置请求: "Follow-up requests",
   产物输出: "Artifact outputs",
   界面挂载: "Interface mounts",
   普通文件: "Regular files",
-  编排方案编辑区域: "Orchestration editing area",
-  "该编排方案文件路径已经存在。": "That play-file path already exists.",
+  玩法编辑区域: "Playstyle editing area",
+  "该玩法文件路径已经存在。": "That play-file path already exists.",
   "已加入普通文件草稿；保存时会通过 codec 校验。":
     "The regular file was added to the draft and will be validated by the codec when saved.",
   结构化编辑暂不可用: "Structured editing is unavailable",
   "当前草稿无法生成结构投影。请到“高级文件”修复清单文件 或 call-chain.yaml，保存后再回来。":
     "The current draft cannot produce a structured projection. Repair the manifest or call-chain.yaml under Advanced files, save, and return here.",
   前往高级文件: "Go to Advanced files",
-  预览当前编排方案: "Preview current orchestration",
-  "产物外观与真实调用链提示词都留在这里检查，不会调用模型或离开当前编排方案。":
-    "Inspect artifact appearance and real call-chain prompts here without calling a model or leaving the current orchestration.",
+  预览当前玩法: "Preview current playstyle",
+  "产物外观与真实调用链提示词都留在这里检查，不会调用模型或离开当前玩法。":
+    "Inspect artifact appearance and real call-chain prompts here without calling a model or leaving the current playstyle.",
   "正在生成真实编译/产物预览…":
     "Generating real compilation and artifact previews…",
   工作台静态错误: "Workbench static error",
   不可继续: "Cannot continue",
-  当前编排方案的真实提示词预览:
-    "Real prompt preview for the current orchestration",
+  当前玩法的真实提示词预览: "Real prompt preview for the current playstyle",
   真实调用链预览: "Real call-chain preview",
   "请先保存当前修改；真实预览只编译已冻结的有效 revision。":
     "Save the current changes first. A real preview compiles only a frozen valid revision.",
@@ -1668,18 +1667,18 @@ const playPresetEnglishMessages: Record<string, string> = {
   草稿需要修复: "Draft needs repair",
   撤销未保存修改: "Discard unsaved changes",
   保存修改: "Save changes",
-  "已将该冻结 revision 设为当前编排方案。":
-    "That frozen revision is now the current orchestration.",
-  应用为当前编排方案: "Use as current orchestration",
+  "已将该冻结 revision 设为当前玩法。":
+    "That frozen revision is now the current playstyle.",
+  应用为当前玩法: "Use as current playstyle",
   "AI 设定完善": "Setting improvement",
-  "这份文字决定 AI 怎样理解、规划和创作内容包设定；每次开始完善时会冻结当前编排方案 revision。":
-    "This text tells the model how to understand, plan, and author content-package settings. Each session freezes the current orchestration revision.",
+  "这份文字决定 AI 怎样理解、规划和创作内容包设定；每次开始完善时会冻结当前玩法 revision。":
+    "This text tells the model how to understand, plan, and author content-package settings. Each session freezes the current playstyle revision.",
   "工具为什么不在这里？": "Why are the tools not editable here?",
-  "Runtime 继续内置 setting_* 工具定义、参数、说明和当前树直接结算协议。编排方案只能编辑创作语义，不能替换这些机械契约。":
-    "Runtime owns the setting_* definitions, parameters, descriptions, and direct current-tree settlement protocol. An orchestration can edit authoring semantics but cannot replace these mechanical contracts.",
+  "Runtime 继续内置 setting_* 工具定义、参数、说明和当前树直接结算协议。玩法只能编辑创作语义，不能替换这些机械契约。":
+    "Runtime owns the setting_* definitions, parameters, descriptions, and direct current-tree settlement protocol. An playstyle can edit authoring semantics but cannot replace these mechanical contracts.",
   沿用系统推荐提示: "Use the system-recommended prompt",
   系统推荐设定完善提示词: "System-recommended setting-improvement prompt",
-  写入编排方案并编辑: "Write into orchestration and edit",
+  写入玩法并编辑: "Write into playstyle and edit",
   设定完善创作提示: "Setting-improvement authoring prompt",
   "# 叙事规则\n\n说明 AI 每次写玩家可见正文时都应遵守的规则。\n":
     "# Narrative rules\n\nDescribe the rules the model must follow whenever it writes player-visible prose.\n",
@@ -1705,7 +1704,7 @@ const playPresetEnglishMessages: Record<string, string> = {
   显示位置: "Display location",
   未连接到当前产物的旧频道:
     "Legacy channels not connected to current artifacts",
-  随编排方案加载的界面文件: "Interface files loaded with the orchestration",
+  随玩法加载的界面文件: "Interface files loaded with the playstyle",
   "勾选 renderer、脚本和样式等前端资源。这里只选择已有文件，不需要写数组格式。":
     "Select existing frontend resources such as renderers, scripts, and styles. No array syntax is needed.",
   界面扩展文件: "Interface-extension files",
@@ -1726,8 +1725,8 @@ const playPresetEnglishMessages: Record<string, string> = {
   "产物不是世界事实；它只是这次额外请求生成的界面内容。":
     "An artifact is not a world fact; it is interface content generated by this additional request.",
   新增产物: "Add artifact",
-  "后置请求至少需要一项产物才能保存为有效编排方案。":
-    "A follow-up request needs at least one artifact before the orchestration can be saved as valid.",
+  "后置请求至少需要一项产物才能保存为有效玩法。":
+    "A follow-up request needs at least one artifact before the playstyle can be saved as valid.",
   高级请求设置: "Advanced request settings",
   稳定标识: "Stable identifier",
   "本次所有产物合计上限（bytes）":
@@ -1850,23 +1849,23 @@ const playPresetEnglishMessages: Record<string, string> = {
   分组标识: "Group identifier",
   "项目 ID（每行一个）": "Item IDs (one per line)",
   删除分组: "Delete group",
-  完整编排方案文件: "Complete orchestration files",
+  完整玩法文件: "Complete playstyle files",
   "常用设置应在前面的表单完成。这里保留完整 YAML、Markdown、HTML、脚本和样式，并说明每份文件负责什么。":
     "Use the earlier forms for common settings. This section keeps complete YAML, Markdown, HTML, scripts, and styles and explains each file's responsibility.",
   "三个核心 YAML 文件的用途": "Purpose of the three core YAML files",
   快速跳转文件: "Quick file navigation",
-  编排方案文件: "Orchestration files",
-  编排方案文件列表: "Orchestration file list",
+  玩法文件: "Playstyle files",
+  玩法文件列表: "Playstyle file list",
   完整文件内容: "Complete file content",
   新增高级文件: "Add advanced file",
   "新文件路径（prompt/regex/renderer/script/asset）":
     "New file path (prompt/regex/renderer/script/asset)",
-  新增编排方案文件路径: "New play-file path",
+  新增玩法文件路径: "New play-file path",
   加入文件草稿: "Add file to draft",
-  编排方案入口: "Orchestration entry point",
+  玩法入口: "Playstyle entry point",
   "核心 YAML": "Core YAML",
-  "连接设定完善提示、调用链、界面显示位置、玩家视图面板和扩展资源；它回答“这份编排方案由哪些部分组成”。":
-    "Connects the setting-improvement prompt, call chain, display locations, player-view panels, and extension resources. It defines the parts of this orchestration.",
+  "连接设定完善提示、调用链、界面显示位置、玩家视图面板和扩展资源；它回答“这份玩法由哪些部分组成”。":
+    "Connects the setting-improvement prompt, call chain, display locations, player-view panels, and extension resources. It defines the parts of this playstyle.",
   调用链与产物: "Call chain and artifacts",
   "声明主响应使用哪些叙事提示、结束后有哪些后置请求，以及每个请求可以生成什么产物。":
     "Declares the narrative prompts used by the main response, its follow-up requests, and the artifacts each request can produce.",
@@ -1885,7 +1884,7 @@ const playPresetEnglishMessages: Record<string, string> = {
   "把产物内容或玩家视图变成页面上的 HTML 结构。":
     "Turns artifact content or player views into HTML on the page.",
   界面交互脚本: "Interface interaction scripts",
-  "为 renderer 添加本地交互；导入编排方案后默认停用，只有显式信任后才执行。":
+  "为 renderer 添加本地交互；导入玩法后默认停用，只有显式信任后才执行。":
     "Adds local interaction to a renderer. Imported scripts are disabled until explicitly trusted.",
   界面样式或资源: "Interface styles or resources",
   扩展资源: "Extension resources",
@@ -1895,16 +1894,16 @@ const playPresetEnglishMessages: Record<string, string> = {
   "在显示前对产物正文执行有界、可预览的正则处理。":
     "Runs bounded, previewable regex processing on artifact content before display.",
   未命名文件: "Untitled file",
-  "随编排方案保存和导出的普通业务文件。":
-    "A regular play file saved and exported with the orchestration.",
+  "随玩法保存和导出的普通业务文件。":
+    "A regular play file saved and exported with the playstyle.",
   真实产物预览: "Real artifact preview",
   "保存有效 revision 后可预览产物 contract、regex 与冻结 renderer。":
     "Save a valid revision to preview artifact contracts, regex processing, and frozen renderers.",
   "真实产物预览（只读）": "Real artifact preview (read-only)",
   "样例由当前冻结文件生成；此处不调用模型、不写入世界，只复用生产 regex/renderer 编码。":
     "Samples come from the current frozen files. This preview calls no model, writes no world state, and reuses the production regex and renderer code.",
-  "当前编排方案没有 artifact output contract。":
-    "The current orchestration has no artifact output contract.",
+  "当前玩法没有 artifact output contract。":
+    "The current playstyle has no artifact output contract.",
   "raw/document fallback 失败": "Raw/document fallback failed",
   "renderer 预览失败": "Renderer preview failed",
   "内置 renderer 预览失败": "Built-in renderer preview failed",
@@ -1930,14 +1929,14 @@ const playPresetEnglishMessages: Record<string, string> = {
   "等待 app preview ready…": "Waiting for app preview ready…",
   "frame.yaml 无法更新。": "frame.yaml could not be updated.",
   主持规则内容: "Host-rule content",
-  "直接阅读和编辑每条跨世界主持规则。启用的规则按顺序进入模型；停用只是不发送，内容仍会随编排方案保存和导出。":
-    "Read and edit each cross-world host rule directly. Enabled rules enter the model in order. Disabled rules are not sent but remain saved and exported with the orchestration.",
+  "直接阅读和编辑每条跨世界主持规则。启用的规则按顺序进入模型；停用只是不发送，内容仍会随玩法保存和导出。":
+    "Read and edit each cross-world host rule directly. Enabled rules enter the model in order. Disabled rules are not sent but remain saved and exported with the playstyle.",
   "frame.yaml 在这里做什么？": "What does frame.yaml do here?",
   "它只保存“哪些主持规则已启用、按什么顺序发送”。你在下方勾选或排序时，页面会同步更新它，不必手写路径。":
     "It stores only which host rules are enabled and their send order. The page updates it when you select or reorder rules; no path editing is needed.",
   "frame.yaml 引用了不存在的块：": "frame.yaml references a missing block:",
-  "当前编排方案还没有主持规则内容。":
-    "The current orchestration has no host-rule content.",
+  "当前玩法还没有主持规则内容。":
+    "The current playstyle has no host-rule content.",
   主持规则列表: "Host-rule list",
   未启用: "Disabled",
   已启用: "Enabled",
@@ -1980,8 +1979,8 @@ const promptPreviewEnglishMessages: Record<string, string> = {
   生成真实预览: "Generate real preview",
   重新生成真实预览: "Regenerate real preview",
   本次固定绑定: "Bindings fixed for this preview",
-  没有当前编排方案: "No current orchestration",
-  尚未选择编排方案: "No orchestration selected",
+  没有当前玩法: "No current playstyle",
+  尚未选择玩法: "No playstyle selected",
   工作区当前选择: "Current workspace selection",
   没有当前模型: "No current model",
   请先配置并启用模型: "Configure and enable a model first",
@@ -1990,14 +1989,13 @@ const promptPreviewEnglishMessages: Record<string, string> = {
   不作为模型历史注入: "Not injected as model history",
   "opening.md 只保留为玩家可见的 genesis 叙事":
     "opening.md remains only as player-visible genesis narrative",
-  已绑定的编排方案: "Bound orchestration",
-  使用内置编排方案的完整工具集合:
-    "Use the built-in orchestration's complete tool set",
+  已绑定的玩法: "Bound playstyle",
+  使用内置玩法的完整工具集合: "Use the built-in playstyle's complete tool set",
   等待生成预览: "Waiting to generate preview",
   生成后按四个视角检查: "Inspect the result from four perspectives",
   "逻辑消息、材料与工具、Provider 映射、预算与诊断。":
     "Logical messages, material and tools, Provider mapping, and budgets and diagnostics.",
-  未知编排方案: "Unknown orchestration",
+  未知玩法: "Unknown playstyle",
   编译通过: "Compilation passed",
   编译检查结果: "Compilation checks",
   "Runtime 不预估上下文": "Runtime does not estimate context",
@@ -2017,15 +2015,15 @@ const promptPreviewEnglishMessages: Record<string, string> = {
   窗口占用: "Window usage",
   上下文窗口占用: "Context-window usage",
   预览结果分区: "Preview sections",
-  编排方案绑定: "Orchestration binding",
+  玩法绑定: "Playstyle binding",
   材料与工具: "Material and tools",
   "Provider 映射": "Provider mapping",
   预算与诊断: "Budget and diagnostics",
   首条玩家追加: "First player append",
   "稳定 bootstrap 之后，玩家原文作为普通 user 消息原样追加。":
     "After the stable bootstrap, the player's original text is appended unchanged as a regular user message.",
-  "编排方案 · 冻结修订": "Orchestration · frozen revision",
-  编排方案绑定与调用链工具: "Orchestration binding and call-chain tools",
+  "玩法 · 冻结修订": "Playstyle · frozen revision",
+  玩法绑定与调用链工具: "Playstyle binding and call-chain tools",
   "· 叙事规则进入稳定 bootstrap， 后置请求在主调用链完成后独立派发。":
     "· Narrative rules enter the stable bootstrap; follow-up requests are dispatched independently after the main call chain.",
   调用链文件: "Call-chain file",
@@ -2070,8 +2068,8 @@ const promptPreviewEnglishMessages: Record<string, string> = {
   "Provider 映射 ·": "Provider mapping ·",
   "按实际请求展示 instructions 与 input。":
     "The instructions and input fields from the actual request.",
-  "各行按编排方案顺序编排，仅用于本次发送。实际发送位置见 Provider 映射。":
-    "The lines follow orchestration order and apply only to this send. See Provider mapping for their positions in the request.",
+  "各行按玩法顺序编排，仅用于本次发送。实际发送位置见 Provider 映射。":
+    "The lines follow playstyle order and apply only to this send. See Provider mapping for their positions in the request.",
   查看编译的完整本轮提示: "Show the compiled turn guide",
   "展示编译器交给当前 Adapter 的真实 system 块和消息顺序。":
     "Shows the real system blocks and message order passed from the compiler to the current adapter.",
@@ -2251,8 +2249,8 @@ const settingImprovementEnglishMessages: Record<string, string> = {
     "Keep each line within 120 characters and the total within 10 lines. Exceeding them does not block compilation, but the suffix is approaching the size of the prefix rules.",
   "共 {count} 行": "{count} lines in total",
   "第 {index} 行超过 120 字": "Line {index} exceeds 120 characters",
-  "这些 Markdown 块按顺序进入编排方案预留的世界指令位置；正文仍在独立文件中编辑。每项可附一行尾部提示，或只保留尾部提示：它们在每次游玩发送追加的本轮提示中占据世界位置，只放本世界特有且最容易丢的约束。":
-    "These Markdown blocks enter the world-instruction position reserved by the orchestration in order; their bodies are edited in separate files. Each entry may carry one tail line, or consist of a tail line alone: these lines take the world position in the turn guide appended on every play send. Keep them to world-specific constraints that are easily lost.",
+  "这些 Markdown 块按顺序进入玩法预留的世界指令位置；正文仍在独立文件中编辑。每项可附一行尾部提示，或只保留尾部提示：它们在每次游玩发送追加的本轮提示中占据世界位置，只放本世界特有且最容易丢的约束。":
+    "These Markdown blocks enter the world-instruction position reserved by the playstyle in order; their bodies are edited in separate files. Each entry may carry one tail line, or consist of a tail line alone: these lines take the world position in the turn guide appended on every play send. Keep them to world-specific constraints that are easily lost.",
   独立尾部行: "Standalone tail line",
   尾部提示: "Tail line",
   "尾部提示 {title}": "Tail line for {title}",
@@ -2359,8 +2357,8 @@ const worldFrameEnglishMessages: Record<string, string> = {
   "（当前未解析）": "(currently unresolved)",
   提示块顺序: "Prompt-block order",
   "提示块：{count} 个": "Prompt blocks: {count}",
-  "这些 Markdown 块按顺序进入编排方案预留的世界指令位置；正文仍在独立文件中编辑。":
-    "These Markdown blocks enter the orchestration's world-instruction position in order. Their bodies remain editable in separate files.",
+  "这些 Markdown 块按顺序进入玩法预留的世界指令位置；正文仍在独立文件中编辑。":
+    "These Markdown blocks enter the playstyle's world-instruction position in order. Their bodies remain editable in separate files.",
   世界指令顺序: "World-instruction order",
   引用的文件不存在: "Referenced file does not exist",
   调整顺序: "Reorder",
@@ -2690,7 +2688,8 @@ const worldPageEnglishMessages: Record<string, string> = {
   选择控制文件: "Choose control file",
   "正在读取世界控制文件…": "Loading world-control files…",
   "正在读取当前世界文档…": "Loading current world documents…",
-  "世界的玩法在创建后固定。": "Gameplay is fixed when the world is created.",
+  "世界的判定工具在创建后固定。":
+    "Resolution tools are fixed when the world is created.",
   "请输入有效的控制文件路径。": "Enter a valid control file path.",
   "路径与现有控制文件冲突。":
     "The path conflicts with an existing control file.",
@@ -2823,9 +2822,9 @@ const playWorkspaceEnglishMessages: Record<string, string> = {
   "选择新对话（保留已保存的创作工作）": "Choose a new chat (keep saved work)",
   "当前协议要求所有 System 提示排在第一条 User 或 Assistant 提示之前。":
     "The current protocol requires every System prompt to come before the first User or Assistant prompt.",
-  查看编排: "View orchestration",
-  "此诊断没有记录本次请求的编排方案。":
-    "The diagnostic did not record which orchestration produced the request.",
+  查看玩法: "View playstyle",
+  "此诊断没有记录本次请求的玩法。":
+    "The diagnostic did not record which playstyle produced the request.",
   "依据冻结 bootstrap 与已提交工具读取记录；不会把“世界里有这份文档”误写成“AI 已读”。":
     "Based on the frozen bootstrap and committed tool-read records. A document existing in the world is never presented as proof that the model read it.",
   保留这条调用链已经看到的内容: "Keep what this call chain has already seen",
@@ -3204,8 +3203,8 @@ const dynamicEnglishMessages: Record<string, string> = {
   "玩家视图面板 {index} 显示位置": "Player-view panel {index} display location",
   "玩家视图面板 {index} 脚本": "Player-view panel {index} scripts",
   "玩家视图面板 {index} 资源": "Player-view panel {index} assets",
-  "打开编排方案文件 {path}": "Open orchestration file {path}",
-  "编辑编排方案文件 {path}": "Edit orchestration file {path}",
+  "打开玩法文件 {path}": "Open playstyle file {path}",
+  "编辑玩法文件 {path}": "Edit playstyle file {path}",
   "产物预览 {request}/{output}": "Artifact preview {request}/{output}",
   "产物预览 {id}": "Artifact preview {id}",
   "frame.yaml 无法更新：{message}": "Could not update frame.yaml: {message}",
@@ -3220,8 +3219,8 @@ const dynamicEnglishMessages: Record<string, string> = {
   "权威、真实工具与提交边界，由 Runtime 固定提供。":
     "Authority, real tools, and commit boundaries are fixed by the Runtime.",
   创作指令: "Author instructions",
-  "当前编排方案、世界专属创作政策与玩法叙事规则。":
-    "The current orchestration, world-specific authoring policy, and play narrative rules.",
+  "当前玩法、世界专属创作政策与玩法叙事规则。":
+    "The current playstyle, world-specific authoring policy, and play narrative rules.",
   世界上下文: "World context",
   "真实 slot 展开、材料覆盖和当前世界正文。":
     "Real slot expansion, material coverage, and current world content.",
@@ -3395,32 +3394,37 @@ const tabletopEnglishMessages: Record<string, string> = {
   标记: "Token",
   数量: "Count",
   本次使用的混乱袋: "Chaos bag used for this check",
-  玩法: "Gameplay",
   互动式小说: "Interactive fiction",
   跑团: "Tabletop",
-  判定方案: "Resolution scheme",
+  判定工具: "Resolution tools",
+  推荐玩法: "Recommended playstyle",
+  "无（叙事裁决）": "None (narrative adjudication)",
+  "由 AI 根据世界规则叙事裁决，不挂载机械判定工具。":
+    "AI adjudicates narratively using the world's rules, without mechanical resolution tools.",
+  "推荐玩法决定如何主持故事，与判定工具独立。":
+    "The recommended playstyle determines how the story is hosted, independently of resolution tools.",
+  "判定工具：{name}": "Resolution tools: {name}",
+  "掷一颗个位骰，可加奖励骰或惩罚骰；结果不高于目标值即成功。":
+    "Roll one units die, with optional bonus or penalty tens dice; a result at or under the target succeeds.",
+  "切换后下次设定完善使用新上下文。请按需整理世界规则；已有世界和历史不受影响。":
+    "The next setting-improvement conversation uses a new context after switching. Update world rules as needed; existing worlds and history are unaffected.",
+  "判定工具已经更改。此对话仅供查阅，请用新上下文继续设定完善。":
+    "Resolution tools have changed. This conversation is read-only; use a new context to continue setting improvement.",
+  此对话仅供查阅: "Read-only conversation",
+  在内容包的判定工具设置中修改:
+    "Change this in the package's resolution tools settings",
+  "判定工具已保存；已有世界保持原工具。":
+    "Resolution tools saved. Existing worlds retain their tools.",
   混乱袋: "Chaos bag",
   创建: "Create",
-  "内容包的玩法在创建时确定，之后不能切换。":
-    "A content package's gameplay is fixed when it is created and cannot be switched later.",
-  "默认方案。掷一颗个位骰，可加奖励骰或惩罚骰；结果不高于目标值即成功。":
-    "Default. Roll one units die, with optional bonus or penalty tens dice; a result at or under the target succeeds.",
   "掷一颗 d20 加修正，总值不低于难度即成功；可掷优势或劣势。":
     "Roll one d20 plus a modifier; a total at or above the difficulty succeeds. Advantage and disadvantage are available.",
   "从混乱袋抽一枚标记；数值标记加修正后与难度比较，特殊标记直接决定大成功或大失败。":
     "Draw one token from the chaos bag. A numeric token adds its modifier and is compared with the difficulty; a special token decides a critical result directly.",
   内容包创建失败: "The content package could not be created",
   "正在创建内容包…": "Creating content package\u2026",
-  "玩法模式在创建时固定，不能在互动式小说与跑团之间切换。":
-    "The gameplay mode is fixed when the package is created. It cannot switch between interactive fiction and tabletop.",
-  "已有世界保持创建时的判定方案；修改只影响之后从这份内容包新建的世界。":
-    "Existing worlds keep the scheme they were created with. A change applies only to worlds created from this package afterwards.",
-  "判定方案已保存；已有世界保持原方案。":
-    "Resolution scheme saved. Existing worlds keep their scheme.",
-  "世界玩法身份，修订中保持不变":
-    "World gameplay identity; it stays unchanged during revision",
-  "内容包玩法身份，只能修改跑团判定方案":
-    "Package gameplay identity; only a tabletop resolution scheme can change",
+  "世界判定工具，修订中保持不变":
+    "World resolution tools stay unchanged during revision",
 };
 
 Object.assign(englishMessages, tabletopEnglishMessages);
@@ -3497,38 +3501,38 @@ Object.assign(englishMessages, {
 
 const orchestrationWorkbenchEnglishMessages: Record<string, string> = {
   完整内容包提示: "Complete world prompt",
-  "指定的编排方案已停用。请重新启用该方案，或选择其他方案。":
-    "The selected orchestration is disabled. Enable it or choose another orchestration.",
-  "指定的编排方案已删除。请选择其他方案，或恢复跟随工作区。":
-    "The selected orchestration was deleted. Choose another orchestration or follow the workspace default.",
+  "指定的玩法已停用。请重新启用该方案，或选择其他方案。":
+    "The selected playstyle is disabled. Enable it or choose another playstyle.",
+  "指定的玩法已删除。请选择其他方案，或恢复跟随工作区。":
+    "The selected playstyle was deleted. Choose another playstyle or follow the workspace default.",
   "指定的模型连接已删除。请选择其他连接，或恢复跟随工作区。":
     "The selected model connection was deleted. Choose another connection or follow the workspace default.",
-  "当前编排方案无法使用。请选择可用的编排方案。":
-    "The current orchestration is unavailable. Choose an available orchestration.",
+  "当前玩法无法使用。请选择可用的玩法。":
+    "The current playstyle is unavailable. Choose an available playstyle.",
   开启: "On",
   关闭提示词: "Off",
   已删除: "Deleted",
   未设置: "Unset",
-  编排与模型偏好: "Orchestration and model preferences",
+  玩法与模型偏好: "Playstyle and model preferences",
   游玩提示词: "Play prompts",
   作者提示词: "Author prompts",
-  不适用于当前玩法: "Unavailable for this gameplay",
+  不适用于当前判定工具: "Unavailable for these resolution tools",
   跟随方案: "Follow orchestration",
-  "跟随方案（{name}）": "Follow orchestration ({name})",
+  "跟随玩法（{name}）": "Follow playstyle ({name})",
   不启用: "Disabled",
   从内置目录添加: "Add from built-in catalog",
   尚未加入的提示词: "Prompts not included",
   请选择提示词: "Choose a prompt",
-  添加到方案: "Add to orchestration",
+  添加到方案: "Add to playstyle",
   保存并应用: "Save and apply",
   仅保存草稿: "Save draft only",
   "应用会同时发布此草稿的手动及 AI 改动。":
     "Applying publishes this draft's manual and AI changes together.",
   "保存并应用后，修改在绑定该方案的对象下一次正常发送时生效。":
-    "Saving and applying makes changes effective on the next normal send for objects using this orchestration.",
+    "Saving and applying makes changes effective on the next normal send for objects using this playstyle.",
   "草稿需要修复，已应用版本不变。":
     "The draft needs repair. The applied version is unchanged.",
-  "编排方案已删除。": "Orchestration deleted.",
+  "玩法已删除。": "Playstyle deleted.",
   跟随工作区: "Follow workspace",
   本页指定: "Selected here",
   工作区默认: "Workspace default",
@@ -3545,10 +3549,10 @@ const orchestrationWorkbenchEnglishMessages: Record<string, string> = {
   新增提示词: "Add prompt",
   新增尾部行: "Add tail line",
   提示词顺序: "Prompt order",
-  仅跑团: "Tabletop only",
+  需判定工具: "Requires resolution tools",
   "拖动或按 Alt + 方向键排序。启用选项组中的一项会关闭同组其他项。":
     "Drag or use Alt + arrow keys to reorder. Enabling one option in a choice group turns the others off.",
-  仅跑团世界生效: "Tabletop worlds only",
+  仅有判定工具时生效: "Worlds with resolution tools only",
   副本: "copy",
   克隆提示词: "Clone prompt",
   删除提示词: "Delete prompt",
@@ -3632,8 +3636,8 @@ const orchestrationWorkbenchEnglishMessages: Record<string, string> = {
   "AI 必须生成此产物": "Required output",
   样例校验通过: "Sample valid",
   "游玩效果预览 · 就地展开": "Play preview · expand here",
-  "预览当前修改与本页样例，不调用模型，也不改变世界。自定义脚本沿用此编排方案的脚本设置。":
-    "Preview your current edits with this page's sample data, without model calls or world changes. Custom scripts follow this orchestration's script settings.",
+  "预览当前修改与本页样例，不调用模型，也不改变世界。自定义脚本沿用此玩法的脚本设置。":
+    "Preview your current edits with this page's sample data, without model calls or world changes. Custom scripts follow this playstyle's script settings.",
   "正在解析当前草稿…": "Resolving draft…",
   示例输入: "Sample input",
   载入当前格式样例: "Load current format sample",

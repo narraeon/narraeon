@@ -283,20 +283,18 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   await page.reload();
   await openWorkspaceCreationTool(page);
   await page
-    .getByRole("combobox", { name: "切换编排方案", exact: true })
+    .getByRole("combobox", { name: "切换玩法", exact: true })
     .selectOption(editablePreset.id);
   await expect(
-    page.getByRole("combobox", { name: "切换编排方案", exact: true }),
+    page.getByRole("combobox", { name: "切换玩法", exact: true }),
   ).toHaveValue(editablePreset.id);
   await advanced(page);
   await expect(
-    page.getByRole("combobox", { name: "切换编排方案", exact: true }),
+    page.getByRole("combobox", { name: "切换玩法", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("list", { name: "提示词顺序" })).toBeVisible();
-  await expect(page.getByLabel("编排方案编辑器")).toContainText(
-    "完整内容包提示",
-  );
-  await expect(page.getByLabel("编排方案编辑器")).toContainText("回复完成后");
+  await expect(page.getByLabel("玩法编辑器")).toContainText("完整内容包提示");
+  await expect(page.getByLabel("玩法编辑器")).toContainText("回复完成后");
   await page.getByRole("button", { name: "新增提示词", exact: true }).click();
   await page.getByLabel("提示词名称", { exact: true }).fill("Before world");
   await page
@@ -376,10 +374,10 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   await page.reload();
   await openWorkspaceCreationTool(page);
   await page
-    .getByRole("combobox", { name: "切换编排方案", exact: true })
+    .getByRole("combobox", { name: "切换玩法", exact: true })
     .selectOption(editablePreset.id);
   await expect(
-    page.getByRole("combobox", { name: "切换编排方案", exact: true }),
+    page.getByRole("combobox", { name: "切换玩法", exact: true }),
   ).toHaveValue(editablePreset.id);
   await advanced(page);
   await page.getByRole("button", { name: "Before world", exact: true }).click();
@@ -399,14 +397,14 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     .locator(".object-preferences");
   await localSettings
     .locator("summary")
-    .filter({ hasText: "编排与模型偏好" })
+    .filter({ hasText: "玩法与模型偏好" })
     .click();
   await localSettings
-    .getByLabel("编排方案", { exact: true })
+    .getByLabel("玩法", { exact: true })
     .selectOption(editablePreset.id);
-  await expect(
-    localSettings.getByLabel("编排方案", { exact: true }),
-  ).toHaveValue(editablePreset.id);
+  await expect(localSettings.getByLabel("玩法", { exact: true })).toHaveValue(
+    editablePreset.id,
+  );
   const packageId = decodeURIComponent(
     new URL(page.url()).hash.split("/").at(-1)!,
   );
@@ -1147,10 +1145,10 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   await returnToWorkspaceFromWorld(page);
   await openWorkspaceCreationTool(page);
   await page
-    .getByRole("combobox", { name: "切换编排方案", exact: true })
+    .getByRole("combobox", { name: "切换玩法", exact: true })
     .selectOption(editablePreset.id);
   await expect(
-    page.getByRole("combobox", { name: "切换编排方案", exact: true }),
+    page.getByRole("combobox", { name: "切换玩法", exact: true }),
   ).toHaveValue(editablePreset.id);
   await advanced(page);
   await page.getByRole("button", { name: "Before world", exact: true }).click();
@@ -1176,7 +1174,7 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     .click();
   await expect(
     page.getByText(
-      "正常发送和空输入续写使用最新编排方案；本轮工具执行期间保持不变。",
+      "正常发送和空输入续写使用最新玩法；本轮工具执行期间保持不变。",
       { exact: true },
     ),
   ).toBeVisible();

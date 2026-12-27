@@ -63,7 +63,7 @@ test("clean current orchestration leaves room for both prompt editors", async ({
       const prompt = panel.getByLabel("Prompt text", { exact: true });
       const status = page.locator(".play-preset-editor-actions details");
       const summary = status.locator("summary");
-      await expect(summary).toHaveText("Orchestration validated");
+      await expect(summary).toHaveText("Playstyle validated");
       await expect(status).not.toHaveAttribute("open", "");
       await expect
         .poll(async () => (await status.boundingBox())?.height)
@@ -108,7 +108,7 @@ test("clean current orchestration leaves room for both prompt editors", async ({
         page.getByRole("button", { name: "Save draft only" }),
       ).toHaveCount(0);
       await expect(
-        page.getByRole("button", { name: "Apply orchestration changes" }),
+        page.getByRole("button", { name: "Apply playstyle changes" }),
       ).toHaveCount(0);
       await expect(
         page.getByRole("button", { name: "Save and apply" }),
@@ -116,7 +116,7 @@ test("clean current orchestration leaves room for both prompt editors", async ({
       await summary.press("Enter");
       await expect(status).toHaveAttribute("open", "");
       await expect(status).toContainText(
-        "Worlds and content packages using this orchestration will use its applied changes on their next normal send.",
+        "Worlds and content packages using this playstyle will use its applied changes on their next normal send.",
       );
       await summary.press("Enter");
       await expect(status).not.toHaveAttribute("open", "");
@@ -207,7 +207,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         // A hash transition may briefly leave the previous scheme's editor
         // mounted. Wait for the intended scheme, then enter its own advanced view.
         const picker = page.getByRole("combobox", {
-          name: cn ? "切换编排方案" : "Switch orchestration",
+          name: cn ? "切换玩法" : "Switch playstyle",
           exact: true,
         });
         await expect(picker).toHaveValue(id);
@@ -227,20 +227,20 @@ for (const locale of ["en", "zh-CN"] as const) {
         ).toBeVisible();
       };
       const editor = page.getByRole("region", {
-        name: cn ? "编排方案编辑器" : "Orchestration editor",
+        name: cn ? "玩法编辑器" : "Playstyle editor",
       });
       const activeHint = cn
         ? "选择此方案的世界或内容包将在下次正常发送使用已应用修改。"
-        : "Worlds and content packages using this orchestration will use its applied changes on their next normal send.";
+        : "Worlds and content packages using this playstyle will use its applied changes on their next normal send.";
       const savedDraftHint = cn
         ? "请应用已保存的草稿以使其在选择此方案的对象中生效。"
-        : "Apply the saved draft to use it in objects that select this orchestration.";
+        : "Apply the saved draft to use it in objects that select this playstyle.";
       const save = editor.getByRole("button", {
         name: cn ? "仅保存草稿" : "Save draft only",
         exact: true,
       });
       const apply = editor.getByRole("button", {
-        name: cn ? "应用方案修改" : "Apply orchestration changes",
+        name: cn ? "应用玩法修改" : "Apply playstyle changes",
         exact: true,
       });
       const expectApplied = async () => {

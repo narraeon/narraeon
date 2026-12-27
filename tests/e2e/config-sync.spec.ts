@@ -35,7 +35,7 @@ test("preset conflict preserves edits and rejection while a bounded offline read
 }) => {
   const created = await runtime<PlayPresetReceipt>(page, {
     type: "play.create",
-    name: "冲突原始编排方案",
+    name: "冲突原始玩法",
   });
   let writes = 0;
   let reads = 0;
@@ -56,7 +56,7 @@ test("preset conflict preserves edits and rejection while a bounded offline read
           protocol: "narraeon.runtime/v1",
           error: {
             code: "preset_conflict",
-            message: "编排方案版本冲突，请核对最新编排方案后再保存。",
+            message: "玩法版本冲突，请核对最新玩法后再保存。",
           },
         },
       });
@@ -69,16 +69,16 @@ test("preset conflict preserves edits and rejection while a bounded offline read
   await page.goto(`/#/orchestrations/${created.preset.id}`);
   await page
     .locator("summary")
-    .filter({ hasText: /^编排方案操作$/u })
+    .filter({ hasText: /^玩法操作$/u })
     .click();
-  await page.getByLabel("编排方案名称", { exact: true }).fill("我的名称草稿");
+  await page.getByLabel("玩法名称", { exact: true }).fill("我的名称草稿");
   await page.getByRole("button", { name: "高级编排", exact: true }).click();
   await page.getByRole("button", { name: "新增提示词", exact: true }).click();
   await page.getByLabel("提示词正文", { exact: true }).fill("保留我的正文编辑");
   await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
   await expect(page.getByText("暂时无法同步", { exact: true })).toBeVisible();
   expect(reads).toBe(1);
-  await expect(page.getByLabel("编排方案名称", { exact: true })).toHaveValue(
+  await expect(page.getByLabel("玩法名称", { exact: true })).toHaveValue(
     "我的名称草稿",
   );
   offline = false;
@@ -86,11 +86,11 @@ test("preset conflict preserves edits and rejection while a bounded offline read
   await expect(
     page.getByRole("option", { name: "其他页面的新名称", exact: true }),
   ).toHaveCount(1);
-  await expect(page.getByLabel("编排方案名称", { exact: true })).toHaveValue(
+  await expect(page.getByLabel("玩法名称", { exact: true })).toHaveValue(
     "我的名称草稿",
   );
   await expect(
-    page.getByText("编排方案版本冲突，请核对最新编排方案后再保存。", {
+    page.getByText("玩法版本冲突，请核对最新玩法后再保存。", {
       exact: true,
     }),
   ).toBeVisible();
@@ -209,25 +209,23 @@ test("portable preset import and export lost results only read the library and n
   await page.goto(`/#/orchestrations/${library.presets[0]!.id}`);
   await page
     .locator("summary")
-    .filter({ hasText: /^编排方案管理$/u })
+    .filter({ hasText: /^玩法管理$/u })
     .click();
-  await page.getByLabel("选择要导入的编排方案", { exact: true }).setInputFiles({
-    name: "丢包的独立编排方案.orchestration.json",
+  await page.getByLabel("选择要导入的玩法", { exact: true }).setInputFiles({
+    name: "丢包的独立玩法.orchestration.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(exported.files)),
   });
   await expect(
-    page.getByRole("option", { name: "丢包的独立编排方案", exact: true }),
+    page.getByRole("option", { name: "丢包的独立玩法", exact: true }),
   ).toHaveCount(1);
-  await expect(page.getByLabel("切换编排方案")).toHaveValue(
-    library.presets[0]!.id,
-  );
+  await expect(page.getByLabel("切换玩法")).toHaveValue(library.presets[0]!.id);
   expect(imports).toBe(1);
   await page
     .locator("summary")
-    .filter({ hasText: /^编排方案操作$/u })
+    .filter({ hasText: /^玩法操作$/u })
     .click();
-  await page.getByRole("button", { name: "导出编排方案", exact: true }).click();
+  await page.getByRole("button", { name: "导出玩法", exact: true }).click();
   await expect.poll(() => reads).toBe(2);
   expect(exports).toBe(1);
   expect(
@@ -241,7 +239,7 @@ test("script authorization and draft application reconcile lost receipts without
 }) => {
   const created = await runtime<PlayPresetReceipt>(page, {
     type: "play.create",
-    name: "授权与发布编排方案",
+    name: "授权与发布玩法",
   });
   const targetId = created.preset.id;
   const writes: string[] = [];
@@ -260,7 +258,7 @@ test("script authorization and draft application reconcile lost receipts without
   await page.goto(`/#/orchestrations/${targetId}`);
   await page
     .locator("summary")
-    .filter({ hasText: /^编排方案操作$/u })
+    .filter({ hasText: /^玩法操作$/u })
     .click();
   await page
     .getByRole("button", {
@@ -285,19 +283,17 @@ test("script authorization and draft application reconcile lost receipts without
     .getByLabel("提示词正文", { exact: true })
     .fill("Committed draft with a lost receipt.");
   await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
-  await expect(
-    page.getByText("编排方案已保存。", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("玩法已保存。", { exact: true })).toBeVisible();
   const draft = (
     await runtime<PlayPresetScreenLibrary>(page, { type: "play.read" })
   ).presets.find(({ id }) => id === targetId)!;
   expect(draft.revision).toBe(created.preset.revision);
   expect(draft.draft).toBeDefined();
-  await page.getByRole("button", { name: "应用方案修改", exact: true }).click();
+  await page.getByRole("button", { name: "应用玩法修改", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "应用方案修改", exact: true }),
+    page.getByRole("button", { name: "应用玩法修改", exact: true }),
   ).toHaveCount(0);
-  await expect(page.getByLabel("切换编排方案")).toHaveValue(targetId);
+  await expect(page.getByLabel("切换玩法")).toHaveValue(targetId);
   expect(writes).toEqual(["play.scripts", "play.apply"]);
   expect(reads).toBe(2);
   const applied = (
@@ -400,7 +396,7 @@ for (const embedded of [false, true])
         .click();
     await held.promise;
     offline = true;
-    if (embedded) await preview.getByLabel("预览玩法").selectOption("d20");
+    if (embedded) await preview.getByLabel("预览判定工具").selectOption("d20");
     else
       await preview
         .getByLabel("预览玩家输入")
@@ -425,7 +421,7 @@ for (const embedded of [false, true])
       preview.getByRole("heading", { name: resultTitle, exact: true }),
     ).toBeVisible();
     if (embedded)
-      await expect(preview.getByLabel("预览玩法")).toHaveValue("d20");
+      await expect(preview.getByLabel("预览判定工具")).toHaveValue("d20");
     else
       await expect(preview.getByLabel("预览玩家输入")).toHaveValue(
         "保留当前预览输入，不采用旧回包。",
@@ -467,7 +463,7 @@ test("SillyTavern inspection recovers and an explicit retry after a lost import 
   await page.goto("/#/orchestrations");
   await page
     .locator("summary")
-    .filter({ hasText: /^编排方案管理$/u })
+    .filter({ hasText: /^玩法管理$/u })
     .click();
   const source = {
     prompts: [
@@ -506,7 +502,7 @@ test("SillyTavern inspection recovers and an explicit retry after a lost import 
     0,
   );
   expect(libraryReads).toBe(2);
-  await expect(dialog.getByLabel("新编排方案名称")).toHaveValue("迁移草稿");
+  await expect(dialog.getByLabel("新玩法名称")).toHaveValue("迁移草稿");
   expect(imports).toHaveLength(1);
   expect(imports[0]).toBeTruthy();
   await dialog
@@ -514,9 +510,7 @@ test("SillyTavern inspection recovers and an explicit retry after a lost import 
     .click();
   await expect(dialog).toHaveCount(0);
   await expect(
-    page
-      .getByRole("combobox", { name: "切换编排方案" })
-      .locator("option:checked"),
+    page.getByRole("combobox", { name: "切换玩法" }).locator("option:checked"),
   ).toHaveText("迁移草稿");
   expect(imports).toEqual([imports[0], imports[0]]);
   expect(
@@ -540,7 +534,7 @@ test("invalid SillyTavern source retains a localized diagnostic after one recove
   await page.goto("/#/orchestrations");
   await page
     .locator("summary")
-    .filter({ hasText: /^编排方案管理$/u })
+    .filter({ hasText: /^玩法管理$/u })
     .click();
   await page.getByLabel("选择 SillyTavern JSON 文件").setInputFiles({
     name: "无效草稿.json",

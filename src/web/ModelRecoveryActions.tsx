@@ -17,6 +17,8 @@ const reasons: Record<ComposerFreshContextReason, string> = {
   world_changed: "世界已在当前上下文之外更新；下一次行动会从新上下文开始。",
   imported_world: "世界从备份导入；下一次行动会从新上下文开始",
   revision_closed: "这次世界修订已应用或放弃。",
+  resolution_tools_changed:
+    "判定工具已经更改。此对话仅供查阅，请用新上下文继续设定完善。",
 };
 
 export function ModelRecoveryActions({

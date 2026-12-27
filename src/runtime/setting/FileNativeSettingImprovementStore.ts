@@ -130,6 +130,8 @@ export interface StoredSettingImprovementSession {
   sessionId: string;
   packageId: string;
   contentPackageTitle?: string;
+  /** Package resolution revision captured at creation; absent for legacy data. */
+  resolutionRevision?: string;
   locale: AppLocale;
   runStatus: "ready" | "running" | "paused" | "interrupted";
   createdAt: number;
@@ -861,6 +863,7 @@ function validateStoredSession(
       ],
       [
         "contentPackageTitle",
+        "resolutionRevision",
         "playPreset",
         "requests",
         "googleOutcomeUnknown",
@@ -923,6 +926,8 @@ function validateStoredSession(
     !validFiniteNumber(value.createdAt) ||
     !validFiniteNumber(value.updatedAt) ||
     typeof value.creationRequestId !== "string" ||
+    (value.resolutionRevision !== undefined &&
+      typeof value.resolutionRevision !== "string") ||
     !validPromptCompilation(value.bootstrap) ||
     !validModelBinding(value.modelBinding) ||
     (value.settlementConflict !== undefined &&

@@ -806,7 +806,7 @@ export function ModelConnectionScreen({
               onClick={onReturnToOrchestration}
               disabled={dirty && pending !== null}
             >
-              {uiText("返回编排方案")}
+              {uiText("返回玩法")}
             </button>
           )}
         </div>
@@ -1701,7 +1701,7 @@ export function ModelConnectionScreen({
                         </select>
                         <p className="field-note">
                           {uiText(
-                            "编排方案和世界的固定本轮提示始终放入 instructions。GPT-6.2 在 input 之后读取该字段。开启后，玩家的临时要求和后置请求各自的任务说明也通过该字段发送。",
+                            "玩法和世界的固定本轮提示始终放入 instructions。GPT-6.2 在 input 之后读取该字段。开启后，玩家的临时要求和后置请求各自的任务说明也通过该字段发送。",
                           )}
                         </p>
                         {form.dialect === "cliproxyapi" && (

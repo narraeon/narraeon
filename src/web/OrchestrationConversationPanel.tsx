@@ -204,7 +204,7 @@ export function OrchestrationConversationPanel({
   const selectedId = choice.kind === "session" ? choice.id : undefined;
   const readProjection = useCallback(async (): Promise<Projection> => {
     if (client.readConversation === undefined)
-      throw new Error(uiText("无法刷新编排对话。"));
+      throw new Error(uiText("无法刷新玩法编辑对话。"));
     const observation = await client.readConversation({
       kind: "orchestration",
       id: presetId,
@@ -214,7 +214,7 @@ export function OrchestrationConversationPanel({
       observation.kind !== "orchestration" ||
       observation.value.workspace === undefined
     )
-      throw new Error(uiText("无法刷新编排对话。"));
+      throw new Error(uiText("无法刷新玩法编辑对话。"));
     return workspaceProjection(observation.value, presetId, selectedId);
   }, [client, presetId, selectedId]);
   const reconcileProjection = useRef<((value: Projection) => void) | null>(
@@ -409,7 +409,9 @@ export function OrchestrationConversationPanel({
         setUncertain(rejected ? null : input);
         if (rejected) saveOrchestrationPendingRequest(presetId, null);
         setFailure(
-          error instanceof Error ? error.message : uiText("编排对话操作失败。"),
+          error instanceof Error
+            ? error.message
+            : uiText("玩法编辑对话操作失败。"),
         );
       }
       if (
@@ -487,7 +489,9 @@ export function OrchestrationConversationPanel({
     } catch (error: unknown) {
       if (!livePanel.current) return;
       setFailure(
-        error instanceof Error ? error.message : uiText("编排对话操作失败。"),
+        error instanceof Error
+          ? error.message
+          : uiText("玩法编辑对话操作失败。"),
       );
       try {
         await refresh();
@@ -537,11 +541,11 @@ export function OrchestrationConversationPanel({
   return (
     <section
       className="orchestration-conversation"
-      aria-label={uiText("编排方案 AI 编辑")}
+      aria-label={uiText("玩法 AI 编辑")}
     >
       <header className="orchestration-conversation-header">
         <div>
-          <h4>{uiText("编排方案 AI 编辑")}</h4>
+          <h4>{uiText("玩法 AI 编辑")}</h4>
           <p>
             {presetName} ·{" "}
             {uiText(surface === "playPrompts" ? "游玩" : "设定完善与世界修订")}
@@ -618,7 +622,7 @@ export function OrchestrationConversationPanel({
                       },
                       opener: event.currentTarget,
                       message: uiText(
-                        "删除此编排对话？已保存的草稿仍可继续编辑。",
+                        "删除此玩法编辑对话？已保存的草稿仍可继续编辑。",
                       ),
                       confirmLabel: uiText("删除"),
                     })
@@ -632,7 +636,7 @@ export function OrchestrationConversationPanel({
         )}
         <div
           className="orchestration-transcript"
-          aria-label={uiText("编排对话内容")}
+          aria-label={uiText("玩法编辑对话内容")}
         >
           {visibleSession?.turns.map((turn) => (
             <ConversationTurn
@@ -697,8 +701,8 @@ export function OrchestrationConversationPanel({
               <p>
                 {uiText(
                   localConflict
-                    ? "编排草稿已在别处更新。你的本地修改仍保留。"
-                    : "请先保存或放弃本地修改，再发送给编排助手。",
+                    ? "玩法草稿已在别处更新。你的本地修改仍保留。"
+                    : "请先保存或放弃本地修改，再发送给玩法助手。",
                 )}
               </p>
               <button
@@ -725,7 +729,7 @@ export function OrchestrationConversationPanel({
               {uiText("配置模型")}
             </button>
           )}
-          {pending && <p role="status">{uiText("编排助手正在工作…")}</p>}
+          {pending && <p role="status">{uiText("玩法助手正在工作…")}</p>}
           {visibleSession?.lastFailure && noNewMessage && (
             <p role="alert">{visibleSession.lastFailure}</p>
           )}
@@ -785,10 +789,10 @@ export function OrchestrationConversationPanel({
             </div>
           )}
           <label>
-            {uiText("给编排助手的消息")}
+            {uiText("给玩法助手的消息")}
             <textarea
               ref={messageInput}
-              aria-label={uiText("给编排助手的消息")}
+              aria-label={uiText("给玩法助手的消息")}
               value={message}
               rows={3}
               onChange={(event) => editMessage(event.currentTarget.value)}
@@ -801,7 +805,7 @@ export function OrchestrationConversationPanel({
               disabled={!canSend}
               onClick={() => void composer.submit()}
             >
-              {uiText("发送给编排助手")}
+              {uiText("发送给玩法助手")}
             </button>
             {pending && cancelId && (
               <button
@@ -835,7 +839,7 @@ export function OrchestrationConversationPanel({
         {visibleSession?.changes.map((receipt) => (
           <details key={receipt.id}>
             <summary>
-              {uiText("{count} 项编排改动", { count: receipt.entries.length })}
+              {uiText("{count} 项玩法改动", { count: receipt.entries.length })}
               {receipt.undone && <> · {uiText("已撤销")}</>}
             </summary>
             <p className="orchestration-revisions">
@@ -951,7 +955,7 @@ export function OrchestrationConversationPanel({
                       changeSetId: receipt.id,
                       sessionId: visibleSession.sessionId,
                     },
-                    message: uiText("撤销这批编排草稿改动？"),
+                    message: uiText("撤销这批玩法草稿改动？"),
                     opener: event.currentTarget,
                     confirmLabel: uiText("撤销此批改动"),
                   })
@@ -1008,7 +1012,7 @@ const changeFieldLabels = {
   enabled: "启停",
   turnGuide: "本轮尾部提示",
   turnGuideOverride: "尾部覆盖",
-  gameplay: "玩法限定",
+  gameplay: "判定工具限定",
 } as const;
 
 function changeValue(

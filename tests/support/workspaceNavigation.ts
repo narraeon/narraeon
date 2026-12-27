@@ -16,7 +16,7 @@ export async function openWorkspaceCreationTool(
     .getByRole("button", {
       name:
         tool === "orchestrations"
-          ? /^(编排方案|Orchestrations)$/u
+          ? /^(玩法|Playstyles)$/u
           : /^(提示词预览|Prompt Preview)$/u,
     })
     .click();

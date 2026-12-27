@@ -127,7 +127,7 @@ export function DocumentWorkbench({
   );
 
   function replaceSelected(contents: string): void {
-    if (selectedFile === undefined) return;
+    if (selectedFile === undefined || isGameplayFile(selectedFile)) return;
     workspace.onFilesChange(
       files.map((file) =>
         file.path === selectedFile.path ? { ...file, contents } : file,
@@ -136,7 +136,12 @@ export function DocumentWorkbench({
   }
 
   function renameSelected(): void {
-    if (selectedFile === undefined || pathError.length > 0) return;
+    if (
+      selectedFile === undefined ||
+      isGameplayFile(selectedFile) ||
+      pathError.length > 0
+    )
+      return;
     const nextPath = pathDraft.trim();
     if (nextPath === selectedFile.path) return;
     workspace.onFilesChange(
@@ -164,7 +169,12 @@ export function DocumentWorkbench({
   }
 
   function removeFile(path: string): void {
-    if (workspace.saving || !files.some((file) => file.path === path)) return;
+    if (
+      workspace.saving ||
+      path === gameplayPath ||
+      !files.some((file) => file.path === path)
+    )
+      return;
     if (path === selectedPath) {
       const previousIndex = orderedFiles.findIndex(
         (file) => file.path === path,
@@ -422,7 +432,7 @@ export function DocumentWorkbench({
                 type="button"
                 key={selectedFile.path}
                 className="danger-button content-remove-file"
-                disabled={workspace.saving}
+                disabled={workspace.saving || isGameplayFile(selectedFile)}
                 onClick={(event) =>
                   setDeletion({
                     action: selectedFile.path,
@@ -439,35 +449,42 @@ export function DocumentWorkbench({
               </button>
             </header>
             <div className={styles.fileActions}>
-              <details className="content-rename-file" key={selectedFile.path}>
-                <summary>{uiText("重命名文件")}</summary>
-                <div className="content-path-editor">
-                  <label>
-                    {uiText("文件路径")}
-                    <input
-                      value={pathDraft}
-                      onChange={(event) =>
-                        setPathEdit({
-                          sourcePath: selectedFile.path,
-                          value: event.target.value,
-                        })
+              {!isGameplayFile(selectedFile) && (
+                <details
+                  className="content-rename-file"
+                  key={selectedFile.path}
+                >
+                  <summary>{uiText("重命名文件")}</summary>
+                  <div className="content-path-editor">
+                    <label>
+                      {uiText("文件路径")}
+                      <input
+                        value={pathDraft}
+                        onChange={(event) =>
+                          setPathEdit({
+                            sourcePath: selectedFile.path,
+                            value: event.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={
+                        pathError.length > 0 ||
+                        pathDraft.trim() === selectedFile.path
                       }
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    disabled={
-                      pathError.length > 0 ||
-                      pathDraft.trim() === selectedFile.path
-                    }
-                    onClick={renameSelected}
-                  >
-                    {uiText("应用新路径")}
-                  </button>
-                </div>
-                {pathError.length > 0 ? <p role="alert">{pathError}</p> : null}
-              </details>
+                      onClick={renameSelected}
+                    >
+                      {uiText("应用新路径")}
+                    </button>
+                  </div>
+                  {pathError.length > 0 ? (
+                    <p role="alert">{pathError}</p>
+                  ) : null}
+                </details>
+              )}
               {hasDirectSource && (
                 <FileEditorMode
                   showSource
@@ -523,10 +540,7 @@ export function DocumentWorkbench({
                   path={selectedFile.path}
                   contents={selectedFile.contents}
                   sourceRef={sourceRef}
-                  readOnly={isRevisionGameplayFile(
-                    selectedFile,
-                    workspace.kind,
-                  )}
+                  readOnly={isGameplayFile(selectedFile)}
                   placeholder={editorPlaceholder(selectedFile.path)}
                   shortcut={
                     workspace.kind === "content-package"
@@ -645,11 +659,11 @@ function validateDraftPath(
     )
   )
     return uiText("路径不能包含空目录、. 或 ..。");
-  // control/gameplay.json is the gameplay identity, not an unsupported JSON file.
-  // A world revision may keep the existing file, but cannot create or move it.
+  // Only the dedicated resolution-tools setting changes this identity.
   const gameplayFileAllowed =
-    path === gameplayPath &&
-    (kind === "content-package" || currentPath === gameplayPath);
+    path === gameplayPath && currentPath === gameplayPath;
+  if (path.toLowerCase() === gameplayPath && !gameplayFileAllowed)
+    return uiText("在内容包的判定工具设置中修改");
   const frontendResource =
     path.startsWith("control/") &&
     playerViewResourceKind(path.slice("control/".length)) !== undefined;
@@ -689,12 +703,9 @@ function fileKind(file: ContentTreeFile): string {
   return "TEXT";
 }
 
-/** A world's gameplay identity is fixed, so a revision shows it without an editable source. */
-function isRevisionGameplayFile(
-  file: ContentTreeFile,
-  kind: DocumentWorkspaceKind,
-): boolean {
-  return kind === "world-revision" && file.path === gameplayPath;
+/** Mechanical tools use the dedicated package choice and are fixed in a world. */
+function isGameplayFile(file: ContentTreeFile): boolean {
+  return file.path === gameplayPath;
 }
 
 function describeFile(
@@ -704,8 +715,8 @@ function describeFile(
   if (file.encoding === "base64") return uiText("二进制资源");
   if (file.path === gameplayPath)
     return kind === "world-revision"
-      ? uiText("世界玩法身份，修订中保持不变")
-      : uiText("内容包玩法身份，只能修改跑团判定方案");
+      ? uiText("世界判定工具，修订中保持不变")
+      : uiText("在内容包的判定工具设置中修改");
   if (file.path === "opening.md") return uiText("玩家首次行动前看到的开场白");
   if (file.path.startsWith("world/"))
     return uiText("会复制为世界状态的设定文档");

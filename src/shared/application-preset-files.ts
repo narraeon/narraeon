@@ -86,11 +86,12 @@ export function defaultPresetMembersYaml() {
 /** App-owned defaults contain declarations, never copies of the prompt catalog. */
 export function applicationPresetFilesForLocale(
   locale: AppLocale,
+  name = locale === "zh-CN" ? "系统推荐" : "System recommended",
 ): Record<string, string> {
   return {
     [orchestrationManifest]: stringify({
       format: orchestrationFormat,
-      name: locale === "zh-CN" ? "系统推荐" : "System recommended",
+      name,
       callChain: "call-chain.yaml",
       ...defaultPresetMembers(),
       mergeConsecutiveMessages: false,

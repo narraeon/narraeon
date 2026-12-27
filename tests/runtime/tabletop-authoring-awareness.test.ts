@@ -71,28 +71,35 @@ function gameplayTargetBlock(
 }
 
 describe("tabletop authoring target", () => {
-  test("a tabletop package states its mode, scheme, rules and how the scheme may change", () => {
+  test("a tabletop package states its current tools, rules and owner-only change", () => {
     const en = gameplayTargetBlock(compileSetting(d20, "en"))!;
-    expect(en).toContain("Tabletop · d20");
+    expect(en).toContain("# Resolution tools\n");
+    expect(en).toContain("This content package uses d20.");
+    expect(en).toContain("idle content-package settings");
     expect(en).toContain(
       resolutionToolDefinition("d20_check", "en").description,
     );
     expect(en).toContain("control/gameplay.json");
-    expect(en).toContain("cannot become interactive fiction");
+    expect(en).toContain("is read-only");
     expect(en).toContain("existing worlds never follow the source package");
 
     const zh = gameplayTargetBlock(compileSetting(bag, "zh-CN"))!;
-    expect(zh).toContain("跑团 · 混乱袋");
+    expect(zh).toContain("# 判定工具\n");
+    expect(zh).toContain("当前内容包的判定工具为 混乱袋");
+    expect(zh).toContain("内容包闲置时通过界面切换");
+    expect(zh).toContain("已有世界不随源内容包变化");
     expect(zh).toContain(
       resolutionToolDefinition("bag_check", "zh-CN").description,
     );
     expect(zh).toContain("control/gameplay.json");
-    expect(zh).toContain("不能改为互动式小说");
+    expect(zh).toContain("只读");
   });
 
   test("a tabletop world revision states its fixed scheme and that a revision cannot change it", () => {
     const en = gameplayTargetBlock(compileRevision(bag, "en"))!;
-    expect(en).toContain("Tabletop · Chaos bag");
+    expect(en).toContain("# Resolution tools (fixed)");
+    expect(en).toContain("The world under revision uses Chaos bag.");
+    expect(en).toContain("fixed at creation");
     expect(en).toContain(
       resolutionToolDefinition("bag_check", "en").description,
     );
@@ -100,7 +107,9 @@ describe("tabletop authoring target", () => {
     expect(en).not.toContain("may be changed");
 
     const zh = gameplayTargetBlock(compileRevision(d20, "zh-CN"))!;
-    expect(zh).toContain("跑团 · d20");
+    expect(zh).toContain("# 判定工具（固定）");
+    expect(zh).toContain("当前修订的世界使用 d20");
+    expect(zh).toContain("判定工具在世界创建后固定");
     expect(zh).toContain("修订不能修改 control/gameplay.json");
   });
 
@@ -116,14 +125,14 @@ describe("tabletop authoring target", () => {
   });
 });
 
-describe("setting_write_file receipts teach a new scheme's rules", () => {
+describe("setting_write_file respects the package resolution identity", () => {
   const preview = {
     compilation: { coverage: [], logicalMessages: [] },
     leakage: { status: "clean", checkedFields: [] },
   } as unknown as PromptPreview;
 
   for (const locale of ["en", "zh-CN"] as const)
-    test(`a successful scheme change appends the rules (${locale})`, () => {
+    test(`a scheme change cannot alter the current tool contract (${locale})`, () => {
       const transaction = new SettingAuthoringTransaction({
         baseFiles: [
           ...minimalFileNativeContentScaffold(locale),
@@ -148,8 +157,14 @@ describe("setting_write_file receipts teach a new scheme's rules", () => {
           },
         },
       ]);
-      expect(results[1]?.isError).toBe(false);
+      expect(results[1]?.isError).toBe(true);
       expect(results[1]?.markdown).toContain(
+        locale === "zh-CN" ? "只读" : "read-only",
+      );
+      expect(transaction.files()).toContainEqual(
+        gameplayFile({ mode: "tabletop", scheme: "d20" }),
+      );
+      expect(results[1]?.markdown).not.toContain(
         resolutionToolDefinition("bag_check", locale).description,
       );
       expect(results[1]?.markdown).not.toContain(
@@ -191,7 +206,7 @@ describe("chaos-bag guidance lives with the bag scheme", () => {
       }
     });
 
-    test(`a bag scheme write receipt includes the bag guidance (${locale})`, () => {
+    test(`a rejected bag scheme write does not inject new bag guidance (${locale})`, () => {
       const transaction = new SettingAuthoringTransaction({
         baseFiles: [
           ...minimalFileNativeContentScaffold(locale),
@@ -216,8 +231,8 @@ describe("chaos-bag guidance lives with the bag scheme", () => {
           },
         },
       ]);
-      expect(write?.isError).toBe(false);
-      expect(write?.markdown).toContain(bagHeading[locale]);
+      expect(write?.isError).toBe(true);
+      expect(write?.markdown).not.toContain(bagHeading[locale]);
     });
   }
 

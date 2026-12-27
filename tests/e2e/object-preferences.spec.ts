@@ -55,15 +55,15 @@ test("package and world pages show independent effective choices and recover del
     .locator(".object-preferences");
   await packageSettings
     .locator("summary")
-    .filter({ hasText: "编排与模型偏好" })
+    .filter({ hasText: "玩法与模型偏好" })
     .click();
-  const packagePreset = packageSettings.getByLabel("编排方案", { exact: true });
+  const packagePreset = packageSettings.getByLabel("玩法", { exact: true });
   await expect(packagePreset).toHaveValue("");
   await expect(packagePreset.locator("option:checked")).toHaveText(
     "跟随内容包推荐",
   );
   await expect(packagePreset).toHaveAccessibleDescription(
-    "互动式小说 · 亲自扮演 · 玩法默认",
+    "角色扮演 · 亲自扮演 · 默认玩法",
   );
   await packagePreset.selectOption(preset.id);
   await expect(packagePreset).toHaveAccessibleDescription(
@@ -120,11 +120,11 @@ test("package and world pages show independent effective choices and recover del
       .click();
     await worldSettings
       .locator("summary")
-      .filter({ hasText: "编排与模型偏好" })
+      .filter({ hasText: "玩法与模型偏好" })
       .click();
   }
   await openWorldSettings();
-  const worldPreset = worldSettings.getByLabel("编排方案", { exact: true });
+  const worldPreset = worldSettings.getByLabel("玩法", { exact: true });
   const worldModel = worldSettings.getByLabel("模型连接", { exact: true });
   await expect(worldPreset).toHaveValue(preset.id);
   await expect(worldModel).toHaveAccessibleDescription(
@@ -143,7 +143,7 @@ test("package and world pages show independent effective choices and recover del
   await page.reload();
   await packageSettings
     .locator("summary")
-    .filter({ hasText: "编排与模型偏好" })
+    .filter({ hasText: "玩法与模型偏好" })
     .click();
   await expect(
     packageSettings.getByLabel("模型连接", { exact: true }),
@@ -157,13 +157,13 @@ test("package and world pages show independent effective choices and recover del
   await page.reload();
   await openWorldSettings();
   await expect(worldPreset.locator("option:checked")).toBeDisabled();
-  await expect(worldSettings.getByText(/指定的编排方案已删除/u)).toBeVisible();
+  await expect(worldSettings.getByText(/指定的玩法已删除/u)).toBeVisible();
   await expect(worldPreset.locator('option[value=""]')).toHaveText(
-    "使用玩法默认",
+    "使用默认玩法",
   );
   await worldPreset.selectOption("");
   await expect(worldPreset).toHaveAccessibleDescription(
-    "互动式小说 · 亲自扮演 · 本页指定",
+    "角色扮演 · 亲自扮演 · 本页指定",
   );
   await expect(worldSettings.getByText(/指定的模型连接已删除/u)).toBeVisible();
   await expect(worldModel.locator("option:checked")).toBeDisabled();
@@ -200,7 +200,7 @@ test("author recommendations create two independent worlds without a model and l
     });
     const summary = page
       .locator("summary")
-      .filter({ hasText: /^内容包推荐编排$/u });
+      .filter({ hasText: /^内容包推荐玩法$/u });
     const details = summary.locator("..");
     const picker = details.getByRole("combobox", {
       name: "推荐内置模板",
@@ -267,7 +267,7 @@ test("author recommendations create two independent worlds without a model and l
   await recommend(a, "tabletop-host");
 
   for (const [worldId, templateKey, label] of [
-    [worldA, "interactive-fiction", "互动式小说 · 亲自扮演"],
+    [worldA, "interactive-fiction", "角色扮演 · 亲自扮演"],
     [worldB, "tabletop-host", "跑团主持 · 亲自扮演"],
   ] as const) {
     await page.goto("/#/world/" + worldId);
@@ -278,9 +278,9 @@ test("author recommendations create two independent worlds without a model and l
     const settings = page.getByRole("dialog").locator(".object-preferences");
     await settings
       .locator("summary")
-      .filter({ hasText: "编排与模型偏好" })
+      .filter({ hasText: "玩法与模型偏好" })
       .click();
-    const choice = settings.getByLabel("编排方案", { exact: true });
+    const choice = settings.getByLabel("玩法", { exact: true });
     await expect(choice).toHaveValue(builtinOrchestrationId(templateKey));
     await expect(choice).toHaveAccessibleDescription(label + " · 本页指定");
   }
@@ -360,9 +360,9 @@ test("unknown portable template survives imported world backup, displays the act
     const settings = page.getByRole("dialog").locator(".object-preferences");
     await settings
       .locator("summary")
-      .filter({ hasText: "编排与模型偏好" })
+      .filter({ hasText: "玩法与模型偏好" })
       .click();
-    return settings.getByLabel("编排方案", { exact: true });
+    return settings.getByLabel("玩法", { exact: true });
   };
   const readBinding = async () =>
     (
@@ -383,7 +383,7 @@ test("unknown portable template survives imported world backup, displays the act
   );
   await expect(choice.locator("option:checked")).toBeDisabled();
   await expect(choice).toHaveAccessibleDescription(
-    "互动式小说 · 亲自扮演 · 玩法默认",
+    "角色扮演 · 亲自扮演 · 默认玩法",
   );
   expect(await readBinding()).toMatchObject(expected);
   await page.reload();
@@ -392,13 +392,13 @@ test("unknown portable template survives imported world backup, displays the act
     "未知模板 future-ensemble",
   );
   expect(await readBinding()).toMatchObject(expected);
-  await expect(choice.locator('option[value=""]')).toHaveText("使用玩法默认");
+  await expect(choice.locator('option[value=""]')).toHaveText("使用默认玩法");
   await choice.selectOption("");
   await expect(choice).toHaveValue(
     builtinOrchestrationId("interactive-fiction"),
   );
   await expect(choice).toHaveAccessibleDescription(
-    "互动式小说 · 亲自扮演 · 本页指定",
+    "角色扮演 · 亲自扮演 · 本页指定",
   );
   expect(await readBinding()).toMatchObject({
     id: builtinOrchestrationId("interactive-fiction"),
@@ -479,7 +479,7 @@ test("方案成员与默认启停在两世界共享，原子选组、草稿发�
     const settings = page.getByRole("dialog").locator(".object-preferences");
     await settings
       .locator("summary")
-      .filter({ hasText: /^编排与模型偏好$/u })
+      .filter({ hasText: /^玩法与模型偏好$/u })
       .click();
     await settings.getByText("游玩提示词", { exact: true }).click();
     return settings;
@@ -500,7 +500,7 @@ test("方案成员与默认启停在两世界共享，原子选组、草稿发�
   const group = settings.getByLabel("叙事人称", { exact: true });
   await expect(group.locator("option")).toHaveCount(4);
   await expect(group.locator("option").first()).toHaveText(
-    `跟随方案（${aName}）`,
+    `跟随玩法（${aName}）`,
   );
   await expect(group).toHaveValue("inherit");
   await expect(settings.getByText("作者提示词", { exact: true })).toHaveCount(
@@ -563,10 +563,8 @@ test("方案成员与默认启停在两世界共享，原子选组、草稿发�
     "builtin:" + b,
   );
   await page.goto(`/#/orchestrations/${preset.id}`);
-  await page.getByRole("button", { name: "应用方案修改", exact: true }).click();
-  await expect(
-    page.getByText("编排方案检查通过", { exact: true }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "应用玩法修改", exact: true }).click();
+  await expect(page.getByText("玩法检查通过", { exact: true })).toBeVisible();
   expect(await person(one)).toMatchObject([
     { entry: "builtin:" + a, local: null, enabled: true, defaultEnabled: true },
   ]);
@@ -589,9 +587,7 @@ test("方案成员与默认启停在两世界共享，原子选组、草稿发�
     page.getByRole("button", { name: bName, exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "保存并应用", exact: true }).click();
-  await expect(
-    page.getByText("编排方案检查通过", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("玩法检查通过", { exact: true })).toBeVisible();
   for (const id of [one, two]) {
     expect(
       (await person(id)).map(({ entry, local, enabled }) => ({
@@ -636,9 +632,7 @@ test("方案成员与默认启停在两世界共享，原子选组、草稿发�
     .getByRole("checkbox", { name: "启用 " + cName, exact: true })
     .check();
   await page.getByRole("button", { name: "保存并应用", exact: true }).click();
-  await expect(
-    page.getByText("编排方案检查通过", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("玩法检查通过", { exact: true })).toBeVisible();
   settings = await open(one);
   await expect(settings.getByLabel("叙事人称", { exact: true })).toHaveValue(
     "custom",
@@ -649,7 +643,7 @@ test("方案成员与默认启停在两世界共享，原子选组、草稿发�
   expect(
     (await person(one)).find(({ entry }) => entry === "builtin:" + c),
   ).toMatchObject({ local: null, enabled: true, defaultEnabled: true });
-  const worldPreset = settings.getByLabel("编排方案", { exact: true });
+  const worldPreset = settings.getByLabel("玩法", { exact: true });
   await worldPreset.selectOption(builtinOrchestrationId("director-sandbox"));
   await expect(worldPreset).toHaveValue(
     builtinOrchestrationId("director-sandbox"),
@@ -667,7 +661,7 @@ test("方案成员与默认启停在两世界共享，原子选组、草稿发�
   const authorSettings = page.locator(".object-preferences");
   await authorSettings
     .locator("summary")
-    .filter({ hasText: /^编排与模型偏好$/u })
+    .filter({ hasText: /^玩法与模型偏好$/u })
     .click();
   await expect(
     authorSettings.getByText("作者提示词", { exact: true }),

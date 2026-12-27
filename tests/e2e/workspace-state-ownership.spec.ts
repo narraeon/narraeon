@@ -117,7 +117,7 @@ test("confirmed object preference save immediately displays its receipt without 
     const settings = page.getByRole("dialog").locator(".object-preferences");
     await settings
       .locator("summary")
-      .filter({ hasText: "编排与模型偏好" })
+      .filter({ hasText: "玩法与模型偏好" })
       .click();
     return settings.getByLabel("模型连接", { exact: true });
   }

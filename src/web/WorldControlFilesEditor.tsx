@@ -172,7 +172,9 @@ export function WorldControlFilesEditor({
             </button>
           )}
           {gameplay && (
-            <p className="field-note">{uiText("世界的玩法在创建后固定。")}</p>
+            <p className="field-note">
+              {uiText("世界的判定工具在创建后固定。")}
+            </p>
           )}
           {binary ? (
             <p className="field-note">
@@ -263,7 +265,7 @@ function validateNewControlPath(
   const normalized = path.toLowerCase();
   const fullPath = fullControlPath(normalized);
   if (fullPath === gameplayPath || fullPath.startsWith(`${gameplayPath}/`))
-    return uiText("世界的玩法在创建后固定。");
+    return uiText("世界的判定工具在创建后固定。");
   if (
     files.some((file) => {
       const current = file.path.toLowerCase();
