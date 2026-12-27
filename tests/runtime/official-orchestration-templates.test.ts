@@ -2,6 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { parse } from "yaml";
+import { orchestrationManifest } from "../../src/shared/application-preset-files.ts";
 import { fictionGameplay, type Gameplay } from "../../src/protocol/gameplay.ts";
 import {
   builtinOrchestrationId,
@@ -181,12 +183,10 @@ test.each(["en", "zh-CN"] as const)(
           const directAndCoplayLabels = {
             "interactive-fiction":
               locale === "zh-CN"
-                ? "互动式小说 · 亲自扮演"
-                : "Interactive fiction · Direct play",
+                ? "角色扮演 · 亲自扮演"
+                : "Roleplay · Direct play",
             "interactive-fiction-coplay":
-              locale === "zh-CN"
-                ? "互动式小说 · 托管推演"
-                : "Interactive fiction · Co-play",
+              locale === "zh-CN" ? "角色扮演 · 托管推演" : "Roleplay · Co-play",
             "tabletop-host":
               locale === "zh-CN"
                 ? "跑团主持 · 亲自扮演"
@@ -200,6 +200,9 @@ test.each(["en", "zh-CN"] as const)(
             expect(preset.name).toBe(
               directAndCoplayLabels[key as keyof typeof directAndCoplayLabels],
             );
+            expect(parse(preset.files[orchestrationManifest]!)).toMatchObject({
+              name: preset.name,
+            });
           }
           expect(
             preset.definition.playPrompts!.some(

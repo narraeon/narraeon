@@ -58,17 +58,20 @@ function recommendedTemplate(
   };
 }
 
+const directRoleplayLabels: Record<AppLocale, string> = {
+  "zh-CN": "角色扮演 · 亲自扮演",
+  en: "Roleplay · Direct play",
+};
+
 /** Stable, language-neutral portable identities for application-owned templates. */
 export const builtinOrchestrationTemplates = {
   "interactive-fiction": {
-    labels: {
-      "zh-CN": "互动式小说 · 亲自扮演",
-      en: "Interactive fiction · Direct play",
-    },
-    files: applicationPresetFilesForLocale,
+    labels: directRoleplayLabels,
+    files: (locale: AppLocale) =>
+      applicationPresetFilesForLocale(locale, directRoleplayLabels[locale]),
   },
   "interactive-fiction-coplay": recommendedTemplate(
-    { "zh-CN": "互动式小说 · 托管推演", en: "Interactive fiction · Co-play" },
+    { "zh-CN": "角色扮演 · 托管推演", en: "Roleplay · Co-play" },
     "roleplay-coplay",
   ),
   "tabletop-host": recommendedTemplate(

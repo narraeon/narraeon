@@ -71,6 +71,16 @@ describe("新建内容包对话框", () => {
       { name: "推荐玩法" },
     );
     expect(recommendation.value).toBe("interactive-fiction");
+    expect(
+      within(recommendation).getByRole("option", {
+        name: "角色扮演 · 亲自扮演",
+      }),
+    ).toMatchObject({ value: "interactive-fiction", selected: true });
+    expect(
+      within(recommendation).getByRole("option", {
+        name: "角色扮演 · 托管推演",
+      }),
+    ).toMatchObject({ value: "interactive-fiction-coplay" });
     const scheme = within(dialog).getByRole("group", { name: "判定工具" });
     expect(
       within(scheme)
@@ -174,6 +184,12 @@ describe("新建内容包对话框", () => {
       name: "Create content package",
     });
 
+    expect(
+      within(dialog).getByRole("option", { name: "Roleplay · Direct play" }),
+    ).toMatchObject({ value: "interactive-fiction", selected: true });
+    expect(
+      within(dialog).getByRole("option", { name: "Roleplay · Co-play" }),
+    ).toMatchObject({ value: "interactive-fiction-coplay" });
     expect(
       within(dialog).getByRole("group", { name: "Resolution tools" }),
     ).toBeTruthy();

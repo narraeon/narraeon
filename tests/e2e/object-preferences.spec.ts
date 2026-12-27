@@ -63,7 +63,7 @@ test("package and world pages show independent effective choices and recover del
     "跟随内容包推荐",
   );
   await expect(packagePreset).toHaveAccessibleDescription(
-    "互动式小说 · 亲自扮演 · 默认玩法",
+    "角色扮演 · 亲自扮演 · 默认玩法",
   );
   await packagePreset.selectOption(preset.id);
   await expect(packagePreset).toHaveAccessibleDescription(
@@ -163,7 +163,7 @@ test("package and world pages show independent effective choices and recover del
   );
   await worldPreset.selectOption("");
   await expect(worldPreset).toHaveAccessibleDescription(
-    "互动式小说 · 亲自扮演 · 本页指定",
+    "角色扮演 · 亲自扮演 · 本页指定",
   );
   await expect(worldSettings.getByText(/指定的模型连接已删除/u)).toBeVisible();
   await expect(worldModel.locator("option:checked")).toBeDisabled();
@@ -267,7 +267,7 @@ test("author recommendations create two independent worlds without a model and l
   await recommend(a, "tabletop-host");
 
   for (const [worldId, templateKey, label] of [
-    [worldA, "interactive-fiction", "互动式小说 · 亲自扮演"],
+    [worldA, "interactive-fiction", "角色扮演 · 亲自扮演"],
     [worldB, "tabletop-host", "跑团主持 · 亲自扮演"],
   ] as const) {
     await page.goto("/#/world/" + worldId);
@@ -383,7 +383,7 @@ test("unknown portable template survives imported world backup, displays the act
   );
   await expect(choice.locator("option:checked")).toBeDisabled();
   await expect(choice).toHaveAccessibleDescription(
-    "互动式小说 · 亲自扮演 · 默认玩法",
+    "角色扮演 · 亲自扮演 · 默认玩法",
   );
   expect(await readBinding()).toMatchObject(expected);
   await page.reload();
@@ -398,7 +398,7 @@ test("unknown portable template survives imported world backup, displays the act
     builtinOrchestrationId("interactive-fiction"),
   );
   await expect(choice).toHaveAccessibleDescription(
-    "互动式小说 · 亲自扮演 · 本页指定",
+    "角色扮演 · 亲自扮演 · 本页指定",
   );
   expect(await readBinding()).toMatchObject({
     id: builtinOrchestrationId("interactive-fiction"),
