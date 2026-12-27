@@ -278,9 +278,9 @@ for (const observe of [true, false]) {
       observe ? "Lost play receipt with SSE" : "Lost play receipt without SSE",
     );
     if (!observe) await interruptObservation(page, true);
-    const reply = page.getByText("The committed reply is visible.", {
-      exact: true,
-    });
+    const reply = page
+      .locator(".call-chain-assistant.is-completed.is-narrative")
+      .getByText("The committed reply is visible.", { exact: true });
     let writes = 0;
     let inspections = 0;
     let receiptDropped = false;
@@ -303,7 +303,15 @@ for (const observe of [true, false]) {
       expect(player?.kind === "player" && player.exchangeId).toBe(
         committedExchange,
       );
-      if (observe) await expect(reply).toBeVisible();
+      if (observe) {
+        // Seeing live text is not terminal SSE confirmation. Wait for the
+        // committed narrative and cleared generation progress while the
+        // HTTP receipt is still held, before deliberately losing that receipt.
+        await expect(reply).toBeVisible();
+        await expect(
+          page.getByRole("button", { name: "Cancel generation", exact: true }),
+        ).toHaveCount(0);
+      }
       receiptDropped = true;
       await route.abort("failed");
       receiptAbortCompleted = true;
