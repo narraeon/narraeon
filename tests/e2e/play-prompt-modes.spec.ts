@@ -414,6 +414,9 @@ test("cloned option behavior survives save and drives the actual composer and hi
     });
     await page.goto("/#/orchestrations/builtin-template-director-dialogue");
     await page.getByRole("button", { name: "复制为新编排方案" }).click();
+    await expect(page.getByLabel("切换编排方案")).not.toHaveValue(
+      "builtin-template-director-dialogue",
+    );
     const presetId = await page.getByLabel("切换编排方案").inputValue();
     await page.getByRole("button", { name: "高级编排", exact: true }).click();
     const list = page.getByRole("list", { name: "提示词顺序" });
