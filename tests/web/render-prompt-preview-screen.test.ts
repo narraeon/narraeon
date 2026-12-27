@@ -15,7 +15,6 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { V1Request } from "../../src/protocol/v1.ts";
 import { RuntimeRequestError } from "../../src/web/RuntimeResponse.ts";
-import { runtimeToolsForNames } from "../../src/runtime/prompt/FileNativeToolRegistry.ts";
 import {
   PromptPreviewScreen,
   type PromptPreviewData,
@@ -594,10 +593,62 @@ function previewFixture(): PromptPreviewData {
           },
         ],
       },
-      tools: runtimeToolsForNames(
-        ["state_list", "history_list", "context_read", "world_patch"],
-        "en",
-      ),
+      // Protocol projection fixture, not the executable Runtime registry. The
+      // web test exercises rendering; Runtime tests verify complete schemas.
+      tools: [
+        {
+          name: "state_list",
+          description: "List state handles known to Runtime.",
+          inputSchema: { type: "object" },
+        },
+        {
+          name: "history_list",
+          description: "List committed history handles known to Runtime.",
+          inputSchema: { type: "object" },
+        },
+        {
+          name: "context_read",
+          description: "Read Runtime document handles in input order.",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["documents"],
+            properties: {
+              documents: {
+                type: "array",
+                minItems: 1,
+                maxItems: 32,
+                items: { type: "string", minLength: 1 },
+              },
+            },
+          },
+        },
+        {
+          name: "world_patch",
+          description: "Apply ordered groups of edits to world state.",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["documents"],
+            properties: {
+              documents: {
+                type: "array",
+                minItems: 1,
+                maxItems: 32,
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["target", "edits"],
+                  properties: {
+                    target: { type: "string", minLength: 1 },
+                    edits: { type: "array", minItems: 1, maxItems: 32 },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
       coverage: [
         {
           slot: "current_situation",
