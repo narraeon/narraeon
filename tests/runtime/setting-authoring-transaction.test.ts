@@ -15,6 +15,7 @@ import {
   settingImprovementRuntimeContract,
   settingImprovementToolDefinitions,
 } from "../../src/runtime/setting/SettingAuthoringTransaction.ts";
+import { WorldRevisionAuthoringTransaction } from "../../src/runtime/world-revision/WorldRevisionAuthoringTransaction.ts";
 import type { WorldDocumentStore } from "../../src/runtime/world/WorldDocumentStore.ts";
 
 const preview = {
@@ -53,13 +54,25 @@ test("设定完善契约描述显式上下文和直接当前树工具行为", ()
     properties?: Record<string, unknown>;
   };
   const createSchema = create?.inputSchema as {
-    properties?: { body?: { maxLength?: number } };
+    properties?: {
+      documents?: {
+        items?: { properties?: { body?: { maxLength?: number } } };
+      };
+    };
   };
-  expect(Object.keys(readSchema.properties ?? {})).toEqual(["path"]);
-  expect(createSchema.properties?.body?.maxLength).toBeUndefined();
+  expect(Object.keys(readSchema.properties ?? {})).toEqual(["documents"]);
+  expect(
+    createSchema.properties?.documents?.items?.properties?.body?.maxLength,
+  ).toBeUndefined();
   expect(patch?.description).toContain("remove");
   expect(patch?.description).toContain("数组下标");
-  const patchSchema = patch?.inputSchema as {
+  const patchSchema = (
+    patch?.inputSchema as {
+      properties: {
+        documents: { items: { properties: { edits: { items: object } } } };
+      };
+    }
+  ).properties.documents.items.properties.edits.items as {
     properties?: {
       op?: { enum?: string[] };
       locator?: { items?: { type?: string[] } };
@@ -153,9 +166,12 @@ test("an ambiguous Markdown path requires a complete read before its diagnostic 
     id: "remove-watch",
     name: "setting_patch",
     arguments: {
-      document: path,
-      op: "remove_section",
-      locator: ["Harbor", "Watch"],
+      documents: [
+        {
+          target: path,
+          edits: [{ op: "remove_section", locator: ["Harbor", "Watch"] }],
+        },
+      ],
     },
   };
   const [unreadAmbiguous, unreadMissing, read, ambiguous] = transaction.execute(
@@ -164,9 +180,16 @@ test("an ambiguous Markdown path requires a complete read before its diagnostic 
       {
         ...remove,
         id: "remove-missing",
-        arguments: { ...remove.arguments, locator: ["Missing"] },
+        arguments: {
+          documents: [
+            {
+              target: path,
+              edits: [{ op: "remove_section", locator: ["Missing"] }],
+            },
+          ],
+        },
       },
-      { id: "read", name: "setting_read", arguments: { path } },
+      { id: "read", name: "setting_read", arguments: { documents: [path] } },
       { ...remove, id: "remove-after-read" },
     ],
   );
@@ -219,15 +242,17 @@ test.each([
       id: "rename-watch",
       name: "setting_patch",
       arguments: {
-        document: path,
-        op: "rename_section",
-        locator: ["Watch"],
-        title,
+        documents: [
+          {
+            target: path,
+            edits: [{ op: "rename_section", locator: ["Watch"], title }],
+          },
+        ],
       },
     };
     const [denied, read, result] = transaction.execute([
       rename,
-      { id: "read", name: "setting_read", arguments: { path } },
+      { id: "read", name: "setting_read", arguments: { documents: [path] } },
       { ...rename, id: "rename-after-read" },
     ]);
     expect(denied?.markdown).toContain("Read @harbor completely");
@@ -255,33 +280,47 @@ test("自动检查把改动文档在真实游玩提示中的覆盖方式返回�
       id: "create-character",
       name: "setting_create",
       arguments: {
-        path: "world/characters/alex.yaml",
-        ref: "alex",
-        title: "Alex",
-        summary:
-          "A courier whose current assignment can affect the opening scene.",
-        aliases: [],
-        body: "status: waiting at the gate\n",
+        documents: [
+          {
+            path: "world/characters/alex.yaml",
+            ref: "alex",
+            title: "Alex",
+            summary:
+              "A courier whose current assignment can affect the opening scene.",
+            aliases: [],
+            body: "status: waiting at the gate\n",
+          },
+        ],
       },
     },
     {
       id: "create-lore",
       name: "setting_create",
       arguments: {
-        path: "world/lore/old-oath.md",
-        ref: "old-oath",
-        title: "The old oath",
-        summary: "Explains the promise that still constrains the two houses.",
-        aliases: [],
-        body: "# The old oath\n\nThe two houses may not draw steel inside the gate.\n",
+        documents: [
+          {
+            path: "world/lore/old-oath.md",
+            ref: "old-oath",
+            title: "The old oath",
+            summary:
+              "Explains the promise that still constrains the two houses.",
+            aliases: [],
+            body: "# The old oath\n\nThe two houses may not draw steel inside the gate.\n",
+          },
+        ],
       },
     },
     {
       id: "create-unused-control",
       name: "setting_write_file",
       arguments: {
-        path: "control/blocks/unused.md",
-        contents: "# Unused world instruction\n\nThis block is not enabled.",
+        documents: [
+          {
+            path: "control/blocks/unused.md",
+            contents:
+              "# Unused world instruction\n\nThis block is not enabled.",
+          },
+        ],
       },
     },
   ]);
@@ -322,12 +361,16 @@ test("自动检查只向模型报告本次工具响应的改动，存储的检�
     id,
     name: "setting_create",
     arguments: {
-      path: `world/characters/${ref}.yaml`,
-      ref,
-      title,
-      summary: `${title} is waiting at the gate.`,
-      aliases: [],
-      body: "status: waiting\n",
+      documents: [
+        {
+          path: `world/characters/${ref}.yaml`,
+          ref,
+          title,
+          summary: `${title} is waiting at the gate.`,
+          aliases: [],
+          body: "status: waiting\n",
+        },
+      ],
     },
   });
   transaction.execute([
@@ -375,8 +418,13 @@ test("文档整理报告保留超过建议上限的未改动文档", () => {
         id: "write-unused-control",
         name: "setting_write_file",
         arguments: {
-          path: "control/blocks/unused.md",
-          contents: "# Unused world instruction\n\nThis block is not enabled.",
+          documents: [
+            {
+              path: "control/blocks/unused.md",
+              contents:
+                "# Unused world instruction\n\nThis block is not enabled.",
+            },
+          ],
         },
       },
     ])
@@ -401,20 +449,26 @@ test("每个写调用独立结算，失败只回到对应调用且不回滚成�
     {
       id: "read-opening",
       name: "setting_read",
-      arguments: { path: "opening.md" },
+      arguments: { documents: ["opening.md"] },
     },
     {
       id: "write-opening",
       name: "setting_write_file",
       arguments: {
-        path: "opening.md",
-        contents: `${opening.contents}\nChanged.`,
+        documents: [
+          {
+            path: "opening.md",
+            contents: `${opening.contents}\nChanged.`,
+          },
+        ],
       },
     },
     {
       id: "write-invalid",
       name: "setting_write_file",
-      arguments: { path: "private/runtime.txt", contents: "forbidden" },
+      arguments: {
+        documents: [{ path: "private/runtime.txt", contents: "forbidden" }],
+      },
     },
   ]);
 
@@ -447,33 +501,47 @@ test("AI 用 ref 和正文新建文档，Runtime 隐藏 id，后续调用可直�
       id: "create-alex",
       name: "setting_create",
       arguments: {
-        path: "world/characters/alex.yaml",
-        ref: "alex",
-        title: "Alex",
-        summary: "A courier waiting at the city gate.",
-        aliases: ["The courier"],
-        body: "status: waiting\n",
+        documents: [
+          {
+            path: "world/characters/alex.yaml",
+            ref: "alex",
+            title: "Alex",
+            summary: "A courier waiting at the city gate.",
+            aliases: ["The courier"],
+            body: "status: waiting\n",
+          },
+        ],
       },
     },
     {
       id: "update-alex",
       name: "setting_patch",
       arguments: {
-        document: "@alex",
-        op: "replace",
-        locator: ["status"],
-        value: "ready",
+        documents: [
+          {
+            target: "@alex",
+            edits: [{ op: "replace", locator: ["status"], value: "ready" }],
+          },
+        ],
       },
     },
     {
       id: "update-alex-metadata",
       name: "setting_patch",
       arguments: {
-        document: "@alex",
-        op: "set_metadata",
-        title: "Alex at the gate",
-        summary: "A courier who is ready to leave the city gate.",
-        aliases: ["The courier"],
+        documents: [
+          {
+            target: "@alex",
+            edits: [
+              {
+                op: "set_metadata",
+                title: "Alex at the gate",
+                summary: "A courier who is ready to leave the city gate.",
+                aliases: ["The courier"],
+              },
+            ],
+          },
+        ],
       },
     },
   ]);
@@ -507,7 +575,7 @@ test("AI 用 ref 和正文新建文档，Runtime 隐藏 id，后续调用可直�
     {
       id: "read-alex",
       name: "setting_read",
-      arguments: { path: "@alex" },
+      arguments: { documents: ["@alex"] },
     },
   ]);
   expect(read).toMatchObject([{ isError: false }]);
@@ -527,37 +595,52 @@ test("设定工具可删除 YAML 节点、按数组下标修改，并删除无�
       id: "create-note",
       name: "setting_create",
       arguments: {
-        path: "world/notes/temporary.yaml",
-        ref: "temporary-note",
-        title: "临时记录",
-        summary: "用于验证细粒度删除和数组定位。",
-        aliases: [],
-        body: "临时标记: true\n事件:\n  - 第一条\n  - 第二条\n",
+        documents: [
+          {
+            path: "world/notes/temporary.yaml",
+            ref: "temporary-note",
+            title: "临时记录",
+            summary: "用于验证细粒度删除和数组定位。",
+            aliases: [],
+            body: "临时标记: true\n事件:\n  - 第一条\n  - 第二条\n",
+          },
+        ],
       },
     },
     {
       id: "remove-key",
       name: "setting_patch",
       arguments: {
-        document: "@temporary-note",
-        op: "remove",
-        locator: ["临时标记"],
+        documents: [
+          {
+            target: "@temporary-note",
+            edits: [{ op: "remove", locator: ["临时标记"] }],
+          },
+        ],
       },
     },
     {
       id: "replace-array-item",
       name: "setting_patch",
       arguments: {
-        document: "@temporary-note",
-        op: "replace",
-        locator: ["事件", 0],
-        value: "第一条（已修改）",
+        documents: [
+          {
+            target: "@temporary-note",
+            edits: [
+              {
+                op: "replace",
+                locator: ["事件", 0],
+                value: "第一条（已修改）",
+              },
+            ],
+          },
+        ],
       },
     },
     {
       id: "delete-note",
       name: "setting_delete",
-      arguments: { document: "@temporary-note" },
+      arguments: { documents: ["@temporary-note"] },
     },
   ]);
 
@@ -585,30 +668,38 @@ test("设定文档删除精确报告 currentSituation 与跨文档引用阻挡�
     {
       id: "read-current-situation",
       name: "setting_read",
-      arguments: { path: "@current-situation", maxBytes: 65_536 },
+      arguments: { documents: ["@current-situation"] },
     },
     {
       id: "create-target",
       name: "setting_create",
       arguments: {
-        path: "world/notes/target.yaml",
-        ref: "delete-target",
-        title: "被引用记录",
-        summary: "删除时应被引用完整性阻止。",
-        aliases: [],
-        body: "状态: 存在\n",
+        documents: [
+          {
+            path: "world/notes/target.yaml",
+            ref: "delete-target",
+            title: "被引用记录",
+            summary: "删除时应被引用完整性阻止。",
+            aliases: [],
+            body: "状态: 存在\n",
+          },
+        ],
       },
     },
     {
       id: "create-holder",
       name: "setting_create",
       arguments: {
-        path: "world/notes/holder.yaml",
-        ref: "delete-holder",
-        title: "引用持有者",
-        summary: "持有指向待删除记录的机械引用。",
-        aliases: [],
-        body: '目标:\n  $ref: "@delete-target"\n',
+        documents: [
+          {
+            path: "world/notes/holder.yaml",
+            ref: "delete-holder",
+            title: "引用持有者",
+            summary: "持有指向待删除记录的机械引用。",
+            aliases: [],
+            body: '目标:\n  $ref: "@delete-target"\n',
+          },
+        ],
       },
     },
   ]);
@@ -618,12 +709,12 @@ test("设定文档删除精确报告 currentSituation 与跨文档引用阻挡�
     {
       id: "delete-current-situation",
       name: "setting_delete",
-      arguments: { document: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
     },
     {
       id: "delete-referenced",
       name: "setting_delete",
-      arguments: { document: "@delete-target" },
+      arguments: { documents: ["@delete-target"] },
     },
   ]);
 
@@ -684,7 +775,7 @@ views:
       {
         id: "read-guard",
         name: "setting_read",
-        arguments: { path: "@guard", maxBytes: 65_536 },
+        arguments: { documents: ["@guard"] },
       },
     ])[0],
   ).toMatchObject({ isError: false });
@@ -692,7 +783,7 @@ views:
     {
       id: "delete-guard",
       name: "setting_delete",
-      arguments: { document: "@guard" },
+      arguments: { documents: ["@guard"] },
     },
   ])[0];
 
@@ -717,7 +808,7 @@ test("无效 ref 和字面 Unicode 转义只拒绝各自调用，既有成功写
     {
       id: "read-opening",
       name: "setting_read",
-      arguments: { path: "opening.md" },
+      arguments: { documents: ["opening.md"] },
     },
   ]);
 
@@ -726,40 +817,56 @@ test("无效 ref 和字面 Unicode 转义只拒绝各自调用，既有成功写
       id: "write-opening",
       name: "setting_write_file",
       arguments: {
-        path: "opening.md",
-        contents: `${opening.contents}\nAccepted.`,
+        documents: [
+          {
+            path: "opening.md",
+            contents: `${opening.contents}\nAccepted.`,
+          },
+        ],
       },
     },
     {
       id: "missing-create-contract",
       name: "setting_write_file",
       arguments: {
-        path: "world/notes/missing-header.yaml",
-        contents: "status: waiting\n",
+        documents: [
+          {
+            path: "world/notes/missing-header.yaml",
+            contents: "status: waiting\n",
+          },
+        ],
       },
     },
     {
       id: "bad-ref",
       name: "setting_create",
       arguments: {
-        path: "world/characters/x.yaml",
-        ref: "x",
-        title: "X",
-        summary: "A deliberately invalid one-character ref.",
-        aliases: [],
-        body: "status: waiting\n",
+        documents: [
+          {
+            path: "world/characters/x.yaml",
+            ref: "x",
+            title: "X",
+            summary: "A deliberately invalid one-character ref.",
+            aliases: [],
+            body: "status: waiting\n",
+          },
+        ],
       },
     },
     {
       id: "escaped-unicode",
       name: "setting_create",
       arguments: {
-        path: "world/lore/escaped.md",
-        ref: "escaped",
-        title: "Escaped",
-        summary: "Contains a double-escaped payload that must be rejected.",
-        aliases: [],
-        body: "text: \\u4f60\\u597d\n",
+        documents: [
+          {
+            path: "world/lore/escaped.md",
+            ref: "escaped",
+            title: "Escaped",
+            summary: "Contains a double-escaped payload that must be rejected.",
+            aliases: [],
+            body: "text: \\u4f60\\u597d\n",
+          },
+        ],
       },
     },
   ]);
@@ -794,12 +901,16 @@ test("重复 ref 精确拒绝，不由 Runtime 静默改成带后缀的新 ref",
     id,
     name: "setting_create",
     arguments: {
-      path,
-      ref,
-      title: id,
-      summary: `Document ${id}.`,
-      aliases: [],
-      body: "status: ready\n",
+      documents: [
+        {
+          path,
+          ref,
+          title: id,
+          summary: `Document ${id}.`,
+          aliases: [],
+          body: "status: ready\n",
+        },
+      ],
     },
   });
 
@@ -810,7 +921,7 @@ test("重复 ref 精确拒绝，不由 Runtime 静默改成带后缀的新 ref",
   ]);
 
   expect(results.map(({ isError }) => isError)).toEqual([false, true, false]);
-  expect(results[1]?.markdown).toContain("ref @shared-ref already exists");
+  expect(results[1]?.markdown).toContain("@shared-ref");
   expect(
     transaction
       .files()
@@ -847,7 +958,7 @@ test("修复损坏文档只需公开 ref 和元信息，Runtime 自动保留可�
     {
       id: "read-damaged",
       name: "setting_read",
-      arguments: { path: "world/characters/damaged.yaml" },
+      arguments: { documents: ["world/characters/damaged.yaml"] },
     },
   ]);
   expect(damagedRead).toMatchObject([{ isError: true }]);
@@ -859,12 +970,16 @@ test("修复损坏文档只需公开 ref 和元信息，Runtime 自动保留可�
       id: "repair-damaged",
       name: "setting_write_file",
       arguments: {
-        path: "world/characters/damaged.yaml",
-        ref: "damaged",
-        title: "Repaired character",
-        summary: "A repaired character whose old references still resolve.",
-        aliases: [],
-        contents: "status: repaired\n",
+        documents: [
+          {
+            path: "world/characters/damaged.yaml",
+            ref: "damaged",
+            title: "Repaired character",
+            summary: "A repaired character whose old references still resolve.",
+            aliases: [],
+            contents: "status: repaired\n",
+          },
+        ],
       },
     },
   ]);
@@ -914,37 +1029,41 @@ test("设定模型只能用 @ref 或逻辑路径，既有正文与控制文件�
     {
       id: "raw-id-read",
       name: "setting_read",
-      arguments: { path: "situation.current" },
+      arguments: { documents: ["situation.current"] },
     },
     {
       id: "path-read",
       name: "setting_read",
-      arguments: { path: "world/current-situation.yaml" },
+      arguments: { documents: ["world/current-situation.yaml"] },
     },
     {
       id: "raw-id-patch",
       name: "setting_patch",
       arguments: {
-        document: "situation.current",
-        op: "replace",
-        locator: ["location"],
-        value: "Old harbor",
+        documents: [
+          {
+            target: "situation.current",
+            edits: [
+              { op: "replace", locator: ["location"], value: "Old harbor" },
+            ],
+          },
+        ],
       },
     },
     {
       id: "frame-read",
       name: "setting_read",
-      arguments: { path: "control/frame.yaml" },
+      arguments: { documents: ["control/frame.yaml"] },
     },
     {
       id: "holder-read",
       name: "setting_read",
-      arguments: { path: "@holder" },
+      arguments: { documents: ["@holder"] },
     },
     {
       id: "player-views-read",
       name: "setting_read",
-      arguments: { path: "control/player-views.yaml" },
+      arguments: { documents: ["control/player-views.yaml"] },
     },
     {
       id: "legacy-id-search",
@@ -955,9 +1074,14 @@ test("设定模型只能用 @ref 或逻辑路径，既有正文与控制文件�
       id: "legacy-frame-write",
       name: "setting_write_file",
       arguments: {
-        path: "control/frame.yaml",
-        contents: legacyFiles.find(({ path }) => path === "control/frame.yaml")!
-          .contents,
+        documents: [
+          {
+            path: "control/frame.yaml",
+            contents: legacyFiles.find(
+              ({ path }) => path === "control/frame.yaml",
+            )!.contents,
+          },
+        ],
       },
     },
   ]);
@@ -1005,7 +1129,7 @@ test("当前树读取授权可按精确 revision 恢复", () => {
     {
       id: "read-opening",
       name: "setting_read",
-      arguments: { path: "opening.md" },
+      arguments: { documents: ["opening.md"] },
     },
   ]);
   const restored = new SettingAuthoringTransaction({
@@ -1019,7 +1143,9 @@ test("当前树读取授权可按精确 revision 恢复", () => {
     {
       id: "write-opening",
       name: "setting_write_file",
-      arguments: { path: "opening.md", contents: "A recovered opening." },
+      arguments: {
+        documents: [{ path: "opening.md", contents: "A recovered opening." }],
+      },
     },
   ]);
   expect(result).toMatchObject([{ isError: false }]);
@@ -1044,19 +1170,27 @@ test("旧 setting_read 分页参数被忽略并改为完整读取授权", () => 
       arguments: { path, cursor: "not-a-cursor", maxBytes: 4 },
     },
   ]);
-  expect(read).toMatchObject({ isError: false });
-  expect(read?.markdown).toContain("short_term_continuity: []");
+  expect(read).toMatchObject({ isError: true, changes: [] });
+  const [full] = transaction.execute([
+    { id: "full-read", name: "setting_read", arguments: { documents: [path] } },
+  ]);
+  expect(full).toMatchObject({ isError: false });
+  expect(full?.markdown).toContain("short_term_continuity: []");
   expect(
     transaction.execute([
       {
         id: "authorized-write",
         name: "setting_write_file",
         arguments: {
-          path,
-          contents: source?.replace(
-            "location: Not set",
-            "location: Rain wharf",
-          ),
+          documents: [
+            {
+              path,
+              contents: source?.replace(
+                "location: Not set",
+                "location: Rain wharf",
+              ),
+            },
+          ],
         },
       },
     ]),
@@ -1076,12 +1210,16 @@ test("设定目录 list 整份返回超过 20 份文档的目录，并忽略旧 
           id: `create-${index}`,
           name: "setting_create",
           arguments: {
-            path: `world/bulk/record-${index}.yaml`,
-            ref: `bulk-record-${index}`,
-            title: `Bulk record ${index}`,
-            summary: `Bulk directory entry ${index}.`,
-            aliases: [],
-            body: `index: ${index}\n`,
+            documents: [
+              {
+                path: `world/bulk/record-${index}.yaml`,
+                ref: `bulk-record-${index}`,
+                title: `Bulk record ${index}`,
+                summary: `Bulk directory entry ${index}.`,
+                aliases: [],
+                body: `index: ${index}\n`,
+              },
+            ],
           },
         },
       ]),
@@ -1122,12 +1260,16 @@ test("设定字面搜索每行一条并列出该行全部列号与原文摘录�
       id: "create-letters",
       name: "setting_create",
       arguments: {
-        path: "world/letters/letters.yaml",
-        ref: "letters",
-        title: "来信",
-        summary: "一组往来信件。",
-        aliases: [],
-        body: "letters: |\n  第一封信：信使说的信\n  普通一行\n  第三封信\n",
+        documents: [
+          {
+            path: "world/letters/letters.yaml",
+            ref: "letters",
+            title: "来信",
+            summary: "一组往来信件。",
+            aliases: [],
+            body: "letters: |\n  第一封信：信使说的信\n  普通一行\n  第三封信\n",
+          },
+        ],
       },
     },
   ]);
@@ -1167,12 +1309,16 @@ test("设定字面搜索按行分页，同一行的命中不被拆到两页", ()
       id: "create-bulk-letters",
       name: "setting_create",
       arguments: {
-        path: "world/letters/bulk.yaml",
-        ref: "bulk-letters",
-        title: "整批来信",
-        summary: "三十行往来信件。",
-        aliases: [],
-        body: `letters: |\n${body}\n`,
+        documents: [
+          {
+            path: "world/letters/bulk.yaml",
+            ref: "bulk-letters",
+            title: "整批来信",
+            summary: "三十行往来信件。",
+            aliases: [],
+            body: `letters: |\n${body}\n`,
+          },
+        ],
       },
     },
   ]);
@@ -1215,12 +1361,16 @@ test("写入回执不再重复独立接受的样板，读取回执不再标注 C
       id: "create-receipt",
       name: "setting_create",
       arguments: {
-        path: "world/receipt.yaml",
-        ref: "receipt",
-        title: "Receipt",
-        summary: "A receipt document.",
-        aliases: [],
-        body: "status: ready\n",
+        documents: [
+          {
+            path: "world/receipt.yaml",
+            ref: "receipt",
+            title: "Receipt",
+            summary: "A receipt document.",
+            aliases: [],
+            body: "status: ready\n",
+          },
+        ],
       },
     },
   ]);
@@ -1229,7 +1379,7 @@ test("写入回执不再重复独立接受的样板，读取回执不再标注 C
     {
       id: "read-receipt",
       name: "setting_read",
-      arguments: { path: "world/receipt.yaml" },
+      arguments: { documents: ["world/receipt.yaml"] },
     },
   ]);
   expect(read?.markdown).toContain("status: ready");
@@ -1247,10 +1397,12 @@ test("setting_patch 拒绝非法 op 时说明文档、收到的 op 与合法 op 
       id: "bad-op",
       name: "setting_patch",
       arguments: {
-        document: "@current-situation",
-        op: "bogus",
-        locator: ["status"],
-        value: "ready",
+        documents: [
+          {
+            target: "@current-situation",
+            edits: [{ op: "bogus", locator: ["status"], value: "ready" }],
+          },
+        ],
       },
     },
   ]);
@@ -1301,12 +1453,17 @@ test("移动文档的覆盖报告把旧路径标为已移动，删除仍标为�
       id: "create-lore",
       name: "setting_create",
       arguments: {
-        path: "world/lore/old-oath.md",
-        ref: "old-oath",
-        title: "The old oath",
-        summary: "Explains the promise that still constrains the two houses.",
-        aliases: [],
-        body: "# The old oath\n\nThe two houses may not draw steel inside the gate.\n",
+        documents: [
+          {
+            path: "world/lore/old-oath.md",
+            ref: "old-oath",
+            title: "The old oath",
+            summary:
+              "Explains the promise that still constrains the two houses.",
+            aliases: [],
+            body: "# The old oath\n\nThe two houses may not draw steel inside the gate.\n",
+          },
+        ],
       },
     },
   ]);
@@ -1316,14 +1473,18 @@ test("移动文档的覆盖报告把旧路径标为已移动，删除仍标为�
     {
       id: "read-lore",
       name: "setting_read",
-      arguments: { path: "world/lore/old-oath.md" },
+      arguments: { documents: ["world/lore/old-oath.md"] },
     },
     {
       id: "move-lore",
       name: "setting_move",
       arguments: {
-        from: "world/lore/old-oath.md",
-        to: "world/lore/oath.md",
+        documents: [
+          {
+            from: "world/lore/old-oath.md",
+            to: "world/lore/oath.md",
+          },
+        ],
       },
     },
   ]);
@@ -1345,12 +1506,12 @@ test("移动文档的覆盖报告把旧路径标为已移动，删除仍标为�
     {
       id: "read-oath",
       name: "setting_read",
-      arguments: { path: "world/lore/oath.md" },
+      arguments: { documents: ["world/lore/oath.md"] },
     },
     {
       id: "delete-oath",
       name: "setting_delete",
-      arguments: { document: "world/lore/oath.md" },
+      arguments: { documents: ["world/lore/oath.md"] },
     },
   ]);
   expect(transaction.execute([directory])[0]!.markdown).not.toContain(
@@ -1388,12 +1549,16 @@ function createdAlexTransaction(locale: "en" | "zh-CN" = "en") {
       id: "create-alex",
       name: "setting_create",
       arguments: {
-        path: "world/characters/alex.yaml",
-        ref: "alex",
-        title: "Alex",
-        summary: "A courier waiting at the city gate.",
-        aliases: ["The courier"],
-        body: "status: waiting\n",
+        documents: [
+          {
+            path: "world/characters/alex.yaml",
+            ref: "alex",
+            title: "Alex",
+            summary: "A courier waiting at the city gate.",
+            aliases: ["The courier"],
+            body: "status: waiting\n",
+          },
+        ],
       },
     },
   ]);
@@ -1417,7 +1582,11 @@ test("write_file 用 @ref 更新已读取的有效文档正文与部分元信息
   const transaction = createdAlexTransaction();
   const before = alexSource(transaction);
   const [read] = transaction.execute([
-    { id: "read-alex", name: "setting_read", arguments: { path: "@alex" } },
+    {
+      id: "read-alex",
+      name: "setting_read",
+      arguments: { documents: ["@alex"] },
+    },
   ]);
   expect(read?.isError).toBe(false);
 
@@ -1426,10 +1595,14 @@ test("write_file 用 @ref 更新已读取的有效文档正文与部分元信息
       id: "write-alex",
       name: "setting_write_file",
       arguments: {
-        path: "@alex",
-        contents: "status: ready\n",
-        title: "Alex at the gate",
-        summary: "A courier who is ready to leave the city gate.",
+        documents: [
+          {
+            path: "@alex",
+            contents: "status: ready\n",
+            title: "Alex at the gate",
+            summary: "A courier who is ready to leave the city gate.",
+          },
+        ],
       },
     },
   ]);
@@ -1453,7 +1626,11 @@ test("write_file 用 @ref 更新已读取的有效文档正文与部分元信息
 test("write_file 按路径写有效文档时只传 aliases 即只改 aliases", () => {
   const transaction = createdAlexTransaction();
   transaction.execute([
-    { id: "read-alex", name: "setting_read", arguments: { path: "@alex" } },
+    {
+      id: "read-alex",
+      name: "setting_read",
+      arguments: { documents: ["@alex"] },
+    },
   ]);
 
   const [result] = transaction.execute([
@@ -1461,9 +1638,13 @@ test("write_file 按路径写有效文档时只传 aliases 即只改 aliases", (
       id: "write-aliases",
       name: "setting_write_file",
       arguments: {
-        path: "world/characters/alex.yaml",
-        contents: "status: waiting\n",
-        aliases: ["Runner"],
+        documents: [
+          {
+            path: "world/characters/alex.yaml",
+            contents: "status: waiting\n",
+            aliases: ["Runner"],
+          },
+        ],
       },
     },
   ]);
@@ -1479,7 +1660,11 @@ test("write_file 按路径写有效文档时只传 aliases 即只改 aliases", (
 test("有效文档的 write_file 拒绝 ref，且错误说明 ref 是稳定身份而非修复", () => {
   const transaction = createdAlexTransaction("zh-CN");
   transaction.execute([
-    { id: "read-alex", name: "setting_read", arguments: { path: "@alex" } },
+    {
+      id: "read-alex",
+      name: "setting_read",
+      arguments: { documents: ["@alex"] },
+    },
   ]);
   const before = alexSource(transaction);
 
@@ -1488,9 +1673,13 @@ test("有效文档的 write_file 拒绝 ref，且错误说明 ref 是稳定身�
       id: "rename-alex",
       name: "setting_write_file",
       arguments: {
-        path: "@alex",
-        contents: "status: waiting\n",
-        ref: "courier",
+        documents: [
+          {
+            path: "@alex",
+            contents: "status: waiting\n",
+            ref: "courier",
+          },
+        ],
       },
     },
   ]);
@@ -1508,7 +1697,9 @@ test("write_file 的未知 @ref 报错直接指出该 @ref，而不是专用文�
     {
       id: "write-missing",
       name: "setting_write_file",
-      arguments: { path: "@nonexistent", contents: "status: ready\n" },
+      arguments: {
+        documents: [{ path: "@nonexistent", contents: "status: ready\n" }],
+      },
     },
   ]);
 
@@ -1529,9 +1720,13 @@ test("write_file 对非专用的非世界路径先报专用文件路径错误，
       id: "write-random",
       name: "setting_write_file",
       arguments: {
-        path: "notes/random.txt",
-        contents: "x",
-        title: "Not allowed",
+        documents: [
+          {
+            path: "notes/random.txt",
+            contents: "x",
+            title: "Not allowed",
+          },
+        ],
       },
     },
   ]);
@@ -1549,9 +1744,17 @@ test("set_metadata 只传一项时保留未提供的 title 与 aliases", () => {
       id: "summary-only",
       name: "setting_patch",
       arguments: {
-        document: "@alex",
-        op: "set_metadata",
-        summary: "A courier who is ready to leave.",
+        documents: [
+          {
+            target: "@alex",
+            edits: [
+              {
+                op: "set_metadata",
+                summary: "A courier who is ready to leave.",
+              },
+            ],
+          },
+        ],
       },
     },
   ]);
@@ -1570,7 +1773,9 @@ test("set_metadata 一项也不给时拒绝并说明至少需要一项", () => {
     {
       id: "empty-metadata",
       name: "setting_patch",
-      arguments: { document: "@alex", op: "set_metadata" },
+      arguments: {
+        documents: [{ target: "@alex", edits: [{ op: "set_metadata" }] }],
+      },
     },
   ]);
 
@@ -1594,7 +1799,7 @@ test("write_file 保留 YAML 字符串中的 Markdown 和语法示例", () => {
     {
       id: "write-markdown",
       name: "setting_write_file",
-      arguments: { path: "@alex", contents },
+      arguments: { documents: [{ path: "@alex", contents }] },
     },
   ]);
   expect(result, result?.markdown).toMatchObject({ isError: false });
@@ -1615,7 +1820,7 @@ test.each([
     {
       id: "invalid-write",
       name: "setting_write_file",
-      arguments: { path: "@alex", contents },
+      arguments: { documents: [{ path: "@alex", contents }] },
     },
   ]);
   expect(result).toMatchObject({ isError: true, changes: [] });
@@ -1647,13 +1852,13 @@ test("directory tracks intermediate frame and container bindings without grantin
   const write = (path: string, contents: string) => ({
     id: path,
     name: "setting_write_file",
-    arguments: { path, contents },
+    arguments: { documents: [{ path, contents }] },
   });
   const results = tx.execute([
     ...[frame, views].map((path) => ({
       id: path,
       name: "setting_read",
-      arguments: { path },
+      arguments: { documents: [path] },
     })),
     write(
       frame,
@@ -1678,10 +1883,12 @@ views:
       id: "patch",
       name: "setting_patch",
       arguments: {
-        document: "@guest",
-        op: "replace",
-        locator: ["location"],
-        value: "Port",
+        documents: [
+          {
+            target: "@guest",
+            edits: [{ op: "replace", locator: ["location"], value: "Port" }],
+          },
+        ],
       },
     },
     write(
@@ -1732,7 +1939,7 @@ test("an external tree replacement refreshes discovery and drops old author read
   });
   const list = { id: "list", name: "setting_list", arguments: {} };
   const [, before] = tx.execute([
-    { id: "read", name: "setting_read", arguments: { path: "@guest" } },
+    { id: "read", name: "setting_read", arguments: { documents: ["@guest"] } },
     list,
   ]);
   expect(before?.markdown).toMatch(/@guest.*fully read.*on-demand only/u);
@@ -1754,10 +1961,12 @@ test("an external tree replacement refreshes discovery and drops old author read
       id: "patch",
       name: "setting_patch",
       arguments: {
-        document: "@guest",
-        op: "add",
-        locator: ["note"],
-        value: "stale",
+        documents: [
+          {
+            target: "@guest",
+            edits: [{ op: "add", locator: ["note"], value: "stale" }],
+          },
+        ],
       },
     },
   ]);
@@ -1766,3 +1975,529 @@ test("an external tree replacement refreshes discovery and drops old author read
   );
   expect(write?.isError).toBe(true);
 });
+
+const batchDocument = (
+  ref: string,
+  body = "status: waiting\n",
+  path = `world/${ref}.yaml`,
+) => ({
+  path,
+  ref,
+  title: ref,
+  summary: `Synthetic document ${ref}.`,
+  aliases: [],
+  body,
+});
+
+test("batch creation resolves forward, reciprocal, self and YAML-to-Markdown references atomically", () => {
+  const tx = new SettingAuthoringTransaction({
+    baseFiles: minimalFileNativeContentScaffold("en"),
+    locale: "en",
+    preview: () => preview,
+  });
+  const [created, read] = tx.execute([
+    {
+      id: "create",
+      name: "setting_create",
+      arguments: {
+        documents: [
+          batchDocument(
+            "alpha",
+            'partner: {$ref: "@beta"}\nself: {$ref: "@alpha"}\nnote: {$ref: "@note"}\n',
+          ),
+          batchDocument("beta", 'partner: {$ref: "@alpha"}\n'),
+          batchDocument("note", "# note\n\nA note.\n", "world/note.md"),
+        ],
+      },
+    },
+    {
+      id: "read",
+      name: "setting_read",
+      arguments: { documents: ["@alpha", "@beta", "@note"] },
+    },
+  ]);
+  expect(created).toMatchObject({ isError: false });
+  expect(created?.changes).toHaveLength(3);
+  expect(read).toMatchObject({ isError: false, changes: [] });
+  for (const ref of ["@alpha", "@beta", "@note"])
+    expect(read?.markdown).toContain(ref);
+  expect(read?.markdown).toContain('partner:\n  $ref: "@beta"');
+  expect(read?.markdown).toContain('partner:\n  $ref: "@alpha"');
+  expect(read?.markdown).toContain('self:\n  $ref: "@alpha"');
+  expect(read?.markdown).toContain('note:\n  $ref: "@note"');
+  expect(tx.review().diagnostics).toEqual([]);
+  const before = tx.files();
+  const [missing, duplicate, samePath] = tx.execute([
+    {
+      id: "missing",
+      name: "setting_create",
+      arguments: {
+        documents: [
+          batchDocument("fresh"),
+          batchDocument("broken", 'partner: {$ref: "@missing"}\n'),
+        ],
+      },
+    },
+    {
+      id: "duplicate",
+      name: "setting_create",
+      arguments: {
+        documents: [
+          batchDocument("fresh"),
+          batchDocument("alpha", "state: ready\n", "world/different.yaml"),
+        ],
+      },
+    },
+    {
+      id: "samePath",
+      name: "setting_create",
+      arguments: {
+        documents: [
+          batchDocument("fresh"),
+          batchDocument("fresh-two", "state: ready\n", "world/fresh.yaml"),
+        ],
+      },
+    },
+  ]);
+  expect([missing, duplicate, samePath].map((r) => r?.isError)).toEqual([
+    true,
+    true,
+    true,
+  ]);
+  expect(missing?.markdown).toContain("@missing");
+  expect(missing?.markdown).toContain("world/broken.yaml");
+  expect(missing?.markdown).toContain("partner");
+  expect(duplicate?.markdown).toContain("@alpha");
+  expect(
+    [missing, duplicate, samePath].flatMap((r) => r?.changes ?? []),
+  ).toEqual([]);
+  expect(tx.files()).toEqual(before);
+});
+
+test("batch deletion deduplicates identity, ignores internal references, rejects surviving references atomically", () => {
+  const tx = new SettingAuthoringTransaction({
+    baseFiles: minimalFileNativeContentScaffold("en"),
+    locale: "en",
+    preview: () => preview,
+  });
+  const created = tx.execute([
+    {
+      id: "create",
+      name: "setting_create",
+      arguments: {
+        documents: [
+          batchDocument("alpha", 'partner: {$ref: "@beta"}\n'),
+          batchDocument("beta", 'partner: {$ref: "@alpha"}\n'),
+          batchDocument("holder", 'partner: {$ref: "@alpha"}\n'),
+        ],
+      },
+    },
+  ]);
+  expect(created[0]?.isError).toBe(false);
+  const before = tx.files();
+  const [blocked] = tx.execute([
+    {
+      id: "blocked",
+      name: "setting_delete",
+      arguments: { documents: ["@alpha", "@beta"] },
+    },
+  ]);
+  expect(blocked).toMatchObject({ isError: true, changes: [] });
+  expect(blocked?.markdown).toContain("world/holder.yaml");
+  expect(blocked?.markdown).not.toContain("world/beta.yaml");
+  expect(tx.files()).toEqual(before);
+  const [deleted] = tx.execute([
+    {
+      id: "delete",
+      name: "setting_delete",
+      arguments: {
+        documents: ["@alpha", "world/alpha.yaml", "@beta", "@holder"],
+      },
+    },
+  ]);
+  expect(deleted).toMatchObject({ isError: false });
+  expect(deleted?.markdown).toContain("Already included @alpha");
+  expect(deleted?.changes).toHaveLength(3);
+  expect(
+    tx
+      .files()
+      .some((f) =>
+        ["world/alpha.yaml", "world/beta.yaml", "world/holder.yaml"].includes(
+          f.path,
+        ),
+      ),
+  ).toBe(false);
+});
+
+test("patch groups settle in order, keep original edit numbers, and isolate denied groups", () => {
+  const tx = new SettingAuthoringTransaction({
+    baseFiles: minimalFileNativeContentScaffold("en"),
+    locale: "en",
+    preview: () => preview,
+  });
+  const [created] = tx.execute([
+    {
+      id: "create",
+      name: "setting_create",
+      arguments: { documents: [batchDocument("alpha")] },
+    },
+  ]);
+  expect(created?.isError).toBe(false);
+  const [result] = tx.execute([
+    {
+      id: "patch",
+      name: "setting_patch",
+      arguments: {
+        documents: [
+          {
+            target: "@alpha",
+            edits: [
+              { op: "replace", locator: ["status"], value: "ready" },
+              { op: "bogus" },
+              {
+                op: "replace",
+                locator: ["broken"],
+                value: { $ref: "@missing" },
+              },
+              { op: "add", locator: ["items"], value: [1] },
+            ],
+          },
+          {
+            target: "@current-situation",
+            edits: [
+              { op: "replace", locator: ["location"], value: "Forbidden" },
+            ],
+          },
+          {
+            target: "@alpha",
+            edits: [{ op: "append", locator: ["items"], value: 2 }],
+          },
+        ],
+      },
+    },
+  ]);
+  expect(result?.isError).toBe(false);
+  expect(result?.markdown).toContain("Edit 1: applied");
+  expect(result?.markdown).toContain("Edit 2: failed");
+  expect(result?.markdown).toContain("Edit 3: failed");
+  expect(result?.markdown).toContain("Edit 4: applied");
+  expect(result?.markdown).toContain(
+    "Document 2 · @current-situation — failed",
+  );
+  expect(result?.markdown).toContain("Document 3 · @alpha — accepted");
+  expect(result?.changes).toHaveLength(1);
+  const alpha = tx.files().find((f) => f.path === "world/alpha.yaml")?.contents;
+  expect(alpha).toContain("status: ready");
+  expect(alpha).toContain("- 1");
+  expect(alpha).toContain("- 2");
+  expect(alpha).not.toContain("broken");
+  expect(
+    tx.files().find((f) => f.path === "world/current-situation.yaml")?.contents,
+  ).not.toContain("Forbidden");
+});
+
+test("read/write/move batches keep successes, reject old shapes, and authorize only resolved reads", () => {
+  const baseFiles = minimalFileNativeContentScaffold("en");
+  const tx = new SettingAuthoringTransaction({
+    baseFiles,
+    locale: "en",
+    preview: () => preview,
+  });
+  const [read, write, move, oldShape] = tx.execute([
+    {
+      id: "read",
+      name: "setting_read",
+      arguments: {
+        documents: ["@missing", "@current-situation", "opening.md"],
+      },
+    },
+    {
+      id: "write",
+      name: "setting_write_file",
+      arguments: {
+        documents: [
+          { path: "opening.md", contents: "A new opening." },
+          { path: "@missing", contents: "bad: true\n" },
+        ],
+      },
+    },
+    {
+      id: "move",
+      name: "setting_move",
+      arguments: {
+        documents: [
+          {
+            from: "@current-situation",
+            to: "world/continuity/new-situation.yaml",
+          },
+          { from: "@missing", to: "world/forbidden.yaml" },
+        ],
+      },
+    },
+    {
+      id: "old",
+      name: "setting_read",
+      arguments: { path: "@current-situation" },
+    },
+  ]);
+  expect([read, write, move, oldShape].map((r) => r?.isError)).toEqual([
+    false,
+    false,
+    false,
+    true,
+  ]);
+  expect(read?.markdown).toContain("Document 1 · @missing — failed");
+  expect(read?.markdown).toContain(
+    "Document 2 · @current-situation — accepted",
+  );
+  expect(write?.changes).toHaveLength(1);
+  expect(move?.changes).toHaveLength(2);
+  expect(tx.files().find((f) => f.path === "opening.md")?.contents).toBe(
+    "A new opening.",
+  );
+  expect(
+    tx.files().some((f) => f.path === "world/continuity/new-situation.yaml"),
+  ).toBe(true);
+});
+
+test("batch count limits and no-op success are explicit", () => {
+  const tx = new SettingAuthoringTransaction({
+    baseFiles: minimalFileNativeContentScaffold("en"),
+    locale: "en",
+    preview: () => preview,
+  });
+  tx.execute([
+    {
+      id: "read",
+      name: "setting_read",
+      arguments: { documents: ["@current-situation"] },
+    },
+  ]);
+  const before = tx.files();
+  const [overflowRead, overflowPatch, noop] = tx.execute([
+    {
+      id: "overflow",
+      name: "setting_read",
+      arguments: { documents: Array(33).fill("@current-situation") },
+    },
+    {
+      id: "too-many-edits",
+      name: "setting_patch",
+      arguments: {
+        documents: [
+          {
+            target: "@current-situation",
+            edits: Array.from({ length: 32 }, () => ({
+              op: "replace",
+              locator: ["location"],
+              value: "Bad",
+            })),
+          },
+          {
+            target: "@current-situation",
+            edits: [{ op: "replace", locator: ["location"], value: "Bad" }],
+          },
+        ],
+      },
+    },
+    {
+      id: "noop",
+      name: "setting_patch",
+      arguments: {
+        documents: [
+          {
+            target: "@current-situation",
+            edits: [{ op: "remove", locator: ["absent"] }],
+          },
+        ],
+      },
+    },
+  ]);
+  expect([overflowRead, overflowPatch, noop].map((r) => r?.isError)).toEqual([
+    true,
+    true,
+    false,
+  ]);
+  expect(noop?.markdown).toContain("unchanged");
+  expect(tx.files()).toEqual(before);
+});
+
+test("world revision batches keep opening immutable, authorize actual reads, and delete mutual base references", () => {
+  const settings = new SettingAuthoringTransaction({
+    baseFiles: minimalFileNativeContentScaffold("en"),
+    locale: "en",
+    preview: () => preview,
+  });
+  const [seeded] = settings.execute([
+    {
+      id: "seed",
+      name: "setting_create",
+      arguments: {
+        documents: [
+          batchDocument("alpha", 'partner: {$ref: "@beta"}\n'),
+          batchDocument("beta", 'partner: {$ref: "@alpha"}\n'),
+        ],
+      },
+    },
+  ]);
+  expect(seeded?.isError).toBe(false);
+  const base = settings
+    .files()
+    .filter((f) => f.path !== "opening.md")
+    .map((f) => ({ ...f, path: f.path.replace(/^world\//u, "state/") }));
+  const tx = new WorldRevisionAuthoringTransaction({
+    baseFiles: base,
+    immutableBaseFiles: base,
+    locale: "en",
+    preview: () => preview,
+    history: { scope: "world", entries: [] },
+  });
+  const [read, deletion, created] = tx.execute([
+    {
+      id: "read",
+      name: "world_revision_read",
+      arguments: { documents: ["opening.md", "@alpha", "@beta"] },
+    },
+    {
+      id: "delete",
+      name: "world_revision_delete",
+      arguments: { documents: ["@alpha", "@beta"] },
+    },
+    {
+      id: "create",
+      name: "world_revision_create",
+      arguments: {
+        documents: [
+          batchDocument(
+            "gamma",
+            'partner: {$ref: "@delta"}\n',
+            "state/gamma.yaml",
+          ),
+          batchDocument(
+            "delta",
+            'partner: {$ref: "@gamma"}\n',
+            "state/delta.yaml",
+          ),
+        ],
+      },
+    },
+  ]);
+  expect(read?.isError).toBe(false);
+  expect(read?.markdown).toContain("opening.md is immutable");
+  expect(read?.markdown).toContain("Document 2 · @alpha — accepted");
+  expect(deletion?.isError).toBe(false);
+  expect(deletion?.changes).toHaveLength(2);
+  expect(created?.isError).toBe(false);
+  expect(created?.changes).toHaveLength(2);
+  expect(tx.files().some((f) => f.path === "state/alpha.yaml")).toBe(false);
+  expect(tx.files().some((f) => f.path === "state/gamma.yaml")).toBe(true);
+});
+
+test.each([
+  ["zh-CN", "setting"],
+  ["en", "setting"],
+  ["zh-CN", "world_revision"],
+  ["en", "world_revision"],
+] as const)(
+  "%s %s reference receipts are localized and all-failed patch diagnostics are not repeated",
+  (locale, prefix) => {
+    const files = minimalFileNativeContentScaffold(locale);
+    const base = files
+      .filter((f) => f.path !== "opening.md")
+      .map((f) => ({ ...f, path: f.path.replace(/^world\//u, "state/") }));
+    const tx =
+      prefix === "setting"
+        ? new SettingAuthoringTransaction({
+            baseFiles: files,
+            locale,
+            preview: () => preview,
+          })
+        : new WorldRevisionAuthoringTransaction({
+            baseFiles: base,
+            immutableBaseFiles: base,
+            locale,
+            preview: () => preview,
+            history: { scope: "world", entries: [] },
+          });
+    const root = prefix === "setting" ? "world" : "state";
+    const call = (operation: "create" | "patch", documents: unknown[]) =>
+      tx.execute([
+        {
+          id: operation,
+          name: `${prefix}_${operation}`,
+          arguments: { documents },
+        },
+      ])[0]!;
+    const doc = (ref: string, body: string, path = `${root}/${ref}.yaml`) =>
+      batchDocument(ref, body, path);
+    const missingMessage = (ref: string) =>
+      locale === "zh-CN"
+        ? `引用的世界文档 @${ref} 不存在`
+        : `Target world document does not exist in the snapshot: @${ref}`;
+
+    const seed = call("create", [
+      doc("alpha", "first: old\nsecond: old"),
+      doc("beta", "status: waiting"),
+    ]);
+    expect(seed.isError).toBe(false);
+    const before = tx.files();
+
+    const missing = call("create", [
+      doc("fresh", "status: waiting"),
+      doc("broken", 'peer: {$ref: "@missing-peer"}'),
+    ]);
+    expect(missing.isError).toBe(true);
+    expect(missing.markdown).toContain(`${root}/broken.yaml`);
+    expect(missing.markdown).toContain("peer");
+    expect(missing.markdown).toContain(missingMessage("missing-peer"));
+    expect(missing.changes).toEqual([]);
+
+    const duplicate = call("create", [
+      doc("fresh", "status: waiting"),
+      doc("alpha", "status: waiting", `${root}/other.yaml`),
+    ]);
+    expect(duplicate.isError).toBe(true);
+    expect(duplicate.markdown).toContain(
+      locale === "zh-CN"
+        ? "ref @alpha 已存在"
+        : "Create ref @alpha already exists",
+    );
+    expect(duplicate.changes).toEqual([]);
+    expect(tx.files()).toEqual(before);
+
+    const bad = {
+      target: "@alpha",
+      edits: [
+        { op: "replace", locator: ["first"], value: { $ref: "@missing-one" } },
+        { op: "replace", locator: ["second"], value: { $ref: "@missing-two" } },
+      ],
+    };
+    const rejected = call("patch", [bad]);
+    expect(rejected.isError).toBe(true);
+    expect(rejected.changes).toEqual([]);
+    expect(tx.files()).toEqual(before);
+    const label = locale === "zh-CN" ? "编辑" : "Edit";
+    const failed = locale === "zh-CN" ? "失败" : "failed";
+    for (const [index, path, ref] of [
+      [1, "first", "missing-one"],
+      [2, "second", "missing-two"],
+    ] as const) {
+      expect(rejected.markdown).toContain(
+        `${label} ${index}: ${failed}: document_not_found · ${root}/alpha.yaml · ${path} · ${missingMessage(ref)}`,
+      );
+      expect(rejected.markdown.split(missingMessage(ref))).toHaveLength(2);
+    }
+    const mixed = call("patch", [
+      bad,
+      {
+        target: "@beta",
+        edits: [{ op: "replace", locator: ["status"], value: "ready" }],
+      },
+    ]);
+    expect(mixed.isError).toBe(false);
+    expect(mixed.changes).toHaveLength(1);
+    expect(mixed.changes[0]?.path).toBe(`${root}/beta.yaml`);
+    expect(mixed.markdown.split(missingMessage("missing-one"))).toHaveLength(2);
+    expect(mixed.markdown.split(missingMessage("missing-two"))).toHaveLength(2);
+  },
+);

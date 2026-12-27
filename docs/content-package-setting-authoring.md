@@ -512,7 +512,7 @@ AI 设定完善面向内容包当前树，不修改运行中世界（运行中�
 
 - 在设定完善或世界修订中，可直接告诉 AI「只把 `港口 → 值守` 改成清晨交接」。AI 完整读取 Markdown 后，用这一层级的标题来定位小节。同名的「集市 → 值守」和文档其他部分仍保留原文。完整路径重复时，工具会指出哪条路径需要澄清。检查逐文件差异后，可回滚该文件。世界修订需由作者应用才会提交到世界。 [作者工具规格 §3.2](specs/authoring-and-world-revision.md#32-工具全集读取授权与-setting_patch-规则)
 - 修改 YAML 时，沿用已读正文中的准确字段名。`add` 和 `replace` 都可以创建缺失的字段，拼错名称可能会新增第二个字段。 [作者工具规格 §3.2](specs/authoring-and-world-revision.md#32-工具全集读取授权与-setting_patch-规则)
-- `setting_patch` 和 `world_revision_patch` 每次接收一个 `op`，同一模型响应里的多条调用按顺序执行，成功改动统一结算。游玩 `world_patch` 每次接收 1–32 条 `edits`，整批通过写入授权检查后逐条执行并报告。 [游玩调用链规格 §2.4](specs/play-history-and-world-lifecycle.md#24-world_patchworld_createworld_retire-与回执)
+- `setting_patch`、`world_revision_patch` 和游玩 `world_patch` 均使用分组批量编辑（一次最多 32 条），各组按顺序独立检查写资格并逐项结算；同一模型响应中的成功变化统一发布。成组创建或删除相互引用的文档时，模型可一次提交整个文档集合。 [游玩调用链规格 §2.4](specs/play-history-and-world-lifecycle.md#24-world_patchworld_createworld_retire-与回执)
 
 ### 发现路径、注入权重与职责分离
 

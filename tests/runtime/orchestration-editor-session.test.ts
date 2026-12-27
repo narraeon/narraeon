@@ -1052,7 +1052,7 @@ test("model previews report equal-length saved text changes without exposing eit
   expect(author.authorTarget).toBe("world-revision");
   expect(
     author.entries.find(({ builtin }) => builtin === "author.target")?.markdown,
-  ).toContain("context_read({ref})");
+  ).toContain("context_read({documents:[ref]})");
   expect(
     author.entries.find(({ builtin }) => builtin === "author.play-reference")
       ?.markdown,

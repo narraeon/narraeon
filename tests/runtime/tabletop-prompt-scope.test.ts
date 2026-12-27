@@ -343,7 +343,7 @@ describe("tabletop-scoped prompts in authoring compilation", () => {
         const target = compiled.logicalMessages.find(
           (m) => m.promptId === "author.target",
         )!.markdown;
-        expect(target).toContain("context_read({ref})");
+        expect(target).toContain("context_read({documents:[ref]})");
         expect(target).toContain("@document#/");
         expect(target).not.toContain("artifact_");
         expect(compiled.tools).toEqual(

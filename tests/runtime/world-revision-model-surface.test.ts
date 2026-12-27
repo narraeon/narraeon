@@ -68,56 +68,70 @@ function worldRevisionTranscript(locale: AppLocale, gameplay: Gameplay) {
     {
       id: "read-opening",
       name: "world_revision_read",
-      arguments: { path: "opening.md" },
+      arguments: { documents: ["opening.md"] },
     },
     {
       id: "read-situation",
       name: "world_revision_read",
-      arguments: { path: "state/current-situation.yaml" },
+      arguments: { documents: ["state/current-situation.yaml"] },
     },
     {
       id: "write-broken-yaml",
       name: "world_revision_write_file",
       arguments: {
-        path: "state/current-situation.yaml",
-        contents: "title: [unclosed\n",
+        documents: [
+          {
+            path: "state/current-situation.yaml",
+            contents: "title: [unclosed\n",
+          },
+        ],
       },
     },
     {
       id: "write-control-block",
       name: "world_revision_write_file",
       arguments: {
-        path: "control/blocks/extra.md",
-        contents: "# Extra\n\nKeep the table honest.\n",
+        documents: [
+          {
+            path: "control/blocks/extra.md",
+            contents: "# Extra\n\nKeep the table honest.\n",
+          },
+        ],
       },
     },
     {
       id: "delete-current-situation",
       name: "world_revision_delete",
-      arguments: { document: "state/current-situation.yaml" },
+      arguments: { documents: ["state/current-situation.yaml"] },
     },
     {
       id: "patch-missing-node",
       name: "world_revision_patch",
       arguments: {
-        document: "state/current-situation.yaml",
-        op: "replace",
-        locator: ["missing"],
-        value: "x",
+        documents: [
+          {
+            target: "state/current-situation.yaml",
+            edits: [{ op: "replace", locator: ["missing"], value: "x" }],
+          },
+        ],
       },
     },
     {
       id: "move-current-situation",
       name: "world_revision_move",
       arguments: {
-        from: "state/current-situation.yaml",
-        to: "state/moved.yaml",
+        documents: [
+          {
+            from: "state/current-situation.yaml",
+            to: "state/moved.yaml",
+          },
+        ],
       },
     },
     {
       id: "namespace-rejected",
       name: "world_revision_read",
-      arguments: { path: "world/current-situation.yaml" },
+      arguments: { documents: ["world/current-situation.yaml"] },
     },
   ]);
   return {
@@ -170,10 +184,10 @@ test("world-revision delete description uses the worktree vocabulary in English"
 test.each([
   [
     "en",
-    "independent locations in the same document can go in one response",
+    "independent locations use a patch group with ordered edits",
     "entire body",
   ],
-  ["zh-CN", "同一文档的多个独立位置可在同一响应中分别调用 patch", "整文重写"],
+  ["zh-CN", "同一文档的多个独立位置用 patch 的同一组 edits", "整文重写"],
 ] as const)(
   "world-revision write tool guides scoped %s edits to patches",
   (locale, batchGuide, wholeBodyGuide) => {

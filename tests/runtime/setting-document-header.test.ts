@@ -15,7 +15,11 @@ function write(path: string, contents: string) {
       }) as unknown as PromptPreview,
   });
   return transaction.execute([
-    { id: "write", name: "setting_write_file", arguments: { path, contents } },
+    {
+      id: "write",
+      name: "setting_write_file",
+      arguments: { documents: [{ path, contents }] },
+    },
   ])[0]!;
 }
 

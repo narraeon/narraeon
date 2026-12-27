@@ -310,7 +310,7 @@ function readyDocuments(files = playFiles()) {
   documents.bindBootstrap(compileBootstrap(documents));
   expect(
     documents.execute(
-      { id: "read", name: "context_read", arguments: { ref: "@qin" } },
+      { id: "read", name: "context_read", arguments: { documents: ["@qin"] } },
       [],
     ).ok,
   ).toBe(true);
@@ -325,7 +325,7 @@ function patchQin(
     {
       id: "patch",
       name: "world_patch",
-      arguments: { target: "@qin", edits },
+      arguments: { documents: [{ target: "@qin", edits }] },
     },
     [],
   );
@@ -357,8 +357,12 @@ test.each([
     const rename = {
       name: "world_patch",
       arguments: {
-        target: "@lore",
-        edits: [{ op: "rename_section", path: ["魔法"], title }],
+        documents: [
+          {
+            target: "@lore",
+            edits: [{ op: "rename_section", path: ["魔法"], title }],
+          },
+        ],
       },
       id: "rename-magic",
     };
@@ -379,7 +383,7 @@ test.each([
         {
           id: "read-magic",
           name: "context_read",
-          arguments: { ref: "@lore#/魔法" },
+          arguments: { documents: ["@lore#/魔法"] },
         },
         [],
       ).ok,
@@ -419,7 +423,9 @@ describe("world_patch YAML style", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      candidateWrite: { changed: true },
+    });
+    expect(result.documentResults![0]!.candidateWrite).toMatchObject({
+      changed: true,
     });
     expect(
       documents.snapshot.files.find((file) => file.path === path)?.contents,
@@ -598,7 +604,7 @@ describe("world_patch receipt", () => {
     expect(result.markdown).not.toContain("edit #1");
     expect(result.markdown).not.toContain("edit #4");
     expect(result.markdown).not.toContain("edit #5");
-    expect(result.candidateWrite).toMatchObject({
+    expect(result.documentResults![0]!.candidateWrite).toMatchObject({
       shortRef: "qin",
       changed: true,
     });

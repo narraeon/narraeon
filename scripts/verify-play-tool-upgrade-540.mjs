@@ -380,7 +380,10 @@ for (const effect of ["player-only", "committed-tool"]) {
       ({ function: tool }) => tool.name === "world_patch",
     );
     assert.equal(patches.length, 1);
-    const schema = JSON.stringify(patches[0].function.parameters);
+    const parameters = patches[0].function.parameters;
+    assert.deepEqual(Object.keys(parameters.properties), ["documents"]);
+    assert.equal(parameters.properties.documents.type, "array");
+    const schema = JSON.stringify(parameters);
     assert.match(schema, /"path"/);
     assert.doesNotMatch(schema, /"locator"\s*:/);
     assert.doesNotMatch(
@@ -446,8 +449,14 @@ for (const effect of ["player-only", "committed-tool"]) {
               function: {
                 name: "world_patch",
                 arguments: JSON.stringify({
-                  target: "@current-situation",
-                  edits: [{ op: "set", path: ["情况"], value: changedState }],
+                  documents: [
+                    {
+                      target: "@current-situation",
+                      edits: [
+                        { op: "set", path: ["情况"], value: changedState },
+                      ],
+                    },
+                  ],
                 }),
               },
             },

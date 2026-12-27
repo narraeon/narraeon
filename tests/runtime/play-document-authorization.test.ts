@@ -66,8 +66,12 @@ function patch(documents: FileNativePlayDocuments, key: string, value: string) {
       id: `patch-${key}`,
       name: "world_patch",
       arguments: {
-        target: "@qin",
-        edits: [{ op: "set", path: [key], value }],
+        documents: [
+          {
+            target: "@qin",
+            edits: [{ op: "set", path: [key], value }],
+          },
+        ],
       },
     },
     [],
@@ -82,7 +86,7 @@ test("a refreshed prefix merges exact old scopes with new material without grant
       {
         id: "read",
         name: "context_read",
-        arguments: { ref: "@qin#/relationship" },
+        arguments: { documents: ["@qin#/relationship"] },
       },
       [],
     ).ok,
@@ -110,7 +114,7 @@ test("a refreshed prefix merges exact old scopes with new material without grant
       {
         id: "reread",
         name: "context_read",
-        arguments: { ref: "@qin#/relationship" },
+        arguments: { documents: ["@qin#/relationship"] },
       },
       [],
     ).ok,
@@ -126,13 +130,17 @@ test("a refreshed prefix merges exact old scopes with new material without grant
         id: "create",
         name: "world_create",
         arguments: {
-          parent: "@dir-/items",
-          codec: "yaml",
-          refHint: "umbrella",
-          title: "Umbrella",
-          summary: "An umbrella",
-          aliases: [],
-          body: "owner: player",
+          documents: [
+            {
+              parent: "@dir-/items",
+              codec: "yaml",
+              ref: "umbrella",
+              title: "Umbrella",
+              summary: "An umbrella",
+              aliases: [],
+              body: "owner: player",
+            },
+          ],
         },
       },
       [],
@@ -145,7 +153,7 @@ test("a changed state tree or a fresh context cannot reuse an old read authoriza
   original.bindBootstrap(compile(original));
   expect(
     original.execute(
-      { id: "read", name: "context_read", arguments: { ref: "@qin" } },
+      { id: "read", name: "context_read", arguments: { documents: ["@qin"] } },
       [],
     ).ok,
   ).toBe(true);
@@ -204,16 +212,22 @@ test.each([
     {
       id: "denied",
       name: "world_patch",
-      arguments: { target: "@qin", edits: [scenario.edit] },
+      arguments: { documents: [{ target: "@qin", edits: [scenario.edit] }] },
     },
     [],
     { locale: "zh-CN" },
   );
-  expect(denied.markdown).toContain(JSON.stringify({ ref: scenario.ref }));
+  expect(denied.markdown).toContain(
+    JSON.stringify({ documents: [scenario.ref] }),
+  );
   expect(denied.markdown).not.toContain("Clinic visit");
   expect(
     original.execute(
-      { id: "read", name: "context_read", arguments: { ref: scenario.ref } },
+      {
+        id: "read",
+        name: "context_read",
+        arguments: { documents: [scenario.ref] },
+      },
       [],
     ).ok,
   ).toBe(true);
@@ -222,7 +236,7 @@ test.each([
       {
         id: "remove",
         name: "world_patch",
-        arguments: { target: "@qin", edits: [scenario.edit] },
+        arguments: { documents: [{ target: "@qin", edits: [scenario.edit] }] },
       },
       [],
     ).ok,
@@ -241,12 +255,16 @@ test.each([
           id: "shifted",
           name: "world_patch",
           arguments: {
-            target: "@qin",
-            edits: [
+            documents: [
               {
-                op: "set",
-                path: ["tasks", 0],
-                value: "Overwritten",
+                target: "@qin",
+                edits: [
+                  {
+                    op: "set",
+                    path: ["tasks", 0],
+                    value: "Overwritten",
+                  },
+                ],
               },
             ],
           },
@@ -264,7 +282,11 @@ test("a batch cannot use a removed array scope to overwrite its unread successor
   const documents = new FileNativePlayDocuments(current);
   expect(
     documents.execute(
-      { id: "read", name: "context_read", arguments: { ref: "@qin#/tasks/0" } },
+      {
+        id: "read",
+        name: "context_read",
+        arguments: { documents: ["@qin#/tasks/0"] },
+      },
       [],
     ).ok,
   ).toBe(true);
@@ -274,13 +296,17 @@ test("a batch cannot use a removed array scope to overwrite its unread successor
         id: "batch",
         name: "world_patch",
         arguments: {
-          target: "@qin",
-          edits: [
-            { op: "remove", path: ["tasks", 0] },
+          documents: [
             {
-              op: "set",
-              path: ["tasks", 0],
-              value: "Overwritten",
+              target: "@qin",
+              edits: [
+                { op: "remove", path: ["tasks", 0] },
+                {
+                  op: "set",
+                  path: ["tasks", 0],
+                  value: "Overwritten",
+                },
+              ],
             },
           ],
         },
@@ -298,7 +324,7 @@ function patchCall(edits: unknown) {
   return {
     id: "patch-string-edits",
     name: "world_patch",
-    arguments: { target: "@qin", edits },
+    arguments: { documents: [{ target: "@qin", edits }] },
   };
 }
 
@@ -315,7 +341,7 @@ test("world_patch executes edits sent as a JSON string and notes the repair", ()
   documents.bindBootstrap(compile(documents));
   expect(
     documents.execute(
-      { id: "read", name: "context_read", arguments: { ref: "@qin" } },
+      { id: "read", name: "context_read", arguments: { documents: ["@qin"] } },
       [],
     ).ok,
   ).toBe(true);
@@ -324,8 +350,8 @@ test("world_patch executes edits sent as a JSON string and notes the repair", ()
   );
   const result = documents.execute(call, []);
   expect(result.ok).toBe(true);
-  expect(result.markdown).toMatch(/Runtime note[^\n]*"edits"/u);
-  expect(call.arguments.edits).toBe(
+  expect(result.markdown).toMatch(/Runtime note[^\n]*"documents\[0\]\.edits"/u);
+  expect(call.arguments.documents[0]!.edits).toBe(
     '[{"op":"set","path":["relationship"],"value":"Lent an umbrella"}]',
   );
   expect(storedQin(documents).relationship).toBe("Lent an umbrella");
@@ -336,7 +362,7 @@ test("a value that looks like JSON inside an edit stays a string", () => {
   documents.bindBootstrap(compile(documents));
   expect(
     documents.execute(
-      { id: "read", name: "context_read", arguments: { ref: "@qin" } },
+      { id: "read", name: "context_read", arguments: { documents: ["@qin"] } },
       [],
     ).ok,
   ).toBe(true);
@@ -352,13 +378,14 @@ test("a value that looks like JSON inside an edit stays a string", () => {
 test.each([
   {
     edits: [{ op: "set", path: '["relationship"]', value: "[1,2]" }],
-    paths: '"edits[0].path"',
+    paths: '"documents[0].edits[0].path"',
   },
   {
     edits: JSON.stringify([
       JSON.stringify({ op: "set", path: '["relationship"]', value: "[1,2]" }),
     ]),
-    paths: '"edits", "edits[0]", "edits[0].path"',
+    paths:
+      '"documents[0].edits", "documents[0].edits[0]", "documents[0].edits[0].path"',
   },
 ])(
   "world_patch repairs $paths and preserves literal content and the original call",
@@ -370,7 +397,7 @@ test.each([
         {
           id: "read",
           name: "context_read",
-          arguments: { ref: "@qin#/relationship" },
+          arguments: { documents: ["@qin#/relationship"] },
         },
         [],
       ).ok,
@@ -441,7 +468,7 @@ test.each([
             {
               id: "read",
               name: "context_read",
-              arguments: { ref: scope },
+              arguments: { documents: [scope] },
             },
             [],
           ).ok,
@@ -495,13 +522,17 @@ test("world_create names the JSON-array requirement for a non-parseable aliases 
       id: "create-bad-aliases",
       name: "world_create",
       arguments: {
-        parent: "@dir-/items",
-        codec: "yaml",
-        refHint: "umbrella",
-        title: "Umbrella",
-        summary: "An umbrella",
-        aliases: "brolly",
-        body: "owner: player",
+        documents: [
+          {
+            parent: "@dir-/items",
+            codec: "yaml",
+            ref: "umbrella",
+            title: "Umbrella",
+            summary: "An umbrella",
+            aliases: "brolly",
+            body: "owner: player",
+          },
+        ],
       },
     },
     [],
@@ -525,7 +556,10 @@ test("history tools are not repaired and never gain a Runtime note", () => {
 test("preflight points to the unread edit and leaves the entire batch retryable", () => {
   const docs = new FileNativePlayDocuments(files());
   const read = (ref: string) =>
-    docs.execute({ id: "r", name: "context_read", arguments: { ref } }, []);
+    docs.execute(
+      { id: "r", name: "context_read", arguments: { documents: [ref] } },
+      [],
+    );
   read("@qin#/location");
   const batch = () =>
     docs.execute(
@@ -533,13 +567,17 @@ test("preflight points to the unread edit and leaves the entire batch retryable"
         id: "w",
         name: "world_patch",
         arguments: {
-          target: "@qin",
-          edits: [
-            { op: "set", path: ["location"], value: "Port" },
+          documents: [
             {
-              op: "set",
-              path: ["relationship"],
-              value: "Friend",
+              target: "@qin",
+              edits: [
+                { op: "set", path: ["location"], value: "Port" },
+                {
+                  op: "set",
+                  path: ["relationship"],
+                  value: "Friend",
+                },
+              ],
             },
           ],
         },
@@ -548,7 +586,7 @@ test("preflight points to the unread edit and leaves the entire batch retryable"
     );
   expect(batch().markdown).toContain("edit #2");
   expect(batch().markdown).toContain(
-    'context_read({"ref":"@qin#/relationship"})',
+    'context_read({"documents":["@qin#/relationship"]})',
   );
   expect(docs.stateChanges()).toEqual([]);
   expect(read("@qin#/relationship").ok).toBe(true);
@@ -563,32 +601,32 @@ test("缺失子字段提示已有父节点，元数据提示整文档", () => {
       {
         id: "w",
         name: "world_patch",
-        arguments: { target: "@qin", edits: [edit] },
+        arguments: { documents: [{ target: "@qin", edits: [edit] }] },
       },
       [],
       { locale: "zh-CN" },
     ).markdown;
   expect(denied({ op: "set_metadata", title: "Q" })).toContain(
-    'context_read({"ref":"@qin"})',
+    'context_read({"documents":["@qin"]})',
   );
   expect(denied({ op: "set", path: ["location", "new"], value: 1 })).toContain(
-    'context_read({"ref":"@qin#/location"})',
+    'context_read({"documents":["@qin#/location"]})',
   );
 });
 
 test("settlement reflects the last resource balance and only flags surviving new mapping keys", () => {
   const docs = new FileNativePlayDocuments(files());
   docs.execute(
-    { id: "r", name: "context_read", arguments: { ref: "@qin" } },
+    { id: "r", name: "context_read", arguments: { documents: ["@qin"] } },
     [],
   );
-  const first = patch(docs, "coins", "8").candidateWrite!;
-  const last = patch(docs, "coins", "6").candidateWrite!;
+  const first = patch(docs, "coins", "8").documentResults![0]!.candidateWrite!;
+  const last = patch(docs, "coins", "6").documentResults![0]!.candidateWrite!;
   expect(docs.settledWriteReceipt(first, true)).toContain('coins = "6"');
   expect(docs.settledWriteReceipt(first, true)).not.toContain("new key");
   expect(docs.settledWriteReceipt(last, true, "zh-CN")).toContain("最终");
   expect(docs.settledWriteReceipt(last, false)).not.toContain("6");
-  const created = patch(docs, "coin", "4").candidateWrite!;
+  const created = patch(docs, "coin", "4").documentResults![0]!.candidateWrite!;
   expect(docs.settledWriteReceipt(created, true)).toContain("new key");
   expect(docs.settledWriteReceipt(created, true)).not.toContain(
     "private suspicion",
@@ -598,7 +636,7 @@ test("settlement reflects the last resource balance and only flags surviving new
 test("append then remove reports only final length and no transient item or array contents", () => {
   const docs = new FileNativePlayDocuments(files());
   docs.execute(
-    { id: "r", name: "context_read", arguments: { ref: "@qin" } },
+    { id: "r", name: "context_read", arguments: { documents: ["@qin"] } },
     [],
   );
   const write = (edit: PatchEdit) =>
@@ -606,10 +644,10 @@ test("append then remove reports only final length and no transient item or arra
       {
         id: "w",
         name: "world_patch",
-        arguments: { target: "@qin", edits: [edit] },
+        arguments: { documents: [{ target: "@qin", edits: [edit] }] },
       },
       [],
-    ).candidateWrite!;
+    ).documentResults![0]!.candidateWrite!;
   const path = ["bag"];
   const added = write({ op: "append", path, value: "private" });
   const append = write({ op: "append", path, value: "transient" });
@@ -625,14 +663,18 @@ test("settlement respects shifted duplicate array items, removed siblings and fa
   current["state/characters/qin.yaml"] += "items: [1, 1]\nwallet: {a: 1}\n";
   const docs = new FileNativePlayDocuments(current);
   docs.execute(
-    { id: "r", name: "context_read", arguments: { ref: "@qin" } },
+    { id: "r", name: "context_read", arguments: { documents: ["@qin"] } },
     [],
   );
   const write = (...edits: PatchEdit[]) =>
     docs.execute(
-      { id: "w", name: "world_patch", arguments: { target: "@qin", edits } },
+      {
+        id: "w",
+        name: "world_patch",
+        arguments: { documents: [{ target: "@qin", edits }] },
+      },
       [],
-    ).candidateWrite!;
+    ).documentResults![0]!.candidateWrite!;
   const removal = write({ op: "remove", path: ["items", 0] });
   expect(docs.settledWriteReceipt(removal, true)).toContain("write succeeded");
   const replace = write(
@@ -656,7 +698,10 @@ test.each(["@qin", "@qin#/背景", null])(
     current["state/characters/qin.yaml"] += "背景: 夜晚\n地点: 旧码头\n";
     const docs = new FileNativePlayDocuments(current);
     const read = (ref: string) =>
-      docs.execute({ id: "r", name: "context_read", arguments: { ref } }, []);
+      docs.execute(
+        { id: "r", name: "context_read", arguments: { documents: [ref] } },
+        [],
+      );
     if (scope !== null) expect(read(scope).ok).toBe(true);
     const call = patchCall([
       { op: "set", path: ["背景"], value: "清晨" },
@@ -735,7 +780,7 @@ test.each([
         {
           id: "read",
           name: "context_read",
-          arguments: { ref: "@qin" },
+          arguments: { documents: ["@qin"] },
         },
         [],
       ).ok,
@@ -750,7 +795,7 @@ test.each([
     const result = docs.execute(patchCall([valid, typo]), [], { locale });
     expect(result.ok).toBe(true);
     const receipt = docs.settledWriteReceipt(
-      result.candidateWrite!,
+      result.documentResults![0]!.candidateWrite!,
       true,
       locale,
     );
@@ -767,7 +812,10 @@ test("mixed v2 batches preserve original positions in preflight, settlement and 
   current["state/characters/qin.yaml"] += "bag: [first, second]\n";
   const docs = new FileNativePlayDocuments(current);
   const read = (ref: string) =>
-    docs.execute({ id: "r", name: "context_read", arguments: { ref } }, []);
+    docs.execute(
+      { id: "r", name: "context_read", arguments: { documents: [ref] } },
+      [],
+    );
   read("@qin#/bag/0");
   read("@qin#/bag/1");
   const unknown = { op: "replace", path: ["knowledge"], value: 4 };
@@ -781,7 +829,7 @@ test("mixed v2 batches preserve original positions in preflight, settlement and 
   expect(denial.ok).toBe(false);
   expect(denial.markdown).toContain("Missing scope for edit #4");
   expect(denial.markdown).toContain(
-    'context_read({"ref":"@qin#/relationship"})',
+    'context_read({"documents":["@qin#/relationship"]})',
   );
   expect(denial.markdown).toContain("zero writes");
   expect(denial.markdown).toContain("edit #1: Unsupported");
@@ -800,13 +848,16 @@ test("mixed v2 batches preserve original positions in preflight, settlement and 
     [],
   );
   expect(result.ok).toBe(true);
-  const receipt = docs.settledWriteReceipt(result.candidateWrite!, true);
+  const receipt = docs.settledWriteReceipt(
+    result.documentResults![0]!.candidateWrite!,
+    true,
+  );
   expect(receipt).toContain("2/5 edits applied");
   expect(receipt).toContain("edit #1: Unsupported");
   expect(receipt).toContain("edit #3: locator");
   expect(receipt).toContain("edit #5 (relationship): YAML append needs");
   expect(receipt).toContain("Resend only rejected edits");
-  expect(result.patchAuthorization?.edits).toEqual([
+  expect(result.documentResults![0]!.patchAuthorization?.edits).toEqual([
     { op: "remove", locator: { yaml: ["bag", 0] } },
     { op: "replace", locator: { yaml: ["relationship"] } },
   ]);
@@ -845,7 +896,7 @@ test("append initializes only absent map keys and respects prior edits in the sa
     "bag: {empty: null, occupied: [old]}\n";
   const docs = new FileNativePlayDocuments(current);
   docs.execute(
-    { id: "r", name: "context_read", arguments: { ref: "@qin" } },
+    { id: "r", name: "context_read", arguments: { documents: ["@qin"] } },
     [],
   );
   const result = docs.execute(
@@ -860,11 +911,14 @@ test("append initializes only absent map keys and respects prior edits in the sa
     [],
   );
   expect(result.ok).toBe(true);
-  const receipt = docs.settledWriteReceipt(result.candidateWrite!, true);
+  const receipt = docs.settledWriteReceipt(
+    result.documentResults![0]!.candidateWrite!,
+    true,
+  );
   expect(receipt).toContain("3/6 edits applied");
   expect(receipt).toContain("length 2");
   for (const index of [3, 5, 6]) expect(receipt).toContain(`edit #${index}`);
-  expect(result.patchAuthorization?.edits).toEqual([]);
+  expect(result.documentResults![0]!.patchAuthorization?.edits).toEqual([]);
   expect(storedQin(docs).bag).toEqual({
     new: ["one", "two"],
     empty: null,
@@ -877,7 +931,7 @@ test("Chinese append type errors explain null and give a flat correction example
   current["state/characters/qin.yaml"] += "清单: null\n";
   const docs = new FileNativePlayDocuments(current);
   docs.execute(
-    { id: "r", name: "context_read", arguments: { ref: "@qin" } },
+    { id: "r", name: "context_read", arguments: { documents: ["@qin"] } },
     [],
   );
   const result = docs.execute(
@@ -893,3 +947,358 @@ test("Chinese append type errors explain null and give a flat correction example
   expect(docs.stateChanges()).toEqual([]);
   expect(storedQin(docs).清单).toBeNull();
 });
+
+function createRequest(
+  ref: string,
+  body: string,
+  codec: "yaml" | "markdown" = "yaml",
+) {
+  return {
+    parent: "@dir-/",
+    codec,
+    ref,
+    title: ref,
+    summary: `${ref} summary.`,
+    aliases: [],
+    body,
+  };
+}
+
+function documentCall(
+  docs: FileNativePlayDocuments,
+  name: "world_create" | "world_patch" | "world_retire" | "context_read",
+  documents: unknown[],
+) {
+  return docs.execute({ id: "batch", name, arguments: { documents } }, []);
+}
+
+test("one create batch resolves forward, cyclic, self and Markdown references before publication", () => {
+  const docs = new FileNativePlayDocuments(files());
+  const alpha = createRequest(
+    "alpha",
+    'peer: {$ref: "@beta"}\nself: {$ref: "@alpha"}\nlore: {$ref: "@chronicle"}',
+  );
+  const beta = createRequest("beta", 'peer: {$ref: "@alpha"}');
+  const chronicle = createRequest(
+    "chronicle",
+    "# chronicle\n\nA tale.",
+    "markdown",
+  );
+  const result = documentCall(docs, "world_create", [alpha, beta, chronicle]);
+  expect(result.ok).toBe(true);
+  expect(
+    result.documentResults?.map(({ target, candidateWrite }) => [
+      target,
+      candidateWrite?.shortRef,
+    ]),
+  ).toEqual([
+    ["@alpha", "alpha"],
+    ["@beta", "beta"],
+    ["@chronicle", "chronicle"],
+  ]);
+  expect(docs.stateChanges()).toHaveLength(3);
+  const read = documentCall(docs, "context_read", [
+    "@alpha",
+    "@beta",
+    "@chronicle",
+    "@missing",
+  ]);
+  expect(read.ok).toBe(true);
+  expect(read.documentResults?.map(({ ok }) => ok)).toEqual([
+    true,
+    true,
+    true,
+    false,
+  ]);
+  expect(read.documentResults?.[0]?.markdown).toContain("@beta");
+  expect(read.documentResults?.[0]?.markdown).toContain("@chronicle");
+  expect(read.documentResults?.[1]?.markdown).toContain("@alpha");
+  expect(read.documentResults?.[2]?.markdown).toContain("A tale.");
+
+  const before = docs.stateChanges();
+  const bad = documentCall(docs, "world_create", [
+    createRequest("gamma", 'peer: {$ref: "@missing"}'),
+    createRequest("delta", 'peer: {$ref: "@gamma"}'),
+  ]);
+  expect(bad.ok).toBe(false);
+  expect(bad.markdown).toContain("@gamma");
+  expect(bad.markdown).toContain("@missing");
+  expect(bad.markdown).toContain("peer");
+  expect(bad.markdown).toContain("zero writes");
+  expect(docs.stateChanges()).toEqual(before);
+  const duplicate = documentCall(docs, "world_create", [
+    createRequest("gamma", "x: 1"),
+    createRequest("gamma", "x: 2"),
+  ]);
+  expect(duplicate.ok).toBe(false);
+  expect(duplicate.markdown).toContain("@gamma");
+  expect(docs.stateChanges()).toEqual(before);
+});
+
+test("world_create only avoids Runtime filename collisions; retired ref remains occupied", () => {
+  const docs = new FileNativePlayDocuments({
+    ...files(),
+    "state/alpha.yaml": stringify({
+      $document: {
+        id: "person.other",
+        ref: "another",
+        title: "Other",
+        summary: "Someone else",
+        aliases: [],
+      },
+      value: 1,
+    }),
+  });
+  expect(
+    documentCall(docs, "world_create", [
+      createRequest("alpha", 'peer: {$ref: "@alpha-2"}'),
+      createRequest("alpha-2", 'peer: {$ref: "@alpha"}'),
+    ]).ok,
+  ).toBe(true);
+  expect(
+    docs
+      .stateChanges()
+      .map(({ stableShortRef, relativePath }) => [
+        stableShortRef,
+        relativePath,
+      ]),
+  ).toEqual([
+    ["alpha-2", "alpha-2-2.yaml"],
+    ["alpha", "alpha-2.yaml"],
+  ]);
+  expect(
+    documentCall(docs, "world_retire", [{ target: "@alpha", retired: true }])
+      .ok,
+  ).toBe(true);
+  const before = docs.stateChanges();
+  const refused = documentCall(docs, "world_create", [
+    createRequest("alpha", "value: 0"),
+  ]);
+  expect(refused.ok).toBe(false);
+  expect(refused.markdown).toContain("@alpha");
+  expect(docs.stateChanges()).toEqual(before);
+});
+
+test("grouped patch preflights each target and evolves actual read scopes in input order", () => {
+  const docs = new FileNativePlayDocuments({
+    ...files(),
+    "state/dynamic.yaml": stringify({
+      $document: {
+        id: "person.dynamic",
+        ref: "dynamic",
+        title: "Dynamic",
+        summary: "A friend",
+        aliases: [],
+      },
+      tasks: ["first", "second"],
+    }),
+  });
+  expect(
+    documentCall(docs, "world_create", [
+      createRequest("alpha", "status: waiting"),
+      createRequest("beta", "status: waiting"),
+    ]).ok,
+  ).toBe(true);
+  const read = documentCall(docs, "context_read", [
+    "@dynamic#/tasks/0",
+    "@dynamic#/tasks/1",
+    "@oops",
+  ]);
+  expect(read.ok).toBe(true);
+  expect(
+    read.documentResults?.map(({ ok, readAuthorization }) => [
+      ok,
+      readAuthorization?.shortRef,
+    ]),
+  ).toEqual([
+    [true, "dynamic"],
+    [true, "dynamic"],
+    [false, undefined],
+  ]);
+  const result = documentCall(docs, "world_patch", [
+    {
+      target: "@alpha",
+      edits: [{ op: "set", path: ["status"], value: "done" }],
+    },
+    {
+      target: "@qin",
+      edits: [{ op: "set", path: ["location"], value: "wrong" }],
+    },
+    {
+      target: "@beta",
+      edits: [{ op: "set", path: ["status"], value: { $ref: "not-a-handle" } }],
+    },
+    { target: "@dynamic", edits: [{ op: "remove", path: ["tasks", 0] }] },
+    {
+      target: "@dynamic",
+      edits: [{ op: "set", path: ["tasks", 0], value: "stale" }],
+    },
+    {
+      target: "@alpha",
+      edits: [{ op: "set", path: ["status"], value: "done" }],
+    },
+  ]);
+  expect(result.ok).toBe(true);
+  expect(result.documentResults?.map(({ ok }) => ok)).toEqual([
+    true,
+    false,
+    false,
+    true,
+    false,
+    true,
+  ]);
+  expect(result.markdown).toContain("Document #2");
+  expect(result.markdown).toContain("Document #5");
+  expect(result.documentResults?.[5]?.candidateWrite?.changed).toBe(false);
+  expect(
+    (
+      parse(
+        docs.snapshot.files.find(({ path }) => path === "state/dynamic.yaml")!
+          .contents,
+      ) as Record<string, unknown>
+    ).tasks,
+  ).toEqual(["second"]);
+  const retired = documentCall(docs, "world_retire", [
+    { target: "@alpha", retired: true },
+    { target: "@missing", retired: true },
+    { target: "@beta", retired: false },
+  ]);
+  expect(retired.ok).toBe(true);
+  expect(retired.documentResults?.map(({ ok }) => ok)).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  expect(retired.documentResults?.[2]?.candidateWrite?.changed).toBe(false);
+});
+
+test("document batch limits and obsolete singleton inputs reject before modifying state", () => {
+  const docs = new FileNativePlayDocuments(files());
+  const before = docs.stateChanges();
+  expect(documentCall(docs, "context_read", Array(33).fill("@qin")).ok).toBe(
+    false,
+  );
+  const over = documentCall(docs, "world_patch", [
+    {
+      target: "@qin",
+      edits: Array(32).fill({ op: "set", path: ["location"], value: "wrong" }),
+    },
+    {
+      target: "@qin",
+      edits: [{ op: "set", path: ["location"], value: "wrong" }],
+    },
+  ]);
+  expect(over.ok).toBe(false);
+  expect(over.markdown).toContain("across all document groups");
+  for (const [name, args] of [
+    ["context_read", { ref: "@qin" }],
+    [
+      "world_patch",
+      {
+        target: "@qin",
+        edits: [{ op: "set", path: ["location"], value: "wrong" }],
+      },
+    ],
+    ["world_create", createRequest("alpha", "x: 1")],
+    ["world_retire", { target: "@qin", retired: true }],
+  ] as const) {
+    expect(docs.execute({ id: name, name, arguments: args }, []).ok).toBe(
+      false,
+    );
+  }
+  expect(docs.stateChanges()).toEqual(before);
+});
+
+test("malformed document-group edit arrays reject the entire patch before execution", () => {
+  const docs = new FileNativePlayDocuments(files());
+  expect(documentCall(docs, "context_read", ["@qin"]).ok).toBe(true);
+  const before = docs.stateChanges();
+  const valid = {
+    target: "@qin",
+    edits: [{ op: "set", path: ["location"], value: "wrong" }],
+  };
+  for (const invalid of [
+    { target: "@qin", edits: [] },
+    { target: "@qin", edits: "not an edits array" },
+    { target: "@qin" },
+  ]) {
+    // Even an authorized valid group before the malformed group cannot write.
+    const result = documentCall(docs, "world_patch", [valid, invalid]);
+    expect(result.ok).toBe(false);
+    expect(result.markdown).toContain(
+      "Document #2: world_patch.edits must be a JSON array",
+    );
+    expect(result.documentResults).toBeUndefined();
+    expect(docs.stateChanges()).toEqual(before);
+  }
+  expect(documentCall(docs, "world_patch", [valid]).ok).toBe(true);
+  expect(docs.stateChanges()).not.toEqual(before);
+});
+
+test.each(["zh-CN", "en"] as const)(
+  "%s batch reference failures keep the actual ref and locator",
+  (locale) => {
+    const docs = new FileNativePlayDocuments(files());
+    const call = (
+      name: "world_create" | "world_patch" | "context_read",
+      documents: unknown[],
+    ) =>
+      docs.execute({ id: "batch", name, arguments: { documents } }, [], {
+        locale,
+      });
+    const missing = "missing-peer";
+    const missingMessage =
+      locale === "zh-CN"
+        ? `引用的世界文档 @${missing} 不存在`
+        : `Target world document does not exist in the snapshot: @${missing}`;
+    const duplicateMessage =
+      locale === "zh-CN" ? "ref @qin 已存在" : "Create ref @qin already exists";
+
+    const create = call("world_create", [
+      createRequest("alpha", "status: waiting"),
+      createRequest("broken", 'peer: {$ref: "@missing-peer"}'),
+    ]);
+    expect(create.ok).toBe(false);
+    expect(create.markdown).toContain("@broken");
+    expect(create.markdown).toContain(missingMessage);
+    expect(create.markdown).toContain("(peer)");
+    expect(docs.stateChanges()).toEqual([]);
+
+    const duplicate = call("world_create", [
+      createRequest("alpha", "status: waiting"),
+      createRequest("qin", "status: waiting"),
+    ]);
+    expect(duplicate.ok).toBe(false);
+    expect(duplicate.markdown).toContain(duplicateMessage);
+    expect(docs.stateChanges()).toEqual([]);
+
+    expect(call("context_read", ["@qin"]).ok).toBe(true);
+    const bad = {
+      target: "@qin",
+      edits: [
+        { op: "set", path: ["relationship"], value: { $ref: "@missing-peer" } },
+      ],
+    };
+    const patch = call("world_patch", [bad]);
+    expect(patch.ok).toBe(false);
+    expect(patch.markdown).toContain("@qin");
+    expect(patch.markdown).toContain("(relationship)");
+    expect(patch.markdown).toContain(missingMessage);
+    expect(docs.stateChanges()).toEqual([]);
+
+    const mixed = call("world_patch", [
+      {
+        target: "@qin",
+        edits: [{ op: "set", path: ["location"], value: "Dock" }],
+      },
+      bad,
+    ]);
+    expect(mixed.ok).toBe(true);
+    expect(mixed.documentResults?.map(({ ok }) => ok)).toEqual([true, false]);
+    expect(mixed.documentResults?.[1]?.markdown).toContain(missingMessage);
+    expect(mixed.documentResults?.[1]?.markdown).toContain("(relationship)");
+    expect(docs.stateChanges()).toHaveLength(1);
+    expect(storedQin(docs).location).toBe("Dock");
+    expect(storedQin(docs).relationship).toBe("Just met");
+  },
+);

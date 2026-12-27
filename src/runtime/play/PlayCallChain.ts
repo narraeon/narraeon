@@ -179,6 +179,7 @@ import {
   appendPlayToolNote,
   FileNativePlayDocuments,
   fingerprintControl,
+  renderPlayDocumentResults,
   type PlayDocumentToolResult,
 } from "./PlayDocumentTools.ts";
 import type { AiFailureRecorder } from "../model/AiFailureLog.ts";
@@ -3566,8 +3567,12 @@ export class PlayCallChain {
     const stateChanges = session.documents.stateChanges();
     // Resolve once after the entire tool batch, so every write result reports
     // the prediction that the commit below makes true.
-    const writes = [...workingTools.values()].filter(
-      ({ result }) => result.candidateWrite !== undefined,
+    const writes = [...workingTools.values()].flatMap(({ result }) =>
+      (result.documentResults ?? []).flatMap((item) =>
+        item.ok && item.candidateWrite !== undefined
+          ? [item.candidateWrite]
+          : [],
+      ),
     );
     let worldClock: string | undefined;
     if (writes.length > 0) {
@@ -3595,8 +3600,7 @@ export class PlayCallChain {
           ),
           additionalMaterials: session.nextMaterials,
         });
-        for (const { result } of writes) {
-          const write = result.candidateWrite!;
+        for (const write of writes) {
           const previous = session.documents.committedSnapshot.query({
             kind: "read_document",
             document: { shortRef: write.shortRef },
@@ -4891,18 +4895,32 @@ function finalizeWriteReceipts(settlement: {
   );
   const markdownByCall = new Map<string, string>();
   for (const completed of settlement.completedTools) {
-    const candidateWrite = completed.result.candidateWrite;
-    if (!completed.result.ok || candidateWrite === undefined) continue;
-    const committedWrite = committedWrites.get(candidateWrite.shortRef);
-    const markdown = settlement.documents.settledWriteReceipt(
-      candidateWrite,
-      committedWrite !== undefined,
+    if (!completed.result.ok || completed.result.documentResults === undefined)
+      continue;
+    let settled = false;
+    for (const item of completed.result.documentResults) {
+      const candidateWrite = item.candidateWrite;
+      if (!item.ok || candidateWrite === undefined) continue;
+      const committedWrite = committedWrites.get(candidateWrite.shortRef);
+      item.markdown = settlement.documents.settledWriteReceipt(
+        candidateWrite,
+        committedWrite !== undefined,
+        settlement.locale,
+      );
+      if (
+        completed.name === "world_create" &&
+        committedWrite?.kind === "create"
+      )
+        item.createdDocumentId = committedWrite.documentId;
+      delete item.candidateWrite;
+      settled = true;
+    }
+    if (!settled) continue;
+    const markdown = renderPlayDocumentResults(
+      completed.result,
       settlement.locale,
     );
-    if (completed.name === "world_create" && committedWrite?.kind === "create")
-      completed.result.createdDocumentId = committedWrite.documentId;
     completed.result.markdown = markdown;
-    delete completed.result.candidateWrite;
     const callId = completed.key.slice(completed.key.indexOf(":") + 1);
     markdownByCall.set(callId, markdown);
   }
@@ -5306,22 +5324,38 @@ function projectContextReads(
     const call = calls.get(event.callId);
     if (call === undefined) continue;
     const result = completed.get(call.key);
-    reads.push({
-      eventId: event.id,
-      callId: event.callId,
-      ref: call.ref,
-      ok: event.ok,
-      complete:
-        result === undefined ? null : completedContextReadIsComplete(result),
-      markdown: result?.markdown ?? null,
-      locator: result?.readAuthorization?.locator ?? null,
-    });
+    if (result?.documentResults !== undefined) {
+      for (const [documentIndex, item] of result.documentResults.entries()) {
+        reads.push({
+          eventId: event.id,
+          callId: event.callId,
+          documentIndex,
+          ref: item.target,
+          ok: item.ok,
+          complete: item.ok && completedContextReadIsComplete(item),
+          markdown: item.markdown,
+          locator: item.readAuthorization?.locator ?? null,
+        });
+      }
+    } else {
+      // Legacy stored events remain readable; no legacy argument path executes.
+      reads.push({
+        eventId: event.id,
+        callId: event.callId,
+        ref: call.ref,
+        ok: event.ok,
+        complete:
+          result === undefined ? null : completedContextReadIsComplete(result),
+        markdown: result?.markdown ?? null,
+        locator: result?.readAuthorization?.locator ?? null,
+      });
+    }
   }
   return reads;
 }
 
 function completedContextReadIsComplete(
-  result: PersistedPlayCallChain["completedTools"][number]["result"],
+  result: Pick<PlayDocumentToolResult, "markdown" | "readAuthorization">,
 ): boolean {
   if (result.readAuthorization === undefined)
     return /(?:^|\n)Complete: yes(?:\n|$)/u.test(result.markdown);

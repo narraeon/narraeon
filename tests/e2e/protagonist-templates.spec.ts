@@ -52,7 +52,9 @@ test.beforeAll(async () => {
                   type: "function",
                   function: {
                     name: "world_revision_read",
-                    arguments: JSON.stringify({ path: "state/player.yaml" }),
+                    arguments: JSON.stringify({
+                      documents: ["state/player.yaml"],
+                    }),
                   },
                 },
                 {
@@ -62,10 +64,18 @@ test.beforeAll(async () => {
                   function: {
                     name: "world_revision_patch",
                     arguments: JSON.stringify({
-                      document: "@player",
-                      op: "replace",
-                      locator: ["Name"],
-                      value: "Custom Investigator",
+                      documents: [
+                        {
+                          target: "@player",
+                          edits: [
+                            {
+                              op: "replace",
+                              locator: ["Name"],
+                              value: "Custom Investigator",
+                            },
+                          ],
+                        },
+                      ],
                     }),
                   },
                 },

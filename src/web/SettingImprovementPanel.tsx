@@ -390,6 +390,9 @@ export function SettingImprovementPanel({
   const revisingWorld = target === "world-revision";
   const resolutionContextClosed =
     view?.freshContextReason === "resolution_tools_changed";
+  const authoringContextClosed =
+    resolutionContextClosed ||
+    view?.freshContextReason === "authoring_tool_protocol_changed";
   const completedSetting =
     !revisingWorld &&
     !resolutionContextClosed &&
@@ -438,7 +441,7 @@ export function SettingImprovementPanel({
       (!savedTitleChanged && packageName !== suggestedTitle));
   const titleDirty = showTitleSuggestion && titleChanged;
   const editSubmitDisabled =
-    resolutionContextClosed ||
+    authoringContextClosed ||
     editBusy ||
     loading ||
     hasUnsavedFileDraft ||
@@ -450,7 +453,7 @@ export function SettingImprovementPanel({
   const interactionLocked = editBusy || editing !== null;
   if (
     editing !== null &&
-    (resolutionContextClosed ||
+    (authoringContextClosed ||
       view?.sessionId !== editing.sessionId ||
       !view.turns.some((turn) => turn.user.id === editing.messageId))
   )
@@ -481,7 +484,7 @@ export function SettingImprovementPanel({
     hasUnsavedFileDraft ||
     titleDirty;
   const resumeDisabled =
-    resolutionContextClosed ||
+    authoringContextClosed ||
     loading ||
     interactionLocked ||
     configurationPending ||
@@ -677,7 +680,7 @@ export function SettingImprovementPanel({
 
   const resume = async (recovery?: "continue_partial"): Promise<void> => {
     if (
-      resolutionContextClosed ||
+      authoringContextClosed ||
       (recovery === "continue_partial" || view?.runStatus === "paused"
         ? resumeDisabled
         : disabled) ||
@@ -701,7 +704,7 @@ export function SettingImprovementPanel({
   ): Promise<void> => {
     if (
       editing === null ||
-      resolutionContextClosed ||
+      authoringContextClosed ||
       onEditMessage === undefined ||
       editBusy ||
       loading ||
@@ -1304,7 +1307,7 @@ export function SettingImprovementPanel({
             />
 
             <AuthoringPromptPreview
-              key={`${packageName}:${view?.sessionId ?? "fresh"}:${view?.messages.length ?? 0}:${resolutionContextClosed}`}
+              key={`${packageName}:${view?.sessionId ?? "fresh"}:${view?.messages.length ?? 0}:${authoringContextClosed}`}
               configurationKey={configurationKey}
               requests={view?.requestPreviews ?? []}
               onRequestPreview={
@@ -1312,7 +1315,7 @@ export function SettingImprovementPanel({
                   ? undefined
                   : (requestId) => onRequestPreview(view.sessionId, requestId)
               }
-              {...(onPreview === undefined || resolutionContextClosed
+              {...(onPreview === undefined || authoringContextClosed
                 ? {}
                 : { onPreview })}
             />
@@ -1358,7 +1361,7 @@ export function SettingImprovementPanel({
                       editing?.messageId === turn.user.id ? editing : null
                     }
                     editEnabled={
-                      onEditMessage !== undefined && !resolutionContextClosed
+                      onEditMessage !== undefined && !authoringContextClosed
                     }
                     editDisabled={disabled || draftsLocked}
                     editSaving={editBusy}
@@ -1626,7 +1629,7 @@ export function SettingImprovementPanel({
             </div>
           )}
           <label htmlFor="setting-conversation-input">
-            {resolutionContextClosed
+            {authoringContextClosed
               ? uiText("此对话仅供查阅")
               : startingFresh
                 ? uiText("用全新上下文给 AI 发消息")
@@ -1638,7 +1641,7 @@ export function SettingImprovementPanel({
               id="setting-conversation-input"
               rows={2}
               value={message}
-              disabled={interactionLocked || resolutionContextClosed}
+              disabled={interactionLocked || authoringContextClosed}
               aria-describedby={
                 titleDirty ? "setting-composer-title-note" : undefined
               }

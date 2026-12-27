@@ -33,13 +33,13 @@ const cases = [
 // This is compiler evidence, not a claim that every model obeys the prose.
 const expected: Record<string, string> = {
   "en/interactive-fiction-coplay":
-    "e516503243b30d3f2f3fd10a45994de90f580a495c5f1cd5c834492a34cb07f5",
+    "dfb8c29de700add85378b1175df2858d10d3bfe4c2d5fe214aa67427eb0a10f3",
   "zh-CN/interactive-fiction-coplay":
-    "a7b5e553fc89f21bfdabc2b32a1c40de35027c5b828775820dc6d2c6972dda0a",
+    "51a4742abcf07336dcd2632f1034abcdb44c214e0bb7e9d92f5631f781ed8bf4",
   "en/tabletop-coplay":
-    "79769065e5495db36649d62465f2f40ae967c32568565c0d11967506e0ed40b7",
+    "db7497d8f5002f10e8dce3f9ce145115fed3f433d447bf3f96627a4ebf7b9101",
   "zh-CN/tabletop-coplay":
-    "737ae1437fabaa357d332542e52b388ea1a85280f9566daa168259bbeebcf5aa",
+    "6a9453098c175be425acae3988de5b6ef8d5b305a6f664bcb121cffb012e1723",
 };
 
 test.each(cases)(

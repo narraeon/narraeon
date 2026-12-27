@@ -37,6 +37,7 @@ import {
 } from "../../../shared/world-documents/WorldDocumentSource.ts";
 import type {
   WorldDocumentCodec,
+  WorldDocumentCreateRevisionCommand,
   WorldDocumentDescriptor,
   WorldDocumentDiagnostic,
   WorldDocumentEditOutcome,
@@ -84,7 +85,12 @@ export class WorldDocumentRevision {
         lastCommandIndex: null,
       }));
       const editOutcomes: WorldDocumentEditOutcome[] = [];
-      for (const [commandIndex, command] of request.commands.entries()) {
+      for (
+        let commandIndex = 0;
+        commandIndex < request.commands.length;
+        commandIndex++
+      ) {
+        const command: unknown = request.commands[commandIndex];
         activeCommandIndex = commandIndex;
         if (!isRecord(command) || typeof command.kind !== "string")
           return this.#revisionFailure(commandIndex, {
@@ -97,120 +103,23 @@ export class WorldDocumentRevision {
         );
         let touchedPath: string;
         if (command.kind === "create") {
-          if (
-            !hasOnlyKeys(command, [
-              "kind",
-              "temporaryName",
-              "logicalPath",
-              "codec",
-              "refHint",
-              "title",
-              "summary",
-              "aliases",
-              "body",
-            ]) ||
-            typeof command.temporaryName !== "string" ||
-            !/^[a-z][a-z0-9_-]{0,63}$/u.test(command.temporaryName) ||
-            working.some(
-              ({ temporaryName }) => temporaryName === command.temporaryName,
-            ) ||
-            typeof command.logicalPath !== "string" ||
-            (command.codec !== "yaml" && command.codec !== "markdown") ||
-            !validRevisionLogicalPath(
-              command.logicalPath,
-              command.codec,
-              this.#source.logicalRoot,
-            ) ||
-            typeof command.refHint !== "string" ||
-            command.refHint.length < 2 ||
-            command.refHint.length > 32 ||
-            !shortRefPattern.test(command.refHint) ||
-            !validDocumentMetadata(command) ||
-            (command.codec === "yaml"
-              ? (typeof command.body !== "string" && !isRecord(command.body)) ||
-                (isRecord(command.body) &&
-                  Object.hasOwn(command.body, "$document"))
-              : typeof command.body !== "string")
-          )
-            return this.#revisionFailure(commandIndex, {
-              code: "query_invalid",
-              message:
-                "Create-command arguments, temporary name, logical path, codec, or document metadata are invalid",
-            });
-          if (working.some(({ file }) => file.path === command.logicalPath))
-            return this.#revisionFailure(commandIndex, {
-              code: "logical_path_duplicate",
-              logicalPath: command.logicalPath,
-              message: "Create target logical path already exists",
-            });
-          const createLogicalPath = command.logicalPath;
-          const occupiedRefs = new Set(
-            current.entries.flatMap(({ descriptor }) =>
-              descriptor === undefined ? [] : [descriptor.shortRef],
-            ),
+          // A contiguous creation group is one declaration set. Other commands
+          // (including mixed internal revisions) retain their ordered semantics.
+          const creates = [command];
+          for (const next of request.commands.slice(commandIndex + 1)) {
+            if (!isRecord(next) || next.kind !== "create") break;
+            creates.push(next);
+          }
+          const created = this.#createGroup(
+            current,
+            working,
+            creates,
+            commandIndex,
           );
-          const shortRef = nextAvailableShortRef(command.refHint, occupiedRefs);
-          const documentId = `doc.${randomUUID().replace(/-/gu, "")}`;
-          const header = {
-            $document: {
-              id: documentId,
-              ref: shortRef,
-              title: command.title,
-              summary: command.summary,
-              aliases: [...command.aliases],
-            },
-          };
-          let contents: string;
-          if (command.codec === "yaml") {
-            const revisionBody =
-              typeof command.body === "string"
-                ? parseRevisionYamlBodySource(command.logicalPath, command.body)
-                : { value: command.body };
-            if ("diagnostics" in revisionBody)
-              return this.#revisionFailure(
-                commandIndex,
-                revisionBody.diagnostics,
-              );
-            const body = this.#resolveRevisionYamlValue(
-              revisionBody.value,
-              current,
-              working,
-              {
-                referenceInput:
-                  typeof command.body === "string"
-                    ? "explicit_short_ref_only"
-                    : "persistent_or_explicit",
-              },
-            );
-            if ("diagnostics" in body)
-              return this.#revisionFailure(
-                commandIndex,
-                body.diagnostics.map((problem) => ({
-                  ...problem,
-                  logicalPath: createLogicalPath,
-                  documentId,
-                })),
-              );
-            if (!isRecord(body.value) || Object.hasOwn(body.value, "$document"))
-              return this.#revisionFailure(commandIndex, {
-                code: "yaml_invalid",
-                logicalPath: command.logicalPath,
-                message:
-                  "Create YAML body must be a safe map without $document",
-              });
-            contents = stringify(
-              { ...header, ...body.value },
-              { indent: 2, lineWidth: 0 },
-            );
-          } else
-            contents = `---\n${stringify(header, { indent: 2, lineWidth: 0 }).trimEnd()}\n---\n${(command.body as string).trimEnd()}\n`;
-          working.push({
-            file: { path: command.logicalPath, contents },
-            original: null,
-            temporaryName: command.temporaryName,
-            lastCommandIndex: commandIndex,
-          });
-          touchedPath = command.logicalPath;
+          if (!Array.isArray(created)) return created;
+          working.push(...created);
+          commandIndex += creates.length - 1;
+          continue;
         } else if (command.kind === "move") {
           if (this.#source.layout === "world_state")
             return this.#revisionFailure(commandIndex, {
@@ -670,6 +579,172 @@ export class WorldDocumentRevision {
     }
   }
 
+  #createGroup(
+    current: WorldDocumentIndex,
+    working: readonly RevisionWorkingFile[],
+    commands: readonly Record<string, unknown>[],
+    startIndex: number,
+  ): RevisionWorkingFile[] | WorldDocumentRevisionFailure {
+    const allocated: AllocatedCreation[] = [];
+    const occupiedPaths = new Set(working.map(({ file }) => file.path));
+    const occupiedNames = new Set(
+      working.map(({ temporaryName }) => temporaryName),
+    );
+    const occupiedRefs = new Set(
+      current.entries.flatMap(({ descriptor }) =>
+        descriptor === undefined ? [] : [descriptor.shortRef],
+      ),
+    );
+
+    // Allocate an identity for every declaration before resolving any body.
+    // These are just local mappings: there are no placeholder documents in
+    // the working tree, and no candidate is exposed until every body validates.
+    for (const [index, command] of commands.entries()) {
+      const commandIndex = startIndex + index;
+      if (
+        !hasOnlyKeys(command, [
+          "kind",
+          "temporaryName",
+          "logicalPath",
+          "codec",
+          "refHint",
+          "title",
+          "summary",
+          "aliases",
+          "body",
+        ]) ||
+        typeof command.temporaryName !== "string" ||
+        !/^[a-z][a-z0-9_-]{0,63}$/u.test(command.temporaryName) ||
+        occupiedNames.has(command.temporaryName) ||
+        typeof command.logicalPath !== "string" ||
+        (command.codec !== "yaml" && command.codec !== "markdown") ||
+        !validRevisionLogicalPath(
+          command.logicalPath,
+          command.codec,
+          this.#source.logicalRoot,
+        ) ||
+        typeof command.refHint !== "string" ||
+        command.refHint.length < 2 ||
+        command.refHint.length > 32 ||
+        !shortRefPattern.test(command.refHint) ||
+        !validDocumentMetadata(command) ||
+        (command.codec === "yaml"
+          ? (typeof command.body !== "string" && !isRecord(command.body)) ||
+            (isRecord(command.body) && Object.hasOwn(command.body, "$document"))
+          : typeof command.body !== "string")
+      )
+        return this.#revisionFailure(commandIndex, {
+          code: "query_invalid",
+          message:
+            "Create-command arguments, temporary name, logical path, codec, or document metadata are invalid",
+        });
+      if (occupiedPaths.has(command.logicalPath))
+        return this.#revisionFailure(commandIndex, {
+          code: "logical_path_duplicate",
+          logicalPath: command.logicalPath,
+          message: "Create target logical path already exists",
+        });
+      if (occupiedRefs.has(command.refHint))
+        return this.#revisionFailure(commandIndex, {
+          code: "document_short_ref_duplicate",
+          logicalPath: command.logicalPath,
+          targetShortRef: command.refHint,
+          message: `Create ref @${command.refHint} already exists`,
+        });
+      occupiedPaths.add(command.logicalPath);
+      occupiedNames.add(command.temporaryName);
+      occupiedRefs.add(command.refHint);
+      allocated.push({
+        command: {
+          kind: "create",
+          temporaryName: command.temporaryName,
+          logicalPath: command.logicalPath,
+          refHint: command.refHint,
+          codec: command.codec,
+          title: command.title,
+          summary: command.summary,
+          aliases: command.aliases,
+          body: command.body,
+        },
+        documentId: `doc.${randomUUID().replace(/-/gu, "")}`,
+      });
+    }
+
+    const created: RevisionWorkingFile[] = [];
+    for (const [index, { command, documentId }] of allocated.entries()) {
+      const commandIndex = startIndex + index;
+      const header = {
+        $document: {
+          id: documentId,
+          ref: command.refHint,
+          title: command.title,
+          summary: command.summary,
+          aliases: [...command.aliases],
+        },
+      };
+      let contents: string;
+      if (command.codec === "yaml") {
+        const revisionBody =
+          typeof command.body === "string"
+            ? parseRevisionYamlBodySource(command.logicalPath, command.body)
+            : { value: command.body };
+        if ("diagnostics" in revisionBody)
+          return this.#revisionFailure(commandIndex, revisionBody.diagnostics);
+        const body = this.#resolveRevisionYamlValue(
+          revisionBody.value,
+          current,
+          working,
+          {
+            referenceInput:
+              typeof command.body === "string"
+                ? "explicit_short_ref_only"
+                : "persistent_or_explicit",
+            allocated,
+          },
+        );
+        if ("diagnostics" in body)
+          return this.#revisionFailure(
+            commandIndex,
+            body.diagnostics.map((problem) => ({
+              ...problem,
+              logicalPath: command.logicalPath,
+              documentId,
+            })),
+          );
+        if (!isRecord(body.value) || Object.hasOwn(body.value, "$document"))
+          return this.#revisionFailure(commandIndex, {
+            code: "yaml_invalid",
+            logicalPath: command.logicalPath,
+            message: "Create YAML body must be a safe map without $document",
+          });
+        contents = stringify(
+          { ...header, ...body.value },
+          { indent: 2, lineWidth: 0 },
+        );
+      } else
+        contents = `---\n${stringify(header, { indent: 2, lineWidth: 0 }).trimEnd()}\n---\n${(command.body as string).trimEnd()}\n`;
+      created.push({
+        file: { path: command.logicalPath, contents },
+        original: null,
+        temporaryName: command.temporaryName,
+        lastCommandIndex: commandIndex,
+      });
+    }
+    const candidate = new WorldDocumentIndex(
+      this.#source.layout,
+      [...working, ...created].map(({ file }) => file),
+    );
+    for (const { file, lastCommandIndex } of created) {
+      const localProblems = this.#localRevisionDiagnostics(
+        candidate,
+        file.path,
+      );
+      if (localProblems.length > 0)
+        return this.#revisionFailure(lastCommandIndex, localProblems);
+    }
+    return created;
+  }
+
   #revisionFailure(
     commandIndex: number | null,
     problem: WorldDocumentDiagnostic | readonly WorldDocumentDiagnostic[],
@@ -813,6 +888,7 @@ export class WorldDocumentRevision {
     options: {
       readonly referenceInput:
         "persistent_or_explicit" | "explicit_short_ref_only";
+      readonly allocated?: readonly AllocatedCreation[];
     } = { referenceInput: "persistent_or_explicit" },
     locator: readonly (string | number)[] = [],
     seen = new WeakSet<object>(),
@@ -903,15 +979,25 @@ export class WorldDocumentRevision {
           seen.delete(value);
           return { value: { $ref: value.$ref } };
         }
-        const target = this.#resolveRevisionTarget(snapshot, working, {
-          shortRef: value.$ref.slice(1),
-        });
+        const selector = { shortRef: value.$ref.slice(1) };
+        const allocated = allocatedCreationId(options.allocated, selector);
+        if (allocated !== undefined) {
+          seen.delete(value);
+          return { value: { $ref: allocated } };
+        }
+        const target = this.#resolveRevisionTarget(snapshot, working, selector);
         if ("diagnostics" in target)
           return {
             diagnostics: freeze(
               target.diagnostics.map((problem) =>
                 diagnostic({
                   ...problem,
+                  ...(problem.code === "document_not_found"
+                    ? {
+                        targetShortRef: selector.shortRef,
+                        message: `${problem.message}: @${selector.shortRef}`,
+                      }
+                    : {}),
                   locator: { yaml: [...locator] },
                 }),
               ),
@@ -919,6 +1005,11 @@ export class WorldDocumentRevision {
           };
         seen.delete(value);
         return { value: { $ref: target.entry.descriptor.documentId } };
+      }
+      const allocated = allocatedCreationId(options.allocated, value.$ref);
+      if (allocated !== undefined) {
+        seen.delete(value);
+        return { value: { $ref: allocated } };
       }
       const target = this.#resolveRevisionTarget(snapshot, working, value.$ref);
       if ("diagnostics" in target)
@@ -983,6 +1074,33 @@ export class WorldDocumentRevision {
       ),
     );
   }
+}
+
+interface AllocatedCreation {
+  readonly command: Omit<WorldDocumentCreateRevisionCommand, "body"> & {
+    readonly body: unknown;
+  };
+  readonly documentId: string;
+}
+
+/** Resolve a selector against identities declared in this creation group. */
+function allocatedCreationId(
+  allocated: readonly AllocatedCreation[] | undefined,
+  target: unknown,
+): string | undefined {
+  if (
+    allocated === undefined ||
+    !isRecord(target) ||
+    Object.keys(target).length !== 1
+  )
+    return undefined;
+  return allocated.find(
+    ({ command, documentId }) =>
+      target.shortRef === command.refHint ||
+      target.temporaryName === command.temporaryName ||
+      target.logicalPath === command.logicalPath ||
+      target.documentId === documentId,
+  )?.documentId;
 }
 
 interface RevisionWorkingFile {

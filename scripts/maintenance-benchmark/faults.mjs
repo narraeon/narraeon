@@ -30,8 +30,12 @@ function tool(id, name, args) {
 }
 const list = (id) => tool(id, "state_list", { parent: "@dir-/" });
 const blocked = tool("invalid-patch", "world_patch", {
-  target: "@missing",
-  edits: [],
+  documents: [
+    {
+      target: "@missing",
+      edits: [],
+    },
+  ],
 });
 
 async function directory(path) {

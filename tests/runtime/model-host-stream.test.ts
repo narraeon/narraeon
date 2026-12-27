@@ -46,7 +46,7 @@ test("Chat Completions 游玩请求用 SSE 聚合正文、reasoning、工具与 
                     type: "function",
                     function: {
                       name: "context_read",
-                      arguments: '{"ref":',
+                      arguments: '{"documents":[',
                     },
                   },
                 ],
@@ -61,7 +61,7 @@ test("Chat Completions 游玩请求用 SSE 聚合正文、reasoning、工具与 
               index: 0,
               delta: {
                 tool_calls: [
-                  { index: 0, function: { arguments: '"@scene"}' } },
+                  { index: 0, function: { arguments: '"@scene"]}' } },
                 ],
               },
               finish_reason: "tool_calls",
@@ -95,9 +95,9 @@ test("Chat Completions 游玩请求用 SSE 聚合正文、reasoning、工具与 
     { kind: "reasoning", text: "Analysis" },
     { kind: "text", text: "The door creaks." },
     { kind: "tool", text: "" },
-    { kind: "tool", text: '{"ref":' },
+    { kind: "tool", text: '{"documents":[' },
     { kind: "tool", text: "" },
-    { kind: "tool", text: '"@scene"}' },
+    { kind: "tool", text: '"@scene"]}' },
   ]);
   expect(response).toMatchObject({
     text: "The door creaks.",
@@ -107,7 +107,7 @@ test("Chat Completions 游玩请求用 SSE 聚合正文、reasoning、工具与 
       {
         id: "call-stream-1",
         name: "context_read",
-        arguments: { ref: "@scene" },
+        arguments: { documents: ["@scene"] },
       },
     ],
     usage: { inputTokens: 120, outputTokens: 18, totalTokens: 138 },
@@ -123,7 +123,7 @@ test("Chat Completions 游玩请求用 SSE 聚合正文、reasoning、工具与 
             type: "function",
             function: {
               name: "context_read",
-              arguments: '{"ref":"@scene"}',
+              arguments: '{"documents":["@scene"]}',
             },
           },
         ],
@@ -339,7 +339,7 @@ test("Chat Completions 流把工具分片里的 null 字段当作未提供", asy
                     type: null,
                     function: {
                       name: null,
-                      arguments: '{"ref":"@history"}',
+                      arguments: '{"documents":["@history"]}',
                     },
                   },
                 ],
@@ -363,14 +363,14 @@ test("Chat Completions 流把工具分片里的 null 字段当作未提供", asy
   expect(deltas).toEqual([
     { kind: "tool", text: "" },
     { kind: "tool", text: "" },
-    { kind: "tool", text: '{"ref":"@history"}' },
+    { kind: "tool", text: '{"documents":["@history"]}' },
   ]);
   expect(response).toMatchObject({
     toolCalls: [
       {
         id: "call-gateway-1",
         name: "context_read",
-        arguments: { ref: "@history" },
+        arguments: { documents: ["@history"] },
       },
     ],
     usage: { inputTokens: 309, outputTokens: 471 },
@@ -478,7 +478,7 @@ test("OpenAI Responses 游玩请求从 response.completed 取得完整 continuat
       id: "function-stream-1",
       call_id: "call-responses-stream-1",
       name: "context_read",
-      arguments: '{"ref":"@scene"}',
+      arguments: '{"documents":["@scene"]}',
     },
     {
       type: "message",
@@ -504,7 +504,7 @@ test("OpenAI Responses 游玩请求从 response.completed 取得完整 continuat
         }),
         namedData("response.function_call_arguments.delta", {
           type: "response.function_call_arguments.delta",
-          delta: '{"ref":"@scene"}',
+          delta: '{"documents":["@scene"]}',
         }),
         namedData("response.output_text.delta", {
           type: "response.output_text.delta",
@@ -527,7 +527,7 @@ test("OpenAI Responses 游玩请求从 response.completed 取得完整 continuat
   expect(requestBody(fetch_)).toMatchObject({ stream: true, store: false });
   expect(deltas).toEqual([
     { kind: "reasoning", text: "Check" },
-    { kind: "tool", text: '{"ref":"@scene"}' },
+    { kind: "tool", text: '{"documents":["@scene"]}' },
     { kind: "text", text: "The wind stops." },
   ]);
   expect(response).toMatchObject({
@@ -538,7 +538,7 @@ test("OpenAI Responses 游玩请求从 response.completed 取得完整 continuat
       {
         id: "call-responses-stream-1",
         name: "context_read",
-        arguments: { ref: "@scene" },
+        arguments: { documents: ["@scene"] },
       },
     ],
     usage: { inputTokens: 210, outputTokens: 34, totalTokens: 244 },
@@ -622,12 +622,12 @@ test.each([{}, { signature: "" }])(
           namedData("content_block_delta", {
             type: "content_block_delta",
             index: 2,
-            delta: { type: "input_json_delta", partial_json: '{"ref":' },
+            delta: { type: "input_json_delta", partial_json: '{"documents":[' },
           }),
           namedData("content_block_delta", {
             type: "content_block_delta",
             index: 2,
-            delta: { type: "input_json_delta", partial_json: '"@scene"}' },
+            delta: { type: "input_json_delta", partial_json: '"@scene"]}' },
           }),
           namedData("content_block_stop", {
             type: "content_block_stop",
@@ -658,8 +658,8 @@ test.each([{}, { signature: "" }])(
       { kind: "reasoning", text: "Check first" },
       { kind: "text", text: "The light comes on." },
       { kind: "tool", text: "" },
-      { kind: "tool", text: '{"ref":' },
-      { kind: "tool", text: '"@scene"}' },
+      { kind: "tool", text: '{"documents":[' },
+      { kind: "tool", text: '"@scene"]}' },
     ]);
     expect(response).toMatchObject({
       text: "The light comes on.",
@@ -669,7 +669,7 @@ test.each([{}, { signature: "" }])(
         {
           id: "tool-anthropic-stream-1",
           name: "context_read",
-          arguments: { ref: "@scene" },
+          arguments: { documents: ["@scene"] },
         },
       ],
       usage: {
@@ -697,7 +697,7 @@ test.each([{}, { signature: "" }])(
             type: "tool_use",
             id: "tool-anthropic-stream-1",
             name: "context_read",
-            input: { ref: "@scene" },
+            input: { documents: ["@scene"] },
           },
         ],
       },

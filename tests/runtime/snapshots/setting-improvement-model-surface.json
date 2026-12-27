@@ -54,67 +54,86 @@
           },
           {
             "name": "setting_read",
-            "description": "Read a complete world document by world/ path or @ref, or read a complete opening/control file by exact path. Existing document selectors are projected to @refs. The result is never truncated or paginated.",
+            "description": "Read world documents by world/ path or @ref, or read opening/control files and supported resources by exact path. Send a documents array of selectors; every successful item is complete and unpaginated. Existing document selectors are projected to @refs.",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               },
               "required": [
-                "path"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_create",
-            "description": "Create one world/ .yaml or .md document. Supply a unique lowercase ASCII ref, title, summary, aliases, and body without a technical header; Runtime completes the storage envelope. The created document is already fully read.",
+            "description": "Create a batch of world/ .yaml or .md documents atomically. For each entry supply a unique lowercase ASCII ref, path, title, summary, aliases, and body without a technical header. New documents in the same batch can reference one another in any order, including self-references. Runtime completes the storage envelopes. Created documents are already fully read.",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "pattern": "^world/.+\\.(?:ya?ml|md)$"
-                },
-                "ref": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
-                },
-                "title": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
+                "documents": {
                   "type": "array",
-                  "maxItems": 16,
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "pattern": "^world/.+\\.(?:ya?ml|md)$"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 240
+                      },
+                      "aliases": {
+                        "type": "array",
+                        "maxItems": 16,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      },
+                      "body": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "ref",
+                      "title",
+                      "summary",
+                      "aliases",
+                      "body"
+                    ]
                   }
-                },
-                "body": {
-                  "type": "string",
-                  "minLength": 1
                 }
               },
               "required": [
-                "path",
-                "ref",
-                "title",
-                "summary",
-                "aliases",
-                "body"
+                "documents"
               ]
             }
           },
@@ -125,154 +144,216 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "contents": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "ref": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
-                },
-                "title": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
+                "documents": {
                   "type": "array",
-                  "maxItems": 16,
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "contents": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 240
+                      },
+                      "aliases": {
+                        "type": "array",
+                        "maxItems": 16,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "contents"
+                    ]
                   }
                 }
               },
               "required": [
-                "path",
-                "contents"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_patch",
-            "description": "Patch a completely read world document by @ref or logical path. For YAML, locator is a non-empty array of map keys or zero-based array indexes. Use add or replace to write a value, append to add an item to an existing array, and remove to delete a node. For Markdown, locator lists exact heading titles from the top-level section down to the target, excluding the document’s # title and heading markers, e.g. [\"Harbor\", \"Watch\"]. For replace_section, send the complete section in markdown, starting with its heading at the same level. A missing section can be added under its existing parent. For add_section, locator names the parent (use [] for a new top-level section) and markdown starts with the new heading one level below it. Use rename_section with title for the new heading, and remove_section to delete the selected section. A section includes its subheadings. Use set_metadata with only the title, summary, or aliases that change.",
+            "description": "Patch completely read world documents by @ref or logical path. Send documents with target and ordered edits (1–32 edits total); retry only failed items. For YAML, locator is a non-empty array of map keys or zero-based array indexes. Use add or replace to write a value, append to add an item to an existing array, and remove to delete a node. For Markdown, locator lists exact heading titles from the top-level section down to the target, excluding the document’s # title and heading markers, e.g. [\"Harbor\", \"Watch\"]. For replace_section, send the complete section in markdown, starting with its heading at the same level. A missing section can be added under its existing parent. For add_section, locator names the parent (use [] for a new top-level section) and markdown starts with the new heading one level below it. Use rename_section with title for the new heading, and remove_section to delete the selected section. A section includes its subheadings. Use set_metadata with only the title, summary, or aliases that change.",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "document": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "Fully read document @ref or logical path. Pass the node path separately in locator."
-                },
-                "op": {
-                  "description": "One op per call. Send independent authorized patches as separate calls in the same response. Wait for receipts when a patch depends on a read or earlier result.",
-                  "type": "string",
-                  "enum": [
-                    "add",
-                    "replace",
-                    "append",
-                    "remove",
-                    "set_metadata",
-                    "replace_section",
-                    "add_section",
-                    "rename_section",
-                    "remove_section"
-                  ]
-                },
-                "locator": {
-                  "description": "Pass a path array directly. YAML uses keys and zero-based indexes. Markdown uses exact heading titles from top to bottom without # or the document title. For add_section select the parent, using [] only for a new top-level section. Omit for set_metadata.",
+                "documents": {
                   "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": [
-                      "string",
-                      "integer"
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "target": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Fully read document @ref or logical path. Pass each node path separately in the edit's locator."
+                      },
+                      "edits": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "description": "Ordered edits to this document. At most 32 edits across all documents.",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "op": {
+                              "description": "One operation for this edit.",
+                              "type": "string",
+                              "enum": [
+                                "add",
+                                "replace",
+                                "append",
+                                "remove",
+                                "set_metadata",
+                                "replace_section",
+                                "add_section",
+                                "rename_section",
+                                "remove_section"
+                              ]
+                            },
+                            "locator": {
+                              "description": "Pass a path array directly. YAML uses keys and zero-based indexes. Markdown uses exact heading titles from top to bottom without # or the document title. For add_section select the parent, using [] only for a new top-level section. Omit for set_metadata.",
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "integer"
+                                ]
+                              }
+                            },
+                            "value": {
+                              "description": "Keep the native JSON type for add or replace. For append pass one element, including its original type."
+                            },
+                            "markdown": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "Complete section with its heading and subsections for add_section or replace_section."
+                            },
+                            "title": {
+                              "description": "New heading text for rename_section or document title for set_metadata.",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "summary": {
+                              "description": "New document summary for set_metadata.",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 240
+                            },
+                            "aliases": {
+                              "description": "Complete replacement alias list for set_metadata. Use [] to clear.",
+                              "type": "array",
+                              "maxItems": 16,
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              }
+                            }
+                          },
+                          "required": [
+                            "op"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "target",
+                      "edits"
                     ]
-                  }
-                },
-                "value": {
-                  "description": "Keep the native JSON type for add or replace. For append pass one element, including its original type."
-                },
-                "markdown": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "Complete section with its heading and subsections for add_section or replace_section."
-                },
-                "title": {
-                  "description": "New heading text for rename_section or document title for set_metadata.",
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "description": "New document summary for set_metadata.",
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
-                  "description": "Complete replacement alias list for set_metadata. Use [] to clear.",
-                  "type": "array",
-                  "maxItems": 16,
-                  "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
                   }
                 }
               },
               "required": [
-                "document",
-                "op"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_move",
-            "description": "Move a completely read world document to a new world/ .yaml or .md logical path while preserving its identity and contents.",
+            "description": "Move completely read world documents to new world/ .yaml or .md logical paths in order, preserving identities and contents. Each entry has from and to; no existing destination is overwritten.",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "from": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "to": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "to": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ]
+                  }
                 }
               },
               "required": [
-                "from",
-                "to"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_delete",
-            "description": "Permanently delete a completely read world document from the content-package current tree. Runtime rejects deletion while currentSituation, a frame slot, a player-view selector, or another document's $ref still points to it, and reports every blocking location. Delete or redirect those references first.",
+            "description": "Permanently delete a batch of completely read world documents from the content-package current tree. Internal references among the deletion batch do not block deletion. Any remaining currentSituation, frame, player-view selector or surviving document $ref rejects the entire batch with exact blockers.",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "document": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               },
               "required": [
-                "document"
+                "documents"
               ]
             }
           },
@@ -295,7 +376,7 @@
             }
           }
         ],
-        "contract": "# Runtime setting-improvement conversation contract\n\n- Every user message is appended to the selected setting-improvement conversation. Continue its Provider context by default; only an explicit Fresh context choice compiles a new conversation from the content package's current tree. Decide whether to reply, ask, read the current tree, or change it from the user's current request.\n- The current request includes eight file read/write tools and one title suggestion tool. A complete response with no tool calls is shown as an ordinary assistant message and settles this user invocation. A response containing tool calls is an internal tool step; continue after all results and eventually answer with a complete tool-free response.\n- Tool writes directly modify the content package's current tree. Calls in one complete Provider tool response execute in order; its successful changes publish atomically when that response settles, immediately become authoritative, and require no second confirmation.\n- Every write tool call settles independently and sees earlier accepted calls in response order. A failure returns its precise cause only in that call's result, does not roll back successful siblings, and does not stop later calls. Runtime automatically runs content-tree checks and a real Prompt Preview after writes and appends that review to the last successful write result.\n- Read an existing file completely before changing it. Cursors from setting_search, and read authorization from setting_read, belong only to the current-tree revision that produced them. setting_read always returns the complete exact file without truncation or pagination. Re-read after another conversation or a manual edit changes the current tree. Tools expose logical paths, never host paths.\n- World documents are .yaml or .md files under world/. Special writes are limited to opening.md, control/frame.yaml, control/player-views.yaml, and control/blocks/*.md, plus control/followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations. Put characters, places, rules, and the current situation under world/, and world-specific hosting guidance under control/.\n- opening.md is the first page shown to the player. Never decide the player's action, dialogue, or inner thoughts. Facts that constrain the first action must also live in the world document that naturally owns them.\n- Create a world document with setting_create. You provide its unique 2-to-32-character lowercase ASCII ref, path, title, summary, aliases, and body without a technical header; Runtime completes the technical storage. Existing document selectors are automatically projected to their @refs when read. Cross-document references and control selectors use only @refs.\n- A mechanical YAML reference to one whole document is a one-key map such as { $ref: \"@alex\" }; @alex inside an ordinary string is still only text. The document value in frame and player-view selectors is likewise \"@alex\", with any local position expressed separately by a locator.\n- A YAML locator may mix map keys and zero-based array indexes. Use remove for one existing node and append for a new array item; never rewrite a whole document merely to delete one key or change one array item.\n- Delete an obsolete world document with setting_delete. Runtime accepts it only when it is not currentSituation, no frame or player-view selects it, and no other document points to it with $ref; every blocking location is returned precisely.\n- If any string to be persisted still contains a literal \\uXXXX sequence, its tool arguments were double-escaped and that call is rejected. Resend real Unicode characters; Runtime will not guess-decode them.\n\n## Content-package lifecycle during play\n\n- The editing target is the current tree of a content-package template used to create worlds. Successful tool writes replace that current tree directly. Each world already created from it retains the state, control, and history copied at creation and evolves independently from then on.\n- When a world is created, world/* becomes independently mutable state/*, control/* becomes world control, and opening.md is committed verbatim as the first host narrative.\n- The opening.md body is committed only as genesis during world creation. A fresh play context is compiled from world control and current world state, then appends the current player input. Every fact that still constrains the first action also lives in the world document that naturally owns it.\n\nWhen authoring a content package for a new story, use setting_suggest_title to offer one title. Send it alongside that response's file writes when possible. Keep the title the author explicitly requested. For edits to an existing story, suggest a title only when asked. Send plain title text with no wrapping quotation marks, formatting, or explanation. The author can confirm or revise the suggestion. The tool leaves the package name and files untouched.\n\nWhen the content package is ready, tell the author to click “Create world” next. A new world is created only when the author clicks “Create world”. Never claim during setting improvement that a world has already been created or play has already started.\n\n## How play reads and uses the setting\n\n- control/frame.yaml instructions insert world-specific prompt blocks as author instructions. Each entry may carry a single-line turnGuide, or consist of turnGuide alone: these lines become the world's tail lines in the turn guide appended after the player input on every play send. Keep them to one or two world-specific, easily lost constraints; never copy cross-world rules. Its context entries perform deterministic material selections in their declared order.\n- Optional frame.maintenance.documents maps @short-refs to advisory body UTF-8 byte counts; slots can declare a unique stable id and advisoryBytes. Excess size only produces advice. Optional frame.maintenance.clock binds {document: \"@ref\", locator: {yaml: [time]}} to record scalar or Markdown world time at actual writes, without inferring a clock.\n- current_situation, document, and reference_targets selections inject whole bodies; node injects only one exact node. A catalog injects only title, summary, and @short-ref for direct child documents, never their bodies. History and additional materials are likewise exact selections.\n- A catalog directory declared by the frame remains available through state_list as an empty state directory and as a world_create destination even when it currently contains no documents. The declaration is not a second piece of persistent state.\n- Play AI discovers the remaining world documents on demand: state_list browses Runtime-provided directory handles, context_search searches literal source text, and context_read reads an exact handle. Discovery consists of directory browsing, literal search, and exact reads; zero literal matches do not prove that a fact is absent.\n- control/player-views.yaml projects current values through exact selectors. Its responsibility is presentation; permissions, secrecy, character knowledge, and conditional visibility are expressed separately through world semantics.\n\n## How play updates the setting\n\n- Play AI writes only within state/*: after a document body is injected or completely read, world_patch adds, changes, or removes exact nodes and world_create creates a new document. Use world_retire when an entity leaves the active catalog without destroying it; the document remains readable and restorable. opening.md is authored at the content-package stage; control/* changes belong to world-external control editing.\n- Runtime commits durable state and narrative. Write results that must survive the next action to their natural owner; put short-lived cross-object situations with no single owner in the current situation; leave details that do not need to remain current in committed narrative.\n- Passing mechanical checks does not make content discoverable during play. Whenever important information is created or reorganized, decide its natural owner, initial injection or discovery path, future update location, and player-visible projection together."
+        "contract": "# Runtime setting-improvement conversation contract\n\n- Every user message is appended to the selected setting-improvement conversation. Continue its Provider context by default; only an explicit Fresh context choice compiles a new conversation from the content package's current tree. Decide whether to reply, ask, read the current tree, or change it from the user's current request.\n- The current request includes eight file read/write tools and one title suggestion tool. A complete response with no tool calls is shown as an ordinary assistant message and settles this user invocation. A response containing tool calls is an internal tool step; continue after all results and eventually answer with a complete tool-free response.\n- Tool writes directly modify the content package's current tree. Calls in one complete Provider tool response execute in order; its successful changes publish atomically when that response settles, immediately become authoritative, and require no second confirmation.\n- Every write tool call settles independently and sees earlier accepted calls in response order. A failure returns its precise cause only in that call's result, does not roll back successful siblings, and does not stop later calls. Read, create, write, patch, move and delete use documents arrays (even for one entry). Create and delete settle atomically as a batch; other tools settle entries in order. Group patch edits by target, with at most 32 edits in total. Resend only failed items after partial success. Runtime automatically runs content-tree checks and a real Prompt Preview after writes and appends that review to the last successful write result.\n- Read an existing file completely before changing it. Cursors from setting_search, and read authorization from setting_read, belong only to the current-tree revision that produced them. setting_read always returns the complete exact file without truncation or pagination. Re-read after another conversation or a manual edit changes the current tree. Tools expose logical paths, never host paths.\n- World documents are .yaml or .md files under world/. Special writes are limited to opening.md, control/frame.yaml, control/player-views.yaml, and control/blocks/*.md, plus control/followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations. Put characters, places, rules, and the current situation under world/, and world-specific hosting guidance under control/.\n- opening.md is the first page shown to the player. Never decide the player's action, dialogue, or inner thoughts. Facts that constrain the first action must also live in the world document that naturally owns them.\n- Create a world document with setting_create. You provide its unique 2-to-32-character lowercase ASCII ref, path, title, summary, aliases, and body without a technical header; Runtime completes the technical storage. Documents created in the same batch can reference one another in any order, including themselves. Existing document selectors are automatically projected to their @refs when read. Cross-document references and control selectors use only @refs.\n- A mechanical YAML reference to one whole document is a one-key map such as { $ref: \"@alex\" }; @alex inside an ordinary string is still only text. The document value in frame and player-view selectors is likewise \"@alex\", with any local position expressed separately by a locator.\n- A YAML locator may mix map keys and zero-based array indexes. Use remove for one existing node and append for a new array item; never rewrite a whole document merely to delete one key or change one array item.\n- Delete obsolete world documents with setting_delete. References within the deletion batch do not block it. Runtime accepts the whole batch only when no currentSituation, frame, player view or surviving document points to its members; every blocking location is returned precisely.\n- If any string to be persisted still contains a literal \\uXXXX sequence, its tool arguments were double-escaped and that call is rejected. Resend real Unicode characters; Runtime will not guess-decode them.\n\n## Content-package lifecycle during play\n\n- The editing target is the current tree of a content-package template used to create worlds. Successful tool writes replace that current tree directly. Each world already created from it retains the state, control, and history copied at creation and evolves independently from then on.\n- When a world is created, world/* becomes independently mutable state/*, control/* becomes world control, and opening.md is committed verbatim as the first host narrative.\n- The opening.md body is committed only as genesis during world creation. A fresh play context is compiled from world control and current world state, then appends the current player input. Every fact that still constrains the first action also lives in the world document that naturally owns it.\n\nWhen authoring a content package for a new story, use setting_suggest_title to offer one title. Send it alongside that response's file writes when possible. Keep the title the author explicitly requested. For edits to an existing story, suggest a title only when asked. Send plain title text with no wrapping quotation marks, formatting, or explanation. The author can confirm or revise the suggestion. The tool leaves the package name and files untouched.\n\nWhen the content package is ready, tell the author to click “Create world” next. A new world is created only when the author clicks “Create world”. Never claim during setting improvement that a world has already been created or play has already started.\n\n## How play reads and uses the setting\n\n- control/frame.yaml instructions insert world-specific prompt blocks as author instructions. Each entry may carry a single-line turnGuide, or consist of turnGuide alone: these lines become the world's tail lines in the turn guide appended after the player input on every play send. Keep them to one or two world-specific, easily lost constraints; never copy cross-world rules. Its context entries perform deterministic material selections in their declared order.\n- Optional frame.maintenance.documents maps @short-refs to advisory body UTF-8 byte counts; slots can declare a unique stable id and advisoryBytes. Excess size only produces advice. Optional frame.maintenance.clock binds {document: \"@ref\", locator: {yaml: [time]}} to record scalar or Markdown world time at actual writes, without inferring a clock.\n- current_situation, document, and reference_targets selections inject whole bodies; node injects only one exact node. A catalog injects only title, summary, and @short-ref for direct child documents, never their bodies. History and additional materials are likewise exact selections.\n- A catalog directory declared by the frame remains available through state_list as an empty state directory and as a world_create destination even when it currently contains no documents. The declaration is not a second piece of persistent state.\n- Play AI discovers the remaining world documents on demand: state_list browses Runtime-provided directory handles, context_search searches literal source text, and context_read reads an exact handle. Discovery consists of directory browsing, literal search, and exact reads; zero literal matches do not prove that a fact is absent.\n- control/player-views.yaml projects current values through exact selectors. Its responsibility is presentation; permissions, secrecy, character knowledge, and conditional visibility are expressed separately through world semantics.\n\n## How play updates the setting\n\n- Play AI writes only within state/*: after a document body is injected or completely read, world_patch adds, changes, or removes exact nodes and world_create creates a new document. Use world_retire when an entity leaves the active catalog without destroying it; the document remains readable and restorable. opening.md is authored at the content-package stage; control/* changes belong to world-external control editing.\n- Runtime commits durable state and narrative. Write results that must survive the next action to their natural owner; put short-lived cross-object situations with no single owner in the current situation; leave details that do not need to remain current in committed narrative.\n- Passing mechanical checks does not make content discoverable during play. Whenever important information is created or reorganized, decide its natural owner, initial injection or discovery path, future update location, and player-visible projection together."
       },
       "tabletop": {
         "tools": [
@@ -350,67 +431,86 @@
           },
           {
             "name": "setting_read",
-            "description": "Read a complete world document by world/ path or @ref, or read a complete opening/control file by exact path. Existing document selectors are projected to @refs. The result is never truncated or paginated.",
+            "description": "Read world documents by world/ path or @ref, or read opening/control files and supported resources by exact path. Send a documents array of selectors; every successful item is complete and unpaginated. Existing document selectors are projected to @refs.",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               },
               "required": [
-                "path"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_create",
-            "description": "Create one world/ .yaml or .md document. Supply a unique lowercase ASCII ref, title, summary, aliases, and body without a technical header; Runtime completes the storage envelope. The created document is already fully read.",
+            "description": "Create a batch of world/ .yaml or .md documents atomically. For each entry supply a unique lowercase ASCII ref, path, title, summary, aliases, and body without a technical header. New documents in the same batch can reference one another in any order, including self-references. Runtime completes the storage envelopes. Created documents are already fully read.",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "pattern": "^world/.+\\.(?:ya?ml|md)$"
-                },
-                "ref": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
-                },
-                "title": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
+                "documents": {
                   "type": "array",
-                  "maxItems": 16,
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "pattern": "^world/.+\\.(?:ya?ml|md)$"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 240
+                      },
+                      "aliases": {
+                        "type": "array",
+                        "maxItems": 16,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      },
+                      "body": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "ref",
+                      "title",
+                      "summary",
+                      "aliases",
+                      "body"
+                    ]
                   }
-                },
-                "body": {
-                  "type": "string",
-                  "minLength": 1
                 }
               },
               "required": [
-                "path",
-                "ref",
-                "title",
-                "summary",
-                "aliases",
-                "body"
+                "documents"
               ]
             }
           },
@@ -421,154 +521,216 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "contents": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "ref": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
-                },
-                "title": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
+                "documents": {
                   "type": "array",
-                  "maxItems": 16,
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "contents": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 240
+                      },
+                      "aliases": {
+                        "type": "array",
+                        "maxItems": 16,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "contents"
+                    ]
                   }
                 }
               },
               "required": [
-                "path",
-                "contents"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_patch",
-            "description": "Patch a completely read world document by @ref or logical path. For YAML, locator is a non-empty array of map keys or zero-based array indexes. Use add or replace to write a value, append to add an item to an existing array, and remove to delete a node. For Markdown, locator lists exact heading titles from the top-level section down to the target, excluding the document’s # title and heading markers, e.g. [\"Harbor\", \"Watch\"]. For replace_section, send the complete section in markdown, starting with its heading at the same level. A missing section can be added under its existing parent. For add_section, locator names the parent (use [] for a new top-level section) and markdown starts with the new heading one level below it. Use rename_section with title for the new heading, and remove_section to delete the selected section. A section includes its subheadings. Use set_metadata with only the title, summary, or aliases that change.",
+            "description": "Patch completely read world documents by @ref or logical path. Send documents with target and ordered edits (1–32 edits total); retry only failed items. For YAML, locator is a non-empty array of map keys or zero-based array indexes. Use add or replace to write a value, append to add an item to an existing array, and remove to delete a node. For Markdown, locator lists exact heading titles from the top-level section down to the target, excluding the document’s # title and heading markers, e.g. [\"Harbor\", \"Watch\"]. For replace_section, send the complete section in markdown, starting with its heading at the same level. A missing section can be added under its existing parent. For add_section, locator names the parent (use [] for a new top-level section) and markdown starts with the new heading one level below it. Use rename_section with title for the new heading, and remove_section to delete the selected section. A section includes its subheadings. Use set_metadata with only the title, summary, or aliases that change.",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "document": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "Fully read document @ref or logical path. Pass the node path separately in locator."
-                },
-                "op": {
-                  "description": "One op per call. Send independent authorized patches as separate calls in the same response. Wait for receipts when a patch depends on a read or earlier result.",
-                  "type": "string",
-                  "enum": [
-                    "add",
-                    "replace",
-                    "append",
-                    "remove",
-                    "set_metadata",
-                    "replace_section",
-                    "add_section",
-                    "rename_section",
-                    "remove_section"
-                  ]
-                },
-                "locator": {
-                  "description": "Pass a path array directly. YAML uses keys and zero-based indexes. Markdown uses exact heading titles from top to bottom without # or the document title. For add_section select the parent, using [] only for a new top-level section. Omit for set_metadata.",
+                "documents": {
                   "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": [
-                      "string",
-                      "integer"
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "target": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Fully read document @ref or logical path. Pass each node path separately in the edit's locator."
+                      },
+                      "edits": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "description": "Ordered edits to this document. At most 32 edits across all documents.",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "op": {
+                              "description": "One operation for this edit.",
+                              "type": "string",
+                              "enum": [
+                                "add",
+                                "replace",
+                                "append",
+                                "remove",
+                                "set_metadata",
+                                "replace_section",
+                                "add_section",
+                                "rename_section",
+                                "remove_section"
+                              ]
+                            },
+                            "locator": {
+                              "description": "Pass a path array directly. YAML uses keys and zero-based indexes. Markdown uses exact heading titles from top to bottom without # or the document title. For add_section select the parent, using [] only for a new top-level section. Omit for set_metadata.",
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "integer"
+                                ]
+                              }
+                            },
+                            "value": {
+                              "description": "Keep the native JSON type for add or replace. For append pass one element, including its original type."
+                            },
+                            "markdown": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "Complete section with its heading and subsections for add_section or replace_section."
+                            },
+                            "title": {
+                              "description": "New heading text for rename_section or document title for set_metadata.",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "summary": {
+                              "description": "New document summary for set_metadata.",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 240
+                            },
+                            "aliases": {
+                              "description": "Complete replacement alias list for set_metadata. Use [] to clear.",
+                              "type": "array",
+                              "maxItems": 16,
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              }
+                            }
+                          },
+                          "required": [
+                            "op"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "target",
+                      "edits"
                     ]
-                  }
-                },
-                "value": {
-                  "description": "Keep the native JSON type for add or replace. For append pass one element, including its original type."
-                },
-                "markdown": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "Complete section with its heading and subsections for add_section or replace_section."
-                },
-                "title": {
-                  "description": "New heading text for rename_section or document title for set_metadata.",
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "description": "New document summary for set_metadata.",
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
-                  "description": "Complete replacement alias list for set_metadata. Use [] to clear.",
-                  "type": "array",
-                  "maxItems": 16,
-                  "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
                   }
                 }
               },
               "required": [
-                "document",
-                "op"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_move",
-            "description": "Move a completely read world document to a new world/ .yaml or .md logical path while preserving its identity and contents.",
+            "description": "Move completely read world documents to new world/ .yaml or .md logical paths in order, preserving identities and contents. Each entry has from and to; no existing destination is overwritten.",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "from": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "to": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "to": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ]
+                  }
                 }
               },
               "required": [
-                "from",
-                "to"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_delete",
-            "description": "Permanently delete a completely read world document from the content-package current tree. Runtime rejects deletion while currentSituation, a frame slot, a player-view selector, or another document's $ref still points to it, and reports every blocking location. Delete or redirect those references first.",
+            "description": "Permanently delete a batch of completely read world documents from the content-package current tree. Internal references among the deletion batch do not block deletion. Any remaining currentSituation, frame, player-view selector or surviving document $ref rejects the entire batch with exact blockers.",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "document": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               },
               "required": [
-                "document"
+                "documents"
               ]
             }
           },
@@ -591,7 +753,7 @@
             }
           }
         ],
-        "contract": "# Runtime setting-improvement conversation contract\n\n- Every user message is appended to the selected setting-improvement conversation. Continue its Provider context by default; only an explicit Fresh context choice compiles a new conversation from the content package's current tree. Decide whether to reply, ask, read the current tree, or change it from the user's current request.\n- The current request includes eight file read/write tools and one title suggestion tool. A complete response with no tool calls is shown as an ordinary assistant message and settles this user invocation. A response containing tool calls is an internal tool step; continue after all results and eventually answer with a complete tool-free response.\n- Tool writes directly modify the content package's current tree. Calls in one complete Provider tool response execute in order; its successful changes publish atomically when that response settles, immediately become authoritative, and require no second confirmation.\n- Every write tool call settles independently and sees earlier accepted calls in response order. A failure returns its precise cause only in that call's result, does not roll back successful siblings, and does not stop later calls. Runtime automatically runs content-tree checks and a real Prompt Preview after writes and appends that review to the last successful write result.\n- Read an existing file completely before changing it. Cursors from setting_search, and read authorization from setting_read, belong only to the current-tree revision that produced them. setting_read always returns the complete exact file without truncation or pagination. Re-read after another conversation or a manual edit changes the current tree. Tools expose logical paths, never host paths.\n- World documents are .yaml or .md files under world/. Special writes are limited to opening.md, control/frame.yaml, control/player-views.yaml, and control/blocks/*.md (control/gameplay.json is a read-only resolution setting selected by the author), plus control/followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations. Put characters, places, rules, and the current situation under world/, and world-specific hosting guidance under control/.\n- opening.md is the first page shown to the player. Never decide the player's action, dialogue, or inner thoughts. Facts that constrain the first action must also live in the world document that naturally owns them.\n- Create a world document with setting_create. You provide its unique 2-to-32-character lowercase ASCII ref, path, title, summary, aliases, and body without a technical header; Runtime completes the technical storage. Existing document selectors are automatically projected to their @refs when read. Cross-document references and control selectors use only @refs.\n- A mechanical YAML reference to one whole document is a one-key map such as { $ref: \"@alex\" }; @alex inside an ordinary string is still only text. The document value in frame and player-view selectors is likewise \"@alex\", with any local position expressed separately by a locator.\n- A YAML locator may mix map keys and zero-based array indexes. Use remove for one existing node and append for a new array item; never rewrite a whole document merely to delete one key or change one array item.\n- Delete an obsolete world document with setting_delete. Runtime accepts it only when it is not currentSituation, no frame or player-view selects it, and no other document points to it with $ref; every blocking location is returned precisely.\n- If any string to be persisted still contains a literal \\uXXXX sequence, its tool arguments were double-escaped and that call is rejected. Resend real Unicode characters; Runtime will not guess-decode them.\n\n## Content-package lifecycle during play\n\n- The editing target is the current tree of a content-package template used to create worlds. Successful tool writes replace that current tree directly. Each world already created from it retains the state, control, and history copied at creation and evolves independently from then on.\n- When a world is created, world/* becomes independently mutable state/*, control/* becomes world control, and opening.md is committed verbatim as the first host narrative.\n- The opening.md body is committed only as genesis during world creation. A fresh play context is compiled from world control and current world state, then appends the current player input. Every fact that still constrains the first action also lives in the world document that naturally owns it.\n\nWhen authoring a content package for a new story, use setting_suggest_title to offer one title. Send it alongside that response's file writes when possible. Keep the title the author explicitly requested. For edits to an existing story, suggest a title only when asked. Send plain title text with no wrapping quotation marks, formatting, or explanation. The author can confirm or revise the suggestion. The tool leaves the package name and files untouched.\n\nWhen the content package is ready, tell the author to click “Create world” next. A new world is created only when the author clicks “Create world”. Never claim during setting improvement that a world has already been created or play has already started.\n\n## How play reads and uses the setting\n\n- control/frame.yaml instructions insert world-specific prompt blocks as author instructions. Each entry may carry a single-line turnGuide, or consist of turnGuide alone: these lines become the world's tail lines in the turn guide appended after the player input on every play send. Keep them to one or two world-specific, easily lost constraints; never copy cross-world rules. Its context entries perform deterministic material selections in their declared order.\n- Optional frame.maintenance.documents maps @short-refs to advisory body UTF-8 byte counts; slots can declare a unique stable id and advisoryBytes. Excess size only produces advice. Optional frame.maintenance.clock binds {document: \"@ref\", locator: {yaml: [time]}} to record scalar or Markdown world time at actual writes, without inferring a clock.\n- current_situation, document, and reference_targets selections inject whole bodies; node injects only one exact node. A catalog injects only title, summary, and @short-ref for direct child documents, never their bodies. History and additional materials are likewise exact selections.\n- A catalog directory declared by the frame remains available through state_list as an empty state directory and as a world_create destination even when it currently contains no documents. The declaration is not a second piece of persistent state.\n- Play AI discovers the remaining world documents on demand: state_list browses Runtime-provided directory handles, context_search searches literal source text, and context_read reads an exact handle. Discovery consists of directory browsing, literal search, and exact reads; zero literal matches do not prove that a fact is absent.\n- control/player-views.yaml projects current values through exact selectors. Its responsibility is presentation; permissions, secrecy, character knowledge, and conditional visibility are expressed separately through world semantics.\n\n## How play updates the setting\n\n- Play AI writes only within state/*: after a document body is injected or completely read, world_patch adds, changes, or removes exact nodes and world_create creates a new document. Use world_retire when an entity leaves the active catalog without destroying it; the document remains readable and restorable. opening.md is authored at the content-package stage; control/* changes belong to world-external control editing.\n- Runtime commits durable state and narrative. Write results that must survive the next action to their natural owner; put short-lived cross-object situations with no single owner in the current situation; leave details that do not need to remain current in committed narrative.\n- Passing mechanical checks does not make content discoverable during play. Whenever important information is created or reorganized, decide its natural owner, initial injection or discovery path, future update location, and player-visible projection together."
+        "contract": "# Runtime setting-improvement conversation contract\n\n- Every user message is appended to the selected setting-improvement conversation. Continue its Provider context by default; only an explicit Fresh context choice compiles a new conversation from the content package's current tree. Decide whether to reply, ask, read the current tree, or change it from the user's current request.\n- The current request includes eight file read/write tools and one title suggestion tool. A complete response with no tool calls is shown as an ordinary assistant message and settles this user invocation. A response containing tool calls is an internal tool step; continue after all results and eventually answer with a complete tool-free response.\n- Tool writes directly modify the content package's current tree. Calls in one complete Provider tool response execute in order; its successful changes publish atomically when that response settles, immediately become authoritative, and require no second confirmation.\n- Every write tool call settles independently and sees earlier accepted calls in response order. A failure returns its precise cause only in that call's result, does not roll back successful siblings, and does not stop later calls. Read, create, write, patch, move and delete use documents arrays (even for one entry). Create and delete settle atomically as a batch; other tools settle entries in order. Group patch edits by target, with at most 32 edits in total. Resend only failed items after partial success. Runtime automatically runs content-tree checks and a real Prompt Preview after writes and appends that review to the last successful write result.\n- Read an existing file completely before changing it. Cursors from setting_search, and read authorization from setting_read, belong only to the current-tree revision that produced them. setting_read always returns the complete exact file without truncation or pagination. Re-read after another conversation or a manual edit changes the current tree. Tools expose logical paths, never host paths.\n- World documents are .yaml or .md files under world/. Special writes are limited to opening.md, control/frame.yaml, control/player-views.yaml, and control/blocks/*.md (control/gameplay.json is a read-only resolution setting selected by the author), plus control/followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations. Put characters, places, rules, and the current situation under world/, and world-specific hosting guidance under control/.\n- opening.md is the first page shown to the player. Never decide the player's action, dialogue, or inner thoughts. Facts that constrain the first action must also live in the world document that naturally owns them.\n- Create a world document with setting_create. You provide its unique 2-to-32-character lowercase ASCII ref, path, title, summary, aliases, and body without a technical header; Runtime completes the technical storage. Documents created in the same batch can reference one another in any order, including themselves. Existing document selectors are automatically projected to their @refs when read. Cross-document references and control selectors use only @refs.\n- A mechanical YAML reference to one whole document is a one-key map such as { $ref: \"@alex\" }; @alex inside an ordinary string is still only text. The document value in frame and player-view selectors is likewise \"@alex\", with any local position expressed separately by a locator.\n- A YAML locator may mix map keys and zero-based array indexes. Use remove for one existing node and append for a new array item; never rewrite a whole document merely to delete one key or change one array item.\n- Delete obsolete world documents with setting_delete. References within the deletion batch do not block it. Runtime accepts the whole batch only when no currentSituation, frame, player view or surviving document points to its members; every blocking location is returned precisely.\n- If any string to be persisted still contains a literal \\uXXXX sequence, its tool arguments were double-escaped and that call is rejected. Resend real Unicode characters; Runtime will not guess-decode them.\n\n## Content-package lifecycle during play\n\n- The editing target is the current tree of a content-package template used to create worlds. Successful tool writes replace that current tree directly. Each world already created from it retains the state, control, and history copied at creation and evolves independently from then on.\n- When a world is created, world/* becomes independently mutable state/*, control/* becomes world control, and opening.md is committed verbatim as the first host narrative.\n- The opening.md body is committed only as genesis during world creation. A fresh play context is compiled from world control and current world state, then appends the current player input. Every fact that still constrains the first action also lives in the world document that naturally owns it.\n\nWhen authoring a content package for a new story, use setting_suggest_title to offer one title. Send it alongside that response's file writes when possible. Keep the title the author explicitly requested. For edits to an existing story, suggest a title only when asked. Send plain title text with no wrapping quotation marks, formatting, or explanation. The author can confirm or revise the suggestion. The tool leaves the package name and files untouched.\n\nWhen the content package is ready, tell the author to click “Create world” next. A new world is created only when the author clicks “Create world”. Never claim during setting improvement that a world has already been created or play has already started.\n\n## How play reads and uses the setting\n\n- control/frame.yaml instructions insert world-specific prompt blocks as author instructions. Each entry may carry a single-line turnGuide, or consist of turnGuide alone: these lines become the world's tail lines in the turn guide appended after the player input on every play send. Keep them to one or two world-specific, easily lost constraints; never copy cross-world rules. Its context entries perform deterministic material selections in their declared order.\n- Optional frame.maintenance.documents maps @short-refs to advisory body UTF-8 byte counts; slots can declare a unique stable id and advisoryBytes. Excess size only produces advice. Optional frame.maintenance.clock binds {document: \"@ref\", locator: {yaml: [time]}} to record scalar or Markdown world time at actual writes, without inferring a clock.\n- current_situation, document, and reference_targets selections inject whole bodies; node injects only one exact node. A catalog injects only title, summary, and @short-ref for direct child documents, never their bodies. History and additional materials are likewise exact selections.\n- A catalog directory declared by the frame remains available through state_list as an empty state directory and as a world_create destination even when it currently contains no documents. The declaration is not a second piece of persistent state.\n- Play AI discovers the remaining world documents on demand: state_list browses Runtime-provided directory handles, context_search searches literal source text, and context_read reads an exact handle. Discovery consists of directory browsing, literal search, and exact reads; zero literal matches do not prove that a fact is absent.\n- control/player-views.yaml projects current values through exact selectors. Its responsibility is presentation; permissions, secrecy, character knowledge, and conditional visibility are expressed separately through world semantics.\n\n## How play updates the setting\n\n- Play AI writes only within state/*: after a document body is injected or completely read, world_patch adds, changes, or removes exact nodes and world_create creates a new document. Use world_retire when an entity leaves the active catalog without destroying it; the document remains readable and restorable. opening.md is authored at the content-package stage; control/* changes belong to world-external control editing.\n- Runtime commits durable state and narrative. Write results that must survive the next action to their natural owner; put short-lived cross-object situations with no single owner in the current situation; leave details that do not need to remain current in committed narrative.\n- Passing mechanical checks does not make content discoverable during play. Whenever important information is created or reorganized, decide its natural owner, initial injection or discovery path, future update location, and player-visible projection together."
       }
     },
     "transcript": {
@@ -610,25 +772,25 @@
         },
         {
           "toolCallId": "read-opening",
-          "markdown": "# Special-file source opening.md\n\nYou stand at the threshold of a world still waiting to be written. Its places, people, and immediate circumstances remain for the author to define. Wind blows from a direction without a name. A faceless figure approaches, each footstep clearer than the last, then stops before you.\n",
+          "markdown": "## Document 1 · opening.md — accepted\n\n# Special-file source opening.md\n\nYou stand at the threshold of a world still waiting to be written. Its places, people, and immediate circumstances remain for the author to define. Wind blows from a direction without a name. A faceless figure approaches, each footstep clearer than the last, then stops before you.\n",
           "isError": false,
           "changes": []
         },
         {
           "toolCallId": "read-situation",
-          "markdown": "# Exact read @current-situation\n\ntitle: Current situation\nsummary: The short-term situation happening now that must not be forgotten next.\ncodec: yaml\nlogicalPath: world/current-situation.yaml\n[body]\nlocation: Not set\npresent: []\nin_progress: Not set\nshort_term_continuity: []\n[/body]",
+          "markdown": "## Document 1 · world/current-situation.yaml — accepted\n\n# Exact read @current-situation\n\ntitle: Current situation\nsummary: The short-term situation happening now that must not be forgotten next.\ncodec: yaml\nlogicalPath: world/current-situation.yaml\n[body]\nlocation: Not set\npresent: []\nin_progress: Not set\nshort_term_continuity: []\n[/body]",
           "isError": false,
           "changes": []
         },
         {
           "toolCallId": "write-broken-yaml",
-          "markdown": "# Runtime tool rejected\n\nyaml_invalid · world/current-situation.yaml · YAML is not a safe single-document YAML 1.2 core map",
+          "markdown": "## Document 1 · world/current-situation.yaml — failed\n\n# Runtime tool rejected\n\nyaml_invalid · world/current-situation.yaml · YAML is not a safe single-document YAML 1.2 core map",
           "isError": true,
           "changes": []
         },
         {
           "toolCallId": "write-control-block",
-          "markdown": "# Current-tree write accepted\n\nCreated control/blocks/extra.md in the content package's current tree.",
+          "markdown": "## Document 1 · control/blocks/extra.md — accepted\n\n# Current-tree write accepted\n\nCreated control/blocks/extra.md in the content package's current tree.",
           "isError": false,
           "changes": [
             {
@@ -647,7 +809,7 @@
         },
         {
           "toolCallId": "patch-missing-node",
-          "markdown": "# Current-tree revision accepted\n\n- Updated @current-situation · world/current-situation.yaml",
+          "markdown": "## Document 1 · world/current-situation.yaml — accepted\n\n# Current-tree revision accepted\n\n- Updated @current-situation · world/current-situation.yaml\n\n- Edit 1: applied",
           "isError": false,
           "changes": [
             {
@@ -660,7 +822,7 @@
         },
         {
           "toolCallId": "move-current-situation",
-          "markdown": "# Current-tree revision accepted\n\n- Moved @current-situation · world/current-situation.yaml → world/moved.yaml\n\n# Current-tree review passed\n\nContent-tree validation and the real Prompt Preview both passed. This tool response changed 3 file(s) in the content package. Use this review and the coverage below to decide whether the current user request is satisfied or further edits are needed.\n\n# Play-consumption coverage\n\nWorld documents: 0 full text injected; 0 node-only; 0 catalog-summary-only; 0 directly referenced; 4 on-demand-only.\n\n- control/blocks/extra.md — not enabled by control/frame.yaml\n- world/current-situation.yaml — moved to world/moved.yaml\n- world/moved.yaml — on-demand only\n\nChanged world documents marked on-demand only are not present in a fresh play prompt. If play should discover them reliably, consider adding a catalog, injected reference, or world instruction.\n\nChanged control blocks not enabled by control/frame.yaml never reach ordinary play AI. Add each intended block to frame.instructions or remove the unused file.\n\n",
+          "markdown": "## Document 1 · world/current-situation.yaml — accepted\n\n# Current-tree revision accepted\n\n- Moved @current-situation · world/current-situation.yaml → world/moved.yaml\n\n# Current-tree review passed\n\nContent-tree validation and the real Prompt Preview both passed. This tool response changed 3 file(s) in the content package. Use this review and the coverage below to decide whether the current user request is satisfied or further edits are needed.\n\n# Play-consumption coverage\n\nWorld documents: 0 full text injected; 0 node-only; 0 catalog-summary-only; 0 directly referenced; 4 on-demand-only.\n\n- control/blocks/extra.md — not enabled by control/frame.yaml\n- world/current-situation.yaml — moved to world/moved.yaml\n- world/moved.yaml — on-demand only\n\nChanged world documents marked on-demand only are not present in a fresh play prompt. If play should discover them reliably, consider adding a catalog, injected reference, or world instruction.\n\nChanged control blocks not enabled by control/frame.yaml never reach ordinary play AI. Add each intended block to frame.instructions or remove the unused file.\n\n",
           "isError": false,
           "changes": [
             {
@@ -818,67 +980,86 @@
           },
           {
             "name": "setting_read",
-            "description": "按 world/ 路径或 @ref 完整读取世界文档，或按精确路径完整读取 opening/control；既有文档选择值自动投影为 @ref。结果不会截断或分页。",
+            "description": "按 world/ 路径或 @ref 读取世界文档，或按精确路径读取 opening/control 及受支持的资源；documents 传选择值数组，每个成功项完整返回，不截断或分页。既有文档选择值自动投影为 @ref。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               },
               "required": [
-                "path"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_create",
-            "description": "创建一份 world/ 下的 .yaml 或 .md 文档；提供唯一的小写 ASCII ref、标题、摘要、别名和不含技术头的正文，Runtime 自行完成存储封装。创建成功的文档视为已经完整读取。",
+            "description": "原子创建一批 world/ 下的 .yaml 或 .md 文档；每项提供唯一的小写 ASCII ref、路径、标题、摘要、别名和不含技术头的正文。同批文档可不论顺序互相引用或自引用。Runtime 自行完成存储封装；创建成功的文档视为已经完整读取。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "pattern": "^world/.+\\.(?:ya?ml|md)$"
-                },
-                "ref": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
-                },
-                "title": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
+                "documents": {
                   "type": "array",
-                  "maxItems": 16,
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "pattern": "^world/.+\\.(?:ya?ml|md)$"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 240
+                      },
+                      "aliases": {
+                        "type": "array",
+                        "maxItems": 16,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      },
+                      "body": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "ref",
+                      "title",
+                      "summary",
+                      "aliases",
+                      "body"
+                    ]
                   }
-                },
-                "body": {
-                  "type": "string",
-                  "minLength": 1
                 }
               },
               "required": [
-                "path",
-                "ref",
-                "title",
-                "summary",
-                "aliases",
-                "body"
+                "documents"
               ]
             }
           },
@@ -889,154 +1070,216 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "contents": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "ref": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
-                },
-                "title": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
+                "documents": {
                   "type": "array",
-                  "maxItems": 16,
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "contents": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 240
+                      },
+                      "aliases": {
+                        "type": "array",
+                        "maxItems": 16,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "contents"
+                    ]
                   }
                 }
               },
               "required": [
-                "path",
-                "contents"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_patch",
-            "description": "按 @ref 或逻辑路径局部修改已完整读取的世界文档。YAML 的 locator 是由 map key 或从 0 开始的数组下标组成的非空数组。add 或 replace 写入值，append 向既有数组追加元素，remove 删除节点。Markdown 的 locator 按层级列出从顶层小节到目标小节的准确标题文字，不含文档一级标题与 # 标记，例如 [\"港口\", \"值守\"]。replace_section 的 markdown 以同名同级标题开头，包含完整小节；目标缺失时可在已有父节下新增。add_section 的 locator 指向父节（新增顶层小节用 []），markdown 以比父节低一级的新标题开头。rename_section 用 title 改标题，remove_section 删除目标节。小节包括它的子节。set_metadata 只提供要改的 title、summary 或 aliases。",
+            "description": "按 @ref 或逻辑路径局部修改已完整读取的世界文档。documents 每项包含 target 与按顺序执行的 edits，合计最多 32 条编辑；只重发失败项。YAML 的 locator 是由 map key 或从 0 开始的数组下标组成的非空数组。add 或 replace 写入值，append 向既有数组追加元素，remove 删除节点。Markdown 的 locator 按层级列出从顶层小节到目标小节的准确标题文字，不含文档一级标题与 # 标记，例如 [\"港口\", \"值守\"]。replace_section 的 markdown 以同名同级标题开头，包含完整小节；目标缺失时可在已有父节下新增。add_section 的 locator 指向父节（新增顶层小节用 []），markdown 以比父节低一级的新标题开头。rename_section 用 title 改标题，remove_section 删除目标节。小节包括它的子节。set_metadata 只提供要改的 title、summary 或 aliases。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "document": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "已完整读取的文档 @ref 或逻辑路径。节点位置另传 locator。"
-                },
-                "op": {
-                  "description": "一次调用一个 op。已授权的独立修改可在同一响应中分别调用。依赖读取或先前结果时，等回执再修改。",
-                  "type": "string",
-                  "enum": [
-                    "add",
-                    "replace",
-                    "append",
-                    "remove",
-                    "set_metadata",
-                    "replace_section",
-                    "add_section",
-                    "rename_section",
-                    "remove_section"
-                  ]
-                },
-                "locator": {
-                  "description": "直接传路径数组。YAML 用键和从零开始的下标。Markdown 从上到下传准确标题，不含 # 和文档标题。add_section 指向父节，仅新增顶层节时用 []。set_metadata 省略此项。",
+                "documents": {
                   "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": [
-                      "string",
-                      "integer"
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "target": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "已完整读取的文档 @ref 或逻辑路径。节点位置分别传在 edits 项的 locator。"
+                      },
+                      "edits": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "description": "按顺序编辑该文档。整次调用所有文档合计最多 32 条编辑。",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "op": {
+                              "description": "本条编辑的操作。",
+                              "type": "string",
+                              "enum": [
+                                "add",
+                                "replace",
+                                "append",
+                                "remove",
+                                "set_metadata",
+                                "replace_section",
+                                "add_section",
+                                "rename_section",
+                                "remove_section"
+                              ]
+                            },
+                            "locator": {
+                              "description": "直接传路径数组。YAML 用键和从零开始的下标。Markdown 从上到下传准确标题，不含 # 和文档标题。add_section 指向父节，仅新增顶层节时用 []。set_metadata 省略此项。",
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "integer"
+                                ]
+                              }
+                            },
+                            "value": {
+                              "description": "add、replace 保留值的原始 JSON 类型。append 只传一个原类型元素。"
+                            },
+                            "markdown": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "add_section 或 replace_section 的完整小节，含标题和子节。"
+                            },
+                            "title": {
+                              "description": "rename_section 的新标题文字或 set_metadata 的文档标题。",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "summary": {
+                              "description": "set_metadata 的新文档摘要。",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 240
+                            },
+                            "aliases": {
+                              "description": "set_metadata 的完整新别名列表，用 [] 清空。",
+                              "type": "array",
+                              "maxItems": 16,
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              }
+                            }
+                          },
+                          "required": [
+                            "op"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "target",
+                      "edits"
                     ]
-                  }
-                },
-                "value": {
-                  "description": "add、replace 保留值的原始 JSON 类型。append 只传一个原类型元素。"
-                },
-                "markdown": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "add_section 或 replace_section 的完整小节，含标题和子节。"
-                },
-                "title": {
-                  "description": "rename_section 的新标题文字或 set_metadata 的文档标题。",
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "description": "set_metadata 的新文档摘要。",
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
-                  "description": "set_metadata 的完整新别名列表，用 [] 清空。",
-                  "type": "array",
-                  "maxItems": 16,
-                  "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
                   }
                 }
               },
               "required": [
-                "document",
-                "op"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_move",
-            "description": "把已完整读取的世界文档移动到新的 world/ .yaml 或 .md 逻辑路径，并保留身份与内容。",
+            "description": "按顺序把已完整读取的世界文档移动到新的 world/ .yaml 或 .md 逻辑路径，保留身份与内容；每项提供 from 和 to，不覆盖已有路径。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "from": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "to": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "to": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ]
+                  }
                 }
               },
               "required": [
-                "from",
-                "to"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_delete",
-            "description": "从内容包当前树永久删除一份已完整读取的 world 文档。若 currentSituation、frame slot、player-view selector 或其他文档的 $ref 仍指向它，Runtime 会拒绝并返回全部精确阻挡位置；请先删除或改向这些引用。",
+            "description": "从内容包当前树永久删除一批已完整读取的 world 文档。同批内部引用不阻挡；若 currentSituation、frame、player-view selector 或批外存活文档的 $ref 仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "document": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               },
               "required": [
-                "document"
+                "documents"
               ]
             }
           },
@@ -1059,7 +1302,7 @@
             }
           }
         ],
-        "contract": "# Runtime 设定完善对话契约\n\n- 每条用户消息都追加到所选设定完善对话。默认沿该对话的 Provider 上下文继续；用户显式选择“全新上下文”时，Runtime 才从内容包当前树编译一段新对话。根据用户当前要求决定直接回复、提出问题、读取当前树或修改当前树。\n- 当前请求随附八个文件读写工具和一个书名建议工具。不调用工具的完整响应会作为普通助手消息显示，并结束本次用户调用。含有工具调用的响应是内部工具步骤；收到全部工具结果后继续处理，最终用一个不调用工具的完整响应答复用户。\n- 工具写入直接修改内容包当前树。每个完整 Provider 工具响应中的调用按顺序执行，成功改动在该响应结算时原子发布，发布后立即成为内容包权威，无需另一步确认。\n- 每个写工具调用独立结算，并按本响应中的调用顺序读取之前已接受的结果。某个调用失败只在对应工具结果中返回精确原因，不回滚同一响应内其他成功调用，也不阻止后续调用。Runtime 在写调用结算后自动运行内容树检查和真实 Prompt Preview，并把检查结果附在最后一个成功写调用的结果中。\n- 修改既有文件前必须完整读取它。setting_search 的 cursor，以及 setting_read 的读取授权，只属于产生它们的当前树 revision；任何其他对话或手动编辑改变当前树后，必须重新读取再写。setting_read 总是完整返回精确文件，不截断、不分页。工具只暴露逻辑路径，不暴露宿主路径。\n- world/ 下只写 .yaml 或 .md 世界文档；专用文件只允许 opening.md、control/frame.yaml、control/player-views.yaml 和 control/blocks/*.md，以及 control/followups.yaml 和后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。人物、地点、规则与当前情境放在 world/，本世界特有的主持要求放在 control/。\n- opening.md 是玩家看见的第一页，不得替玩家决定行动、台词或内心。会继续约束首次行动的事实也必须写入自然承载它的世界文档。\n- 新建 world 文档使用 setting_create：ref 由你提供，并同时提供路径、标题、摘要、别名与不含技术头的正文。ref 必须是唯一的 2～32 位小写 ASCII 短句柄；Runtime 自行完成技术存储。既有文档选择值会在读取时自动投影为对应的 @ref；跨文档引用和 control 中的文档选择只使用 @ref。\n- YAML 中指向整份文档的机械引用只写成单键 map，例如 { $ref: \"@alex\" }；普通字符串中的 @alex 仍只是文字。frame 与 player-view selector 的 document 值也写成 \"@alex\"，局部位置另用 locator 表达。\n- YAML locator 可混合 map key 与从 0 开始的数组下标。用 remove 删除一个既有节点；用 append 追加数组项；不要为了删一个键或改一条数组项而整份重写文档。\n- 删除不再需要的 world 文档用 setting_delete。Runtime 仅在它不是 currentSituation、没有被 frame 或 player-view 选择、也没有被其他文档以 $ref 指向时才接受，并精确返回所有阻挡位置。\n- 任何准备持久化的字符串中若仍包含字面的 \\uXXXX，说明工具参数被重复转义；该调用会被拒绝。请重新发送真实 Unicode 字符，不要要求 Runtime 猜测解码。\n\n## 内容包在游玩中的生命周期\n\n- 编辑对象是用于创建世界的内容包当前树；成功工具写入会直接替换这份当前树。每个已经创建的世界持有创建时复制的状态、控制与历史，并从此独立演化。\n- 创建世界时，world/* 逐份成为可持续修改的 state/*，control/* 成为世界控制，opening.md 逐字成为第一条已提交主持叙事。\n- opening.md 的正文只在创建时作为 genesis 提交。全新游玩上下文由世界控制与当前世界状态编译，并追加本次玩家输入；会继续约束首次行动的事实同时写入自然承载它的 world 文档。\n\n为新故事创作内容包时，用 setting_suggest_title 提交一个候选书名，尽量与本次写文件的调用同批发出。若作者明确指定书名，沿用该书名；修改已有故事时，只有作者要求起名才提交建议。只传纯书名，不加书名号、引号或解释。候选由作者确认或修改，工具不会改包名或文件。\n\n内容包准备好时，告诉作者下一步点击「创建世界」。只有作者点击「创建世界」才会新建世界；在设定完善中不要声称世界已经创建或游玩已经开始。\n\n## 游玩怎样读取并使用设定\n\n- control/frame.yaml 的 instructions 把世界专属提示块作为作者指令；每项可带 turnGuide（单行），或只含 turnGuide：这些行成为每次游玩发送追加在玩家输入之后的本轮提示中的世界尾部行，只放本世界特有且最容易丢的约束，一到两行，不复制跨世界规则。context 只按声明顺序执行确定性材料选择。\n- 可在 frame.maintenance.documents 中用 @短引用声明正文建议 UTF-8 字节数；slot 可声明唯一稳定 id 和 advisoryBytes。超限只提示，不截断或拒绝写入。frame.maintenance.clock 可明确绑定 {document: \"@ref\", locator: {yaml: [时间]}}；只记录该次写入时的标量或 Markdown 文本，不推断时钟。\n- current_situation、document 和 reference_targets 选择的整份正文会直接注入；node 只注入精确节点。catalog 只注入该目录直接子文档的 title、summary 与 @短引用，不注入正文；history 与 additional_materials 也只按精确声明注入。\n- frame 声明的 catalog 目录即使当前没有文档，也会作为空状态目录由 state_list 返回，并可作为 world_create 目标；目录声明不是另一份持久状态。\n- 其余世界文档由游玩 AI 按需发现：用 state_list 浏览 Runtime 返回的目录句柄，用 context_search 做原文字面搜索，再用 context_read 精确读取。可发现路径由目录、字面搜索和精确读取组成；字面 0 命中不证明事实不存在。\n- control/followups.yaml 可用 narraeon.package-followups/v1 声明 followups 有序数组；每项包含稳定 id、displayName、enabled、mount、prompt（role: author_instruction、markdown 相对 control/）、artifacts 和 maxArtifactBytes。启停保留定义与资源；它们在主叙事提交后独立生成界面产物，不写世界。脚本授权是用户本地设置，文件不能自授信任。\n- control/player-views.yaml 用精确 selector 投影当前原值。它只负责展示；权限、秘密、人物认知与条件显示由世界语义另行表达。\n\n## 游玩怎样更新设定\n\n- 游玩 AI 的世界写入范围是 state/*：在正文已经注入或完整读取后用 world_patch 细粒度增改或删除节点，也可用 world_create 创建新文档；对象退出常驻 catalog 时用 world_retire 退役而不销毁，之后仍可读取并恢复。opening.md 的创作发生在内容包阶段；control/* 的调整属于世界外控制编辑。\n- Runtime 负责提交持续状态与叙事。需要跨下一次行动保持的结果写回自然所有者；只约束眼前、没有单一所有者的局面写入当前情境；无需作为当前状态持续保存的细节留在已提交叙事。\n- 机械检查通过不代表内容在游玩中容易发现。新增或重组重要信息时，必须同时决定自然所有者、初始注入或发现路径、未来更新位置和玩家显示方式。"
+        "contract": "# Runtime 设定完善对话契约\n\n- 每条用户消息都追加到所选设定完善对话。默认沿该对话的 Provider 上下文继续；用户显式选择“全新上下文”时，Runtime 才从内容包当前树编译一段新对话。根据用户当前要求决定直接回复、提出问题、读取当前树或修改当前树。\n- 当前请求随附八个文件读写工具和一个书名建议工具。不调用工具的完整响应会作为普通助手消息显示，并结束本次用户调用。含有工具调用的响应是内部工具步骤；收到全部工具结果后继续处理，最终用一个不调用工具的完整响应答复用户。\n- 工具写入直接修改内容包当前树。每个完整 Provider 工具响应中的调用按顺序执行，成功改动在该响应结算时原子发布，发布后立即成为内容包权威，无需另一步确认。\n- 每个写工具调用独立结算，并按本响应中的调用顺序读取之前已接受的结果。失败只在对应工具结果中返回精确原因，不回滚同一响应内其他成功调用，也不阻止后续调用。读、创建、修改、移动、删除都传 documents 数组（单份也用长度为 1 的数组）；create 和 delete 整组原子结算，其他工具按项顺序结算。patch 按文档组 target 和组内 edits 包含的编辑顺序执行，整次最多 32 条编辑。部分成功时只重发失败项。Runtime 在写调用结算后自动运行内容树检查和真实 Prompt Preview，并把检查结果附在最后一个成功写调用的结果中。\n- 修改既有文件前必须完整读取它。setting_search 的 cursor，以及 setting_read 的读取授权，只属于产生它们的当前树 revision；任何其他对话或手动编辑改变当前树后，必须重新读取再写。setting_read 总是完整返回精确文件，不截断、不分页。工具只暴露逻辑路径，不暴露宿主路径。\n- world/ 下只写 .yaml 或 .md 世界文档；专用文件只允许 opening.md、control/frame.yaml、control/player-views.yaml 和 control/blocks/*.md，以及 control/followups.yaml 和后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。人物、地点、规则与当前情境放在 world/，本世界特有的主持要求放在 control/。\n- opening.md 是玩家看见的第一页，不得替玩家决定行动、台词或内心。会继续约束首次行动的事实也必须写入自然承载它的世界文档。\n- 新建 world 文档使用 setting_create：ref 由你提供，并同时提供路径、标题、摘要、别名与不含技术头的正文。ref 必须是唯一的 2～32 位小写 ASCII 短句柄；Runtime 自行完成技术存储。同一 create 批内的新文档可相互引用、自引用或引用位置排在后面的文档。既有文档选择值会在读取时自动投影为对应的 @ref；跨文档引用和 control 中的文档选择只使用 @ref。\n- YAML 中指向整份文档的机械引用只写成单键 map，例如 { $ref: \"@alex\" }；普通字符串中的 @alex 仍只是文字。frame 与 player-view selector 的 document 值也写成 \"@alex\"，局部位置另用 locator 表达。\n- YAML locator 可混合 map key 与从 0 开始的数组下标。用 remove 删除一个既有节点；用 append 追加数组项；不要为了删一个键或改一条数组项而整份重写文档。\n- 删除不再需要的 world 文档用 setting_delete。同批删除的文档之间的引用不阻挡删除；仅在没有 currentSituation、frame 或 player-view 选择、也没有批外存活文档以 $ref 指向它们时才接受整批。\n- 任何准备持久化的字符串中若仍包含字面的 \\uXXXX，说明工具参数被重复转义；该调用会被拒绝。请重新发送真实 Unicode 字符，不要要求 Runtime 猜测解码。\n\n## 内容包在游玩中的生命周期\n\n- 编辑对象是用于创建世界的内容包当前树；成功工具写入会直接替换这份当前树。每个已经创建的世界持有创建时复制的状态、控制与历史，并从此独立演化。\n- 创建世界时，world/* 逐份成为可持续修改的 state/*，control/* 成为世界控制，opening.md 逐字成为第一条已提交主持叙事。\n- opening.md 的正文只在创建时作为 genesis 提交。全新游玩上下文由世界控制与当前世界状态编译，并追加本次玩家输入；会继续约束首次行动的事实同时写入自然承载它的 world 文档。\n\n为新故事创作内容包时，用 setting_suggest_title 提交一个候选书名，尽量与本次写文件的调用同批发出。若作者明确指定书名，沿用该书名；修改已有故事时，只有作者要求起名才提交建议。只传纯书名，不加书名号、引号或解释。候选由作者确认或修改，工具不会改包名或文件。\n\n内容包准备好时，告诉作者下一步点击「创建世界」。只有作者点击「创建世界」才会新建世界；在设定完善中不要声称世界已经创建或游玩已经开始。\n\n## 游玩怎样读取并使用设定\n\n- control/frame.yaml 的 instructions 把世界专属提示块作为作者指令；每项可带 turnGuide（单行），或只含 turnGuide：这些行成为每次游玩发送追加在玩家输入之后的本轮提示中的世界尾部行，只放本世界特有且最容易丢的约束，一到两行，不复制跨世界规则。context 只按声明顺序执行确定性材料选择。\n- 可在 frame.maintenance.documents 中用 @短引用声明正文建议 UTF-8 字节数；slot 可声明唯一稳定 id 和 advisoryBytes。超限只提示，不截断或拒绝写入。frame.maintenance.clock 可明确绑定 {document: \"@ref\", locator: {yaml: [时间]}}；只记录该次写入时的标量或 Markdown 文本，不推断时钟。\n- current_situation、document 和 reference_targets 选择的整份正文会直接注入；node 只注入精确节点。catalog 只注入该目录直接子文档的 title、summary 与 @短引用，不注入正文；history 与 additional_materials 也只按精确声明注入。\n- frame 声明的 catalog 目录即使当前没有文档，也会作为空状态目录由 state_list 返回，并可作为 world_create 目标；目录声明不是另一份持久状态。\n- 其余世界文档由游玩 AI 按需发现：用 state_list 浏览 Runtime 返回的目录句柄，用 context_search 做原文字面搜索，再用 context_read 精确读取。可发现路径由目录、字面搜索和精确读取组成；字面 0 命中不证明事实不存在。\n- control/followups.yaml 可用 narraeon.package-followups/v1 声明 followups 有序数组；每项包含稳定 id、displayName、enabled、mount、prompt（role: author_instruction、markdown 相对 control/）、artifacts 和 maxArtifactBytes。启停保留定义与资源；它们在主叙事提交后独立生成界面产物，不写世界。脚本授权是用户本地设置，文件不能自授信任。\n- control/player-views.yaml 用精确 selector 投影当前原值。它只负责展示；权限、秘密、人物认知与条件显示由世界语义另行表达。\n\n## 游玩怎样更新设定\n\n- 游玩 AI 的世界写入范围是 state/*：在正文已经注入或完整读取后用 world_patch 细粒度增改或删除节点，也可用 world_create 创建新文档；对象退出常驻 catalog 时用 world_retire 退役而不销毁，之后仍可读取并恢复。opening.md 的创作发生在内容包阶段；control/* 的调整属于世界外控制编辑。\n- Runtime 负责提交持续状态与叙事。需要跨下一次行动保持的结果写回自然所有者；只约束眼前、没有单一所有者的局面写入当前情境；无需作为当前状态持续保存的细节留在已提交叙事。\n- 机械检查通过不代表内容在游玩中容易发现。新增或重组重要信息时，必须同时决定自然所有者、初始注入或发现路径、未来更新位置和玩家显示方式。"
       },
       "tabletop": {
         "tools": [
@@ -1114,67 +1357,86 @@
           },
           {
             "name": "setting_read",
-            "description": "按 world/ 路径或 @ref 完整读取世界文档，或按精确路径完整读取 opening/control；既有文档选择值自动投影为 @ref。结果不会截断或分页。",
+            "description": "按 world/ 路径或 @ref 读取世界文档，或按精确路径读取 opening/control 及受支持的资源；documents 传选择值数组，每个成功项完整返回，不截断或分页。既有文档选择值自动投影为 @ref。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               },
               "required": [
-                "path"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_create",
-            "description": "创建一份 world/ 下的 .yaml 或 .md 文档；提供唯一的小写 ASCII ref、标题、摘要、别名和不含技术头的正文，Runtime 自行完成存储封装。创建成功的文档视为已经完整读取。",
+            "description": "原子创建一批 world/ 下的 .yaml 或 .md 文档；每项提供唯一的小写 ASCII ref、路径、标题、摘要、别名和不含技术头的正文。同批文档可不论顺序互相引用或自引用。Runtime 自行完成存储封装；创建成功的文档视为已经完整读取。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "pattern": "^world/.+\\.(?:ya?ml|md)$"
-                },
-                "ref": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
-                },
-                "title": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
+                "documents": {
                   "type": "array",
-                  "maxItems": 16,
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "pattern": "^world/.+\\.(?:ya?ml|md)$"
+                      },
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 240
+                      },
+                      "aliases": {
+                        "type": "array",
+                        "maxItems": 16,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      },
+                      "body": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "ref",
+                      "title",
+                      "summary",
+                      "aliases",
+                      "body"
+                    ]
                   }
-                },
-                "body": {
-                  "type": "string",
-                  "minLength": 1
                 }
               },
               "required": [
-                "path",
-                "ref",
-                "title",
-                "summary",
-                "aliases",
-                "body"
+                "documents"
               ]
             }
           },
@@ -1185,154 +1447,216 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "path": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "contents": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "ref": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9-]{1,31}$"
-                },
-                "title": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
+                "documents": {
                   "type": "array",
-                  "maxItems": 16,
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "contents": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 240
+                      },
+                      "aliases": {
+                        "type": "array",
+                        "maxItems": 16,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "contents"
+                    ]
                   }
                 }
               },
               "required": [
-                "path",
-                "contents"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_patch",
-            "description": "按 @ref 或逻辑路径局部修改已完整读取的世界文档。YAML 的 locator 是由 map key 或从 0 开始的数组下标组成的非空数组。add 或 replace 写入值，append 向既有数组追加元素，remove 删除节点。Markdown 的 locator 按层级列出从顶层小节到目标小节的准确标题文字，不含文档一级标题与 # 标记，例如 [\"港口\", \"值守\"]。replace_section 的 markdown 以同名同级标题开头，包含完整小节；目标缺失时可在已有父节下新增。add_section 的 locator 指向父节（新增顶层小节用 []），markdown 以比父节低一级的新标题开头。rename_section 用 title 改标题，remove_section 删除目标节。小节包括它的子节。set_metadata 只提供要改的 title、summary 或 aliases。",
+            "description": "按 @ref 或逻辑路径局部修改已完整读取的世界文档。documents 每项包含 target 与按顺序执行的 edits，合计最多 32 条编辑；只重发失败项。YAML 的 locator 是由 map key 或从 0 开始的数组下标组成的非空数组。add 或 replace 写入值，append 向既有数组追加元素，remove 删除节点。Markdown 的 locator 按层级列出从顶层小节到目标小节的准确标题文字，不含文档一级标题与 # 标记，例如 [\"港口\", \"值守\"]。replace_section 的 markdown 以同名同级标题开头，包含完整小节；目标缺失时可在已有父节下新增。add_section 的 locator 指向父节（新增顶层小节用 []），markdown 以比父节低一级的新标题开头。rename_section 用 title 改标题，remove_section 删除目标节。小节包括它的子节。set_metadata 只提供要改的 title、summary 或 aliases。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "document": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "已完整读取的文档 @ref 或逻辑路径。节点位置另传 locator。"
-                },
-                "op": {
-                  "description": "一次调用一个 op。已授权的独立修改可在同一响应中分别调用。依赖读取或先前结果时，等回执再修改。",
-                  "type": "string",
-                  "enum": [
-                    "add",
-                    "replace",
-                    "append",
-                    "remove",
-                    "set_metadata",
-                    "replace_section",
-                    "add_section",
-                    "rename_section",
-                    "remove_section"
-                  ]
-                },
-                "locator": {
-                  "description": "直接传路径数组。YAML 用键和从零开始的下标。Markdown 从上到下传准确标题，不含 # 和文档标题。add_section 指向父节，仅新增顶层节时用 []。set_metadata 省略此项。",
+                "documents": {
                   "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
                   "items": {
-                    "type": [
-                      "string",
-                      "integer"
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "target": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "已完整读取的文档 @ref 或逻辑路径。节点位置分别传在 edits 项的 locator。"
+                      },
+                      "edits": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "description": "按顺序编辑该文档。整次调用所有文档合计最多 32 条编辑。",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "op": {
+                              "description": "本条编辑的操作。",
+                              "type": "string",
+                              "enum": [
+                                "add",
+                                "replace",
+                                "append",
+                                "remove",
+                                "set_metadata",
+                                "replace_section",
+                                "add_section",
+                                "rename_section",
+                                "remove_section"
+                              ]
+                            },
+                            "locator": {
+                              "description": "直接传路径数组。YAML 用键和从零开始的下标。Markdown 从上到下传准确标题，不含 # 和文档标题。add_section 指向父节，仅新增顶层节时用 []。set_metadata 省略此项。",
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "string",
+                                  "integer"
+                                ]
+                              }
+                            },
+                            "value": {
+                              "description": "add、replace 保留值的原始 JSON 类型。append 只传一个原类型元素。"
+                            },
+                            "markdown": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "add_section 或 replace_section 的完整小节，含标题和子节。"
+                            },
+                            "title": {
+                              "description": "rename_section 的新标题文字或 set_metadata 的文档标题。",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "summary": {
+                              "description": "set_metadata 的新文档摘要。",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 240
+                            },
+                            "aliases": {
+                              "description": "set_metadata 的完整新别名列表，用 [] 清空。",
+                              "type": "array",
+                              "maxItems": 16,
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              }
+                            }
+                          },
+                          "required": [
+                            "op"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "target",
+                      "edits"
                     ]
-                  }
-                },
-                "value": {
-                  "description": "add、replace 保留值的原始 JSON 类型。append 只传一个原类型元素。"
-                },
-                "markdown": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "add_section 或 replace_section 的完整小节，含标题和子节。"
-                },
-                "title": {
-                  "description": "rename_section 的新标题文字或 set_metadata 的文档标题。",
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
-                },
-                "summary": {
-                  "description": "set_metadata 的新文档摘要。",
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240
-                },
-                "aliases": {
-                  "description": "set_metadata 的完整新别名列表，用 [] 清空。",
-                  "type": "array",
-                  "maxItems": 16,
-                  "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
                   }
                 }
               },
               "required": [
-                "document",
-                "op"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_move",
-            "description": "把已完整读取的世界文档移动到新的 world/ .yaml 或 .md 逻辑路径，并保留身份与内容。",
+            "description": "按顺序把已完整读取的世界文档移动到新的 world/ .yaml 或 .md 逻辑路径，保留身份与内容；每项提供 from 和 to，不覆盖已有路径。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "from": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "to": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "to": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ]
+                  }
                 }
               },
               "required": [
-                "from",
-                "to"
+                "documents"
               ]
             }
           },
           {
             "name": "setting_delete",
-            "description": "从内容包当前树永久删除一份已完整读取的 world 文档。若 currentSituation、frame slot、player-view selector 或其他文档的 $ref 仍指向它，Runtime 会拒绝并返回全部精确阻挡位置；请先删除或改向这些引用。",
+            "description": "从内容包当前树永久删除一批已完整读取的 world 文档。同批内部引用不阻挡；若 currentSituation、frame、player-view selector 或批外存活文档的 $ref 仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "document": {
-                  "type": "string",
-                  "minLength": 1
+                "documents": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               },
               "required": [
-                "document"
+                "documents"
               ]
             }
           },
@@ -1355,7 +1679,7 @@
             }
           }
         ],
-        "contract": "# Runtime 设定完善对话契约\n\n- 每条用户消息都追加到所选设定完善对话。默认沿该对话的 Provider 上下文继续；用户显式选择“全新上下文”时，Runtime 才从内容包当前树编译一段新对话。根据用户当前要求决定直接回复、提出问题、读取当前树或修改当前树。\n- 当前请求随附八个文件读写工具和一个书名建议工具。不调用工具的完整响应会作为普通助手消息显示，并结束本次用户调用。含有工具调用的响应是内部工具步骤；收到全部工具结果后继续处理，最终用一个不调用工具的完整响应答复用户。\n- 工具写入直接修改内容包当前树。每个完整 Provider 工具响应中的调用按顺序执行，成功改动在该响应结算时原子发布，发布后立即成为内容包权威，无需另一步确认。\n- 每个写工具调用独立结算，并按本响应中的调用顺序读取之前已接受的结果。某个调用失败只在对应工具结果中返回精确原因，不回滚同一响应内其他成功调用，也不阻止后续调用。Runtime 在写调用结算后自动运行内容树检查和真实 Prompt Preview，并把检查结果附在最后一个成功写调用的结果中。\n- 修改既有文件前必须完整读取它。setting_search 的 cursor，以及 setting_read 的读取授权，只属于产生它们的当前树 revision；任何其他对话或手动编辑改变当前树后，必须重新读取再写。setting_read 总是完整返回精确文件，不截断、不分页。工具只暴露逻辑路径，不暴露宿主路径。\n- world/ 下只写 .yaml 或 .md 世界文档；专用文件只允许 opening.md、control/frame.yaml、control/player-views.yaml、control/blocks/*.md（control/gameplay.json 是只读的判定工具设置，由作者在界面中切换），以及 control/followups.yaml 和后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。人物、地点、规则与当前情境放在 world/，本世界特有的主持要求放在 control/。\n- opening.md 是玩家看见的第一页，不得替玩家决定行动、台词或内心。会继续约束首次行动的事实也必须写入自然承载它的世界文档。\n- 新建 world 文档使用 setting_create：ref 由你提供，并同时提供路径、标题、摘要、别名与不含技术头的正文。ref 必须是唯一的 2～32 位小写 ASCII 短句柄；Runtime 自行完成技术存储。既有文档选择值会在读取时自动投影为对应的 @ref；跨文档引用和 control 中的文档选择只使用 @ref。\n- YAML 中指向整份文档的机械引用只写成单键 map，例如 { $ref: \"@alex\" }；普通字符串中的 @alex 仍只是文字。frame 与 player-view selector 的 document 值也写成 \"@alex\"，局部位置另用 locator 表达。\n- YAML locator 可混合 map key 与从 0 开始的数组下标。用 remove 删除一个既有节点；用 append 追加数组项；不要为了删一个键或改一条数组项而整份重写文档。\n- 删除不再需要的 world 文档用 setting_delete。Runtime 仅在它不是 currentSituation、没有被 frame 或 player-view 选择、也没有被其他文档以 $ref 指向时才接受，并精确返回所有阻挡位置。\n- 任何准备持久化的字符串中若仍包含字面的 \\uXXXX，说明工具参数被重复转义；该调用会被拒绝。请重新发送真实 Unicode 字符，不要要求 Runtime 猜测解码。\n\n## 内容包在游玩中的生命周期\n\n- 编辑对象是用于创建世界的内容包当前树；成功工具写入会直接替换这份当前树。每个已经创建的世界持有创建时复制的状态、控制与历史，并从此独立演化。\n- 创建世界时，world/* 逐份成为可持续修改的 state/*，control/* 成为世界控制，opening.md 逐字成为第一条已提交主持叙事。\n- opening.md 的正文只在创建时作为 genesis 提交。全新游玩上下文由世界控制与当前世界状态编译，并追加本次玩家输入；会继续约束首次行动的事实同时写入自然承载它的 world 文档。\n\n为新故事创作内容包时，用 setting_suggest_title 提交一个候选书名，尽量与本次写文件的调用同批发出。若作者明确指定书名，沿用该书名；修改已有故事时，只有作者要求起名才提交建议。只传纯书名，不加书名号、引号或解释。候选由作者确认或修改，工具不会改包名或文件。\n\n内容包准备好时，告诉作者下一步点击「创建世界」。只有作者点击「创建世界」才会新建世界；在设定完善中不要声称世界已经创建或游玩已经开始。\n\n## 游玩怎样读取并使用设定\n\n- control/frame.yaml 的 instructions 把世界专属提示块作为作者指令；每项可带 turnGuide（单行），或只含 turnGuide：这些行成为每次游玩发送追加在玩家输入之后的本轮提示中的世界尾部行，只放本世界特有且最容易丢的约束，一到两行，不复制跨世界规则。context 只按声明顺序执行确定性材料选择。\n- 可在 frame.maintenance.documents 中用 @短引用声明正文建议 UTF-8 字节数；slot 可声明唯一稳定 id 和 advisoryBytes。超限只提示，不截断或拒绝写入。frame.maintenance.clock 可明确绑定 {document: \"@ref\", locator: {yaml: [时间]}}；只记录该次写入时的标量或 Markdown 文本，不推断时钟。\n- current_situation、document 和 reference_targets 选择的整份正文会直接注入；node 只注入精确节点。catalog 只注入该目录直接子文档的 title、summary 与 @短引用，不注入正文；history 与 additional_materials 也只按精确声明注入。\n- frame 声明的 catalog 目录即使当前没有文档，也会作为空状态目录由 state_list 返回，并可作为 world_create 目标；目录声明不是另一份持久状态。\n- 其余世界文档由游玩 AI 按需发现：用 state_list 浏览 Runtime 返回的目录句柄，用 context_search 做原文字面搜索，再用 context_read 精确读取。可发现路径由目录、字面搜索和精确读取组成；字面 0 命中不证明事实不存在。\n- control/followups.yaml 可用 narraeon.package-followups/v1 声明 followups 有序数组；每项包含稳定 id、displayName、enabled、mount、prompt（role: author_instruction、markdown 相对 control/）、artifacts 和 maxArtifactBytes。启停保留定义与资源；它们在主叙事提交后独立生成界面产物，不写世界。脚本授权是用户本地设置，文件不能自授信任。\n- control/player-views.yaml 用精确 selector 投影当前原值。它只负责展示；权限、秘密、人物认知与条件显示由世界语义另行表达。\n\n## 游玩怎样更新设定\n\n- 游玩 AI 的世界写入范围是 state/*：在正文已经注入或完整读取后用 world_patch 细粒度增改或删除节点，也可用 world_create 创建新文档；对象退出常驻 catalog 时用 world_retire 退役而不销毁，之后仍可读取并恢复。opening.md 的创作发生在内容包阶段；control/* 的调整属于世界外控制编辑。\n- Runtime 负责提交持续状态与叙事。需要跨下一次行动保持的结果写回自然所有者；只约束眼前、没有单一所有者的局面写入当前情境；无需作为当前状态持续保存的细节留在已提交叙事。\n- 机械检查通过不代表内容在游玩中容易发现。新增或重组重要信息时，必须同时决定自然所有者、初始注入或发现路径、未来更新位置和玩家显示方式。"
+        "contract": "# Runtime 设定完善对话契约\n\n- 每条用户消息都追加到所选设定完善对话。默认沿该对话的 Provider 上下文继续；用户显式选择“全新上下文”时，Runtime 才从内容包当前树编译一段新对话。根据用户当前要求决定直接回复、提出问题、读取当前树或修改当前树。\n- 当前请求随附八个文件读写工具和一个书名建议工具。不调用工具的完整响应会作为普通助手消息显示，并结束本次用户调用。含有工具调用的响应是内部工具步骤；收到全部工具结果后继续处理，最终用一个不调用工具的完整响应答复用户。\n- 工具写入直接修改内容包当前树。每个完整 Provider 工具响应中的调用按顺序执行，成功改动在该响应结算时原子发布，发布后立即成为内容包权威，无需另一步确认。\n- 每个写工具调用独立结算，并按本响应中的调用顺序读取之前已接受的结果。失败只在对应工具结果中返回精确原因，不回滚同一响应内其他成功调用，也不阻止后续调用。读、创建、修改、移动、删除都传 documents 数组（单份也用长度为 1 的数组）；create 和 delete 整组原子结算，其他工具按项顺序结算。patch 按文档组 target 和组内 edits 包含的编辑顺序执行，整次最多 32 条编辑。部分成功时只重发失败项。Runtime 在写调用结算后自动运行内容树检查和真实 Prompt Preview，并把检查结果附在最后一个成功写调用的结果中。\n- 修改既有文件前必须完整读取它。setting_search 的 cursor，以及 setting_read 的读取授权，只属于产生它们的当前树 revision；任何其他对话或手动编辑改变当前树后，必须重新读取再写。setting_read 总是完整返回精确文件，不截断、不分页。工具只暴露逻辑路径，不暴露宿主路径。\n- world/ 下只写 .yaml 或 .md 世界文档；专用文件只允许 opening.md、control/frame.yaml、control/player-views.yaml、control/blocks/*.md（control/gameplay.json 是只读的判定工具设置，由作者在界面中切换），以及 control/followups.yaml 和后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。人物、地点、规则与当前情境放在 world/，本世界特有的主持要求放在 control/。\n- opening.md 是玩家看见的第一页，不得替玩家决定行动、台词或内心。会继续约束首次行动的事实也必须写入自然承载它的世界文档。\n- 新建 world 文档使用 setting_create：ref 由你提供，并同时提供路径、标题、摘要、别名与不含技术头的正文。ref 必须是唯一的 2～32 位小写 ASCII 短句柄；Runtime 自行完成技术存储。同一 create 批内的新文档可相互引用、自引用或引用位置排在后面的文档。既有文档选择值会在读取时自动投影为对应的 @ref；跨文档引用和 control 中的文档选择只使用 @ref。\n- YAML 中指向整份文档的机械引用只写成单键 map，例如 { $ref: \"@alex\" }；普通字符串中的 @alex 仍只是文字。frame 与 player-view selector 的 document 值也写成 \"@alex\"，局部位置另用 locator 表达。\n- YAML locator 可混合 map key 与从 0 开始的数组下标。用 remove 删除一个既有节点；用 append 追加数组项；不要为了删一个键或改一条数组项而整份重写文档。\n- 删除不再需要的 world 文档用 setting_delete。同批删除的文档之间的引用不阻挡删除；仅在没有 currentSituation、frame 或 player-view 选择、也没有批外存活文档以 $ref 指向它们时才接受整批。\n- 任何准备持久化的字符串中若仍包含字面的 \\uXXXX，说明工具参数被重复转义；该调用会被拒绝。请重新发送真实 Unicode 字符，不要要求 Runtime 猜测解码。\n\n## 内容包在游玩中的生命周期\n\n- 编辑对象是用于创建世界的内容包当前树；成功工具写入会直接替换这份当前树。每个已经创建的世界持有创建时复制的状态、控制与历史，并从此独立演化。\n- 创建世界时，world/* 逐份成为可持续修改的 state/*，control/* 成为世界控制，opening.md 逐字成为第一条已提交主持叙事。\n- opening.md 的正文只在创建时作为 genesis 提交。全新游玩上下文由世界控制与当前世界状态编译，并追加本次玩家输入；会继续约束首次行动的事实同时写入自然承载它的 world 文档。\n\n为新故事创作内容包时，用 setting_suggest_title 提交一个候选书名，尽量与本次写文件的调用同批发出。若作者明确指定书名，沿用该书名；修改已有故事时，只有作者要求起名才提交建议。只传纯书名，不加书名号、引号或解释。候选由作者确认或修改，工具不会改包名或文件。\n\n内容包准备好时，告诉作者下一步点击「创建世界」。只有作者点击「创建世界」才会新建世界；在设定完善中不要声称世界已经创建或游玩已经开始。\n\n## 游玩怎样读取并使用设定\n\n- control/frame.yaml 的 instructions 把世界专属提示块作为作者指令；每项可带 turnGuide（单行），或只含 turnGuide：这些行成为每次游玩发送追加在玩家输入之后的本轮提示中的世界尾部行，只放本世界特有且最容易丢的约束，一到两行，不复制跨世界规则。context 只按声明顺序执行确定性材料选择。\n- 可在 frame.maintenance.documents 中用 @短引用声明正文建议 UTF-8 字节数；slot 可声明唯一稳定 id 和 advisoryBytes。超限只提示，不截断或拒绝写入。frame.maintenance.clock 可明确绑定 {document: \"@ref\", locator: {yaml: [时间]}}；只记录该次写入时的标量或 Markdown 文本，不推断时钟。\n- current_situation、document 和 reference_targets 选择的整份正文会直接注入；node 只注入精确节点。catalog 只注入该目录直接子文档的 title、summary 与 @短引用，不注入正文；history 与 additional_materials 也只按精确声明注入。\n- frame 声明的 catalog 目录即使当前没有文档，也会作为空状态目录由 state_list 返回，并可作为 world_create 目标；目录声明不是另一份持久状态。\n- 其余世界文档由游玩 AI 按需发现：用 state_list 浏览 Runtime 返回的目录句柄，用 context_search 做原文字面搜索，再用 context_read 精确读取。可发现路径由目录、字面搜索和精确读取组成；字面 0 命中不证明事实不存在。\n- control/followups.yaml 可用 narraeon.package-followups/v1 声明 followups 有序数组；每项包含稳定 id、displayName、enabled、mount、prompt（role: author_instruction、markdown 相对 control/）、artifacts 和 maxArtifactBytes。启停保留定义与资源；它们在主叙事提交后独立生成界面产物，不写世界。脚本授权是用户本地设置，文件不能自授信任。\n- control/player-views.yaml 用精确 selector 投影当前原值。它只负责展示；权限、秘密、人物认知与条件显示由世界语义另行表达。\n\n## 游玩怎样更新设定\n\n- 游玩 AI 的世界写入范围是 state/*：在正文已经注入或完整读取后用 world_patch 细粒度增改或删除节点，也可用 world_create 创建新文档；对象退出常驻 catalog 时用 world_retire 退役而不销毁，之后仍可读取并恢复。opening.md 的创作发生在内容包阶段；control/* 的调整属于世界外控制编辑。\n- Runtime 负责提交持续状态与叙事。需要跨下一次行动保持的结果写回自然所有者；只约束眼前、没有单一所有者的局面写入当前情境；无需作为当前状态持续保存的细节留在已提交叙事。\n- 机械检查通过不代表内容在游玩中容易发现。新增或重组重要信息时，必须同时决定自然所有者、初始注入或发现路径、未来更新位置和玩家显示方式。"
       }
     },
     "transcript": {
@@ -1374,25 +1698,25 @@
         },
         {
           "toolCallId": "read-opening",
-          "markdown": "# 专用文件原文 opening.md\n\n你站在一个尚待创作的世界入口，眼前的地点、人物与局面仍等待作者补全。风从没有名字的方向吹过来，一个还没有面孔的人正朝你走近，脚步声一下比一下清楚，最后停在你面前。\n",
+          "markdown": "## 文档 1 · opening.md — 已接受\n\n# 专用文件原文 opening.md\n\n你站在一个尚待创作的世界入口，眼前的地点、人物与局面仍等待作者补全。风从没有名字的方向吹过来，一个还没有面孔的人正朝你走近，脚步声一下比一下清楚，最后停在你面前。\n",
           "isError": false,
           "changes": []
         },
         {
           "toolCallId": "read-situation",
-          "markdown": "# 精确读取 @current-situation\n\ntitle: 当前情境\nsummary: 当前正在发生且接下来不能忘记的短期局面。\ncodec: yaml\nlogicalPath: world/current-situation.yaml\n[body]\n地点: 未设定\n在场: []\n正在发生: 未设定\n短期连续性: []\n[/body]",
+          "markdown": "## 文档 1 · world/current-situation.yaml — 已接受\n\n# 精确读取 @current-situation\n\ntitle: 当前情境\nsummary: 当前正在发生且接下来不能忘记的短期局面。\ncodec: yaml\nlogicalPath: world/current-situation.yaml\n[body]\n地点: 未设定\n在场: []\n正在发生: 未设定\n短期连续性: []\n[/body]",
           "isError": false,
           "changes": []
         },
         {
           "toolCallId": "write-broken-yaml",
-          "markdown": "# Runtime 工具拒绝\n\nyaml_invalid · world/current-situation.yaml · YAML is not a safe single-document YAML 1.2 core map",
+          "markdown": "## 文档 1 · world/current-situation.yaml — 失败\n\n# Runtime 工具拒绝\n\nyaml_invalid · world/current-situation.yaml · YAML is not a safe single-document YAML 1.2 core map",
           "isError": true,
           "changes": []
         },
         {
           "toolCallId": "write-control-block",
-          "markdown": "# 当前树写入已接受\n\n已在内容包当前树中创建 control/blocks/extra.md。",
+          "markdown": "## 文档 1 · control/blocks/extra.md — 已接受\n\n# 当前树写入已接受\n\n已在内容包当前树中创建 control/blocks/extra.md。",
           "isError": false,
           "changes": [
             {
@@ -1411,7 +1735,7 @@
         },
         {
           "toolCallId": "patch-missing-node",
-          "markdown": "# 当前树 revision 已接受\n\n- 更新 @current-situation · world/current-situation.yaml",
+          "markdown": "## 文档 1 · world/current-situation.yaml — 已接受\n\n# 当前树 revision 已接受\n\n- 更新 @current-situation · world/current-situation.yaml\n\n- 编辑 1: 已应用",
           "isError": false,
           "changes": [
             {
@@ -1424,7 +1748,7 @@
         },
         {
           "toolCallId": "move-current-situation",
-          "markdown": "# 当前树 revision 已接受\n\n- 移动 @current-situation · world/current-situation.yaml → world/moved.yaml\n\n# 当前树自动检查通过\n\n内容树校验和真实 Prompt Preview 均已通过；本次工具响应修改内容包中的 3 个文件。请根据本次检查与下方覆盖报告判断当前用户要求是否已经满足，或是否还需修改。\n\n# 游玩读取覆盖\n\n世界文档：0 份全文注入；0 份仅节点注入；0 份仅目录摘要；0 份由已注入内容直接引用；4 份仅按需发现。\n\n- control/blocks/extra.md — 未被 control/frame.yaml 启用\n- world/current-situation.yaml — 已移动到 world/moved.yaml\n- world/moved.yaml — 仅按需发现\n\n标为仅按需发现的改动世界文档不会出现在全新游玩提示中；如果游玩应可靠发现它们，请考虑增加目录、由已注入内容建立引用，或加入世界指令。\n\n未被 control/frame.yaml 启用的改动控制块不会进入普通游玩 AI；请把确实需要的块加入 frame.instructions，或删除无用文件。\n\n",
+          "markdown": "## 文档 1 · world/current-situation.yaml — 已接受\n\n# 当前树 revision 已接受\n\n- 移动 @current-situation · world/current-situation.yaml → world/moved.yaml\n\n# 当前树自动检查通过\n\n内容树校验和真实 Prompt Preview 均已通过；本次工具响应修改内容包中的 3 个文件。请根据本次检查与下方覆盖报告判断当前用户要求是否已经满足，或是否还需修改。\n\n# 游玩读取覆盖\n\n世界文档：0 份全文注入；0 份仅节点注入；0 份仅目录摘要；0 份由已注入内容直接引用；4 份仅按需发现。\n\n- control/blocks/extra.md — 未被 control/frame.yaml 启用\n- world/current-situation.yaml — 已移动到 world/moved.yaml\n- world/moved.yaml — 仅按需发现\n\n标为仅按需发现的改动世界文档不会出现在全新游玩提示中；如果游玩应可靠发现它们，请考虑增加目录、由已注入内容建立引用，或加入世界指令。\n\n未被 control/frame.yaml 启用的改动控制块不会进入普通游玩 AI；请把确实需要的块加入 frame.instructions，或删除无用文件。\n\n",
           "isError": false,
           "changes": [
             {

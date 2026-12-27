@@ -52,6 +52,7 @@ import {
   type WorldDocumentLocator,
   type WorldDocumentQueryFailure,
   type WorldDocumentRevisionChange,
+  type WorldDocumentRevisionCommand,
   type WorldDocumentRevisionEdit,
   type WorldDocumentValue,
 } from "../world/WorldDocumentStore.ts";
@@ -63,10 +64,7 @@ import {
   type WorldStateRevision,
 } from "../world/WorldStateRevision.ts";
 
-export interface PlayDocumentToolResult extends ContextToolResult {
-  completeHistoryRefs?: string[];
-  nextMaterials?: MaterialSelection[];
-  resolution?: ResolutionReceipt;
+interface DocumentToolResult extends ContextToolResult {
   /** Document identity recorded when Authority commits world_create. */
   createdDocumentId?: string;
   /** Applied edits that can invalidate an earlier exact read. */
@@ -80,10 +78,91 @@ export interface PlayDocumentToolResult extends ContextToolResult {
     changed: boolean;
     retired?: boolean;
     editDetails?: string;
+    unappliedDetails?: string;
     targets?: ReceiptTarget[];
     sizeAdvice?: string;
     notes?: string[];
   };
+}
+
+/** One requested document or group; ordered by the original input array. */
+export interface PlayDocumentToolItemResult extends DocumentToolResult {
+  target: string;
+}
+
+export interface PlayDocumentToolResult extends DocumentToolResult {
+  completeHistoryRefs?: string[];
+  nextMaterials?: MaterialSelection[];
+  resolution?: ResolutionReceipt;
+  /** Current document tool results. Singleton fields are retained for reading old traces. */
+  documentResults?: PlayDocumentToolItemResult[];
+  notes?: string[];
+}
+
+function batchDocuments(args: unknown): unknown[] | null {
+  return record(args) &&
+    hasOnlyToolKeys(args, ["documents"]) &&
+    Array.isArray(args.documents) &&
+    args.documents.length >= 1 &&
+    args.documents.length <= 32
+    ? args.documents
+    : null;
+}
+
+function documentBatchArgumentError(name: string, locale: AppLocale) {
+  return toolFailure(
+    locale === "zh-CN"
+      ? `${name} 只接受 1 至 32 项的 documents 数组。`
+      : `${name} requires only a documents array of 1 to 32 items.`,
+    "protocol",
+    locale,
+  );
+}
+
+export function renderPlayDocumentResults(
+  result: PlayDocumentToolResult,
+  locale: AppLocale,
+): string {
+  const items = result.documentResults;
+  if (items === undefined) return result.markdown;
+  const zh = locale === "zh-CN";
+  const markdown = items
+    .map((item, index) =>
+      items.length === 1
+        ? item.markdown
+        : `## ${zh ? "第" : "Document #"}${index + 1}${zh ? " 项" : ""} · ${item.target} · ${item.ok ? (zh ? "接受" : "accepted") : zh ? "失败" : "failed"}\n\n${item.markdown}`,
+    )
+    .join("\n\n");
+  return [markdown, ...(result.notes ?? [])].join("\n\n");
+}
+
+function combineDocumentResults(
+  documentResults: PlayDocumentToolItemResult[],
+  locale: AppLocale,
+): PlayDocumentToolResult {
+  const ok = documentResults.some((item) => item.ok);
+  const result: PlayDocumentToolResult = {
+    ok,
+    markdown: "",
+    documentResults,
+    ...(ok
+      ? {}
+      : {
+          failureKind: documentResults.some(
+            (item) => item.failureKind === "candidate",
+          )
+            ? "candidate"
+            : "protocol",
+        }),
+  };
+  result.markdown = renderPlayDocumentResults(result, locale);
+  return result;
+}
+
+function documentItemTarget(item: unknown): string {
+  return record(item) && typeof item.target === "string"
+    ? item.target
+    : "(invalid ref)";
 }
 
 const writeReceiptStatus = {
@@ -110,7 +189,8 @@ export function appendPlayToolNote(
   note: string,
 ): void {
   result.markdown += `\n\n${note}`;
-  if (result.candidateWrite !== undefined)
+  if (result.documentResults !== undefined) (result.notes ??= []).push(note);
+  else if (result.candidateWrite !== undefined)
     (result.candidateWrite.notes ??= []).push(note);
 }
 
@@ -201,7 +281,7 @@ export class FileNativePlayDocuments {
     }
     const summary = [
       `@${write.shortRef} ${writeReceiptStatus[locale][status]}`,
-      committed || !write.changed ? write.editDetails : "",
+      committed || !write.changed ? write.editDetails : write.unappliedDetails,
       committed && write.changed && write.targets
         ? finalPatchValues(
             this.snapshot,
@@ -244,7 +324,7 @@ export class FileNativePlayDocuments {
     );
   }
 
-  replayCreation(result: PlayDocumentToolResult): void {
+  replayCreation(result: DocumentToolResult, legacyReceipt = false): void {
     if (!result.ok) return;
     if (result.createdDocumentId !== undefined) {
       const snapshot = this.#candidate.snapshot;
@@ -253,15 +333,17 @@ export class FileNativePlayDocuments {
         authorizeRead(this.#reads, snapshot.id, created.shortRef, null);
       return;
     }
-    // Published receipts contain the allocated short ref, which may differ
-    // from the model's refHint. Only a settled success can grant a scope.
+    // Very old persisted singleton receipts contain the allocated short ref,
+    // which may differ from the model's refHint. New batch items must have a
+    // committed identity, and cannot gain scope from text alone.
+    if (!legacyReceipt) return;
     const shortRef = /^@([a-z][a-z0-9-]*) write succeeded(?:\n|$)/u.exec(
       result.markdown,
     )?.[1];
     if (shortRef !== undefined) this.replayRead(shortRef, null);
   }
 
-  replayPatch(result: PlayDocumentToolResult): void {
+  replayPatch(result: DocumentToolResult): void {
     const recorded = result.patchAuthorization;
     if (
       recorded === undefined ||
@@ -374,28 +456,6 @@ export class FileNativePlayDocuments {
             locale,
           );
     }
-    if (
-      call.name === "context_read" &&
-      record(args) &&
-      typeof args.ref === "string" &&
-      /^@?history-message-/u.test(args.ref)
-    ) {
-      if (!legacy)
-        return toolFailure(
-          "Use history_read with refs supplied in injections or tool results.",
-        );
-      if (!hasOnlyToolKeys(args, ["ref", "cursor", "maxBytes"]))
-        return toolFailure(
-          "Legacy context_read requires ref and accepts only obsolete cursor/maxBytes in addition.",
-        );
-      return renderHistoryToolResult(
-        query().read({
-          ref: args.ref.startsWith("@") ? args.ref : `@${args.ref}`,
-        }),
-        locale,
-        true,
-      );
-    }
     if (call.name === "context_search")
       return executeContextSearch(
         this.#candidate.snapshot,
@@ -419,36 +479,75 @@ export class FileNativePlayDocuments {
         locale,
       );
     if (call.name === "context_read") {
-      const result = executeContextRead(
-        this.#candidate.snapshot,
-        call.arguments,
+      const requests = batchDocuments(args);
+      if (requests === null)
+        return documentBatchArgumentError(call.name, locale);
+      return combineDocumentResults(
+        requests.map((ref) => {
+          const result = executeContextRead(
+            this.#candidate.snapshot,
+            ref,
+            locale,
+          );
+          authorizeToolRead(this.#reads, this.#candidate.snapshot, result);
+          return {
+            target: typeof ref === "string" ? ref : "(invalid ref)",
+            ...result,
+          };
+        }),
         locale,
       );
-      authorizeToolRead(this.#reads, this.#candidate.snapshot, result);
-      return result;
     }
-    if (call.name === "world_patch")
-      return applyPlayCandidatePatch(
-        this.#candidate,
-        this.#reads,
-        call.arguments,
-        locale,
-      );
     if (call.name === "world_create")
       return applyPlayCandidateCreate(
         this.#candidate,
         this.#reads,
-        call.arguments,
+        args,
         this.#declaredDirectories,
         locale,
       );
-    if (call.name === "world_retire")
-      return applyPlayCandidateRetirement(
-        this.#candidate,
-        this.#reads,
-        call.arguments,
+    if (call.name === "world_patch" || call.name === "world_retire") {
+      const requests = batchDocuments(args);
+      if (requests === null)
+        return documentBatchArgumentError(call.name, locale);
+      if (call.name === "world_patch") {
+        let editCount = 0;
+        for (const [index, group] of requests.entries()) {
+          if (
+            !record(group) ||
+            !Array.isArray(group.edits) ||
+            group.edits.length === 0
+          )
+            return toolFailure(
+              locale === "zh-CN"
+                ? `文档 #${index + 1}：world_patch.edits 必须是包含 1 到 32 条编辑的 JSON 数组，不能传字符串。`
+                : `Document #${index + 1}: world_patch.edits must be a JSON array of 1 to 32 edits, not a string.`,
+              "protocol",
+              locale,
+            );
+          editCount += group.edits.length;
+        }
+        if (editCount > 32)
+          return toolFailure(
+            locale === "zh-CN"
+              ? "world_patch 的所有文档组合计必须包含 1 至 32 条编辑。"
+              : "world_patch requires 1 to 32 edits across all document groups.",
+            "protocol",
+            locale,
+          );
+      }
+      const run =
+        call.name === "world_patch"
+          ? applyPlayCandidatePatch
+          : applyPlayCandidateRetirement;
+      return combineDocumentResults(
+        requests.map((item) => ({
+          target: documentItemTarget(item),
+          ...run(this.#candidate, this.#reads, item, locale),
+        })),
         locale,
       );
+    }
     return toolFailure(
       `The current document context does not accept ${call.name}`,
     );
@@ -614,14 +713,6 @@ function applyPlayCandidatePatch(
   args: unknown,
   locale: AppLocale,
 ): PlayDocumentToolResult {
-  if (record(args) && typeof args.edits === "string")
-    return toolFailure(
-      locale === "zh-CN"
-        ? "world_patch.edits 必须是包含 1 到 32 条编辑的 JSON 数组，不能传字符串。"
-        : "world_patch.edits must be a JSON array of 1 to 32 edits, not a string.",
-      "protocol",
-      locale,
-    );
   if (
     !record(args) ||
     !hasOnlyToolKeys(args, ["target", "edits"]) ||
@@ -672,7 +763,7 @@ function applyPlayCandidatePatch(
     if (error instanceof PlayDocumentToolFailure)
       return toolFailure(
         withShapeNotes(
-          `${error.message} ${zh ? "预检拒绝整批，零写入。" : "Preflight rejected the entire batch, zero writes."}`,
+          `${error.message} ${zh ? "预检拒绝本组，零写入。" : "Preflight rejected the document group, zero writes."}`,
         ),
         error.failureKind,
         locale,
@@ -696,12 +787,13 @@ function applyPlayCandidatePatch(
     const handle = locator
       ? recoveryHandle(candidate.snapshot, ref, locator, edits.slice(0, denied))
       : "@" + ref;
-    const call = "context_read(" + JSON.stringify({ ref: handle }) + ")";
+    const call =
+      "context_read(" + JSON.stringify({ documents: [handle] }) + ")";
     return toolFailure(
       withShapeNotes(
         zh
-          ? `写入 @${ref} 超出了当前授权。第 ${index + 1} 条编辑（${location}）缺少授权。预检拒绝整批，零写入。请先调用 ${call}，再重发修正后的整批。`
-          : `The edit exceeds the current write scope for @${ref}. Missing scope for edit #${index + 1} (${location}). Preflight rejected the entire batch, zero writes. Call ${call} before writing it, then resend the corrected batch.`,
+          ? `写入 @${ref} 超出了当前授权。第 ${index + 1} 条编辑（${location}）缺少授权。预检拒绝本组，零写入。请先调用 ${call}，再重发修正后的本组。`
+          : `The edit exceeds the current write scope for @${ref}. Missing scope for edit #${index + 1} (${location}). Preflight rejected the document group, zero writes. Call ${call} before writing it, then resend the corrected group.`,
       ),
       "protocol",
       locale,
@@ -794,7 +886,12 @@ function applyPlayCandidatePatch(
           revised.editOutcomes,
           authorization,
         ),
-        ...(editDetails === "" ? {} : { editDetails }),
+        ...(editDetails === ""
+          ? {}
+          : {
+              editDetails,
+              unappliedDetails: formatEditNotes(allOutcomes, locale),
+            }),
       },
     };
   } catch (error: unknown) {
@@ -1154,18 +1251,18 @@ function applyPlayCandidateRetirement(
 }
 
 function nextAvailableStatePath(
-  candidate: PlayCandidate,
+  occupiedPaths: ReadonlySet<string>,
   parentDirectory: string,
-  refHint: string,
+  ref: string,
   codec: "yaml" | "markdown",
 ): string {
   const directory = parentDirectory === "" ? "" : `${parentDirectory}/`;
   const extension = codec === "yaml" ? "yaml" : "md";
   for (let suffix = 1; ; suffix += 1) {
     const suffixText = suffix === 1 ? "" : `-${suffix}`;
-    const fileName = `${refHint.slice(0, 32 - suffixText.length)}${suffixText}`;
+    const fileName = `${ref.slice(0, 32 - suffixText.length)}${suffixText}`;
     const path = `state/${directory}${fileName}.${extension}`;
-    if (candidate.files[path] === undefined) return path;
+    if (!occupiedPaths.has(path)) return path;
   }
 }
 
@@ -1216,34 +1313,56 @@ function applyPlayCandidateCreate(
   declaredDirectories: readonly string[],
   locale: AppLocale,
 ): PlayDocumentToolResult {
-  try {
+  const requests = batchDocuments(args);
+  if (requests === null)
+    return documentBatchArgumentError("world_create", locale);
+  const zh = locale === "zh-CN";
+  const occupiedPaths = new Set(Object.keys(candidate.files));
+  const commands: WorldDocumentRevisionCommand[] = [];
+  const refs: string[] = [];
+  for (const [index, item] of requests.entries()) {
+    const failure = (message: string) =>
+      toolFailure(
+        zh
+          ? `第 ${index + 1} 项：${message}。整批创建零写入。`
+          : `Document #${index + 1}: ${message}. Entire create batch rejected; zero writes.`,
+        "protocol",
+        locale,
+      );
     const parentDirectory =
-      record(args) && typeof args.parent === "string"
-        ? parseStateDirectoryHandle(args.parent)
+      record(item) && typeof item.parent === "string"
+        ? parseStateDirectoryHandle(item.parent)
         : null;
-    if (record(args) && typeof args.aliases === "string")
-      throw new PlayDocumentToolFailure(
-        locale === "zh-CN"
+    if (record(item) && typeof item.aliases === "string")
+      return failure(
+        zh
           ? "world_create.aliases 必须是由字符串组成的 JSON 数组，不能传字符串"
           : "world_create.aliases must be a JSON array of strings, not a string",
       );
     if (
-      !record(args) ||
-      typeof args.parent !== "string" ||
+      !record(item) ||
+      !hasOnlyToolKeys(item, [
+        "parent",
+        "codec",
+        "ref",
+        "title",
+        "summary",
+        "aliases",
+        "body",
+      ]) ||
+      typeof item.parent !== "string" ||
       parentDirectory === null ||
-      (args.codec !== "yaml" && args.codec !== "markdown") ||
-      typeof args.refHint !== "string" ||
-      !/^[a-z][a-z0-9-]{1,31}$/u.test(args.refHint) ||
-      typeof args.title !== "string" ||
-      typeof args.summary !== "string" ||
-      !Array.isArray(args.aliases) ||
-      !args.aliases.every((alias) => typeof alias === "string") ||
-      typeof args.body !== "string"
+      (item.codec !== "yaml" && item.codec !== "markdown") ||
+      typeof item.ref !== "string" ||
+      !/^[a-z][a-z0-9-]{1,31}$/u.test(item.ref) ||
+      typeof item.title !== "string" ||
+      typeof item.summary !== "string" ||
+      !Array.isArray(item.aliases) ||
+      !item.aliases.every((alias) => typeof alias === "string") ||
+      typeof item.body !== "string"
     )
-      throw new PlayDocumentToolFailure(
-        locale === "zh-CN"
-          ? "world_create 参数无效"
-          : "world_create arguments are invalid",
+      return failure(
+        zh ? "world_create 参数无效" : "world_create arguments are invalid",
       );
     if (
       !knownStateDirectory(
@@ -1252,80 +1371,82 @@ function applyPlayCandidateCreate(
         declaredDirectories,
       )
     )
-      throw new PlayDocumentToolFailure(
-        locale === "zh-CN"
+      return failure(
+        zh
           ? "world_create 的 parent 必须是 Runtime 已知的状态目录，请调用 state_list 并使用返回的目录句柄"
           : "world_create parent is not a Runtime-known state directory; call state_list and use one of its directory handles",
       );
     const path = nextAvailableStatePath(
-      candidate,
+      occupiedPaths,
       parentDirectory,
-      args.refHint,
-      args.codec,
+      item.ref,
+      item.codec,
     );
-    const command =
-      args.codec === "yaml"
-        ? ({
-            kind: "create",
-            temporaryName: "created",
-            logicalPath: path,
-            codec: "yaml",
-            refHint: args.refHint,
-            title: args.title,
-            summary: args.summary,
-            aliases: args.aliases,
-            body: args.body,
-          } as const)
-        : ({
-            kind: "create",
-            temporaryName: "created",
-            logicalPath: path,
-            codec: "markdown",
-            refHint: args.refHint,
-            title: args.title,
-            summary: args.summary,
-            aliases: args.aliases,
-            body: args.body,
-          } as const);
-    if (command.codec === "yaml")
-      assertToolReferenceHandles(command.body, locale);
-    const revised = candidate.snapshot.revise({
-      commands: [command],
+    occupiedPaths.add(path);
+    refs.push(item.ref);
+    commands.push({
+      kind: "create",
+      temporaryName: `created-${index + 1}`,
+      logicalPath: path,
+      codec: item.codec,
+      refHint: item.ref,
+      title: item.title,
+      summary: item.summary,
+      aliases: item.aliases,
+      body: item.body,
     });
-    if (!revised.ok || revised.snapshotStatus !== "usable")
-      throw new PlayDocumentToolFailure(
-        writeRevisionFailure(revised.diagnostics, locale),
-        "candidate",
-      );
-    const created = revised.changes.find(({ before }) => before === null);
-    if (created === undefined)
-      throw new Error(
-        "The world_create revision did not return a newly created document change",
-      );
-    const previousSnapshot = candidate.snapshot;
-    acceptWorldStateRevision(candidate, revised);
-    carryWriteAuthorizations(
-      previousSnapshot,
-      candidate,
-      authorizations,
-      revised.changes,
-    );
-    authorizeRead(
-      authorizations,
-      candidate.snapshot.id,
-      created.shortRef,
-      null,
-    );
-    return {
-      ok: true,
-      markdown: `@${created.shortRef} ${locale === "zh-CN" ? "待写入" : "pending write"}`,
-      candidateWrite: { shortRef: created.shortRef, changed: true },
-    };
-  } catch (error: unknown) {
-    if (error instanceof PlayDocumentToolFailure)
-      return toolFailure(error.message, error.failureKind, locale);
-    throw error;
   }
+  const revised = candidate.snapshot.revise({ commands });
+  if (!revised.ok || revised.snapshotStatus !== "usable")
+    return toolFailure(
+      [
+        ...revised.diagnostics.map((diagnostic) => {
+          const target =
+            diagnostic.commandIndex == null
+              ? ""
+              : `#${diagnostic.commandIndex + 1} @${refs[diagnostic.commandIndex]}: `;
+          return (
+            target + worldDocumentRevisionFailureMessage([diagnostic], locale)
+          );
+        }),
+        zh ? "整批创建零写入。" : "Entire create batch rejected; zero writes.",
+      ].join("\n"),
+      "candidate",
+      locale,
+    );
+  const created = refs.map((ref) =>
+    revised.changes.find(
+      (change) => change.before === null && change.shortRef === ref,
+    ),
+  );
+  if (
+    created.some((change) => change === undefined) ||
+    revised.changes.length !== refs.length
+  )
+    throw new Error(
+      "The world_create revision did not return exactly the requested newly created documents",
+    );
+  const previousSnapshot = candidate.snapshot;
+  acceptWorldStateRevision(candidate, revised);
+  carryWriteAuthorizations(
+    previousSnapshot,
+    candidate,
+    authorizations,
+    revised.changes,
+  );
+  return combineDocumentResults(
+    created.map((change) => {
+      const ref = change!.shortRef;
+      authorizeRead(authorizations, candidate.snapshot.id, ref, null);
+      return {
+        target: `@${ref}`,
+        ok: true,
+        markdown: `@${ref} ${zh ? "待写入" : "pending write"}`,
+        candidateWrite: { shortRef: ref, changed: true },
+      };
+    }),
+    locale,
+  );
 }
 
 /**
@@ -1383,7 +1504,7 @@ function writeRevisionFailure(
 ): string {
   if (locale === "en") return worldDocumentRevisionFailureMessage(diagnostics);
   if (diagnostics.length === 0) return "文档修订无效。";
-  return `文档修订无效。详细原因：${worldDocumentRevisionFailureMessage(diagnostics)}`;
+  return `文档修订无效。详细原因：${worldDocumentRevisionFailureMessage(diagnostics, locale)}`;
 }
 
 function toolFailure(
@@ -1743,24 +1864,17 @@ function listStateDirectory(
 
 function executeContextRead(
   snapshot: WorldDocumentStore,
-  args: unknown,
+  ref: unknown,
   locale: AppLocale,
 ): ContextToolResult {
-  if (
-    !record(args) ||
-    // Frozen contexts created before complete exact reads still advertise
-    // cursor/maxBytes. Accept and ignore those obsolete arguments so an
-    // existing Provider continuation can cross the upgrade boundary.
-    !hasOnlyToolKeys(args, ["ref", "cursor", "maxBytes"]) ||
-    typeof args.ref !== "string"
-  )
+  if (typeof ref !== "string")
     return stateReadArgumentError(
       locale === "zh-CN"
         ? "需要 Runtime 返回的稳定 ref。"
         : "A stable ref returned by list or search is required.",
       locale,
     );
-  const handle = parseStateReadHandle(args.ref);
+  const handle = parseStateReadHandle(ref);
   if (handle === null)
     return stateReadArgumentError(
       locale === "zh-CN"
@@ -1781,7 +1895,7 @@ function executeContextRead(
       ? renderStateRead(
           snapshot,
           resolved.document,
-          args.ref,
+          ref,
           resolved.body.trimEnd(),
           null,
           locale,
@@ -1790,7 +1904,7 @@ function executeContextRead(
           snapshot,
           resolved.document,
           { yaml: [] },
-          args.ref,
+          ref,
           true,
           locale,
         );
@@ -1802,7 +1916,7 @@ function executeContextRead(
     snapshot,
     resolved.document,
     locator,
-    args.ref,
+    ref,
     false,
     locale,
   );

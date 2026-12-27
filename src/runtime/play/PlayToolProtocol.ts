@@ -1,2 +1,1 @@
-/** Bump only with a breaking change to the executable play tool contract. */
-export const PLAY_TOOL_PROTOCOL_VERSION = 2;
+export { DOCUMENT_TOOL_PROTOCOL_VERSION as PLAY_TOOL_PROTOCOL_VERSION } from "../model/DocumentToolProtocol.ts";

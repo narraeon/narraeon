@@ -15,6 +15,7 @@ import {
   type WorldDocumentRevisionEdit,
   type WorldDocumentValue,
 } from "../world/WorldDocumentStore.ts";
+import { worldDocumentReferenceFailureMessage } from "../world/WorldStateRevision.ts";
 
 const yamlOps = ["set", "append", "remove"] as const;
 const markdownSectionOps = [
@@ -65,32 +66,50 @@ function markdownPath(op: (typeof markdownSectionOps)[number], path: unknown) {
   return validMarkdownLocator(locator, op === "add_section") ? locator : null;
 }
 
-/** Only a valid flat path takes this operation-specific pass below the generic depth limit. */
+/** Repair an operation-specific path only when it is a valid flat path. */
 export function repairPlayPatchPaths(repaired: CoercedToolArguments): void {
   const args = repaired.arguments;
-  if (!isRecord(args) || !Array.isArray(args.edits) || args.edits.length > 32)
+  if (
+    !isRecord(args) ||
+    !Array.isArray(args.documents) ||
+    args.documents.length > 32
+  )
     return;
-  const edits: unknown[] = args.edits;
-  let next = edits;
-  for (const [index, edit] of edits.entries()) {
+  const documents: unknown[] = args.documents;
+  let next = documents;
+  for (const [groupIndex, group] of documents.entries()) {
     if (
-      !isRecord(edit) ||
-      typeof edit.path !== "string" ||
-      Object.hasOwn(edit, "locator")
+      !isRecord(group) ||
+      !Array.isArray(group.edits) ||
+      group.edits.length > 32
     )
       continue;
-    const path = parseArguments(edit.path);
-    const valid = oneOf(yamlOps, edit.op)
-      ? yamlPath(edit.op, path)
-      : oneOf(markdownSectionOps, edit.op)
-        ? markdownPath(edit.op, path)
-        : null;
-    if (valid === null) continue;
-    if (next === edits) next = [...edits];
-    next[index] = { ...edit, path };
-    repaired.coerced.push(`edits[${index}].path`);
+    const edits: unknown[] = group.edits;
+    let nextEdits = edits;
+    for (const [index, edit] of edits.entries()) {
+      if (
+        !isRecord(edit) ||
+        typeof edit.path !== "string" ||
+        Object.hasOwn(edit, "locator")
+      )
+        continue;
+      const path = parseArguments(edit.path);
+      const valid = oneOf(yamlOps, edit.op)
+        ? yamlPath(edit.op, path)
+        : oneOf(markdownSectionOps, edit.op)
+          ? markdownPath(edit.op, path)
+          : null;
+      if (valid === null) continue;
+      if (nextEdits === edits) nextEdits = [...edits];
+      nextEdits[index] = { ...edit, path };
+      repaired.coerced.push(`documents[${groupIndex}].edits[${index}].path`);
+    }
+    if (nextEdits !== edits) {
+      if (next === documents) next = [...documents];
+      next[groupIndex] = { ...group, edits: nextEdits };
+    }
   }
-  if (next !== edits) repaired.arguments = { ...args, edits: next };
+  if (next !== documents) repaired.arguments = { ...args, documents: next };
 }
 
 function withExample(reason: string, op: PatchOp, locale: AppLocale): string {
@@ -130,6 +149,7 @@ export function explainPlayPatchExecutionFailure(
     document_header_invalid: "无法应用文档元数据；核对字段的内容与长度。",
     document_reference_invalid:
       "无法解析本条编辑的文档引用；用已知的 @短引用，或改用普通文本。",
+    document_not_found: "目标世界文档不存在；请核对引用。",
     locator_ambiguous: "此路径对应多个候选标题，无法精确定位。",
     locator_not_found: "指定的节点或父节不存在；核对其精确路径。",
     locator_invalid:
@@ -144,7 +164,9 @@ export function explainPlayPatchExecutionFailure(
   };
   const reason =
     locale === "zh-CN"
-      ? (chinese[diagnostic.code] ?? "候选文档未通过写入校验，请检查本条编辑。")
+      ? (worldDocumentReferenceFailureMessage(diagnostic, locale) ??
+        chinese[diagnostic.code] ??
+        "候选文档未通过写入校验，请检查本条编辑。")
       : op === "set" && diagnostic.code === "locator_invalid"
         ? "YAML set requires an existing parent to be a map or sequence and the path segment to match its type."
         : diagnostic.message;

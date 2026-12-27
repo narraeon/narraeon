@@ -102,8 +102,7 @@ export function interruptedGoogleWrite(name: string, path: string): unknown[] {
       delta: {
         type: "arguments_delta",
         arguments: JSON.stringify({
-          path,
-          contents: "Must never publish",
+          documents: [{ path, contents: "Must never publish" }],
         }).slice(0, -2),
       },
     },

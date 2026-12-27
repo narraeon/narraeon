@@ -728,6 +728,7 @@ export interface V1PlayContextReadingView {
     reads: {
       eventId: number;
       callId: string;
+      documentIndex?: number;
       ref: string;
       ok: boolean;
       complete: boolean | null;

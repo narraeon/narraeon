@@ -83,7 +83,7 @@ for (const { locale, host, listenOn, scope } of [
                       function: {
                         name: "context_read",
                         arguments: JSON.stringify({
-                          ref: "@current-situation",
+                          documents: ["@current-situation"],
                         }),
                       },
                     },

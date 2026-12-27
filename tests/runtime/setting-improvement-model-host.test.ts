@@ -148,7 +148,7 @@ test.each([
       ).toHaveProperty("parameters.required", []);
       expect(
         definitions.find((tool) => tool.name === "setting_write_file"),
-      ).toHaveProperty("parameters.required", ["path", "contents"]);
+      ).toHaveProperty("parameters.required", ["documents"]);
     }
   },
 );

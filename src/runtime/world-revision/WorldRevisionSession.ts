@@ -1,4 +1,9 @@
 import {
+  assertAuthoringToolProtocol,
+  documentAuthoringRecovery,
+} from "../authoring/AuthoringToolProtocol.ts";
+import { DOCUMENT_TOOL_PROTOCOL_VERSION } from "../model/DocumentToolProtocol.ts";
+import {
   AuthoringLiveScopes,
   AuthoringSessionBase,
   assertAuthoringFilePolicy,
@@ -23,7 +28,6 @@ import {
 import {
   assertCompatibleAuthoring,
   compatibleAuthoringSelection,
-  authoringRecovery,
   checkpointNextAuthoringDispatch,
   recoverAuthoringDispatch,
 } from "../authoring/AuthoringRetry.ts";
@@ -467,6 +471,7 @@ export class WorldRevisionSession {
         session = await this.#recoverIfNeeded(session);
         const existing = this.#authoring.existingRequest(session, requestId);
         if (existing !== null) return existing;
+        assertAuthoringToolProtocol(session);
         assertKnownAuthoringOutcome(session);
         assertCanSendAuthoringMessage(session);
       }
@@ -547,6 +552,7 @@ export class WorldRevisionSession {
       };
       const existing = this.#authoring.existingEdit(session, edit);
       if (existing !== null) return existing;
+      assertAuthoringToolProtocol(session);
       assertKnownAuthoringOutcome(session);
       await this.#assertNoRunningConversation(input.worldId, session.sessionId);
       const { host, playPreset: preset } = await this.#bindConfiguration(
@@ -653,13 +659,18 @@ export class WorldRevisionSession {
       session = await this.#recoverIfNeeded(session);
       const existing = this.#authoring.existingRequest(session, requestId);
       if (existing !== null) return existing;
+      assertAuthoringToolProtocol(session);
       await this.#assertNoRunningConversation(input.worldId, session.sessionId);
       const epoch = await this.#workspace.active(input.worldId);
       if (epoch?.epochId !== session.epochId)
         throw new WorldRevisionWorkspaceError(
           "The paused conversation belongs to a revision that is no longer active; send a new message instead",
         );
-      const recovery = authoringRecovery(session, false, epoch.revision);
+      const recovery = documentAuthoringRecovery(
+        session,
+        false,
+        epoch.revision,
+      );
       if (recovery.freshContextReason)
         throw new WorldRevisionWorkspaceError(
           `The saved revision request cannot be recovered (${recovery.freshContextReason}); use a new context.`,
@@ -843,6 +854,7 @@ export class WorldRevisionSession {
     const now = Date.now();
     const session: StoredWorldRevisionSession = {
       schemaVersion: 4,
+      documentToolProtocolVersion: DOCUMENT_TOOL_PROTOCOL_VERSION,
       requests: [],
       sessionId: this.#store.createSessionId(),
       worldId,
@@ -1269,7 +1281,7 @@ export class WorldRevisionSession {
       worldId: session.worldId,
       epochId: session.epochId,
       turns: conversationTurns(session, streaming),
-      ...authoringRecovery(
+      ...documentAuthoringRecovery(
         session,
         epoch !== undefined && epoch?.epochId !== session.epochId,
         epoch?.revision,

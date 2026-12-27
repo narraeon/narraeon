@@ -66,50 +66,64 @@ function settingImprovementTranscript(locale: AppLocale) {
     {
       id: "read-opening",
       name: "setting_read",
-      arguments: { path: "opening.md" },
+      arguments: { documents: ["opening.md"] },
     },
     {
       id: "read-situation",
       name: "setting_read",
-      arguments: { path: "world/current-situation.yaml" },
+      arguments: { documents: ["world/current-situation.yaml"] },
     },
     {
       id: "write-broken-yaml",
       name: "setting_write_file",
       arguments: {
-        path: "world/current-situation.yaml",
-        contents: "title: [unclosed\n",
+        documents: [
+          {
+            path: "world/current-situation.yaml",
+            contents: "title: [unclosed\n",
+          },
+        ],
       },
     },
     {
       id: "write-control-block",
       name: "setting_write_file",
       arguments: {
-        path: "control/blocks/extra.md",
-        contents: "# Extra\n\nKeep the table honest.\n",
+        documents: [
+          {
+            path: "control/blocks/extra.md",
+            contents: "# Extra\n\nKeep the table honest.\n",
+          },
+        ],
       },
     },
     {
       id: "delete-current-situation",
       name: "setting_delete",
-      arguments: { document: "world/current-situation.yaml" },
+      arguments: { documents: ["world/current-situation.yaml"] },
     },
     {
       id: "patch-missing-node",
       name: "setting_patch",
       arguments: {
-        document: "world/current-situation.yaml",
-        op: "replace",
-        locator: ["missing"],
-        value: "x",
+        documents: [
+          {
+            target: "world/current-situation.yaml",
+            edits: [{ op: "replace", locator: ["missing"], value: "x" }],
+          },
+        ],
       },
     },
     {
       id: "move-current-situation",
       name: "setting_move",
       arguments: {
-        from: "world/current-situation.yaml",
-        to: "world/moved.yaml",
+        documents: [
+          {
+            from: "world/current-situation.yaml",
+            to: "world/moved.yaml",
+          },
+        ],
       },
     },
   ]);

@@ -8,15 +8,15 @@ import {
   ScriptedModelHost,
   type ModelHost,
 } from "../../src/runtime/model/ModelHost.ts";
+import { DOCUMENT_TOOL_PROTOCOL_VERSION } from "../../src/runtime/model/DocumentToolProtocol.ts";
 import { presetHostBinding } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
-import { runtimeToolInputSchema } from "../../src/runtime/prompt/FileNativeToolRegistry.ts";
 import {
   archiveModelBinding,
   archiveStores,
   worldArchiveFixture,
 } from "../support/worldArchiveFixture.ts";
 
-const protocol = vi.hoisted(() => ({ current: 1 }));
+const protocol = vi.hoisted(() => ({ current: 2 }));
 vi.mock("../../src/runtime/play/PlayToolProtocol.ts", () => ({
   get PLAY_TOOL_PROTOCOL_VERSION() {
     return protocol.current;
@@ -25,7 +25,7 @@ vi.mock("../../src/runtime/play/PlayToolProtocol.ts", () => ({
 
 const roots: string[] = [];
 afterEach(async () => {
-  protocol.current = 1;
+  protocol.current = 2;
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   );
@@ -38,13 +38,9 @@ test.each([false, true])(
       await worldArchiveFixture();
     roots.push(root);
     const playerText = "我要消费一份补给。";
-    // Keep this gate test independent of the production tool grammar change.
-    const legacySchema = JSON.stringify(
-      runtimeToolInputSchema("world_patch"),
-    ).includes('"locator":');
-    const edit = legacySchema
-      ? { op: "replace", locator: { yaml: ["补给"] }, value: 2 }
-      : { op: "set", path: ["补给"], value: 2 };
+    // Simulate a protocol upgrade independently of the current tool grammar.
+    // The successful historical write must use today's actual grammar because
+    // only the persisted version marker is mocked; the tool runtime is real.
     const patch = new ScriptedModelHost({
       binding: archiveModelBinding,
       steps: [
@@ -54,7 +50,14 @@ test.each([false, true])(
             {
               id: "consume-once",
               name: "world_patch",
-              arguments: { target: "@current-situation", edits: [edit] },
+              arguments: {
+                documents: [
+                  {
+                    target: "@current-situation",
+                    edits: [{ op: "set", path: ["补给"], value: 2 }],
+                  },
+                ],
+              },
             },
           ],
         },
@@ -108,7 +111,7 @@ test.each([false, true])(
     );
     const indexBefore = await readFile(join(indexRoot, "index.json"));
     expect(JSON.parse(indexBefore.toString())).toMatchObject({
-      playToolProtocolVersion: 1,
+      playToolProtocolVersion: 2,
     });
     // A released v1.3.0 state can include this retired display hint.
     const statePath = join(indexRoot, "state.json");
@@ -127,7 +130,7 @@ test.each([false, true])(
     const [requestFile] = await readdir(requestDir);
     const before = await readFile(join(requestDir, requestFile!));
 
-    protocol.current = 2;
+    protocol.current = DOCUMENT_TOOL_PROTOCOL_VERSION;
     const restarted = archiveStores(root);
     expect(await restarted.chains.inspectWorld(worldId)).toMatchObject({
       requiresFreshContext: true,
@@ -309,7 +312,7 @@ test.each([false, true])(
 
     const fresh = await restarted.chains.start({
       worldId,
-      chainId: "fresh-v2",
+      chainId: "fresh-v3",
       exchangeId: "fresh-exchange",
       playerText: "我换条路走。",
       playPreset: preset,
@@ -317,14 +320,14 @@ test.each([false, true])(
       modelHost: host,
       modelBinding: archiveModelBinding,
     });
-    expect(fresh).toMatchObject({ chainId: "fresh-v2", status: "ready" });
+    expect(fresh).toMatchObject({ chainId: "fresh-v3", status: "ready" });
     expect(host.requests[0]?.appended.map(({ kind }) => kind)).not.toContain(
       "assistant",
     );
     expect(
       (await restarted.worlds.playTimeline.readCurrent(worldId))?.value
         .playToolProtocolVersion,
-    ).toBe(2);
+    ).toBe(DOCUMENT_TOOL_PROTOCOL_VERSION);
     expect(await readFile(join(requestDir, requestFile!))).toEqual(before);
     const endpointAfter = await restarted.worlds.recoverEndpoint(worldId);
     expect(endpointAfter.state).toEqual(endpointBefore.state);
@@ -336,8 +339,8 @@ test.each([false, true])(
     await expect(
       archiveStores(root).chains.append({
         worldId,
-        chainId: "fresh-v2",
-        exchangeId: "resume-v2",
+        chainId: "fresh-v3",
+        exchangeId: "resume-v3",
         playerText: "再往前走。",
         modelHost: host,
       }),
@@ -373,7 +376,7 @@ test.each([false, true])(
 test("forking a sealed context preserves its version and never exposes frozen prose rewrite", async () => {
   const { root, worldId, worlds, story, preset } = await worldArchiveFixture();
   roots.push(root);
-  protocol.current = 2;
+  protocol.current = DOCUMENT_TOOL_PROTOCOL_VERSION;
   const { chains } = archiveStores(root);
   const lastNarrative = story.events.findLast(
     (event) => event.kind === "assistant" && event.status === "completed",
@@ -400,7 +403,7 @@ test("forking a sealed context preserves its version and never exposes frozen pr
     hostPresetId: preset.id,
   });
   const derived = await worlds.playTimeline.readCurrent(fork.world.worldId);
-  expect(derived?.value.playToolProtocolVersion).toBe(1);
+  expect(derived?.value.playToolProtocolVersion).toBe(2);
   expect(await chains.inspectWorld(fork.world.worldId)).toMatchObject({
     freshContextReason: "play_tool_protocol_changed",
   });
@@ -451,7 +454,7 @@ test("upgrading with a pending edit in a historical context does not rewind the 
     discardChainIds: [story.chainId, latest.chainId],
   });
 
-  protocol.current = 2;
+  protocol.current = DOCUMENT_TOOL_PROTOCOL_VERSION;
   await expect(
     archiveStores(root).chains.inspectWorld(worldId),
   ).resolves.toMatchObject({
@@ -463,8 +466,8 @@ test("upgrading with a pending edit in a historical context does not rewind the 
   expect(await worlds.playTimeline.readAllContexts(worldId)).toHaveLength(2);
 });
 
-test("a same-v2 interrupted reply keeps retry and adoption after cold restart", async () => {
-  protocol.current = 2;
+test("a same-version interrupted reply keeps retry and adoption after cold restart", async () => {
+  protocol.current = DOCUMENT_TOOL_PROTOCOL_VERSION;
   const { root, worldId, worlds, chains, story } = await worldArchiveFixture();
   roots.push(root);
   const failed = await chains.append({

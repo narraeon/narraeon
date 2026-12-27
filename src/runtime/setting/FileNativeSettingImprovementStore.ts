@@ -105,6 +105,8 @@ export interface StoredLegacySettingDraft {
  */
 export interface StoredSettingImprovementSession {
   schemaVersion: 2 | 3 | 4 | 5 | 6;
+  /** Independent of disk schema versions; absent for old tool protocols. */
+  documentToolProtocolVersion?: number;
   editReceipts?: {
     requestId: string;
     messageId: string;
@@ -864,6 +866,7 @@ function validateStoredSession(
       [
         "contentPackageTitle",
         "resolutionRevision",
+        "documentToolProtocolVersion",
         "playPreset",
         "requests",
         "googleOutcomeUnknown",
@@ -928,6 +931,9 @@ function validateStoredSession(
     typeof value.creationRequestId !== "string" ||
     (value.resolutionRevision !== undefined &&
       typeof value.resolutionRevision !== "string") ||
+    (value.documentToolProtocolVersion !== undefined &&
+      (!Number.isSafeInteger(value.documentToolProtocolVersion) ||
+        Number(value.documentToolProtocolVersion) < 1)) ||
     !validPromptCompilation(value.bootstrap) ||
     !validModelBinding(value.modelBinding) ||
     (value.settlementConflict !== undefined &&

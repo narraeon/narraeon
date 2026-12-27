@@ -151,7 +151,7 @@ describe("WorldDocumentStore atomic candidate batch Interface", () => {
     });
   });
 
-  test("Markdown create keeps the requested codec and resolves a short-reference collision", () => {
+  test("Markdown create retains the codec and rejects a short-reference collision", () => {
     const source = WorldDocumentStore.open({
       layout: "content_package",
       files: [
@@ -167,27 +167,38 @@ describe("WorldDocumentStore atomic candidate batch Interface", () => {
       ],
     });
 
-    const revised = source.revise({
-      commands: [
-        {
-          kind: "create",
-          temporaryName: "new-lore",
+    const command: WorldDocumentCreateRevisionCommand = {
+      kind: "create",
+      temporaryName: "new-lore",
+      logicalPath: "world/rules/new-lore.md",
+      codec: "markdown",
+      refHint: "lore",
+      title: "新规则",
+      summary: "新增的长篇规则。",
+      aliases: [],
+      body: "# 新规则\n\n## 原则\n\n承诺必须兑现。\n",
+    };
+
+    expect(source.revise({ commands: [command] })).toMatchObject({
+      kind: "error",
+      ok: false,
+      diagnostics: [
+        expect.objectContaining({
+          code: "document_short_ref_duplicate",
           logicalPath: "world/rules/new-lore.md",
-          codec: "markdown",
-          refHint: "lore",
-          title: "新规则",
-          summary: "新增的长篇规则。",
-          aliases: [],
-          body: "# 新规则\n\n## 原则\n\n承诺必须兑现。\n",
-        },
+          commandIndex: 0,
+          message: "Create ref @lore already exists",
+        }),
       ],
     });
-
+    const revised = source.revise({
+      commands: [{ ...command, refHint: "new-lore" }],
+    });
     expect(revised).toMatchObject({ kind: "revision", ok: true });
     if (!revised.ok) throw new Error("Markdown create unexpectedly failed");
     expect(revised.changes).toHaveLength(1);
     expect(revised.changes[0]).toMatchObject({
-      shortRef: "lore-2",
+      shortRef: "new-lore",
       codec: "markdown",
       after: { logicalPath: "world/rules/new-lore.md" },
     });
@@ -195,7 +206,7 @@ describe("WorldDocumentStore atomic candidate batch Interface", () => {
     expect(
       revised.snapshot.query({
         kind: "select_node",
-        document: { shortRef: "lore-2" },
+        document: { shortRef: "new-lore" },
         locator: { markdown: ["原则"] },
       }),
     ).toMatchObject({
@@ -203,6 +214,311 @@ describe("WorldDocumentStore atomic candidate batch Interface", () => {
       ok: true,
       node: { markdown: "## 原则\n\n承诺必须兑现。" },
     });
+  });
+
+  test.each(["content_package", "world_state"] as const)(
+    "%s creates mutually referencing YAML and Markdown documents in any order",
+    (layout) => {
+      const root = layout === "content_package" ? "world" : "state";
+      const source = WorldDocumentStore.open({
+        layout,
+        files: [
+          {
+            path: `${root}/existing.yaml`,
+            contents: yamlDocument({
+              id: "character.existing",
+              ref: "existing",
+              title: "Existing",
+              body: "status: waiting\n",
+            }),
+          },
+        ],
+      });
+      const alpha: WorldDocumentCreateRevisionCommand = {
+        kind: "create",
+        temporaryName: "alpha",
+        logicalPath: `${root}/alpha.yaml`,
+        refHint: "alpha",
+        codec: "yaml",
+        title: "Alpha",
+        summary: "Alpha",
+        aliases: [],
+        body: 'friend: {$ref: "@beta"}\nself: {$ref: "@alpha"}\nlore: {$ref: "@lore"}\nexisting: {$ref: "@existing"}\nlabel: "@absent"\n',
+      };
+      const beta: WorldDocumentCreateRevisionCommand = {
+        ...alpha,
+        temporaryName: "beta",
+        logicalPath: `${root}/beta.yaml`,
+        refHint: "beta",
+        title: "Beta",
+        body: 'friend: {$ref: "@alpha"}\n',
+      };
+      const lore: WorldDocumentCreateRevisionCommand = {
+        ...alpha,
+        temporaryName: "lore",
+        logicalPath: `${root}/lore.md`,
+        refHint: "lore",
+        codec: "markdown",
+        title: "Lore",
+        body: "# Lore\n\nA new legend.\n",
+      };
+      for (const commands of [
+        [alpha, beta, lore],
+        [lore, beta, alpha],
+      ]) {
+        const revised = source.revise({ commands });
+        expect(revised).toMatchObject({ ok: true, snapshotStatus: "usable" });
+        if (!revised.ok) throw new Error("mutual creation failed");
+        expect(revised.changes).toHaveLength(3);
+        const ids = new Map(
+          revised.changes.map(({ shortRef, documentId }) => [
+            shortRef,
+            documentId,
+          ]),
+        );
+        expect(new Set(ids.values()).size).toBe(3);
+        for (const [ref, key, target] of [
+          ["alpha", "friend", "beta"],
+          ["alpha", "self", "alpha"],
+          ["alpha", "lore", "lore"],
+          ["alpha", "existing", "existing"],
+          ["beta", "friend", "alpha"],
+        ]) {
+          expect(
+            revised.snapshot.query({
+              kind: "select_node",
+              document: { shortRef: ref! },
+              locator: { yaml: [key!] },
+            }),
+          ).toMatchObject({
+            ok: true,
+            node: {
+              value: {
+                target: {
+                  shortRef: target,
+                  documentId:
+                    target === "existing"
+                      ? "character.existing"
+                      : ids.get(target!),
+                },
+              },
+            },
+          });
+        }
+        expect(
+          revised.snapshot.query({
+            kind: "select_node",
+            document: { shortRef: "alpha" },
+            locator: { yaml: ["label"] },
+          }),
+        ).toMatchObject({ ok: true, node: { value: "@absent" } });
+        const patch = revised.snapshot.revise({
+          commands: [
+            {
+              kind: "patch",
+              document: { shortRef: "alpha" },
+              edits: [
+                { op: "add", locator: { yaml: ["status"] }, value: "ready" },
+              ],
+            },
+          ],
+        });
+        expect(patch).toMatchObject({ ok: true });
+      }
+      expect(source.files).toHaveLength(1);
+    },
+  );
+
+  test("creation rejects a missing external ref with exact source path, locator, and target", () => {
+    const source = WorldDocumentStore.open({
+      layout: "content_package",
+      files: [{ path: "opening.md", contents: "Original\n" }],
+    });
+    const alpha: WorldDocumentCreateRevisionCommand = {
+      kind: "create",
+      temporaryName: "alpha",
+      logicalPath: "world/alpha.yaml",
+      refHint: "alpha",
+      codec: "yaml",
+      title: "Alpha",
+      summary: "Alpha",
+      aliases: [],
+      body: 'pets: [{name: cat, owner: {$ref: "@missing"}}]\n',
+    };
+    expect(
+      source.revise({
+        commands: [
+          {
+            ...alpha,
+            temporaryName: "beta",
+            logicalPath: "world/beta.yaml",
+            refHint: "beta",
+            body: 'friend: {$ref: "@alpha"}\n',
+          },
+          alpha,
+        ],
+      }),
+    ).toMatchObject({
+      ok: false,
+      diagnostics: [
+        expect.objectContaining({
+          code: "document_not_found",
+          commandIndex: 1,
+          logicalPath: "world/alpha.yaml",
+          message:
+            "Target world document does not exist in the snapshot: @missing",
+          locator: { yaml: ["pets", 0, "owner"] },
+        }),
+      ],
+    });
+    expect(source.files).toEqual([
+      { path: "opening.md", contents: "Original\n" },
+    ]);
+  });
+
+  test("a malformed newly declared target aborts the entire creation group", () => {
+    const source = WorldDocumentStore.open({
+      layout: "content_package",
+      files: [{ path: "opening.md", contents: "Original\n" }],
+    });
+    const alpha: WorldDocumentCreateRevisionCommand = {
+      kind: "create",
+      temporaryName: "alpha",
+      logicalPath: "world/alpha.yaml",
+      refHint: "alpha",
+      codec: "yaml",
+      title: "Alpha",
+      summary: "Alpha",
+      aliases: [],
+      body: 'lore: {$ref: "@lore"}\n',
+    };
+    const lore: WorldDocumentCreateRevisionCommand = {
+      ...alpha,
+      temporaryName: "lore",
+      logicalPath: "world/lore.md",
+      refHint: "lore",
+      codec: "markdown",
+      title: "Lore",
+      body: "# Wrong title\n",
+    };
+    const revised = source.revise({ commands: [alpha, lore] });
+    expect(revised).toMatchObject({
+      ok: false,
+      diagnostics: [
+        expect.objectContaining({
+          code: "markdown_invalid",
+          commandIndex: 1,
+          logicalPath: "world/lore.md",
+        }),
+      ],
+    });
+    expect(revised).not.toHaveProperty("snapshot");
+    expect(source.files).toEqual([
+      { path: "opening.md", contents: "Original\n" },
+    ]);
+  });
+
+  test("patch reports the missing short reference and concrete locator", () => {
+    const source = WorldDocumentStore.open({
+      layout: "world_state",
+      files: [
+        {
+          path: "state/alpha.yaml",
+          contents: yamlDocument({
+            id: "character.alpha",
+            ref: "alpha",
+            title: "Alpha",
+            body: "pets: []\n",
+          }),
+        },
+      ],
+    });
+    const revised = source.revise({
+      commands: [
+        {
+          kind: "patch",
+          document: { shortRef: "alpha" },
+          edits: [
+            {
+              op: "append",
+              locator: { yaml: ["pets"] },
+              value: { owner: { $ref: "@missing" } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(revised).toMatchObject({
+      ok: false,
+      diagnostics: [
+        expect.objectContaining({
+          code: "document_not_found",
+          logicalPath: "state/alpha.yaml",
+          locator: { yaml: ["pets", 0, "owner"] },
+          message:
+            "Target world document does not exist in the snapshot: @missing",
+        }),
+      ],
+    });
+  });
+
+  test("creation rejects duplicate refs and explicit paths before publishing any declarations", () => {
+    const source = WorldDocumentStore.open({
+      layout: "world_state",
+      files: [
+        {
+          path: "state/retired.yaml",
+          contents: yamlDocument({
+            id: "character.retired",
+            ref: "retired",
+            title: "Retired",
+            body: "status: done\n",
+          }).replace("  aliases: []\n", "  aliases: []\n  retired: true\n"),
+        },
+      ],
+    });
+    expect(
+      source.query({
+        kind: "read_document",
+        document: { shortRef: "retired" },
+      }),
+    ).toMatchObject({ ok: true, document: { retired: true } });
+    const alpha: WorldDocumentCreateRevisionCommand = {
+      kind: "create",
+      temporaryName: "alpha",
+      logicalPath: "state/alpha.yaml",
+      refHint: "alpha",
+      codec: "yaml",
+      title: "Alpha",
+      summary: "Alpha",
+      aliases: [],
+      body: 'friend: {$ref: "@beta"}\n',
+    };
+    const beta: WorldDocumentCreateRevisionCommand = {
+      ...alpha,
+      temporaryName: "beta",
+      logicalPath: "state/beta.yaml",
+      refHint: "beta",
+      body: "status: waiting\n",
+    };
+    for (const [second, code] of [
+      [{ ...beta, refHint: "alpha" }, "document_short_ref_duplicate"],
+      [{ ...beta, refHint: "retired" }, "document_short_ref_duplicate"],
+      [{ ...beta, logicalPath: "state/alpha.yaml" }, "logical_path_duplicate"],
+      [
+        { ...beta, logicalPath: "state/retired.yaml" },
+        "logical_path_duplicate",
+      ],
+    ] as const) {
+      const revised = source.revise({ commands: [alpha, second] });
+      expect(revised).toMatchObject({
+        ok: false,
+        diagnostics: [expect.objectContaining({ code, commandIndex: 1 })],
+      });
+      expect(revised).not.toHaveProperty("snapshot");
+      expect(revised).not.toHaveProperty("files");
+      expect(source.files).toHaveLength(1);
+    }
   });
 
   test("an ordered batch can target and reference a created document by temporary name", () => {

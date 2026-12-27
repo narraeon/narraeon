@@ -1,3 +1,9 @@
+import {
+  assertAuthoringToolProtocol,
+  documentAuthoringRecovery,
+  authoringToolProtocolIsIncompatible,
+} from "../authoring/AuthoringToolProtocol.ts";
+import { DOCUMENT_TOOL_PROTOCOL_VERSION } from "../model/DocumentToolProtocol.ts";
 import { planAuthoringRollback } from "../authoring/AuthoringRollback.ts";
 import {
   AuthoringLiveScopes,
@@ -24,7 +30,6 @@ import {
 import {
   assertCompatibleAuthoring,
   compatibleAuthoringSelection,
-  authoringRecovery,
   checkpointNextAuthoringDispatch,
   recoverAuthoringDispatch,
 } from "../authoring/AuthoringRetry.ts";
@@ -569,6 +574,7 @@ export class SettingImprovementSession {
       };
       const existing = this.#authoring.existingEdit(session, edit);
       if (existing !== null) return existing;
+      assertAuthoringToolProtocol(session);
       assertKnownAuthoringOutcome(session);
       const { host, playPreset: preset } = await this.#bindConfiguration(
         input.packageId,
@@ -690,7 +696,7 @@ export class SettingImprovementSession {
         session,
         requestId,
         (next, lease, host) => {
-          const recovery = authoringRecovery(
+          const recovery = documentAuthoringRecovery(
             next,
             false,
             contentTreeFingerprint(lease.package.files),
@@ -732,6 +738,7 @@ export class SettingImprovementSession {
     const session = await this.#recoverIfNeeded(stored);
     const existing = this.#authoring.existingRequest(session, requestId, true);
     if (existing !== null) return existing;
+    assertAuthoringToolProtocol(session);
     assertKnownAuthoringOutcome(session);
     const frozen =
       options.retry &&
@@ -887,6 +894,7 @@ export class SettingImprovementSession {
     const sessionId = this.#store.createId();
     const session: StoredSettingImprovementSession = {
       schemaVersion: 6,
+      documentToolProtocolVersion: DOCUMENT_TOOL_PROTOCOL_VERSION,
       requests: [],
       sessionId,
       packageId,
@@ -1153,7 +1161,11 @@ export class SettingImprovementSession {
           let prepared: StoredSettingPreparedPublication | null =
             pending.phase === "publication_prepared" ? pending : null;
           let settled = false;
-          if (fingerprint === pending.beforeFingerprint) {
+          if (
+            prepared === null &&
+            fingerprint === pending.beforeFingerprint &&
+            !authoringToolProtocolIsIncompatible(session)
+          ) {
             const assistant = assistantAt(session, pending.assistantItemIndex);
             const transaction = this.#openTransaction(
               session,
@@ -1180,13 +1192,31 @@ export class SettingImprovementSession {
               await lease.replace(afterFiles);
               fingerprint = afterFingerprint;
             }
+          } else if (
+            prepared !== null &&
+            fingerprint === prepared.beforeFingerprint &&
+            fingerprint !== prepared.afterFingerprint
+          ) {
+            // The prepared receipt already owns the exact result (including
+            // allocated document IDs). Finish its publication without
+            // executing the recorded tool calls under today's protocol.
+            const afterFiles = preparedSettingFiles(
+              lease.package.files,
+              prepared,
+            );
+            if (afterFiles !== null) {
+              await lease.replace(afterFiles);
+              fingerprint = prepared.afterFingerprint;
+            }
           }
 
           if (prepared === null) {
             this.#finalizeUnconfirmedToolResponse(
               session,
               pending.assistantItemIndex,
-              "The content package changed after Runtime confirmed this tool response but before it could prepare publication. The calls were not replayed against the different tree; read the current tree again before editing.",
+              authoringToolProtocolIsIncompatible(session)
+                ? "The document tool protocol changed before this response was prepared for publication. Its old calls were not executed; start a fresh context to continue."
+                : "The content package changed after Runtime confirmed this tool response but before it could prepare publication. The calls were not replayed against the different tree; read the current tree again before editing.",
             );
           } else if (fingerprint === prepared.afterFingerprint) {
             this.#finalizeSettlement(session, prepared);
@@ -1292,9 +1322,30 @@ export class SettingImprovementSession {
             canContinuePartial: false,
             freshContextReason: "resolution_tools_changed" as const,
           }
-        : authoringRecovery(session, false, currentRevision)),
+        : documentAuthoringRecovery(session, false, currentRevision)),
     };
   }
+}
+
+/** Reconstruct the exact prepared tree from its already-recorded changes. */
+function preparedSettingFiles(
+  files: readonly ContentTreeFile[],
+  prepared: StoredSettingPreparedPublication,
+): ContentTreeFile[] | null {
+  const next = new Map(files.map((file) => [file.path, file]));
+  for (const result of prepared.toolResults) {
+    if (result.isError && result.changes.length > 0) return null;
+    for (const change of result.changes) {
+      if ((next.get(change.path)?.contents ?? null) !== change.before)
+        return null;
+      if (change.after === null) next.delete(change.path);
+      else next.set(change.path, { path: change.path, contents: change.after });
+    }
+  }
+  const candidate = [...next.values()];
+  return contentTreeFingerprint(candidate) === prepared.afterFingerprint
+    ? candidate
+    : null;
 }
 
 function assertCurrentResolutionContext(

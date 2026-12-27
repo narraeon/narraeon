@@ -69,7 +69,7 @@ export function runtimeToolNamesForGameplay(
 }
 
 /** Changes only when the executable Runtime tool universe or schemas change. */
-export const runtimeToolRegistryRevision = "runtime-tools-v11";
+export const runtimeToolRegistryRevision = "runtime-tools-v12";
 
 export type RegisteredRuntimeToolName =
   (typeof registeredRuntimeToolNames)[number];
@@ -196,6 +196,17 @@ function createToolDefinitions(
     includeFieldDescriptions
       ? { ...schema, description: locale === "zh-CN" ? zh : en }
       : schema;
+  const documentBatch = (items: object) =>
+    object(
+      {
+        documents: describe(
+          { type: "array", minItems: 1, maxItems: 32, items },
+          "One to 32 documents or document groups in input order. Even a single item uses this array.",
+          "按输入顺序传 1 至 32 个文档或文档组。单项也使用这个数组。",
+        ),
+      },
+      ["documents"],
+    );
   const string = { type: "string", minLength: 1 };
   const historyRef =
     "Use an @history-message-* ref from injected history or a tool result.";
@@ -386,283 +397,286 @@ function createToolDefinitions(
     },
     context_read: {
       description: descriptions.context_read,
-      inputSchema: object(
-        {
-          ref: describe(
-            string,
-            "Use a Runtime-returned @document or @node handle. Re-read available material only for missing content, required write authorization, or unseen metadata (a full-document read includes the current title, summary, and aliases).",
-            "使用 Runtime 返回的 @文档或 @节点句柄。已有材料只在需要补齐正文、取得写入资格或查看未显示的元数据时才重读（整份文档的读取结果包含当前 title、summary 和 aliases）。",
-          ),
-        },
-        ["ref"],
+      inputSchema: documentBatch(
+        describe(
+          { type: "string", minLength: 1 },
+          "Use a Runtime-returned @document or @node handle. Re-read available material only for missing content, required write authorization, or unseen metadata (a full-document read includes the current title, summary, and aliases).",
+          "使用 Runtime 返回的 @文档或 @节点句柄。已有材料只在需要补齐正文、取得写入资格或查看未显示的元数据时才重读（整份文档的读取结果包含当前 title、summary 和 aliases）。",
+        ),
       ),
     },
     world_patch: {
       description: descriptions.world_patch,
-      inputSchema: object(
-        {
-          target: describe(
-            string,
-            "The document's Runtime-returned @short-ref. Each edit must be covered by a precise read or injected material. Whole-document coverage permits body and metadata edits; node coverage permits only edits within that node.",
-            "Runtime 返回的文档 @短引用。每条编辑须在精确读取或注入材料的范围内。整份文档范围可编辑正文和元数据，节点范围只可编辑该节点及其子节点。",
-          ),
-          edits: describe(
-            {
-              type: "array",
-              minItems: 1,
-              maxItems: 32,
-              items: {
-                oneOf: [
-                  describe(
-                    object(
-                      {
-                        op: describe(
-                          { const: "set" },
-                          "Write at the given path, replacing existing values or creating missing map keys and parent maps. An index at or past the end appends.",
-                          "写入 path，替换已有值或创建缺失键与父映射。下标达到或超过数组长度时追加。",
-                        ),
-                        path: yamlPath,
-                        value: describe(
-                          yamlPatchValue,
-                          'A YAML-compatible value. For path: [], provide a map without $document. For a reference, use only {$ref:"@short-ref"} with a Runtime-returned handle.',
-                          'YAML 兼容值。path: [] 时传不含 $document 的映射。引用文档时只用 {$ref:"@短引用"}，且句柄须来自 Runtime。',
-                        ),
-                      },
-                      ["op", "path", "value"],
-                    ),
-                    'Set one YAML value. Example: {"op":"set","path":["location"],"value":"Cafeteria"}.',
-                    '设置一个 YAML 值。例如：{"op":"set","path":["地点"],"value":"食堂"}。',
-                  ),
-                  describe(
-                    object(
-                      {
-                        op: describe(
-                          { const: "append" },
-                          "Append one item to an existing sequence, or initialize a missing key in an existing map with that one item. Explicit null and other non-sequences cannot be overwritten.",
-                          "向既有序列追加一项，或把已有映射的缺失键初始化为单元素序列。显式 null 和其他非序列值不可覆盖。",
-                        ),
-                        path: yamlNonemptyPath,
-                        value: yamlPatchValue,
-                      },
-                      ["op", "path", "value"],
-                    ),
-                    "Append one item to a YAML sequence.",
-                    "向 YAML 序列追加一项。",
-                  ),
-                  describe(
-                    object(
-                      {
-                        op: describe(
-                          { const: "remove" },
-                          "Delete the addressed map key or array item. A missing target is reported as a no-op.",
-                          "删除指定的映射键或数组元素。目标缺失时，回执会标为无操作。",
-                        ),
-                        path: yamlNonemptyPath,
-                      },
-                      ["op", "path"],
-                    ),
-                    "Remove a YAML node.",
-                    "删除一个 YAML 节点。",
-                  ),
-                  describe(
-                    object(
-                      {
-                        op: describe(
-                          { const: "replace_section" },
-                          "Replace the named section, or add it under its existing parent if the section is absent.",
-                          "替换指定节；若该节缺失，则在其已有父级下添加。",
-                        ),
-                        path: markdownPath,
-                        markdown: describe(
-                          { type: "string" },
-                          "One complete section starting with the heading matching the path's title and level. Include only content within that section.",
-                          "传一份完整的节，以和路径目标同名同级的标题开头，正文只包含本节范围内的内容。",
-                        ),
-                      },
-                      ["op", "path", "markdown"],
-                    ),
-                    'Write a section using its heading path, e.g. {"op":"replace_section","path":["Relationships","Roommate"],"markdown":"### Roommate\\n\\nThey know each other."}.',
-                    '按节的标题路径写入，例如 {"op":"replace_section","path":["人物关系","室友"],"markdown":"### 室友\\n\\n两人已经熟悉。"}。',
-                  ),
-                  describe(
-                    object(
-                      {
-                        op: describe(
-                          { const: "add_section" },
-                          "Add one child section under the located parent.",
-                          "在定位到的父级下添加一个子节。",
-                        ),
-                        path: markdownParentPath,
-                        markdown: describe(
-                          { type: "string" },
-                          "One complete section starting with a heading one level below its parent, such as ## Clues for a top-level section.",
-                          "传一份完整的节，以比父级低一级的标题开头。顶层节可用 ## 线索 一类的标题。",
-                        ),
-                      },
-                      ["op", "path", "markdown"],
-                    ),
-                    "Add a Markdown section by its parent's heading path.",
-                    "按父级的标题路径添加 Markdown 节。",
-                  ),
-                  describe(
-                    object(
-                      {
-                        op: describe(
-                          { const: "rename_section" },
-                          "Rename an existing section, preserving its level and contents.",
-                          "重命名已有节，保留标题级别和内容。",
-                        ),
-                        path: markdownPath,
-                        title: describe(
-                          string,
-                          `New single-line heading text without its # markers, CR/LF, or leading/trailing whitespace (1–${markdownHeadingTitleMaxCodePoints} Unicode code points).`,
-                          `新标题须为单行文字，不含标题 # 标记、CR/LF 或前后空白（长度 1–${markdownHeadingTitleMaxCodePoints} 个 Unicode 码点）。`,
-                        ),
-                      },
-                      ["op", "path", "title"],
-                    ),
-                    "Change a Markdown section heading.",
-                    "修改 Markdown 节标题。",
-                  ),
-                  describe(
-                    object(
-                      {
-                        op: describe(
-                          { const: "remove_section" },
-                          "Delete the located heading and its whole section. A missing section is reported as a no-op.",
-                          "删除指定标题和整节内容。该节缺失时，回执会标为无操作。",
-                        ),
-                        path: markdownPath,
-                      },
-                      ["op", "path"],
-                    ),
-                    "Remove a Markdown section.",
-                    "删除一个 Markdown 节。",
-                  ),
-                  describe(
-                    {
-                      ...object(
+      inputSchema: documentBatch(
+        object(
+          {
+            target: describe(
+              string,
+              "The document's Runtime-returned @short-ref. Each edit must be covered by a precise read or injected material. Whole-document coverage permits body and metadata edits; node coverage permits only edits within that node.",
+              "Runtime 返回的文档 @短引用。每条编辑须在精确读取或注入材料的范围内。整份文档范围可编辑正文和元数据，节点范围只可编辑该节点及其子节点。",
+            ),
+            edits: describe(
+              {
+                type: "array",
+                minItems: 1,
+                maxItems: 32,
+                items: {
+                  oneOf: [
+                    describe(
+                      object(
                         {
                           op: describe(
-                            { const: "set_metadata" },
-                            "Supply only changed metadata fields, with at least one of title, summary, or aliases. Omitted fields are preserved.",
-                            "只传有变化的元数据字段。title、summary、aliases 至少传一项，省略的字段原样保留。",
+                            { const: "set" },
+                            "Write at the given path, replacing existing values or creating missing map keys and parent maps. An index at or past the end appends.",
+                            "写入 path，替换已有值或创建缺失键与父映射。下标达到或超过数组长度时追加。",
                           ),
-                          title: describe(
-                            string,
-                            "New document title. Also updates the # title in Markdown documents.",
-                            "新文档标题。Markdown 文档的一级标题也会同步更新。",
-                          ),
-                          summary: describe(
-                            string,
-                            "New short catalog summary for the document.",
-                            "用于目录索引的新文档简介。",
-                          ),
-                          aliases: describe(
-                            { type: "array", items: { type: "string" } },
-                            "Complete replacement list of alternate names. Use [] to clear it.",
-                            "用这份别名列表整体替换旧值。传 [] 清空。",
+                          path: yamlPath,
+                          value: describe(
+                            yamlPatchValue,
+                            'A YAML-compatible value. For path: [], provide a map without $document. For a reference, use only {$ref:"@short-ref"} with a Runtime-returned handle.',
+                            'YAML 兼容值。path: [] 时传不含 $document 的映射。引用文档时只用 {$ref:"@短引用"}，且句柄须来自 Runtime。',
                           ),
                         },
-                        ["op"],
+                        ["op", "path", "value"],
                       ),
-                      minProperties: 2,
-                    },
-                    "Update YAML or Markdown document metadata.",
-                    "更新 YAML 或 Markdown 文档的元数据。",
-                  ),
-                  describe(
-                    object(
-                      {
-                        op: describe(
-                          { enum: ["replace_body", "replace_preamble"] },
-                          "replace_body rewrites the complete Markdown body. replace_preamble rewrites only the text after the # title and before the first ## heading (or the end if there is no ##).",
-                          "replace_body 重写整个 Markdown 正文。replace_preamble 只重写一级标题之后、首个二级标题之前的文字（无二级标题则到文末）。",
-                        ),
-                        markdown: describe(
-                          { type: "string" },
-                          "For replace_body include the existing # title and the complete new body, without technical front matter. For replace_preamble supply only the replacement preamble text.",
-                          "replace_body 要包含原有一级标题和完整的新正文，不带技术头。replace_preamble 只传用来替换前言的文字。",
-                        ),
-                      },
-                      ["op", "markdown"],
+                      'Set one YAML value. Example: {"op":"set","path":["location"],"value":"Cafeteria"}.',
+                      '设置一个 YAML 值。例如：{"op":"set","path":["地点"],"value":"食堂"}。',
                     ),
-                    "Rewrite the Markdown body or just its preamble.",
-                    "重写 Markdown 正文或其中的前言。",
-                  ),
-                ],
+                    describe(
+                      object(
+                        {
+                          op: describe(
+                            { const: "append" },
+                            "Append one item to an existing sequence, or initialize a missing key in an existing map with that one item. Explicit null and other non-sequences cannot be overwritten.",
+                            "向既有序列追加一项，或把已有映射的缺失键初始化为单元素序列。显式 null 和其他非序列值不可覆盖。",
+                          ),
+                          path: yamlNonemptyPath,
+                          value: yamlPatchValue,
+                        },
+                        ["op", "path", "value"],
+                      ),
+                      "Append one item to a YAML sequence.",
+                      "向 YAML 序列追加一项。",
+                    ),
+                    describe(
+                      object(
+                        {
+                          op: describe(
+                            { const: "remove" },
+                            "Delete the addressed map key or array item. A missing target is reported as a no-op.",
+                            "删除指定的映射键或数组元素。目标缺失时，回执会标为无操作。",
+                          ),
+                          path: yamlNonemptyPath,
+                        },
+                        ["op", "path"],
+                      ),
+                      "Remove a YAML node.",
+                      "删除一个 YAML 节点。",
+                    ),
+                    describe(
+                      object(
+                        {
+                          op: describe(
+                            { const: "replace_section" },
+                            "Replace the named section, or add it under its existing parent if the section is absent.",
+                            "替换指定节；若该节缺失，则在其已有父级下添加。",
+                          ),
+                          path: markdownPath,
+                          markdown: describe(
+                            { type: "string" },
+                            "One complete section starting with the heading matching the path's title and level. Include only content within that section.",
+                            "传一份完整的节，以和路径目标同名同级的标题开头，正文只包含本节范围内的内容。",
+                          ),
+                        },
+                        ["op", "path", "markdown"],
+                      ),
+                      'Write a section using its heading path, e.g. {"op":"replace_section","path":["Relationships","Roommate"],"markdown":"### Roommate\\n\\nThey know each other."}.',
+                      '按节的标题路径写入，例如 {"op":"replace_section","path":["人物关系","室友"],"markdown":"### 室友\\n\\n两人已经熟悉。"}。',
+                    ),
+                    describe(
+                      object(
+                        {
+                          op: describe(
+                            { const: "add_section" },
+                            "Add one child section under the located parent.",
+                            "在定位到的父级下添加一个子节。",
+                          ),
+                          path: markdownParentPath,
+                          markdown: describe(
+                            { type: "string" },
+                            "One complete section starting with a heading one level below its parent, such as ## Clues for a top-level section.",
+                            "传一份完整的节，以比父级低一级的标题开头。顶层节可用 ## 线索 一类的标题。",
+                          ),
+                        },
+                        ["op", "path", "markdown"],
+                      ),
+                      "Add a Markdown section by its parent's heading path.",
+                      "按父级的标题路径添加 Markdown 节。",
+                    ),
+                    describe(
+                      object(
+                        {
+                          op: describe(
+                            { const: "rename_section" },
+                            "Rename an existing section, preserving its level and contents.",
+                            "重命名已有节，保留标题级别和内容。",
+                          ),
+                          path: markdownPath,
+                          title: describe(
+                            string,
+                            `New single-line heading text without its # markers, CR/LF, or leading/trailing whitespace (1–${markdownHeadingTitleMaxCodePoints} Unicode code points).`,
+                            `新标题须为单行文字，不含标题 # 标记、CR/LF 或前后空白（长度 1–${markdownHeadingTitleMaxCodePoints} 个 Unicode 码点）。`,
+                          ),
+                        },
+                        ["op", "path", "title"],
+                      ),
+                      "Change a Markdown section heading.",
+                      "修改 Markdown 节标题。",
+                    ),
+                    describe(
+                      object(
+                        {
+                          op: describe(
+                            { const: "remove_section" },
+                            "Delete the located heading and its whole section. A missing section is reported as a no-op.",
+                            "删除指定标题和整节内容。该节缺失时，回执会标为无操作。",
+                          ),
+                          path: markdownPath,
+                        },
+                        ["op", "path"],
+                      ),
+                      "Remove a Markdown section.",
+                      "删除一个 Markdown 节。",
+                    ),
+                    describe(
+                      {
+                        ...object(
+                          {
+                            op: describe(
+                              { const: "set_metadata" },
+                              "Supply only changed metadata fields, with at least one of title, summary, or aliases. Omitted fields are preserved.",
+                              "只传有变化的元数据字段。title、summary、aliases 至少传一项，省略的字段原样保留。",
+                            ),
+                            title: describe(
+                              string,
+                              "New document title. Also updates the # title in Markdown documents.",
+                              "新文档标题。Markdown 文档的一级标题也会同步更新。",
+                            ),
+                            summary: describe(
+                              string,
+                              "New short catalog summary for the document.",
+                              "用于目录索引的新文档简介。",
+                            ),
+                            aliases: describe(
+                              { type: "array", items: { type: "string" } },
+                              "Complete replacement list of alternate names. Use [] to clear it.",
+                              "用这份别名列表整体替换旧值。传 [] 清空。",
+                            ),
+                          },
+                          ["op"],
+                        ),
+                        minProperties: 2,
+                      },
+                      "Update YAML or Markdown document metadata.",
+                      "更新 YAML 或 Markdown 文档的元数据。",
+                    ),
+                    describe(
+                      object(
+                        {
+                          op: describe(
+                            { enum: ["replace_body", "replace_preamble"] },
+                            "replace_body rewrites the complete Markdown body. replace_preamble rewrites only the text after the # title and before the first ## heading (or the end if there is no ##).",
+                            "replace_body 重写整个 Markdown 正文。replace_preamble 只重写一级标题之后、首个二级标题之前的文字（无二级标题则到文末）。",
+                          ),
+                          markdown: describe(
+                            { type: "string" },
+                            "For replace_body include the existing # title and the complete new body, without technical front matter. For replace_preamble supply only the replacement preamble text.",
+                            "replace_body 要包含原有一级标题和完整的新正文，不带技术头。replace_preamble 只传用来替换前言的文字。",
+                          ),
+                        },
+                        ["op", "markdown"],
+                      ),
+                      "Rewrite the Markdown body or just its preamble.",
+                      "重写 Markdown 正文或其中的前言。",
+                    ),
+                  ],
+                },
               },
-            },
-            "Ordered array of 1 to 32 edits to the same document. Use the branch matching each op. After partial success, resend only the failed edits. The receipt omits the body, so read it with context_read only if a later decision needs exact content or metadata.",
-            "按顺序对同一文档执行的 1 至 32 条编辑，逐条使用与 op 对应的分支。部分成功后，仅补发回执列出的失败项。回执省略正文，后续判断需要精确正文或元数据时再调用 context_read。",
-          ),
-        },
-        ["target", "edits"],
+              "Ordered edits to this document. Across all groups there must be 1 to 32 edits in total. Use the branch matching each op. After partial success, resend only the failed edits. The receipt omits the body, so read it with context_read only if a later decision needs exact content or metadata.",
+              "按顺序对这份文档执行编辑，本次调用各组合计 1 至 32 条，逐条使用与 op 对应的分支。部分成功后，仅补发回执列出的失败项。回执省略正文，后续判断需要精确正文或元数据时再调用 context_read。",
+            ),
+          },
+          ["target", "edits"],
+        ),
       ),
     },
     world_create: {
       description: descriptions.world_create,
-      inputSchema: object(
-        {
-          parent: describe(
-            string,
-            "Runtime-returned @dir-* from the initial index or state_list. Use @dir-/ for root. Empty frozen-frame catalog directories are valid; unknown directories are rejected.",
-            "使用初始索引或 state_list 返回的 @dir-*，根目录用 @dir-/。冻结 frame 声明的空 catalog 目录可用，未知目录会被拒绝。",
-          ),
-          codec: describe(
-            { enum: ["yaml", "markdown"] },
-            "Source format of body, either yaml or markdown.",
-            "body 的原文格式，选 yaml 或 markdown。",
-          ),
-          refHint: describe(
-            { type: "string", pattern: "^[a-z][a-z0-9-]{1,31}$" },
-            "Suggested short reference, 2–32 ASCII characters, starting with a lowercase letter and followed by lowercase letters, digits, or hyphens. Omit the @ prefix and any path. Runtime may add a suffix on collision. Use the returned @short-ref afterward.",
-            "建议短引用，长 2 至 32 个 ASCII 字符，以小写字母开头，后续仅用小写字母、数字或连字符。不带 @ 前缀或路径。冲突时 Runtime 可能添加后缀，后续使用回执中的 @短引用。",
-          ),
-          title: describe(
-            { type: "string", minLength: 1, maxLength: 120 },
-            "Document display title. For markdown it must match the body's # heading.",
-            "文档显示标题。Markdown 文档的正文一级标题须与它一致。",
-          ),
-          summary: describe(
-            { type: "string", minLength: 1, maxLength: 240 },
-            "Brief description for the catalog.",
-            "用于目录索引的简短文档介绍。",
-          ),
-          aliases: describe(
-            {
-              type: "array",
-              maxItems: 16,
-              items: { type: "string", minLength: 1, maxLength: 64 },
-            },
-            "List of alternate names. Pass [] if there are none.",
-            "文档别名列表，没有别名时传 []。",
-          ),
-          body: describe(
-            { type: "string" },
-            'Complete source text without Runtime metadata. For yaml supply a map without $document. Reference an existing document only with {$ref:"@short-ref"} using a Runtime-returned handle. For markdown start with the # heading matching title and omit technical front matter.',
-            '传不含 Runtime 元数据的完整源文。YAML 须为不含 $document 的映射，引用已有文档时只用 {$ref:"@短引用"}，句柄须来自 Runtime。Markdown 须以和 title 相同的一级标题开头，不带技术头。',
-          ),
-        },
-        ["parent", "codec", "refHint", "title", "summary", "aliases", "body"],
+      inputSchema: documentBatch(
+        object(
+          {
+            parent: describe(
+              string,
+              "Runtime-returned @dir-* from the initial index or state_list. Use @dir-/ for root. Empty frozen-frame catalog directories are valid; unknown directories are rejected.",
+              "使用初始索引或 state_list 返回的 @dir-*，根目录用 @dir-/。冻结 frame 声明的空 catalog 目录可用，未知目录会被拒绝。",
+            ),
+            codec: describe(
+              { enum: ["yaml", "markdown"] },
+              "Source format of body, either yaml or markdown.",
+              "body 的原文格式，选 yaml 或 markdown。",
+            ),
+            ref: describe(
+              { type: "string", pattern: "^[a-z][a-z0-9-]{1,31}$" },
+              "Unique short reference, 2–32 ASCII characters, starting with a lowercase letter and followed by lowercase letters, digits, or hyphens. Omit the @ prefix and any path. The entire batch is rejected on ref collision; Runtime never renames the ref.",
+              "唯一短引用，长 2 至 32 个 ASCII 字符，以小写字母开头，后续仅用小写字母、数字或连字符。不带 @ 前缀或路径。短引用冲突时整批拒绝，Runtime 不改短引用。",
+            ),
+            title: describe(
+              { type: "string", minLength: 1, maxLength: 120 },
+              "Document display title. For markdown it must match the body's # heading.",
+              "文档显示标题。Markdown 文档的正文一级标题须与它一致。",
+            ),
+            summary: describe(
+              { type: "string", minLength: 1, maxLength: 240 },
+              "Brief description for the catalog.",
+              "用于目录索引的简短文档介绍。",
+            ),
+            aliases: describe(
+              {
+                type: "array",
+                maxItems: 16,
+                items: { type: "string", minLength: 1, maxLength: 64 },
+              },
+              "List of alternate names. Pass [] if there are none.",
+              "文档别名列表，没有别名时传 []。",
+            ),
+            body: describe(
+              { type: "string" },
+              'Complete source text without Runtime metadata. For yaml supply a map without $document. Reference an existing or same-batch document only with {$ref:"@short-ref"}; use a Runtime-returned handle for existing documents or the declared ref of a same-batch document. For markdown start with the # heading matching title and omit technical front matter.',
+              '传不含 Runtime 元数据的完整源文。YAML 须为不含 $document 的映射，引用已有或同批新建文档时只用 {$ref:"@短引用"}，已有文档用 Runtime 返回的句柄，同批文档用其声明的 ref。Markdown 须以和 title 相同的一级标题开头，不带技术头。',
+            ),
+          },
+          ["parent", "codec", "ref", "title", "summary", "aliases", "body"],
+        ),
       ),
     },
     world_retire: {
       description: descriptions.world_retire,
-      inputSchema: object(
-        {
-          target: describe(
-            string,
-            "Runtime-returned @short-ref of a document whose full body was read precisely or injected with write authorization.",
-            "Runtime 返回的文档 @短引用。须已精确读取全文，或已随写入资格完整注入该文档。",
-          ),
-          retired: describe(
-            { type: "boolean" },
-            "True retires the document from future frame catalog injection. False restores its catalog eligibility. Either way it stays stored, listable, searchable, readable and referenceable, and explicit full-document slots still work.",
-            "true 退役，将文档移出后续 frame catalog 注入。false 恢复其进入目录索引的资格。两种状态下文档均保留，可列、可搜、可读、可引用，显式全文注入仍可使用。",
-          ),
-        },
-        ["target", "retired"],
+      inputSchema: documentBatch(
+        object(
+          {
+            target: describe(
+              string,
+              "Runtime-returned @short-ref of a document whose full body was read precisely or injected with write authorization.",
+              "Runtime 返回的文档 @短引用。须已精确读取全文，或已随写入资格完整注入该文档。",
+            ),
+            retired: describe(
+              { type: "boolean" },
+              "True retires the document from future frame catalog injection. False restores its catalog eligibility. Either way it stays stored, listable, searchable, readable and referenceable, and explicit full-document slots still work.",
+              "true 退役，将文档移出后续 frame catalog 注入。false 恢复其进入目录索引的资格。两种状态下文档均保留，可列、可搜、可读、可引用，显式全文注入仍可使用。",
+            ),
+          },
+          ["target", "retired"],
+        ),
       ),
     },
     artifact_emit: {
@@ -722,13 +736,13 @@ const toolDescriptions: Record<
     context_search:
       "Search literal text in current world state. Use history_search for committed narrative. Zero matches do not prove that a fact is absent.",
     context_read:
-      "Read the full content of a Runtime-returned @document or @node handle without truncation or pagination. Receipt headings, boundaries, scope and completion markers are not source text; YAML bodies omit $document and Markdown bodies start at the # heading. Never pass file paths, natural-language names, or invented world/... values.",
+      "Read 1 to 32 Runtime-returned @document or @node handles in full without truncation or pagination. Each item settles independently. Receipt headings, boundaries, scope and completion markers are not source text; YAML bodies omit $document and Markdown bodies start at the # heading. Never pass file paths, natural-language names, or invented world/... values.",
     world_patch:
-      "Apply a batch of edits to one authorized state document, skipping invalid edit shapes. Before writing, Runtime checks write scope and $ref object shape across the batch; a preflight rejection writes nothing. Valid edits settle in order, with specific $ref targets resolved per edit.",
+      "Apply ordered groups of edits to authorized state documents, 1 to 32 edits total, skipping invalid edit shapes. Within each group, Runtime checks write scope and $ref object shape before any writes; rejection leaves that group unchanged and does not undo successful groups. Valid edits settle in order with specific $ref targets resolved per edit.",
     world_create:
-      "Create a state document in a Runtime-known directory. Runtime assigns its identity.",
+      "Create 1 to 32 state documents in Runtime-known directories, atomically. References may point to any document declared in the same batch, irrespective of order. Runtime assigns internal identities and uses your unique refs exactly.",
     world_retire:
-      "Retire or restore an authorized state document. Use world_patch for ordinary edits.",
+      "Retire or restore 1 to 32 authorized state documents in order; each item settles independently. Use world_patch for ordinary edits.",
     artifact_emit:
       "Submit an artifact declared in advance for this follow-up request. Supply only the output name and payload; Runtime fixes the channel, key, content type, renderer, retention policy, and authority meaning in the contract.",
     artifact_clear:
@@ -748,12 +762,13 @@ const toolDescriptions: Record<
     context_search:
       "在当前世界的状态文档中做字面搜索。已提交叙事用 history_search。零命中不证明事实不存在。",
     context_read:
-      "完整读取 Runtime 返回的 @文档或 @节点句柄，无截断无分页。回执中的读取标题、边界、范围与完成标记不是源文；YAML 正文不含 $document 头，Markdown 正文从 # 标题开始。勿传文件路径、自然语言名或编造的 world/...。",
+      "完整读取 1 至 32 个 Runtime 返回的 @文档或 @节点句柄，无截断无分页，各项独立结算。回执中的读取标题、边界、范围与完成标记不是源文；YAML 正文不含 $document 头，Markdown 正文从 # 标题开始。勿传文件路径、自然语言名或编造的 world/...。",
     world_patch:
-      "批量编辑一份已获写入资格的状态文档，跳过形态错误项。写入前 Runtime 校验整批写入资格与 $ref 对象形态，预检不通过则整批零写入。合法项按顺序独立结算，具体 $ref 目标逐条解析。",
+      "按顺序编辑多份已获写入资格的状态文档，所有组共 1 至 32 条编辑，跳过形态错误项。各组写入前校验本组写入资格与 $ref 对象形态，失败的组零写入，不撤销成功组。合法项按顺序独立结算，具体 $ref 目标逐条解析。",
     world_create:
-      "在 Runtime 已知的目录中新建状态文档。文档身份由 Runtime 分配。",
-    world_retire: "退役或恢复已获写入资格的状态文档。普通编辑用 world_patch。",
+      "在 Runtime 已知目录中原子新建 1 至 32 份状态文档。可以引用同批声明的文档，不受顺序限制。Runtime 分配内部身份，使用你指定的唯一 ref。",
+    world_retire:
+      "按顺序退役或恢复 1 至 32 份已获写入资格的状态文档，各项独立结算。普通编辑用 world_patch。",
     artifact_emit:
       "提交本次后置请求预先声明的产物。只能传 output name 与 payload；频道、key、内容类型、renderer、保存策略和权威含义由 Runtime contract 固定。",
     artifact_clear:

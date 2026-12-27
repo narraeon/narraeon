@@ -45,6 +45,7 @@ import {
 import { FileNativePromptCompiler } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
 import { FileNativeSettingImprovementStore } from "../../src/runtime/setting/FileNativeSettingImprovementStore.ts";
 import { SettingImprovementSession } from "../../src/runtime/setting/SettingImprovementSession.ts";
+import { SettingAuthoringTransaction } from "../../src/runtime/setting/SettingAuthoringTransaction.ts";
 import {
   googleAuthoringHost,
   googleInterruptedHost,
@@ -124,12 +125,12 @@ test("editing can revert only this conversation's later AI changes, once", async
       {
         id: `read-${id}`,
         name: "setting_read",
-        arguments: { path: "opening.md" },
+        arguments: { documents: ["opening.md"] },
       },
       {
         id: `write-${id}`,
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents },
+        arguments: { documents: [{ path: "opening.md", contents }] },
       },
     ],
   });
@@ -205,11 +206,17 @@ test("editing with revert reports every conflicting path and leaves files and di
     {
       outcome: "response",
       toolCalls: [
-        { id: "read", name: "setting_read", arguments: { path: "opening.md" } },
+        {
+          id: "read",
+          name: "setting_read",
+          arguments: { documents: ["opening.md"] },
+        },
         {
           id: "write",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "AI version.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "AI version.\n" }],
+          },
         },
       ],
     },
@@ -263,12 +270,16 @@ test("revert rejects a newly dangling reference from another conversation", asyn
           id: "create",
           name: "setting_create",
           arguments: {
-            path: "world/notes/created.yaml",
-            ref: "created-note",
-            title: "Created",
-            summary: "Created note",
-            aliases: [],
-            body: "status: active\n",
+            documents: [
+              {
+                path: "world/notes/created.yaml",
+                ref: "created-note",
+                title: "Created",
+                summary: "Created note",
+                aliases: [],
+                body: "status: active\n",
+              },
+            ],
           },
         },
       ],
@@ -280,16 +291,24 @@ test("revert rejects a newly dangling reference from another conversation", asyn
         {
           id: "read",
           name: "setting_read",
-          arguments: { path: "@current-situation" },
+          arguments: { documents: ["@current-situation"] },
         },
         {
           id: "reference",
           name: "setting_patch",
           arguments: {
-            document: "@current-situation",
-            op: "add",
-            locator: ["linkedNote"],
-            value: { $ref: "@created-note" },
+            documents: [
+              {
+                target: "@current-situation",
+                edits: [
+                  {
+                    op: "add",
+                    locator: ["linkedNote"],
+                    value: { $ref: "@created-note" },
+                  },
+                ],
+              },
+            ],
           },
         },
       ],
@@ -343,12 +362,14 @@ test("an edit rejects a conversation that advanced while its model binding was o
         {
           id: "read-later",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
         {
           id: "write-later",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "Later change.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "Later change.\n" }],
+          },
         },
       ],
     },
@@ -422,12 +443,14 @@ test("another service cannot edit or send while a live response is in flight", a
           {
             id: "late-read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "late-write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "Live change.\n" },
+            arguments: {
+              documents: [{ path: "opening.md", contents: "Live change.\n" }],
+            },
           },
         ],
       },
@@ -615,12 +638,14 @@ test.each(["before publication", "after publication"] as const)(
           {
             id: "read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "AI version.\n" },
+            arguments: {
+              documents: [{ path: "opening.md", contents: "AI version.\n" }],
+            },
           },
         ],
       },
@@ -931,7 +956,7 @@ test("damaged Google continuation after editing the first message remains isolat
   expect(overview.history[0]?.unavailableReason).toMatch(/damaged/iu);
 });
 
-test("an applied draft migrated by v1.0.0 cannot be reverted without message provenance", async () => {
+test("an applied draft migrated by v1.0.0 is sealed; fresh edits retain its applied work", async () => {
   // v1.0.0 opened this applied draft and wrote the included audit record.
   const fixture = JSON.parse(
     gunzipSync(
@@ -961,12 +986,14 @@ test("an applied draft migrated by v1.0.0 cannot be reverted without message pro
           {
             id: "later-read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "later-write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "Later change.\n" },
+            arguments: {
+              documents: [{ path: "opening.md", contents: "Later change.\n" }],
+            },
           },
         ],
       },
@@ -986,7 +1013,8 @@ test("an applied draft migrated by v1.0.0 cannot be reverted without message pro
       message: "Revised.",
       filePolicy: "revert",
     }),
-  ).rejects.toMatchObject({ reason: "unattributed", paths: ["opening.md"] });
+  ).rejects.toThrow(/fresh context/iu);
+  expect(host.requests).toHaveLength(0);
   expect(
     (await content.readCurrentTreeContentPackage(fixture.packageId)).files,
   ).toEqual(before.files);
@@ -994,11 +1022,11 @@ test("an applied draft migrated by v1.0.0 cannot be reverted without message pro
     packageId: fixture.packageId,
     requestId: "later",
     message: "Later change.",
-    continuation: { kind: "continue_context", sessionId: fixture.sessionId },
+    continuation: { kind: "fresh_context" },
   });
   const revised = await service.editMessage({
     packageId: fixture.packageId,
-    sessionId: fixture.sessionId,
+    sessionId: later.sessionId,
     requestId: "later-edit",
     messageId: later.turns.at(-1)!.user.id,
     message: "Changed later request.",
@@ -1031,26 +1059,34 @@ test("Google setting conversation settles ordered mixed calls and continues afte
   const { localId } = await content.createCurrentTreeContentPackage();
   const { host, sent } = googleAuthoringHost([
     googleTools([
-      { id: "read", name: "setting_read", arguments: { path: "opening.md" } },
+      {
+        id: "read",
+        name: "setting_read",
+        arguments: { documents: ["opening.md"] },
+      },
       {
         id: "write",
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents: "First change.\n" },
+        arguments: {
+          documents: [{ path: "opening.md", contents: "First change.\n" }],
+        },
       },
       {
         id: "fail",
         name: "setting_write_file",
-        arguments: { path: "missing.md", contents: "No.\n" },
+        arguments: { documents: [{ path: "missing.md", contents: "No.\n" }] },
       },
       {
         id: "read-again",
         name: "setting_read",
-        arguments: { path: "opening.md" },
+        arguments: { documents: ["opening.md"] },
       },
       {
         id: "write-again",
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents: "Final change.\n" },
+        arguments: {
+          documents: [{ path: "opening.md", contents: "Final change.\n" }],
+        },
       },
     ]),
     googleSignedText("The changes are live."),
@@ -1773,7 +1809,7 @@ test.each([false, true])(
   },
 );
 
-test("重整前真实 schema-v2 作者会话保留原生工具历史，下一次发送保存当前编排", async () => {
+test("真实旧 schema-v2 作者会话封存原生工具历史，新上下文保存当前编排", async () => {
   const fixture = JSON.parse(
     gunzipSync(
       await readFile(
@@ -1807,29 +1843,44 @@ test("重整前真实 schema-v2 作者会话保留原生工具历史，下一次
   const session = serviceFor(root, content, host);
   const candidate = await session.preview(fixture.packageId, fixture.sessionId);
   expect(host.requests).toHaveLength(0);
-  await session.send({
+  expect(
+    (await session.readSession(fixture.packageId, fixture.sessionId))
+      .freshContextReason,
+  ).toBe("authoring_tool_protocol_changed");
+  await expect(
+    session.send({
+      packageId: fixture.packageId,
+      requestId: "upgrade-next",
+      message: "Continue discussing.",
+      continuation: { kind: "continue_context", sessionId: fixture.sessionId },
+    }),
+  ).rejects.toThrow(/fresh context/iu);
+  expect(host.requests).toHaveLength(0);
+  expect(await store.read(fixture.sessionId)).toEqual(stored);
+  const fresh = await session.send({
     packageId: fixture.packageId,
-    requestId: "upgrade-next",
+    requestId: "upgrade-fresh",
     message: "Continue discussing.",
-    continuation: { kind: "continue_context", sessionId: fixture.sessionId },
+    continuation: { kind: "fresh_context" },
   });
-  expect(host.requests[0]!.appended.slice(0, stored.modelItems.length)).toEqual(
-    stored.modelItems,
-  );
+  expect(host.requests[0]!.appended).toEqual([
+    { kind: "user", text: "Continue discussing." },
+  ]);
   expect(host.requests[0]!.bootstrap).toEqual(candidate);
-  const upgraded = await store.read(fixture.sessionId);
+  const upgraded = await store.read(fresh.sessionId);
   expect(upgraded.schemaVersion).toBe(6);
-  expect(upgraded.bootstrap).toEqual(stored.bootstrap);
-  expect(upgraded.messages.slice(0, stored.messages.length)).toEqual(
-    stored.messages,
-  );
+  expect(upgraded.documentToolProtocolVersion).toBeDefined();
+  expect(upgraded.messages.map(({ text }) => text)).toEqual([
+    "Continue discussing.",
+    "Continued after upgrade.",
+  ]);
   expect(
     (await content.readCurrentTreeContentPackage(fixture.packageId)).files,
   ).toEqual(before.files);
   expect(upgraded.requests).toHaveLength(1);
 });
 
-test("a v1.0.0 schema 2 authoring conversation supports editing", async () => {
+test("a v1.0.0 schema 2 authoring conversation cannot execute a historical edit", async () => {
   const fixture = JSON.parse(
     gunzipSync(
       await readFile(
@@ -1857,19 +1908,110 @@ test("a v1.0.0 schema 2 authoring conversation supports editing", async () => {
     binding,
     steps: [{ outcome: "response", text: "Revised." }],
   });
-  const result = await serviceFor(root, content, host).editMessage({
-    packageId: fixture.packageId,
-    sessionId: fixture.sessionId,
-    requestId: "edit-old",
-    messageId: stored.messages[0]!.id,
-    message: "A new opening.",
-    filePolicy: "keep",
-  });
-  expect(result.messages.map(({ text }) => text)).toEqual([
-    "A new opening.",
-    "Revised.",
-  ]);
+  await expect(
+    serviceFor(root, content, host).editMessage({
+      packageId: fixture.packageId,
+      sessionId: fixture.sessionId,
+      requestId: "edit-old",
+      messageId: stored.messages[0]!.id,
+      message: "A new opening.",
+      filePolicy: "keep",
+    }),
+  ).rejects.toThrow(/fresh context/iu);
+  expect(host.requests).toHaveLength(0);
+  expect(
+    await new FileNativeSettingImprovementStore(root).read(fixture.sessionId),
+  ).toEqual(stored);
 });
+
+test.each(["ready", "paused", "interrupted"] as const)(
+  "setting authoring seals %s old tool contexts without mutating saved files",
+  async (runStatus) => {
+    const fixture = await createFixture([
+      { outcome: "response", text: "Saved." },
+      { outcome: "response", text: "Fresh." },
+    ]);
+    const first = await sendFresh(
+      fixture.session,
+      fixture.packageId,
+      "first",
+      "Old request.",
+    );
+    const store = new FileNativeSettingImprovementStore(fixture.root);
+    const stored = await store.read(first.sessionId);
+    expect(stored.documentToolProtocolVersion).toBeDefined();
+    delete stored.documentToolProtocolVersion;
+    stored.runStatus = runStatus;
+    stored.lastFailure = runStatus === "interrupted" ? "Interrupted" : null;
+    await store.save(stored);
+    const before = (
+      await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
+    ).files;
+    const view = await fixture.session.readSession(
+      fixture.packageId,
+      first.sessionId,
+    );
+    expect(view).toMatchObject({
+      runStatus,
+      freshContextReason: "authoring_tool_protocol_changed",
+      canRetry: false,
+      canContinuePartial: false,
+    });
+    expect(view.messages).toEqual(first.messages);
+    await expect(
+      fixture.session.send({
+        packageId: fixture.packageId,
+        requestId: "continue",
+        message: "Continue.",
+        continuation: { kind: "continue_context", sessionId: first.sessionId },
+      }),
+    ).rejects.toThrow(/fresh context/iu);
+    for (const recovery of [undefined, "continue_partial"] as const) {
+      await expect(
+        fixture.session.resume({
+          packageId: fixture.packageId,
+          sessionId: first.sessionId,
+          requestId: "resume",
+          ...(recovery ? { recovery } : {}),
+        }),
+      ).rejects.toThrow(/fresh context/iu);
+    }
+    await expect(
+      fixture.session.editMessage({
+        packageId: fixture.packageId,
+        sessionId: first.sessionId,
+        requestId: "edit",
+        messageId: first.turns[0]!.user.id,
+        message: "Revised.",
+        filePolicy: "revert",
+      }),
+    ).rejects.toThrow(/fresh context/iu);
+    expect(fixture.host.requests).toHaveLength(1);
+    expect(
+      (await fixture.content.readCurrentTreeContentPackage(fixture.packageId))
+        .files,
+    ).toEqual(before);
+    expect(
+      (await store.read(first.sessionId)).documentToolProtocolVersion,
+    ).toBeUndefined();
+    const fresh = await sendFresh(
+      fixture.session,
+      fixture.packageId,
+      "fresh",
+      "New request.",
+    );
+    expect(fresh.sessionId).not.toBe(first.sessionId);
+    expect(fresh.messages.map(({ text }) => text)).toEqual([
+      "New request.",
+      "Fresh.",
+    ]);
+    expect(fixture.host.requests).toHaveLength(2);
+    expect(
+      (await fixture.content.readCurrentTreeContentPackage(fixture.packageId))
+        .files,
+    ).toEqual(before);
+  },
+);
 
 test("全新上下文创建持久对话，普通回复不产生候选或快照", async () => {
   const fixture = await createFixture([
@@ -2128,7 +2270,7 @@ test("retry retains the original request identity through a subsequent tool exch
           {
             id: "read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
         ],
       },
@@ -2583,7 +2725,7 @@ test.each([false, true])(
           {
             id: `read-opening-${index}`,
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           ...(index === 0
             ? [
@@ -2591,8 +2733,12 @@ test.each([false, true])(
                   id: "published-opening",
                   name: "setting_write_file",
                   arguments: {
-                    path: "opening.md",
-                    contents: "The opening is published.",
+                    documents: [
+                      {
+                        path: "opening.md",
+                        contents: "The opening is published.",
+                      },
+                    ],
                   },
                 },
               ]
@@ -2759,7 +2905,7 @@ test("synthetic schema 2 paused state continues without inventing a retry checkp
         {
           id: `read-${index}`,
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
       ],
     })),
@@ -2806,14 +2952,18 @@ test("完整工具响应直接原子发布当前树，并把推理、调用、�
         {
           id: "read-opening",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
         {
           id: "write-opening",
           name: "setting_write_file",
           arguments: {
-            path: "opening.md",
-            contents: "Rain needles the midnight harbor.\n",
+            documents: [
+              {
+                path: "opening.md",
+                contents: "Rain needles the midnight harbor.\n",
+              },
+            ],
           },
         },
       ],
@@ -2871,12 +3021,16 @@ test("历史 AI 修改可按文件回滚到精确前像，重试保持幂等且�
         {
           id: "rollback-read-opening",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
         {
           id: "rollback-write-opening",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "AI changed opening.\n" },
+          arguments: {
+            documents: [
+              { path: "opening.md", contents: "AI changed opening.\n" },
+            ],
+          },
         },
       ],
     },
@@ -2950,12 +3104,14 @@ test("所选文件后来被修改时仍直接覆盖为历史前像", async () =>
         {
           id: "conflict-read-opening",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
         {
           id: "conflict-write-opening",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "AI edit.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "AI edit.\n" }],
+          },
         },
       ],
     },
@@ -3028,20 +3184,25 @@ test("move 的两个文件变化可以分别选择回滚", async () => {
           id: "create-rollback-note",
           name: "setting_create",
           arguments: {
-            path: "world/notes/rollback.yaml",
-            ref: "rollback-note",
-            title: "Rollback note",
-            summary: "A note used to verify atomic move rollback.",
-            aliases: [],
-            body: "status: active\n",
+            documents: [
+              {
+                path: "world/notes/rollback.yaml",
+                ref: "rollback-note",
+                title: "Rollback note",
+                summary: "A note used to verify atomic move rollback.",
+                aliases: [],
+                body: "status: active\n",
+              },
+            ],
           },
         },
         {
           id: "move-rollback-note",
           name: "setting_move",
           arguments: {
-            from: "@rollback-note",
-            to: "world/archive/rollback.yaml",
+            documents: [
+              { from: "@rollback-note", to: "world/archive/rollback.yaml" },
+            ],
           },
         },
       ],
@@ -3094,12 +3255,16 @@ test("回滚所选删除文件会直接恢复历史前像", async () => {
           id: "create-delete-rollback-note",
           name: "setting_create",
           arguments: {
-            path,
-            ref: "deleted-rollback",
-            title: "Deleted rollback note",
-            summary: "A note used to verify delete rollback.",
-            aliases: [],
-            body: "status: active\n",
+            documents: [
+              {
+                path,
+                ref: "deleted-rollback",
+                title: "Deleted rollback note",
+                summary: "A note used to verify delete rollback.",
+                aliases: [],
+                body: "status: active\n",
+              },
+            ],
           },
         },
       ],
@@ -3111,7 +3276,7 @@ test("回滚所选删除文件会直接恢复历史前像", async () => {
         {
           id: "delete-rollback-note",
           name: "setting_delete",
-          arguments: { document: "@deleted-rollback" },
+          arguments: { documents: ["@deleted-rollback"] },
         },
       ],
     },
@@ -3168,12 +3333,16 @@ test("所选创建文件即使已有后来引用也直接回滚", async () => {
           id: "create-referenced-rollback-note",
           name: "setting_create",
           arguments: {
-            path: "world/notes/referenced-rollback.yaml",
-            ref: "referenced-rollback",
-            title: "Referenced rollback note",
-            summary: "A note that receives a later reference.",
-            aliases: [],
-            body: "status: active\n",
+            documents: [
+              {
+                path: "world/notes/referenced-rollback.yaml",
+                ref: "referenced-rollback",
+                title: "Referenced rollback note",
+                summary: "A note that receives a later reference.",
+                aliases: [],
+                body: "status: active\n",
+              },
+            ],
           },
         },
       ],
@@ -3185,16 +3354,24 @@ test("所选创建文件即使已有后来引用也直接回滚", async () => {
         {
           id: "read-situation-before-reference",
           name: "setting_read",
-          arguments: { path: "@current-situation" },
+          arguments: { documents: ["@current-situation"] },
         },
         {
           id: "add-later-reference",
           name: "setting_patch",
           arguments: {
-            document: "@current-situation",
-            op: "add",
-            locator: ["rollbackReference"],
-            value: { $ref: "@referenced-rollback" },
+            documents: [
+              {
+                target: "@current-situation",
+                edits: [
+                  {
+                    op: "add",
+                    locator: ["rollbackReference"],
+                    value: { $ref: "@referenced-rollback" },
+                  },
+                ],
+              },
+            ],
           },
         },
       ],
@@ -3343,7 +3520,7 @@ test("另一个对话改动当前树后，旧对话的读取授权失效并要�
         {
           id: "a-read-opening",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
       ],
     },
@@ -3354,12 +3531,14 @@ test("另一个对话改动当前树后，旧对话的读取授权失效并要�
         {
           id: "b-read-opening",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
         {
           id: "b-write-opening",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "Changed by B.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "Changed by B.\n" }],
+          },
         },
       ],
     },
@@ -3370,7 +3549,9 @@ test("另一个对话改动当前树后，旧对话的读取授权失效并要�
         {
           id: "a-stale-write",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "Stale A write.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "Stale A write.\n" }],
+          },
         },
       ],
     },
@@ -3473,8 +3654,9 @@ test("完整工具响应若缺少原树结算意图，恢复会失败关闭而�
           id: "unconfirmed-write",
           name: "setting_write_file",
           arguments: {
-            path: "opening.md",
-            contents: "Must never be replayed.\n",
+            documents: [
+              { path: "opening.md", contents: "Must never be replayed.\n" },
+            ],
           },
         },
       ],
@@ -3537,95 +3719,130 @@ test("完整工具响应若缺少原树结算意图，恢复会失败关闭而�
   expect((await store.read(view.sessionId)).pendingSettlement).toBeNull();
 });
 
-test("完整工具响应和原树指纹落盘后，重启只在该 revision 上继续结算", async () => {
-  const fixture = await createFixture([
-    { outcome: "response", text: "Seed response.", toolCalls: [] },
-  ]);
-  const view = await sendFresh(
-    fixture.session,
-    fixture.packageId,
-    "request-confirmed-seed",
-    "Seed a conversation",
-  );
-  const store = new FileNativeSettingImprovementStore(fixture.root);
-  const confirmed = await store.read(view.sessionId);
-  const seedAssistant = confirmed.modelItems.find(
-    (item) => item.kind === "assistant",
-  );
-  if (
-    seedAssistant?.kind !== "assistant" ||
-    seedAssistant.providerState === undefined
-  )
-    throw new Error("Seed response did not retain Provider continuation state");
-  const files = (
-    await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
-  ).files;
-  const now = Date.now();
-  confirmed.messages.push({
-    id: "message-confirmed-tool-step",
-    role: "user",
-    text: "Replace the opening",
-    createdAt: now,
-  });
-  confirmed.modelItems.push({ kind: "user", text: "Replace the opening" });
-  const assistantItemIndex = confirmed.modelItems.length;
-  confirmed.modelItems.push({
-    kind: "assistant",
-    text: "",
-    providerState: seedAssistant.providerState,
-    toolCalls: [
-      {
-        id: "confirmed-read",
-        name: "setting_read",
-        arguments: { path: "opening.md" },
-      },
-      {
-        id: "confirmed-write",
-        name: "setting_write_file",
-        arguments: {
-          path: "opening.md",
-          contents: "Recovered from confirmed response.\n",
-        },
-      },
-    ],
-  });
-  confirmed.runStatus = "running";
-  confirmed.activeRequestId = "request-confirmed-tool-step";
-  confirmed.pendingSettlement = {
-    phase: "response_confirmed",
-    assistantItemIndex,
-    beforeFingerprint: contentTreeFingerprint(files),
-  };
-  confirmed.updatedAt = now;
-  confirmed.requests!.push({
-    ...structuredClone(confirmed.requests![0]!),
-    requestId: confirmed.activeRequestId,
-    modelItemStart: assistantItemIndex - 1,
-    calls: [],
-  });
-  await store.save(confirmed);
-
-  const recovered = await serviceFor(
-    fixture.root,
-    fixture.content,
-    new ScriptedModelHost({ binding, steps: [] }),
-  ).readSession(fixture.packageId, view.sessionId);
-  expect(
-    (
+test.each([false, true])(
+  "完整工具响应和原树指纹落盘后，旧协议未准备发布的原始调用不得执行 (sealed: %s)",
+  async (sealed) => {
+    const fixture = await createFixture([
+      { outcome: "response", text: "Seed response.", toolCalls: [] },
+    ]);
+    const view = await sendFresh(
+      fixture.session,
+      fixture.packageId,
+      "request-confirmed-seed",
+      "Seed a conversation",
+    );
+    const store = new FileNativeSettingImprovementStore(fixture.root);
+    const confirmed = await store.read(view.sessionId);
+    const seedAssistant = confirmed.modelItems.find(
+      (item) => item.kind === "assistant",
+    );
+    if (
+      seedAssistant?.kind !== "assistant" ||
+      seedAssistant.providerState === undefined
+    )
+      throw new Error(
+        "Seed response did not retain Provider continuation state",
+      );
+    const files = (
       await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
-    ).files.find(({ path }) => path === "opening.md")?.contents,
-  ).toBe("Recovered from confirmed response.\n");
-  expect(recovered.turns.at(-1)?.exchanges[0]?.toolCalls[1]).toMatchObject({
-    callId: "confirmed-write",
-    result: {
-      isError: false,
-      changes: [
-        { path: "opening.md", after: "Recovered from confirmed response.\n" },
+    ).files;
+    const now = Date.now();
+    confirmed.messages.push({
+      id: "message-confirmed-tool-step",
+      role: "user",
+      text: "Replace the opening",
+      createdAt: now,
+    });
+    confirmed.modelItems.push({ kind: "user", text: "Replace the opening" });
+    const assistantItemIndex = confirmed.modelItems.length;
+    confirmed.modelItems.push({
+      kind: "assistant",
+      text: "",
+      providerState: seedAssistant.providerState,
+      toolCalls: [
+        {
+          id: "confirmed-read",
+          name: "setting_read",
+          arguments: sealed
+            ? { path: "opening.md" }
+            : { documents: ["opening.md"] },
+        },
+        {
+          id: "confirmed-write",
+          name: "setting_write_file",
+          arguments: sealed
+            ? {
+                path: "opening.md",
+                contents: "Recovered from confirmed response.\n",
+              }
+            : {
+                documents: [
+                  {
+                    path: "opening.md",
+                    contents: "Recovered from confirmed response.\n",
+                  },
+                ],
+              },
+        },
       ],
-    },
-  });
-  expect((await store.read(view.sessionId)).pendingSettlement).toBeNull();
-});
+    });
+    confirmed.runStatus = "running";
+    confirmed.activeRequestId = "request-confirmed-tool-step";
+    confirmed.pendingSettlement = {
+      phase: "response_confirmed",
+      assistantItemIndex,
+      beforeFingerprint: contentTreeFingerprint(files),
+    };
+    confirmed.updatedAt = now;
+    confirmed.requests!.push({
+      ...structuredClone(confirmed.requests![0]!),
+      requestId: confirmed.activeRequestId,
+      modelItemStart: assistantItemIndex - 1,
+      calls: [],
+    });
+    if (sealed) delete confirmed.documentToolProtocolVersion;
+    await store.save(confirmed);
+
+    const recovered = await serviceFor(
+      fixture.root,
+      fixture.content,
+      new ScriptedModelHost({ binding, steps: [] }),
+    ).readSession(fixture.packageId, view.sessionId);
+    expect(
+      (
+        await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
+      ).files.find(({ path }) => path === "opening.md")?.contents,
+    ).toBe(
+      sealed
+        ? files.find(({ path }) => path === "opening.md")?.contents
+        : "Recovered from confirmed response.\n",
+    );
+    if (sealed) {
+      expect(recovered.freshContextReason).toBe(
+        "authoring_tool_protocol_changed",
+      );
+      expect(
+        recovered.turns
+          .at(-1)
+          ?.exchanges[0]?.toolCalls.every(
+            ({ result }) => result?.isError && result.changes.length === 0,
+          ),
+      ).toBe(true);
+      expect((await store.read(view.sessionId)).pendingSettlement).toBeNull();
+      return;
+    }
+    expect(recovered.turns.at(-1)?.exchanges[0]?.toolCalls[1]).toMatchObject({
+      callId: "confirmed-write",
+      result: {
+        isError: false,
+        changes: [
+          { path: "opening.md", after: "Recovered from confirmed response.\n" },
+        ],
+      },
+    });
+    expect((await store.read(view.sessionId)).pendingSettlement).toBeNull();
+  },
+);
 
 test("a fresh authoring request waits for a package projection read and dispatches once", async () => {
   const fixture = await createFixture([
@@ -3705,12 +3922,16 @@ test("tool settlement waits for an overlapping package operation and persists it
           {
             id: "read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "Settled change.\n" },
+            arguments: {
+              documents: [
+                { path: "opening.md", contents: "Settled change.\n" },
+              ],
+            },
           },
         ],
       },
@@ -3783,87 +4004,124 @@ test("tool settlement waits for an overlapping package operation and persists it
   );
 });
 
-test("发布前中断留下结算意图；重启只重放完整工具响应并补齐收据", async () => {
-  const root = await temporaryRoot("narraeon-setting-recovery-");
-  let failPublish = true;
-  const interruptedContent = new ContentWorkspace(root, {
-    locale: () => "en",
-    currentTree: {
-      beforeCurrentTreeReplace: () => {
-        if (!failPublish) return;
-        failPublish = false;
-        throw new Error("simulated crash before current-tree publish");
+test.each([false, true])(
+  "发布前中断留下结算意图；重启恢复既有准备结果而非重放工具 (sealed: %s)",
+  async (sealed) => {
+    const root = await temporaryRoot("narraeon-setting-recovery-");
+    let failPublish = true;
+    const interruptedContent = new ContentWorkspace(root, {
+      locale: () => "en",
+      currentTree: {
+        beforeCurrentTreeReplace: () => {
+          if (!failPublish) return;
+          failPublish = false;
+          throw new Error("simulated crash before current-tree publish");
+        },
       },
-    },
-  });
-  const created = await interruptedContent.createCurrentTreeContentPackage();
-  const host = new ScriptedModelHost({
-    binding,
-    steps: [
-      {
-        outcome: "response",
-        toolCalls: [
-          {
-            id: "read-before-crash",
-            name: "setting_read",
-            arguments: { path: "opening.md" },
-          },
-          {
-            id: "write-before-crash",
-            name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "Recovered change.\n" },
-          },
-        ],
-      },
-    ],
-  });
-  const interrupted = serviceFor(root, interruptedContent, host);
-  const failed = await sendFresh(
-    interrupted,
-    created.localId,
-    "request-crash",
-    "Change the opening",
-  );
-  expect(failed.runStatus).toBe("interrupted");
-  const pending = await new FileNativeSettingImprovementStore(root).read(
-    failed.sessionId,
-  );
-  expect(pending.pendingSettlement).not.toBeNull();
+    });
+    const created = await interruptedContent.createCurrentTreeContentPackage();
+    const host = new ScriptedModelHost({
+      binding,
+      steps: [
+        {
+          outcome: "response",
+          toolCalls: [
+            {
+              id: "read-before-crash",
+              name: "setting_read",
+              arguments: { documents: ["opening.md"] },
+            },
+            {
+              id: "write-before-crash",
+              name: "setting_write_file",
+              arguments: {
+                documents: [
+                  { path: "opening.md", contents: "Recovered change.\n" },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const interrupted = serviceFor(root, interruptedContent, host);
+    const failed = await sendFresh(
+      interrupted,
+      created.localId,
+      "request-crash",
+      "Change the opening",
+    );
+    expect(failed.runStatus).toBe("interrupted");
+    const store = new FileNativeSettingImprovementStore(root);
+    const pending = await store.read(failed.sessionId);
+    expect(pending.pendingSettlement).toMatchObject({
+      phase: "publication_prepared",
+    });
+    if (sealed) {
+      delete pending.documentToolProtocolVersion;
+      await store.save(pending);
+    }
 
-  const recoveredContent = new ContentWorkspace(root, { locale: () => "en" });
-  const restarted = serviceFor(
-    root,
-    recoveredContent,
-    new ScriptedModelHost({ binding, steps: [] }),
-  );
-  const recovered = await restarted.readSession(
-    created.localId,
-    failed.sessionId,
-  );
-  expect(recovered.runStatus).toBe("interrupted");
-  const recoveredCalls = recovered.turns[0]?.exchanges[0]?.toolCalls;
-  expect(recoveredCalls?.[0]).toMatchObject({
-    callId: "read-before-crash",
-    result: { isError: false },
-  });
-  expect(recoveredCalls?.[1]).toMatchObject({
-    callId: "write-before-crash",
-    result: {
-      isError: false,
-      changes: [{ path: "opening.md" }],
-    },
-  });
-  const package_ = await recoveredContent.readCurrentTreeContentPackage(
-    created.localId,
-  );
-  expect(
-    package_.files.find(({ path }) => path === "opening.md")?.contents,
-  ).toBe("Recovered change.\n");
-  expect(
-    (await new FileNativeSettingImprovementStore(root).read(failed.sessionId))
-      .pendingSettlement,
-  ).toBeNull();
-});
+    const recoveredContent = new ContentWorkspace(root, { locale: () => "en" });
+    const restarted = serviceFor(
+      root,
+      recoveredContent,
+      new ScriptedModelHost({ binding, steps: [] }),
+    );
+    const execute = vi.spyOn(SettingAuthoringTransaction.prototype, "execute");
+    let recovered: Awaited<
+      ReturnType<SettingImprovementSession["readSession"]>
+    >;
+    try {
+      recovered = await restarted.readSession(
+        created.localId,
+        failed.sessionId,
+      );
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      execute.mockRestore();
+    }
+    expect(recovered.runStatus).toBe("interrupted");
+    expect(recovered.freshContextReason).toBe(
+      sealed ? "authoring_tool_protocol_changed" : undefined,
+    );
+    const recoveredCalls = recovered.turns[0]?.exchanges[0]?.toolCalls;
+    expect(recoveredCalls?.[0]).toMatchObject({
+      callId: "read-before-crash",
+      result: { isError: false },
+    });
+    expect(recoveredCalls?.[1]).toMatchObject({
+      callId: "write-before-crash",
+      result: {
+        isError: false,
+        changes: [{ path: "opening.md" }],
+      },
+    });
+    const package_ = await recoveredContent.readCurrentTreeContentPackage(
+      created.localId,
+    );
+    expect(
+      package_.files.find(({ path }) => path === "opening.md")?.contents,
+    ).toBe("Recovered change.\n");
+    if (pending.pendingSettlement?.phase !== "publication_prepared")
+      throw new Error("Expected prepared publication");
+    expect(contentTreeFingerprint(package_.files)).toBe(
+      pending.pendingSettlement.afterFingerprint,
+    );
+    expect((await store.read(failed.sessionId)).pendingSettlement).toBeNull();
+    if (sealed) {
+      const changeSetId = recoveredCalls?.[1]?.result?.changeSetId;
+      expect(changeSetId).toBeTruthy();
+      const rollback = await restarted.rollback({
+        packageId: created.localId,
+        sessionId: failed.sessionId,
+        changeSetId: changeSetId!,
+        path: "opening.md",
+      });
+      expect(rollback.status).toBe("rolled_back");
+    }
+  },
+);
 
 test("当前树已发布但收据未落盘时，重启确认既有结算而不重复发布", async () => {
   const root = await temporaryRoot("narraeon-setting-after-publish-");
@@ -3891,14 +4149,18 @@ test("当前树已发布但收据未落盘时，重启确认既有结算而不�
             {
               id: "read-published-opening",
               name: "setting_read",
-              arguments: { path: "opening.md" },
+              arguments: { documents: ["opening.md"] },
             },
             {
               id: "write-published-opening",
               name: "setting_write_file",
               arguments: {
-                path: "opening.md",
-                contents: "Already published change.\n",
+                documents: [
+                  {
+                    path: "opening.md",
+                    contents: "Already published change.\n",
+                  },
+                ],
               },
             },
           ],
@@ -3995,20 +4257,23 @@ test("当前树限制只拒绝越界调用，不回滚同响应中已接受的�
           {
             id: "read-before-oversized-write",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "accepted-write",
             name: "setting_write_file",
             arguments: {
-              path: "opening.md",
-              contents: "Accepted sibling change.\n",
+              documents: [
+                { path: "opening.md", contents: "Accepted sibling change.\n" },
+              ],
             },
           },
           {
             id: "oversized-write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "x".repeat(4_100) },
+            arguments: {
+              documents: [{ path: "opening.md", contents: "x".repeat(4_100) }],
+            },
           },
         ],
       },
@@ -4226,7 +4491,9 @@ test("schema-v2 对未知字段和损坏的非 opaque 结构 fail closed", async
         {
           id: "pending-write",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "Pending\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "Pending\n" }],
+          },
         },
       ],
     } as const,
@@ -4346,14 +4613,20 @@ test("新内容包会话预载控制文档，未读即可修改预载文档，�
           id: "write-preloaded-control",
           name: "setting_write_file",
           arguments: {
-            path: "control/blocks/world.md",
-            contents: "# 本世界\n\n预载后直接修改。",
+            documents: [
+              {
+                path: "control/blocks/world.md",
+                contents: "# 本世界\n\n预载后直接修改。",
+              },
+            ],
           },
         },
         {
           id: "write-listed-opening",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "未读不能写入。" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "未读不能写入。" }],
+          },
         },
       ],
     },
@@ -4397,12 +4670,14 @@ test("a crash after settled receipts resumes the next frozen exchange exactly on
           {
             id: "read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "Saved.\n" },
+            arguments: {
+              documents: [{ path: "opening.md", contents: "Saved.\n" }],
+            },
           },
         ],
       },
@@ -4563,11 +4838,17 @@ test("setting retries the next exchange after final settlement save fails once",
     {
       outcome: "response",
       toolCalls: [
-        { id: "read", name: "setting_read", arguments: { path: "opening.md" } },
+        {
+          id: "read",
+          name: "setting_read",
+          arguments: { documents: ["opening.md"] },
+        },
         {
           id: "write",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "Saved.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "Saved.\n" }],
+          },
         },
       ],
     },
@@ -4650,11 +4931,17 @@ authoringTargetContract("content package", async (steps, delay = false) => {
   const write: ScriptedModelHostStep = {
     outcome: "response",
     toolCalls: [
-      { id: "read", name: "setting_read", arguments: { path: "opening.md" } },
+      {
+        id: "read",
+        name: "setting_read",
+        arguments: { documents: ["opening.md"] },
+      },
       {
         id: "write",
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents: "AI version.\n" },
+        arguments: {
+          documents: [{ path: "opening.md", contents: "AI version.\n" }],
+        },
       },
     ],
   };
@@ -4990,12 +5277,14 @@ test("151 cold resume Google setting after published tools", async () => {
       {
         id: "read-151",
         name: "setting_read",
-        arguments: { path: "opening.md" },
+        arguments: { documents: ["opening.md"] },
       },
       {
         id: "write-151",
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents: "Only once." },
+        arguments: {
+          documents: [{ path: "opening.md", contents: "Only once." }],
+        },
       },
     ]),
     interruptedGoogleWrite("setting_write_file", "opening.md"),
@@ -5571,10 +5860,12 @@ test("one response publishes both authorized patches once despite a rejected sib
     id,
     name: "setting_patch",
     arguments: {
-      document: "@current-situation",
-      op: "add",
-      locator,
-      value: id,
+      documents: [
+        {
+          target: "@current-situation",
+          edits: [{ op: "add", locator, value: id }],
+        },
+      ],
     },
   });
   const host = new ScriptedModelHost({

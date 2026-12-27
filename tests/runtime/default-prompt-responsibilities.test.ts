@@ -309,12 +309,12 @@ describe("旧格式默认提示词职责", () => {
       expect(worldPrompt).not.toContain(scenario.readRef);
       for (const phrase of scenario.patch)
         expect(patch?.inputSchema).toHaveProperty(
-          "properties.edits.items.oneOf.7.properties.op.description",
+          "properties.documents.items.properties.edits.items.oneOf.7.properties.op.description",
           expect.stringContaining(phrase),
         );
       expect(read?.description).toContain(scenario.read);
       expect(read?.inputSchema).toHaveProperty(
-        "properties.ref.description",
+        "properties.documents.items.description",
         expect.stringContaining(scenario.readRef),
       );
       for (const phrase of scenario.absent)

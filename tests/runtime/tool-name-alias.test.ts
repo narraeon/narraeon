@@ -133,17 +133,22 @@ test("a setting alias keeps the #111 argument repair and adds its own note", () 
       id: "alias-create",
       name: "x_setting_create",
       arguments: {
-        path: "world/characters/alex.yaml",
-        ref: "alex",
-        title: "Alex",
-        summary: "Alex is waiting at the gate.",
-        aliases: '["Al"]',
-        body: "role: gatekeeper",
+        documents: [
+          {
+            path: "world/characters/alex.yaml",
+            ref: "alex",
+            title: "Alex",
+            summary: "Alex is waiting at the gate.",
+            aliases: '["Al"]',
+            body: "role: gatekeeper",
+          },
+        ],
       },
     },
   ]);
   expect(result?.markdown).not.toContain("must be a JSON array");
-  expect(result?.markdown).toContain('"aliases"');
+  expect(result?.markdown).toContain('"documents[0].aliases"');
+  expect(result?.isError).not.toBe(true);
   expect(result?.markdown).toContain('"setting_create"');
 });
 

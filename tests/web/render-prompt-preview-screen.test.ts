@@ -593,6 +593,8 @@ function previewFixture(): PromptPreviewData {
           },
         ],
       },
+      // Protocol projection fixture, not the executable Runtime registry. The
+      // web test exercises rendering; Runtime tests verify complete schemas.
       tools: [
         {
           name: "state_list",
@@ -606,13 +608,45 @@ function previewFixture(): PromptPreviewData {
         },
         {
           name: "context_read",
-          description: "Read a handle returned by Runtime precisely.",
-          inputSchema: { type: "object" },
+          description: "Read Runtime document handles in input order.",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["documents"],
+            properties: {
+              documents: {
+                type: "array",
+                minItems: 1,
+                maxItems: 32,
+                items: { type: "string", minLength: 1 },
+              },
+            },
+          },
         },
         {
           name: "world_patch",
-          description: "Update world state.",
-          inputSchema: { type: "object" },
+          description: "Apply ordered groups of edits to world state.",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["documents"],
+            properties: {
+              documents: {
+                type: "array",
+                minItems: 1,
+                maxItems: 32,
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["target", "edits"],
+                  properties: {
+                    target: { type: "string", minLength: 1 },
+                    edits: { type: "array", minItems: 1, maxItems: 32 },
+                  },
+                },
+              },
+            },
+          },
         },
       ],
       coverage: [

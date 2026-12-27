@@ -1,3 +1,4 @@
+import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { FileNativeStateChange } from "./FileNativeWorldStore.ts";
 import {
   WorldDocumentStore,
@@ -103,19 +104,44 @@ export function fileNativeStateChanges(
   });
 }
 
+/** Keep the actual ref in localized receipts rather than parsing diagnostic prose. */
+export function worldDocumentReferenceFailureMessage(
+  diagnostic: { code: string; message: string; targetShortRef?: string },
+  locale: AppLocale,
+): string | undefined {
+  const { code, message, targetShortRef } = diagnostic;
+  if (targetShortRef === undefined) return undefined;
+  if (code === "document_not_found")
+    return locale === "zh-CN"
+      ? `引用的世界文档 @${targetShortRef} 不存在；请先创建它或核对引用。`
+      : message;
+  if (code === "document_short_ref_duplicate")
+    return locale === "zh-CN"
+      ? `ref @${targetShortRef} 已存在；请选择唯一的 ref。`
+      : message;
+  return undefined;
+}
+
 export function worldDocumentRevisionFailureMessage(
   diagnostics: readonly {
+    readonly code: string;
     readonly message: string;
     readonly locator?: WorldDocumentLocator;
+    readonly targetShortRef?: string;
   }[],
+  locale: AppLocale = "en",
 ): string {
   return (
     diagnostics
-      .map(({ message, locator }) =>
-        locator === undefined
+      .map((diagnostic) => {
+        const { locator } = diagnostic;
+        const message =
+          worldDocumentReferenceFailureMessage(diagnostic, locale) ??
+          diagnostic.message;
+        return locator === undefined
           ? message
-          : `${message} (${formatWorldDocumentLocator(locator)})`,
-      )
+          : `${message} (${formatWorldDocumentLocator(locator)})`;
+      })
       .join("; ") || "The revision is invalid"
   );
 }

@@ -43,7 +43,11 @@ test("对话按模型交换展示 Provider 推理、工具收据和已生效红�
                 {
                   callId: "write-opening",
                   name: "setting_write_file",
-                  arguments: { path: "opening.md" },
+                  arguments: {
+                    documents: [
+                      { path: "opening.md", contents: "New opening" },
+                    ],
+                  },
                   result: {
                     markdown: "# Current-tree write accepted",
                     isError: false,
@@ -224,6 +228,66 @@ test("历史建议没有采用入口，旧会话成功写过可用内容也能�
   expect(old).not.toContain("采用建议书名");
   expect(old).toContain("内容包已准备好。点击「创建世界」开始游玩。");
 });
+
+test.each([
+  ["content-package", "ready"],
+  ["content-package", "paused"],
+  ["world-revision", "ready"],
+  ["world-revision", "paused"],
+] as const)(
+  "%s retains a sealed %s authoring trace while requiring fresh context",
+  (target, runStatus) => {
+    const value = view({
+      runStatus,
+      freshContextReason: "authoring_tool_protocol_changed",
+      // Sealing takes precedence over stale recovery flags.
+      canRetry: true,
+      canContinuePartial: true,
+    });
+    value.turns[0]!.exchanges[0]!.toolCalls = [
+      {
+        callId: "old-write",
+        name:
+          target === "world-revision"
+            ? "world_revision_write_file"
+            : "setting_write_file",
+        arguments: { path: "control/frame.yaml", contents: "Saved frame" },
+        result: {
+          markdown: "Legacy tool write accepted",
+          isError: false,
+          changeSetId: "change-set:3",
+          changes: [
+            {
+              path: "control/frame.yaml",
+              kind: "modify",
+              before: "Old frame",
+              after: "Saved frame",
+            },
+          ],
+        },
+      },
+    ];
+    const html = renderWith({
+      value,
+      latestSessionId: value.sessionId,
+      history: [],
+      target,
+    });
+    expect(html).toContain(
+      "文档工具已升级，已保存的创作工作会保留。请开启全新上下文继续。",
+    );
+    expect(html).toContain("此对话仅供查阅");
+    expect(html).toMatch(
+      /<textarea[^>]*id="setting-conversation-input"[^>]*disabled=""/u,
+    );
+    expect(html).toContain("用新上下文");
+    expect(html).toContain("Legacy tool write accepted");
+    expect(html).toContain("Saved frame");
+    expect(html).not.toContain("已暂停：模型调用次数达到单条消息上限");
+    expect(html).not.toContain(">重新发送<");
+    expect(html).not.toContain(">续写<");
+  },
+);
 
 function render(value: SettingImprovementView): string {
   return renderWith({ value, latestSessionId: value.sessionId, history: [] });

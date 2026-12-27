@@ -51,6 +51,8 @@ export function ProtagonistConfirmationCard({
         sessionId === view.sessionId && epochId === activeEpoch.epochId,
     ) === true;
   const conversation = isCurrentConversation ? view : null;
+  const protocolClosed =
+    conversation?.freshContextReason === "authoring_tool_protocol_changed";
   const confirmed = confirmsAuthoringRequest(
     conversation,
     customization.requestId,
@@ -151,6 +153,13 @@ export function ProtagonistConfirmationCard({
         {authoring.requestFailure !== null && (
           <p role="alert">{authoring.requestFailure}</p>
         )}
+        {protocolClosed && !busy && (
+          <p role="status">
+            {uiText(
+              "文档工具已升级，已保存的创作工作会保留。请开启全新上下文继续。",
+            )}
+          </p>
+        )}
         {conversation?.lastFailure && !busy && (
           <p role="alert">{conversation.lastFailure}</p>
         )}
@@ -204,7 +213,7 @@ export function ProtagonistConfirmationCard({
             </form>
           )}
         <div className="protagonist-confirmation-actions">
-          {!confirmed && modelConfigured && (
+          {!confirmed && modelConfigured && !protocolClosed && (
             <button
               type="button"
               className="primary-button"
@@ -236,16 +245,18 @@ export function ProtagonistConfirmationCard({
               {uiText("继续未完成的定制")}
             </button>
           )}
-          {modelConfigured && conversation?.runStatus === "paused" && (
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={busy || authoring.syncFailed}
-              onClick={() => void run(() => workspace.resume())}
-            >
-              {uiText("继续定制")}
-            </button>
-          )}
+          {modelConfigured &&
+            conversation?.runStatus === "paused" &&
+            !conversation.freshContextReason && (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy || authoring.syncFailed}
+                onClick={() => void run(() => workspace.resume())}
+              >
+                {uiText("继续定制")}
+              </button>
+            )}
           {!modelConfigured && (
             <button
               type="button"

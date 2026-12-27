@@ -603,7 +603,7 @@ test("historical dispatch contexts keep exact transcript boundaries, suffixes an
             {
               id: "read-first",
               name: "context_read",
-              arguments: { ref: "missing-ref" },
+              arguments: { documents: ["missing-ref"] },
             },
           ],
           providerState: {
@@ -617,7 +617,7 @@ test("historical dispatch contexts keep exact transcript boundaries, suffixes an
                   type: "function",
                   function: {
                     name: "context_read",
-                    arguments: '{"ref":"missing-ref"}',
+                    arguments: '{"documents":["missing-ref"]}',
                   },
                 },
               ],

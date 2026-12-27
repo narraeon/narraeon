@@ -498,14 +498,18 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   responses.push(
     chatTools(
       [
-        tool("setting_read", { path: damagedPath }),
+        tool("setting_read", { documents: [damagedPath] }),
         tool("setting_write_file", {
-          path: damagedPath,
-          ref: "damaged",
-          title: "Damaged Character",
-          summary: "Character document repaired in the current tree.",
-          aliases: [],
-          contents: "status: repaired\n",
+          documents: [
+            {
+              path: damagedPath,
+              ref: "damaged",
+              title: "Damaged Character",
+              summary: "Character document repaired in the current tree.",
+              aliases: [],
+              contents: "status: repaired\n",
+            },
+          ],
         }),
       ],
       null,
@@ -600,47 +604,77 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
       "Compare the requested experience before proposing the authoring plan.",
     ),
     chatTools([
-      tool("setting_read", { path: "world/current-situation.yaml" }),
-      tool("setting_read", { path: "world/characters/alex.yaml" }),
-      tool("setting_read", { path: "opening.md" }),
-      tool("setting_read", { path: "control/blocks/world.md" }),
+      tool("setting_read", { documents: ["world/current-situation.yaml"] }),
+      tool("setting_read", { documents: ["world/characters/alex.yaml"] }),
+      tool("setting_read", { documents: ["opening.md"] }),
+      tool("setting_read", { documents: ["control/blocks/world.md"] }),
       tool("setting_create", {
-        path: "world/notes/training.yaml",
-        ref: "training",
-        title: "Tonight's Training",
-        summary: "Alex's training plans for tonight.",
-        aliases: [],
-        body: "location: Campus basketball court\n",
+        documents: [
+          {
+            path: "world/notes/training.yaml",
+            ref: "training",
+            title: "Tonight's Training",
+            summary: "Alex's training plans for tonight.",
+            aliases: [],
+            body: "location: Campus basketball court\n",
+          },
+        ],
       }),
       tool("setting_patch", {
-        document: "@training",
-        op: "add",
-        locator: ["time"],
-        value: "8:00 p.m.",
+        documents: [
+          {
+            target: "@training",
+            edits: [{ op: "add", locator: ["time"], value: "8:00 p.m." }],
+          },
+        ],
       }),
       tool("setting_move", {
-        from: "@training",
-        to: "world/events/training.yaml",
+        documents: [
+          {
+            from: "@training",
+            to: "world/events/training.yaml",
+          },
+        ],
       }),
       tool("setting_patch", {
-        document: "@alex",
-        op: "replace",
-        locator: ["clothes"],
-        value: "Dark blue athletic tank top",
+        documents: [
+          {
+            target: "@alex",
+            edits: [
+              {
+                op: "replace",
+                locator: ["clothes"],
+                value: "Dark blue athletic tank top",
+              },
+            ],
+          },
+        ],
       }),
       tool("setting_write_file", {
-        path: "world/current-situation.yaml",
-        contents:
-          "situation: Alex has put away the jersey and is ready to discuss tonight's training.\n",
+        documents: [
+          {
+            path: "world/current-situation.yaml",
+            contents:
+              "situation: Alex has put away the jersey and is ready to discuss tonight's training.\n",
+          },
+        ],
       }),
       tool("setting_write_file", {
-        path: "opening.md",
-        contents: publishedOpening + "\n",
+        documents: [
+          {
+            path: "opening.md",
+            contents: publishedOpening + "\n",
+          },
+        ],
       }),
       tool("setting_write_file", {
-        path: "control/blocks/world.md",
-        contents:
-          "# World Narration Rules\n\nWrite persistent outcomes back to their natural owner; advance training plans according to character choices.\n",
+        documents: [
+          {
+            path: "control/blocks/world.md",
+            contents:
+              "# World Narration Rules\n\nWrite persistent outcomes back to their natural owner; advance training plans according to character choices.\n",
+          },
+        ],
       }),
     ]),
     chatText(
@@ -760,10 +794,14 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   responses.push(
     chatTools(
       [
-        tool("setting_read", { path: "control/frame.yaml" }),
+        tool("setting_read", { documents: ["control/frame.yaml"] }),
         tool("setting_write_file", {
-          path: "control/frame.yaml",
-          contents: "invalid: true\n",
+          documents: [
+            {
+              path: "control/frame.yaml",
+              contents: "invalid: true\n",
+            },
+          ],
         }),
       ],
       null,
@@ -771,9 +809,13 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
     ),
     chatTools([
       tool("setting_write_file", {
-        path: "control/frame.yaml",
-        contents:
-          'format: narraeon.world-frame/v1\nbindings:\n  currentSituation: "@current-situation"\ninstructions:\n  - markdown: blocks/world.md\ncontext:\n  - slot: { kind: current_situation }\n  - slot: { kind: history, recent: 4 }\n  - slot: { kind: additional_materials }\n',
+        documents: [
+          {
+            path: "control/frame.yaml",
+            contents:
+              'format: narraeon.world-frame/v1\nbindings:\n  currentSituation: "@current-situation"\ninstructions:\n  - markdown: blocks/world.md\ncontext:\n  - slot: { kind: current_situation }\n  - slot: { kind: history, recent: 4 }\n  - slot: { kind: additional_materials }\n',
+          },
+        ],
       }),
     ]),
     chatText("The frame was repaired and the automatic review now passes."),
@@ -955,13 +997,17 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   await page.getByRole("button", { name: "收起世界栏" }).click();
 
   const worldPatch = tool("world_patch", {
-    target: "@current-situation",
-    edits: [
+    documents: [
       {
-        op: "set",
-        path: ["situation"],
-        value:
-          "Alex has put away the jersey and is waiting for you to confirm the training plan.",
+        target: "@current-situation",
+        edits: [
+          {
+            op: "set",
+            path: ["situation"],
+            value:
+              "Alex has put away the jersey and is waiting for you to confirm the training plan.",
+          },
+        ],
       },
     ],
   });
@@ -1321,13 +1367,15 @@ test("四任务工作台以文件原生内容创建世界并展示真实 Prompt 
   responses.push(
     chatTools(
       [
-        tool("world_revision_read", {
-          path: "control/blocks/world.md",
-        }),
+        tool("world_revision_read", { documents: ["control/blocks/world.md"] }),
         tool("world_revision_write_file", {
-          path: "control/blocks/world.md",
-          contents:
-            "# World Narration Rules\n\nWrite persistent outcomes back to their natural owner. Keep this temporary revision concise.\n",
+          documents: [
+            {
+              path: "control/blocks/world.md",
+              contents:
+                "# World Narration Rules\n\nWrite persistent outcomes back to their natural owner. Keep this temporary revision concise.\n",
+            },
+          ],
         }),
       ],
       null,
