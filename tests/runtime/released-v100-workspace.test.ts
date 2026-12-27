@@ -8,9 +8,10 @@ import type {
   V1Request,
   V1SettingImprovementView,
   V1WorldRevisionView,
+  V1WorldRevisionOverview,
 } from "../../src/protocol/v1.ts";
 
-test("a workspace written by v1.0.0 reopens with live authoring, and starts fresh over its old play context", async () => {
+test("a workspace written by v1.0.0 preserves authoring and play history while sealing old tool contexts", async () => {
   const fixture = JSON.parse(
     gunzipSync(
       await readFile(
@@ -34,11 +35,13 @@ test("a workspace written by v1.0.0 reopens with live authoring, and starts fres
       await mkdir(dirname(join(root, path)), { recursive: true, mode: 0o700 });
       await writeFile(join(root, path), bytes, { mode: 0o600 });
     }
+    let modelCalls = 0;
     const runtime = new V1Runtime({
       dataRoot: join(root, "data"),
       configRoot: join(root, "config"),
-      modelFetch: () =>
-        Promise.resolve(
+      modelFetch: () => {
+        modelCalls++;
+        return Promise.resolve(
           Response.json({
             choices: [
               {
@@ -47,42 +50,138 @@ test("a workspace written by v1.0.0 reopens with live authoring, and starts fres
               },
             ],
           }),
-        ),
+        );
+      },
     });
     await runtime.initialize();
     const send = async (request: V1Request) =>
       (await runtime.handle(request)).result;
-    const result = (await send({
-      type: "setting-improvement.message",
+    const sealed = {
+      runStatus: "ready",
+      canRetry: false,
+      canContinuePartial: false,
+      freshContextReason: "authoring_tool_protocol_changed",
+    };
+    const oldSetting = (await send({
+      type: "setting-improvement.session.read",
+      packageId,
+      sessionId: settingId,
+    })) as V1SettingImprovementView;
+    const oldRevision = (await send({
+      type: "world.revision.session.read",
+      worldId,
+      sessionId: revisionId,
+    })) as V1WorldRevisionView;
+    expect(oldSetting).toMatchObject({ sessionId: settingId, ...sealed });
+    expect(oldRevision).toMatchObject({ sessionId: revisionId, ...sealed });
+    expect(oldSetting.messages.map(({ text }) => text)).toContain(
+      "The clock is in the tower.",
+    );
+    expect(oldRevision.messages.map(({ text }) => text)).toContain(
+      "The tower is open.",
+    );
+    const contentBefore = await send({ type: "content.read", packageId });
+    const epochBefore = (
+      (await send({
+        type: "world.revision.overview",
+        worldId,
+      })) as V1WorldRevisionOverview
+    ).epoch;
+    expect(epochBefore?.epochId).toBe(oldRevision.epochId);
+    const settingRequest = {
+      type: "setting-improvement.message" as const,
       packageId,
       message: "Listen again.",
       requestId: "new-setting",
-      continuation: { kind: "continue_context", sessionId: settingId },
-    })) as V1SettingImprovementView;
-    expect(result).toMatchObject({
-      sessionId: settingId,
-      runStatus: "ready",
-    });
-    expect(result.messages.map(({ text }) => text)).toEqual(
-      expect.arrayContaining([
-        "The clock is in the tower.",
-        "A second bell rang.",
-      ]),
-    );
-    const revision = (await send({
-      type: "world.revision.message",
+    };
+    const revisionRequest = {
+      type: "world.revision.message" as const,
       worldId,
       message: "Listen again.",
       requestId: "new-revision",
-      continuation: { kind: "continue_context", sessionId: revisionId },
+    };
+    const blocked = {
+      details: { reason: "authoring_tool_protocol_changed" },
+    };
+    await expect(
+      send({
+        ...settingRequest,
+        continuation: { kind: "continue_context", sessionId: settingId },
+      }),
+    ).rejects.toMatchObject(blocked);
+    await expect(
+      send({
+        ...revisionRequest,
+        continuation: { kind: "continue_context", sessionId: revisionId },
+      }),
+    ).rejects.toMatchObject(blocked);
+    expect(modelCalls).toBe(0);
+    expect(await send({ type: "content.read", packageId })).toEqual(
+      contentBefore,
+    );
+    expect(
+      (
+        (await send({
+          type: "world.revision.overview",
+          worldId,
+        })) as V1WorldRevisionOverview
+      ).epoch,
+    ).toEqual(epochBefore);
+    const result = (await send({
+      ...settingRequest,
+      continuation: { kind: "fresh_context" },
+    })) as V1SettingImprovementView;
+    expect(result.sessionId).not.toBe(settingId);
+    expect(result).toMatchObject({ runStatus: "ready" });
+    expect(result.freshContextReason).toBeUndefined();
+    expect(result.messages.map(({ text }) => text)).toEqual([
+      "Listen again.",
+      "A second bell rang.",
+    ]);
+    const revision = (await send({
+      ...revisionRequest,
+      continuation: { kind: "fresh_context" },
     })) as V1WorldRevisionView;
+    expect(revision.sessionId).not.toBe(revisionId);
     expect(revision).toMatchObject({
-      sessionId: revisionId,
+      epochId: oldRevision.epochId,
       runStatus: "ready",
     });
-    expect(revision.messages.map(({ text }) => text)).toEqual(
-      expect.arrayContaining(["The tower is open.", "A second bell rang."]),
+    expect(revision.freshContextReason).toBeUndefined();
+    expect(revision.messages.map(({ text }) => text)).toEqual([
+      "Listen again.",
+      "A second bell rang.",
+    ]);
+    expect(modelCalls).toBe(2);
+    expect(await send({ type: "content.read", packageId })).toEqual(
+      contentBefore,
     );
+    expect(
+      (
+        (await send({
+          type: "world.revision.overview",
+          worldId,
+        })) as V1WorldRevisionOverview
+      ).epoch,
+    ).toEqual(epochBefore);
+    expect(
+      (
+        (await send({
+          type: "setting-improvement.session.read",
+          packageId,
+          sessionId: settingId,
+        })) as V1SettingImprovementView
+      ).messages,
+    ).toEqual(oldSetting.messages);
+    expect(
+      (
+        (await send({
+          type: "world.revision.session.read",
+          worldId,
+          sessionId: revisionId,
+        })) as V1WorldRevisionView
+      ).messages,
+    ).toEqual(oldRevision.messages);
     await send({
       type: "world.revision.discard",
       worldId,
