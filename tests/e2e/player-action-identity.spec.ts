@@ -215,7 +215,7 @@ test("身份随草稿与实际派发冻结，首次空旁观、角色选择、�
     await expect(page.getByText("主持回复 3。", { exact: true })).toBeVisible();
     await expect.poll(async () => (await inspect()).status).toBe("ready");
     expect(calls[3]).toContain("扮演 哈德森太太（@hudson）");
-    expect(calls[3]).not.toContain("输入来源为旁观推演");
+    expect(calls[3]).not.toContain("玩家把本轮演出交给主持");
 
     await draft.fill("演到喝完茶为止。");
     await composer.getByLabel("更多", { exact: true }).click();

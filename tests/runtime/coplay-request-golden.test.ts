@@ -3,7 +3,15 @@ import { expect, test } from "vitest";
 import type { AppLocale } from "../../src/protocol/appPreferences.ts";
 import type { Gameplay } from "../../src/protocol/gameplay.ts";
 import { builtinOrchestrationTemplates } from "../../src/shared/builtin-orchestration-templates.ts";
-import { actionModelText } from "../../src/shared/action-identity.ts";
+import {
+  actionModelText,
+  actionSourceGuide,
+} from "../../src/shared/action-identity.ts";
+import { builtinPlayPrompts } from "../../src/shared/ordered-play-prompts.ts";
+import {
+  applyEditOperation,
+  parseEditOperation,
+} from "../../src/runtime/orchestration/EditorOperations.ts";
 import { parsePlayPresetFiles } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import { FileNativePromptCompiler } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
 import { settingImprovementToolDefinitions } from "../../src/runtime/setting/SettingAuthoringTransaction.ts";
@@ -25,13 +33,13 @@ const cases = [
 // This is compiler evidence, not a claim that every model obeys the prose.
 const expected: Record<string, string> = {
   "en/interactive-fiction-coplay":
-    "8c4bd1e78c462e23f05fe782dc0f31fbe21cbf5010ac98393d4169351260c500",
+    "e516503243b30d3f2f3fd10a45994de90f580a495c5f1cd5c834492a34cb07f5",
   "zh-CN/interactive-fiction-coplay":
-    "9f830a53a690cfc4e671764a3c9f68bf8f858729cac51a4d0818ba758bb3dd92",
+    "a7b5e553fc89f21bfdabc2b32a1c40de35027c5b828775820dc6d2c6972dda0a",
   "en/tabletop-coplay":
-    "64b5305027baf19aae33f3216570505dc86605ddfbeff653b4d79b29aece8c6e",
+    "9e219461b7cb54db2392feb25d6df68355a7dd4fd57694e4f262727d83bca316",
   "zh-CN/tabletop-coplay":
-    "f73fcc9a1381527572769f70ef3fa4a4b3670a8d01a2fae30d85d45af45375bf",
+    "737ae1437fabaa357d332542e52b388ea1a85280f9566daa168259bbeebcf5aa",
 };
 
 test.each(cases)(
@@ -173,9 +181,182 @@ test.each(["en", "zh-CN"] as const)(
         )?.markdown,
       ).toContain(
         locale === "zh-CN"
-          ? "世界设定中由玩家扮演的角色"
-          : "the character played by the player in the world setting",
+          ? "以下约定适用于玩家亲自扮演或普通续写。"
+          : "These rules govern active roleplay and ordinary continuation.",
       );
+    }
+  },
+);
+
+test.each(cases)(
+  "%s/%s explicit one-turn observation is independent of ordinary agency and tool identity",
+  (locale, key, gameplay) => {
+    const zh = locale === "zh-CN";
+    const files = builtinOrchestrationTemplates[key].files(locale);
+    const parsed = parsePlayPresetFiles(files);
+    if (parsed.kind !== "valid") throw parsed.error;
+    const catalog = builtinPlayPrompts(locale);
+    const compiler = new FileNativePromptCompiler({ locale });
+    const input = previewInputWithGameplay(gameplay, {
+      locale,
+      playerInputPlacement: "append",
+    });
+    const observe = {
+      version: 1,
+      locale,
+      intent: "observe",
+      presentation: "staged",
+    } as const;
+    const source = actionSourceGuide(observe);
+    expect(source).toContain(
+      zh
+        ? "玩家把本轮演出交给主持"
+        : "The player delegates this turn’s performance to the host",
+    );
+    expect(source).toContain(
+      zh
+        ? "通常由玩家扮演的角色（如有）的行动与决定"
+        : "the actions and decisions of the character normally played by the player, if there is one",
+    );
+    expect(source).toContain(
+      zh
+        ? "本轮明确的要求与保留的决定"
+        : "explicit requests and reserved decisions for this turn",
+    );
+    expect(source).toContain(
+      zh ? "停笔位置是上限" : "stopping point is an upper bound",
+    );
+    const ordinary = { ...observe, intent: "roleplay" } as const;
+    expect(actionSourceGuide(ordinary)).not.toContain(
+      zh ? "本轮演出交给主持" : "delegates this turn",
+    );
+    const scope = zh
+      ? "亲自扮演或普通续写"
+      : /roleplay.*ordinary continuation/iu;
+    const resolution = catalog.find(({ id }) => id === "play.tabletop")!;
+    expect(resolution.body).toContain(
+      zh
+        ? "针对已选择且实际尝试的行动作判定"
+        : "Resolve the action actually chosen and attempted.",
+    );
+    for (const text of [
+      resolution.body,
+      resolution.authorSummary!,
+      resolution.turnGuide!,
+    ])
+      expect(text).not.toMatch(
+        /不能替玩家选方案|不替他选方案|新关键选择交回玩家|the player chooses|Key choices: player|do not choose a consequential approach/u,
+      );
+
+    const agencyIds = [
+      "play.agency-default",
+      "play.agency-strict",
+      "play.agency-open",
+    ] as const;
+    for (const id of agencyIds) {
+      const selected = catalog.find((block) => block.id === id)!;
+      expect(selected.body).toContain(
+        zh
+          ? "以下约定适用于玩家亲自扮演或普通续写。"
+          : "These rules govern active roleplay and ordinary continuation.",
+      );
+      for (const text of [
+        selected.body,
+        selected.authorSummary!,
+        selected.turnGuide!,
+      ]) {
+        if (typeof scope === "string") expect(text).toContain(scope);
+        else expect(text).toMatch(scope);
+        expect(text).not.toContain(
+          zh
+            ? "旁观推演也不代作"
+            : "observation without new character action cannot add",
+        );
+      }
+      const entries = parsed.definition.playPrompts!.map((entry) =>
+        entry.kind === "builtin" && entry.builtin.startsWith("play.agency-")
+          ? { ...entry, enabled: entry.builtin === id }
+          : { ...entry },
+      );
+      const binding = {
+        id: key,
+        name: builtinOrchestrationTemplates[key].labels[locale],
+        revision: "whole-turn-observe",
+        files,
+        definition: { ...parsed.definition, playPrompts: entries },
+        scriptsEnabled: true,
+      };
+      input.playerInput = actionModelText(
+        zh ? "到需要我决定为止。" : "Until I need to decide.",
+        observe,
+      );
+      const preview = compiler.preview(input, binding);
+      const blocks = preview.compilation.logicalMessages.flatMap(
+        ({ blocks }) => blocks,
+      );
+      expect(
+        blocks
+          .filter(({ source }) =>
+            source.startsWith("runtime:ordered/play.agency-"),
+          )
+          .map(({ source }) => source),
+      ).toEqual(["runtime:ordered/" + id]);
+      expect(
+        blocks.find(({ source }) => source === "runtime:ordered/" + id)
+          ?.markdown,
+      ).toContain(selected.body.trim());
+      expect(preview.compilation.turnGuide?.lines).toContainEqual(
+        expect.objectContaining({
+          source: "preset:builtin/" + id,
+          text: selected.turnGuide,
+        }),
+      );
+      expect(preview.initialAppend?.provider.content).toContain(
+        input.playerInput,
+      );
+      expect(preview.compilation.playBehavior?.offerObserveShortcut).toBe(
+        id === "play.agency-open",
+      );
+      const author = compiler.compileSettingImprovement({
+        gameplay,
+        contentPackageTitle: "Whole-turn fixture",
+        playPreset: binding,
+        modelBinding: input.modelBinding,
+        tools: settingImprovementToolDefinitions(locale, gameplay),
+      });
+      expect(
+        author.logicalMessages.map(({ markdown }) => markdown).join("\n"),
+      ).toContain(selected.authorSummary);
+      // The existing clone/group operation retains the newly scoped text without adding a mode.
+      applyEditOperation({
+        entries,
+        operation: parseEditOperation({
+          operationId: "scope-clone",
+          op: "replace_builtin",
+          entryId: id,
+          newEntryId: "custom-scoped-agency",
+          name: "Scoped clone",
+          body:
+            selected.body +
+            (zh ? "\n语言贴合人物。" : "\nKeep the character's voice."),
+        }),
+        catalog,
+        surface: "playPrompts",
+        wasRead: () => true,
+      });
+      const cloned = compiler.preview(input, binding).compilation;
+      expect(cloned.playBehavior).toEqual(preview.compilation.playBehavior);
+      const cloneBlocks = cloned.logicalMessages.flatMap(
+        ({ blocks }) => blocks,
+      );
+      expect(
+        cloneBlocks.find(
+          ({ source }) => source === "preset:prompt/custom-scoped-agency",
+        )?.markdown,
+      ).toContain(selected.body.trim());
+      expect(
+        cloneBlocks.some(({ source }) => source === "runtime:ordered/" + id),
+      ).toBe(false);
     }
   },
 );

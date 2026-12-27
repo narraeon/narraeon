@@ -11338,7 +11338,7 @@ test("空输入追加会从完整逻辑 transcript 继续生成，并把 Provide
     {
       kind: "runtime_notice",
       notice: "continuation",
-      text: "[Runtime continuation]\nThis send adds no new player input. Existing final narrator prose has been displayed and committed as history; this response follows it, resuming from that prose's final situation and advancing from the established situation: do not answer an already answered question again, reset a completed handover or movement, or perform the old player input again. A committed reply does not mean an in-world activity has ended.",
+      text: "[Runtime continuation]\nThis is ordinary continuation, with no new player input or character delegation request. Existing final narrator prose has been displayed and committed as history; this response follows it, resuming from that prose's final situation and advancing from the established situation: do not answer an already answered question again, reset a completed handover or movement, or perform the old player input again. A committed reply does not mean an in-world activity has ended.",
     },
   ]);
   expect(
@@ -20159,6 +20159,7 @@ test("explicit empty observe is a new committed turn, frozen retry remains one d
     steps: [
       { outcome: "response", text: "[Alice]: Look." },
       { outcome: "response", text: "[Bob]: Wait." },
+      { outcome: "response", text: "[Bob]: Still here." },
     ],
   });
   const retried = await cold.append({
@@ -20196,6 +20197,48 @@ test("explicit empty observe is a new committed turn, frozen retry remains one d
     2,
   );
   expect(nextHost.requests).toHaveLength(2);
+  const observeSuffix = nextHost.requests[1]!.appended.findLast(
+    (item) => item.kind === "runtime_notice" && item.notice === "turn_guide",
+  );
+  expect(observeSuffix).toMatchObject({
+    text: expect.stringContaining(
+      "The player delegates this turn’s performance to the host",
+    ),
+  });
+  const continued = await cold.append({
+    worldId,
+    chainId: "observe",
+    exchangeId: "ordinary",
+    playerText: "",
+    modelHost: nextHost,
+  });
+  expect(continued.status).toBe("ready");
+  expect(continued.events.filter(({ kind }) => kind === "player")).toHaveLength(
+    2,
+  );
+  expect(nextHost.requests).toHaveLength(3);
+  const current = nextHost.requests[2]!.appended;
+  expect(current.filter(({ kind }) => kind === "player")).toEqual(
+    nextHost.requests[1]!.appended.filter(({ kind }) => kind === "player"),
+  );
+  expect(
+    current.findLast(
+      (item) =>
+        item.kind === "runtime_notice" && item.notice === "continuation",
+    ),
+  ).toMatchObject({
+    text: expect.stringContaining(
+      "本次是普通续写，没有追加新的玩家原文，也没有新的角色托管请求",
+    ),
+  });
+  const ordinarySuffix = current.findLast(
+    (item) => item.kind === "runtime_notice" && item.notice === "turn_guide",
+  );
+  expect(ordinarySuffix).toBeDefined();
+  if (ordinarySuffix?.kind !== "runtime_notice")
+    throw new Error("Missing current turn guide");
+  expect(ordinarySuffix.text).not.toContain("玩家把本轮演出交给主持");
+  expect(ordinarySuffix.text).not.toContain("delegates this turn");
   expect(
     (await worlds.recoverEndpoint(worldId)).history
       .filter(({ role }) => role === "player")

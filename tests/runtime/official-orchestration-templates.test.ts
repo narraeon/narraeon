@@ -287,8 +287,8 @@ test.each(["en", "zh-CN"] as const)(
             expect(agency.offerObserveShortcut).toBe(true);
             expect(agency.body).toContain(
               locale === "zh-CN"
-                ? "世界设定中由玩家扮演的角色"
-                : "the character played by the player in the world setting",
+                ? "以下约定适用于玩家亲自扮演或普通续写。"
+                : "These rules govern active roleplay and ordinary continuation.",
             );
             expect(agency.turnGuide).toContain(
               locale === "zh-CN" ? "交回玩家" : "hand back",
