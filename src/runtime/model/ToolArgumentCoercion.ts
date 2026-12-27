@@ -14,8 +14,8 @@ export interface CoercedToolArguments {
   coerced: string[];
 }
 
-/** Root arguments are depth 0; parsing and descent stop after two levels. */
-const maxCoercionDepth = 2;
+/** Root is depth 0; documents[i].edits[j].aliases reaches depth 5. */
+const maxCoercionDepth = 5;
 
 type JsonSchema = Record<string, unknown>;
 
