@@ -299,6 +299,7 @@
   overflow-y: auto;
 }
 .play-preset-screen .ordered-play-content > .ordered-play-prompt-heading,
+.play-preset-screen .ordered-play-content > .ordered-play-behavior,
 .play-preset-screen .ordered-play-content > label,
 .play-preset-screen .ordered-play-content > h4,
 .play-preset-screen .ordered-play-content > p,
@@ -1180,4 +1181,19 @@
     .play-preset-editor-header:not(.play-preset-readonly-header) {
     padding-block: 4px;
   }
+}
+
+.ordered-play-behavior {
+  margin-block: 12px;
+}
+.ordered-play-behavior details {
+  margin-block: 8px;
+}
+.ordered-play-behavior select {
+  max-width: 100%;
+}
+.ordered-play-behavior details label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }

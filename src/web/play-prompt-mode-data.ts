@@ -1,6 +1,8 @@
-import type {
-  BuiltinPlayPrompt,
-  PromptGroup,
+import {
+  orderedPromptGroup,
+  type BuiltinPlayPrompt,
+  type OrderedPlayPrompt,
+  type PromptGroup,
 } from "../shared/ordered-play-prompts.ts";
 import type { ObjectPromptChoice } from "../protocol/objectPreferences.ts";
 import type {
@@ -10,6 +12,7 @@ import type {
 import { uiText } from "./i18n.ts";
 import {
   promptSoftConflicts,
+  promptChoiceKey,
   type EffectiveBuiltinSwitch,
 } from "./play-prompt-projection.ts";
 
@@ -29,18 +32,33 @@ export const groupNames: Record<PromptGroup, string> = {
 };
 
 /**
- * Reuse the same built-in combination data that seeds the presets. Optional
- * independent policies, custom entries and styles aren't part of this matrix.
+ * Reuse the built-in combinations that seed the presets. The local group
+ * selectors include custom group members; independent policies and styles
+ * remain outside the matrix.
  */
 export function promptModeFamilies(
   catalog: readonly BuiltinPlayPrompt[],
   combinations: Readonly<
     Record<string, { groups: Readonly<Record<string, string>> }>
   >,
+  entries?: readonly OrderedPlayPrompt[],
 ): PromptModeChoiceFamily[] {
   const groups = Object.entries(groupNames).flatMap(
     ([group, label]): PromptModeChoiceFamily[] => {
-      const choices = catalog.filter((item) => item.group === group);
+      const choices =
+        entries === undefined
+          ? catalog.filter((item) => item.group === group)
+          : entries.flatMap((entry) => {
+              if (orderedPromptGroup(entry, catalog) !== group) return [];
+              const id = promptChoiceKey(entry);
+              const name =
+                entry.kind === "user"
+                  ? entry.name
+                  : catalog.find((item) => item.id === id)?.name;
+              return id !== undefined && name !== undefined
+                ? [{ id, name }]
+                : [];
+            });
       if (choices.length === 0) return [];
       return [
         {
@@ -67,7 +85,9 @@ export function promptModeFamilies(
       choices: Object.entries(combinations).flatMap(
         ([id, { groups: choices }]) => {
           const enabled = Object.values(choices);
-          return enabled.every((id) => catalog.some((item) => item.id === id))
+          return enabled.every((id) =>
+            groups.some((group) => group.managed.includes(id)),
+          )
             ? [
                 {
                   id,

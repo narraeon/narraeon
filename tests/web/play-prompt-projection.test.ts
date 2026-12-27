@@ -272,3 +272,70 @@ test("shared official combinations round-trip; perspective is independent and on
     ),
   ).toEqual([]);
 });
+
+test("ordinary selectors include custom members and switch only those named in the same group", async () => {
+  const { builtinPlayPrompts, defaultOrderedPlayPrompts } =
+    await import("../../src/shared/ordered-play-prompts.ts");
+  const { playPromptCombinations } =
+    await import("../../src/shared/play-prompt-combinations.ts");
+  const { promptModeFamilies } =
+    await import("../../src/web/play-prompt-mode-data.ts");
+  const { effectiveChoiceSwitches } =
+    await import("../../src/web/play-prompt-projection.ts");
+  const catalog = builtinPlayPrompts("en");
+  const items: OrderedPlayPrompt[] = [
+    ...defaultOrderedPlayPrompts().map((entry) =>
+      entry.kind === "builtin" && entry.builtin === "play.agency-default"
+        ? { ...entry, enabled: false }
+        : entry,
+    ),
+    {
+      kind: "user",
+      id: "custom-agency",
+      group: "agency",
+      name: "My own agency",
+      body: "My rules",
+      enabled: true,
+      offerObserveShortcut: true,
+    },
+    {
+      kind: "user",
+      id: "extra-policy",
+      name: "Extra policy",
+      body: "Other text",
+      enabled: true,
+    },
+  ];
+  const families = promptModeFamilies(catalog, playPromptCombinations, items);
+  const group = families.find((family) =>
+    family.managed.includes("entry:custom-agency"),
+  )!;
+  const agency = families
+    .slice(1)
+    .find((family) => family.managed.includes("entry:custom-agency"))!;
+  expect(agency.choices).toContainEqual({
+    id: "entry:custom-agency",
+    enabled: ["entry:custom-agency"],
+    label: "My own agency",
+  });
+  expect(
+    classifyPromptCombination(effectiveChoiceSwitches(items), agency),
+  ).toBe("entry:custom-agency");
+  expect(
+    classifyPromptCombination(effectiveChoiceSwitches(items), group),
+  ).toBeUndefined();
+  const next = applyPromptCombination(
+    items,
+    agency,
+    "play.agency-default",
+    catalog,
+  );
+  expect(next.find(({ id }) => id === "custom-agency")).toMatchObject({
+    enabled: false,
+    offerObserveShortcut: true,
+  });
+  expect(next.find(({ id }) => id === "extra-policy")).toBe(items.at(-1));
+  expect(
+    applyPromptCombination(next, agency, "entry:custom-agency", catalog),
+  ).toEqual(items);
+});

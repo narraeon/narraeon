@@ -2,16 +2,17 @@ import type {
   BuiltinPlayPrompt,
   OrderedPlayPrompt,
 } from "../shared/ordered-play-prompts.ts";
+import { promptArrangementKey } from "../shared/prompt-arrangement.ts";
 
-/** One UI choice specifies the exact enabled set among its managed builtin IDs. */
+/** One UI choice specifies the exact enabled set among its managed member keys. */
 export interface PromptCombination {
   id: string;
   enabled: readonly string[];
 }
 
 /**
- * A choice family only owns the listed application references. It has no
- * independent persisted value, and never owns user prompts, roles or tails.
+ * A choice family owns only the listed members in the scheme. It has no
+ * independent persisted value; ungrouped prompts and tails are independent.
  */
 export interface PromptCombinationFamily {
   managed: readonly string[];
@@ -31,6 +32,27 @@ export function effectiveBuiltinSwitches(
       ? [{ builtin: entry.builtin, enabled: entry.enabled }]
       : [],
   );
+}
+
+/** Builtin IDs stay compatible with the recommended combinations. User options
+ * have their own namespaced arrangement keys; no builtin identity is inferred. */
+export function promptChoiceKey(entry: OrderedPlayPrompt): string | undefined {
+  return entry.kind === "builtin"
+    ? entry.builtin
+    : entry.kind === "user"
+      ? promptArrangementKey(entry)
+      : undefined;
+}
+
+export function effectiveChoiceSwitches(
+  entries: readonly OrderedPlayPrompt[],
+): EffectiveBuiltinSwitch[] {
+  return entries.flatMap((entry) => {
+    const key = promptChoiceKey(entry);
+    return key === undefined || entry.kind === "world"
+      ? []
+      : [{ builtin: key, enabled: entry.enabled }];
+  });
 }
 
 /** Unknown, absent, duplicated or mixed managed entries don't match a choice. */
@@ -65,18 +87,28 @@ export function applyPromptCombination(
   const choice = family.choices.find((candidate) => candidate.id === choiceId);
   if (
     !choice ||
-    !family.managed.every(
-      (id) =>
-        entries.some(
-          (entry) => entry.kind === "builtin" && entry.builtin === id,
-        ) && catalog.some((item) => item.id === id && !item.required),
+    !family.managed.every((id) =>
+      entries.some(
+        (entry) =>
+          promptChoiceKey(entry) === id &&
+          (entry.kind === "user" ||
+            (entry.kind === "builtin" &&
+              catalog.some(
+                (item) => item.id === entry.builtin && !item.required,
+              ))),
+      ),
     )
   )
     return entries;
   return entries.map((entry) => {
-    if (entry.kind !== "builtin" || !family.managed.includes(entry.builtin))
+    const key = promptChoiceKey(entry);
+    if (
+      key === undefined ||
+      entry.kind === "world" ||
+      !family.managed.includes(key)
+    )
       return entry;
-    const enabled = choice.enabled.includes(entry.builtin);
+    const enabled = choice.enabled.includes(key);
     return entry.enabled === enabled ? entry : { ...entry, enabled };
   });
 }

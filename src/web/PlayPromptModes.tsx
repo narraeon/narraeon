@@ -8,6 +8,7 @@ import {
   applyPromptCombination,
   classifyPromptCombination,
   effectiveBuiltinSwitches,
+  effectiveChoiceSwitches,
   promptSoftConflicts,
   type PromptCombinationFamily,
   type PromptSoftConflict,
@@ -40,7 +41,7 @@ export function PlayPromptModes({
   onChange: (entries: OrderedPlayPrompt[]) => void;
   readOnly?: boolean;
 }) {
-  const switches = effectiveBuiltinSwitches(entries);
+  const switches = effectiveChoiceSwitches(entries);
   const enabledOrder = entries.flatMap((entry) =>
     entry.kind === "world"
       ? ["world"]
@@ -67,11 +68,19 @@ export function PlayPromptModes({
         ((entry.messageRole !== undefined && entry.messageRole !== "system") ||
           entry.kind === "user" ||
           entry.kind === "tail" ||
-          (entry.kind === "builtin" && entry.turnGuide !== undefined))
+          (entry.kind === "builtin" &&
+            (entry.turnGuide !== undefined ||
+              entry.defaultIntent !== undefined ||
+              entry.showIdentitySelector !== undefined ||
+              entry.offerObserveShortcut !== undefined ||
+              entry.playerPresentation !== undefined ||
+              entry.textFormat !== undefined)))
       );
     });
   const conflictIds = new Set(
-    promptSoftConflicts(switches, conflicts).map(({ id }) => id),
+    promptSoftConflicts(effectiveBuiltinSwitches(entries), conflicts).map(
+      ({ id }) => id,
+    ),
   );
   const familyGrid = (items: readonly PromptModeChoiceFamily[]) => (
     <div className="play-prompt-mode-grid">

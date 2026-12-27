@@ -73,6 +73,7 @@ import {
   defaultPlayerAction,
 } from "./player-action.ts";
 import type { V1PlayerActionInput } from "../protocol/v1.ts";
+import type { PlayBehavior } from "../shared/ordered-play-prompts.ts";
 import { useAutosizeTextarea } from "./useAutosizeTextarea.ts";
 import {
   authoringConversationActions,
@@ -154,7 +155,15 @@ import {
   progressFromCallChain,
 } from "./PlayRunProgressState.ts";
 
-const observeAction: V1PlayerActionInput = { intent: "observe" };
+const defaultActions: Record<
+  V1PlayerActionInput["intent"],
+  V1PlayerActionInput
+> = {
+  roleplay: defaultPlayerAction,
+  observe: { intent: "observe" },
+  director_event: { intent: "director_event" },
+  ooc: { intent: "ooc" },
+};
 
 type WorldDialog = "revision" | "reading" | "manage" | null;
 type PendingAction =
@@ -206,7 +215,7 @@ export function WorldPage({
   modelConfigured: parentModelConfigured,
   objectSettings,
   revisionObjectSettings,
-  ensemblePlay = false,
+  playBehavior,
   objectConfigurationIssue,
   configurationKey,
   configurationPending = false,
@@ -232,7 +241,7 @@ export function WorldPage({
   modelConfigured: boolean;
   objectSettings?: React.ReactNode;
   revisionObjectSettings?: React.ReactNode;
-  ensemblePlay?: boolean;
+  playBehavior?: PlayBehavior | undefined;
   objectConfigurationIssue?: string | undefined;
   configurationKey?: string | undefined;
   configurationPending?: boolean | undefined;
@@ -345,6 +354,9 @@ export function WorldPage({
   );
   const [readingPreferencesSaving, setReadingPreferencesSaving] =
     useState(false);
+  const defaultAction =
+    defaultActions[playBehavior?.defaultIntent ?? "roleplay"];
+  const showIdentitySelector = playBehavior?.showIdentitySelector ?? false;
   const {
     text: playerText,
     action: playerAction,
@@ -352,10 +364,7 @@ export function WorldPage({
     setAction: setPlayerAction,
     setDraft: setPlayerDraft,
     clearSubmitted: clearSubmittedPlayerText,
-  } = useLocalPlayDraft(
-    worldId,
-    ensemblePlay ? observeAction : defaultPlayerAction,
-  );
+  } = useLocalPlayDraft(worldId, defaultAction);
   // One-turn request: owned by the ordinary composer, kept on interrupt or cancel.
   const [turnNote, setTurnNote, clearSubmittedTurnNote] = useLocalInputDraft(
     "play",
@@ -2537,7 +2546,7 @@ export function WorldPage({
                   <h3>{uiText("故事还没有开始")}</h3>
                   <p>
                     {uiText(
-                      ensemblePlay
+                      defaultAction.intent === "observe"
                         ? "点击旁观推演，观察世界如何发展。"
                         : "写下你的第一个行动。",
                     )}
@@ -2587,9 +2596,11 @@ export function WorldPage({
               action: playerAction,
               onChange: setPlayerAction,
               readChoices: readActorChoices,
-              prominent: ensemblePlay,
+              defaultAction,
+              prominent: showIdentitySelector,
               note:
-                !ensemblePlay &&
+                !showIdentitySelector &&
+                defaultAction.intent !== "observe" &&
                 (playerAction.intent === "observe" ||
                   playerAction.intent === "director_event")
                   ? uiText(
@@ -2874,7 +2885,7 @@ export function WorldPage({
                 generationReplay.expectedHead !== world?.head
               }
               readActorChoices={readActorChoices}
-              defaultAction={ensemblePlay ? observeAction : defaultPlayerAction}
+              defaultAction={defaultAction}
               readOriginalPlayerText={async () => {
                 const original = await requestRuntime<V1PlayCallChainEvent>(
                   client,

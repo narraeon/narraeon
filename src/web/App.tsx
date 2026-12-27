@@ -1608,12 +1608,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             surfaces={["author"]}
           />
         }
-        ensemblePlay={
-          objectChoice?.prompts.play.some(
-            ({ entry, enabled, applies }) =>
-              entry === "builtin:play.continue-director" && enabled && applies,
-          ) ?? false
-        }
+        playBehavior={objectChoice?.playBehavior}
         objectConfigurationIssue={objectIssue}
         configurationKey={objectConfigurationKey}
         {...(configurationPublication === undefined

@@ -182,3 +182,37 @@ test("channel typing preserves spaces; accepting a normalized submission still c
   );
   act(() => expect(draft.result.current.clearSubmitted("Reset")).toBe(true));
 });
+
+test("a cleared default draft follows the next projection but an explicit nondefault identity survives", () => {
+  const original = renderHook(
+    ({ fallback }) => useLocalPlayDraft("world", fallback),
+    {
+      initialProps: { fallback: { intent: "roleplay" } as const } as {
+        fallback: import("../../src/protocol/v1.ts").V1PlayerActionInput;
+      },
+    },
+  );
+  act(() => original.result.current.setText("Walk in"));
+  act(() =>
+    expect(original.result.current.clearSubmitted("Walk in")).toBe(true),
+  );
+  original.rerender({ fallback: { intent: "observe" } });
+  expect(original.result.current.action).toEqual({ intent: "observe" });
+  act(() =>
+    original.result.current.setAction({ intent: "roleplay", actorName: "Aya" }),
+  );
+  act(() => original.result.current.setText("Hi"));
+  act(() =>
+    expect(
+      original.result.current.clearSubmitted("Hi", {
+        intent: "roleplay",
+        actorName: "Aya",
+      }),
+    ).toBe(true),
+  );
+  original.rerender({ fallback: { intent: "director_event" } });
+  expect(original.result.current.action).toEqual({
+    intent: "roleplay",
+    actorName: "Aya",
+  });
+});

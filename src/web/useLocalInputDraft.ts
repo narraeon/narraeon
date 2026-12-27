@@ -115,13 +115,25 @@ export function useLocalPlayDraft(
     [fallbackAction],
   );
   const draft = decode(serialized, legacyText);
-  const update = useCallback(
-    (change: (previous: LocalPlayDraft) => LocalPlayDraft) => {
-      const next = change(decode(read(key), read(legacy)));
-      write(key, JSON.stringify(next));
+  const storeDraft = useCallback(
+    (draft: LocalPlayDraft) => {
+      const { action, text } = draft;
+      const emptyDefault =
+        text === "" &&
+        playerActionEqual(action, fallbackAction) &&
+        action.actorRef === undefined &&
+        action.actorName === undefined &&
+        action.channel === undefined;
+      write(key, emptyDefault ? "" : JSON.stringify(draft));
       write(legacy, "");
     },
-    [decode, key, legacy],
+    [key, legacy, fallbackAction],
+  );
+  const update = useCallback(
+    (change: (previous: LocalPlayDraft) => LocalPlayDraft) => {
+      storeDraft(change(decode(read(key), read(legacy))));
+    },
+    [decode, key, legacy, storeDraft],
   );
   const setText = useCallback(
     (text: string) => update((current) => ({ ...current, text })),
@@ -149,11 +161,10 @@ export function useLocalPlayDraft(
         !playerActionEqual(current.action, action ?? defaultPlayerAction)
       )
         return false;
-      write(key, JSON.stringify({ ...current, text: "" }));
-      write(legacy, "");
+      storeDraft({ ...current, text: "" });
       return true;
     },
-    [key, legacy, fallbackAction],
+    [key, legacy, fallbackAction, storeDraft],
   );
   return { ...draft, setText, setAction, setDraft, clearSubmitted };
 }

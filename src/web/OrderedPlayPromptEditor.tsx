@@ -5,6 +5,12 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   builtinPlayPrompts,
   orderedPromptScope,
+  orderedPromptGroup,
+  orderedPromptBehavior,
+  isPromptGroup,
+  promptGroups,
+  type PromptGroup,
+  type PlayBehavior,
   orderedPromptTurnGuide,
   type BuiltinPlayPrompt,
   type OrderedPlayPrompt,
@@ -19,11 +25,155 @@ import {
   type TurnGuideLine,
 } from "../shared/turn-guide.ts";
 import { getWebLocale, uiText } from "./i18n.ts";
+import { groupNames } from "./play-prompt-mode-data.ts";
+import { playerActionIntents } from "./player-action.ts";
 import {
   PlayPromptModes,
   type PromptModeChoiceFamily,
   type PromptModeConflict,
 } from "./PlayPromptModes.tsx";
+
+type BehaviorEntry = Extract<OrderedPlayPrompt, { kind: "user" | "builtin" }>;
+
+function withoutBehavior<T extends BehaviorEntry>(entry: T): T {
+  const next = { ...entry };
+  delete next.defaultIntent;
+  delete next.showIdentitySelector;
+  delete next.offerObserveShortcut;
+  delete next.playerPresentation;
+  delete next.textFormat;
+  return next;
+}
+
+function PromptBehaviorEditor({
+  entry,
+  group,
+  catalog,
+  readOnly,
+  onChange,
+}: {
+  entry: BehaviorEntry;
+  group: PromptGroup;
+  catalog: readonly BuiltinPlayPrompt[];
+  readOnly: boolean;
+  onChange: (entry: BehaviorEntry) => void;
+}) {
+  if (group !== "agency" && group !== "continue" && group !== "format")
+    return null;
+  const behavior = orderedPromptBehavior(entry, catalog);
+  const explicit = (
+    [
+      "defaultIntent",
+      "showIdentitySelector",
+      "offerObserveShortcut",
+      "playerPresentation",
+      "textFormat",
+    ] as const
+  ).some((key) => entry[key] !== undefined);
+  const intentLabels: Record<PlayBehavior["defaultIntent"], string> = {
+    roleplay: "扮演角色",
+    observe: "旁观推演",
+    director_event: "导演 / 事件",
+    ooc: "场外",
+  };
+  return (
+    <details>
+      <summary>{uiText("交互与呈现")}</summary>
+      {group === "agency" && (
+        <>
+          <label>
+            {uiText("默认行动身份")}
+            <select
+              value={behavior.defaultIntent ?? "roleplay"}
+              disabled={readOnly}
+              onChange={(event) => {
+                const value = event.target.value;
+                const intent = playerActionIntents.find(
+                  (item) => item === value,
+                );
+                if (intent !== undefined)
+                  onChange({ ...entry, defaultIntent: intent });
+              }}
+            >
+              {playerActionIntents.map((intent) => (
+                <option key={intent} value={intent}>
+                  {uiText(intentLabels[intent])}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={behavior.showIdentitySelector ?? false}
+              disabled={readOnly}
+              onChange={(event) =>
+                onChange({
+                  ...entry,
+                  showIdentitySelector: event.target.checked,
+                })
+              }
+            />
+            {uiText("常驻行动身份栏")}
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={behavior.offerObserveShortcut ?? false}
+              disabled={readOnly}
+              onChange={(event) =>
+                onChange({
+                  ...entry,
+                  offerObserveShortcut: event.target.checked,
+                })
+              }
+            />
+            {uiText("显示推演快捷入口")}
+          </label>
+        </>
+      )}
+      {group === "continue" && (
+        <label>
+          {uiText("玩家输入呈现")}
+          <select
+            value={behavior.playerPresentation ?? "staged"}
+            disabled={readOnly}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === "direct" || value === "staged")
+                onChange({ ...entry, playerPresentation: value });
+            }}
+          >
+            <option value="staged">{uiText("先演出玩家行动")}</option>
+            <option value="direct">{uiText("直接呈现玩家原文")}</option>
+          </select>
+        </label>
+      )}
+      {group === "format" && (
+        <label>
+          {uiText("正文解析格式")}
+          <select
+            value={behavior.textFormat ?? "markdown"}
+            disabled={readOnly}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === "markdown" || value === "dialogue-v1")
+                onChange({ ...entry, textFormat: value });
+            }}
+          >
+            <option value="markdown">{uiText("普通正文")}</option>
+            <option value="dialogue-v1">{uiText("对话剧")}</option>
+          </select>
+        </label>
+      )}
+      {!readOnly && explicit && (
+        <button type="button" onClick={() => onChange(withoutBehavior(entry))}>
+          {uiText("恢复默认交互与呈现")}
+        </button>
+      )}
+    </details>
+  );
+}
 
 export function OrderedPlayPromptEditor({
   entries,
@@ -100,6 +250,9 @@ export function OrderedPlayPromptEditor({
       : undefined;
   const builtin = builtinOf(selected);
   const isModelPrompt = builtin?.dynamic === "model-prompt";
+  const selectedGroup = selected
+    ? orderedPromptGroup(selected, catalog)
+    : undefined;
   const name = (entry: OrderedPlayPrompt) =>
     entry.kind === "world"
       ? uiText("完整内容包提示")
@@ -144,17 +297,17 @@ export function OrderedPlayPromptEditor({
   function update(entry: OrderedPlayPrompt) {
     if (readOnly) return;
     const group =
-      entry.kind === "builtin" && entry.enabled
-        ? builtinOf(entry)?.group
+      entry.kind !== "world" && entry.enabled
+        ? orderedPromptGroup(entry, catalog)
         : undefined;
     onChange(
       entries.map((current) => {
         if (current.id === entry.id) return entry;
         if (
           group !== undefined &&
-          current.kind === "builtin" &&
+          current.kind !== "world" &&
           current.enabled &&
-          builtinOf(current)?.group === group
+          orderedPromptGroup(current, catalog) === group
         )
           return { ...current, enabled: false };
         return current;
@@ -172,7 +325,18 @@ export function OrderedPlayPromptEditor({
   }
   function insert(entry: OrderedPlayPrompt) {
     if (readOnly) return;
-    const next = [...entries];
+    const group =
+      entry.kind !== "world" && entry.enabled
+        ? orderedPromptGroup(entry, catalog)
+        : undefined;
+    const next = entries.map((current) =>
+      group !== undefined &&
+      current.kind !== "world" &&
+      current.enabled &&
+      orderedPromptGroup(current, catalog) === group
+        ? { ...current, enabled: false }
+        : current,
+    );
     next.splice(index + 1, 0, entry);
     onChange(next);
     setSelectedId(entry.id);
@@ -184,6 +348,8 @@ export function OrderedPlayPromptEditor({
     messageRole: PromptMessageRole = "system",
     gameplay?: PromptGameplayScope,
     turnGuide?: string,
+    group?: PromptGroup,
+    behavior?: Partial<PlayBehavior>,
   ) {
     insert({
       id: browserUUID(),
@@ -194,7 +360,18 @@ export function OrderedPlayPromptEditor({
       messageRole,
       ...(gameplay === undefined ? {} : { gameplay }),
       ...(turnGuide === undefined ? {} : { turnGuide }),
+      ...(group === undefined ? {} : { group }),
+      ...behavior,
     });
+  }
+  function setGroup(
+    entry: Extract<OrderedPlayPrompt, { kind: "user" }>,
+    group: PromptGroup | undefined,
+  ) {
+    if (entry.group === group) return;
+    const next = withoutBehavior(entry);
+    delete next.group;
+    update(group === undefined ? next : { ...next, group });
   }
   const availableBuiltins = catalog.filter(
     (item) =>
@@ -501,6 +678,12 @@ export function OrderedPlayPromptEditor({
                           selected.messageRole ?? "system",
                           orderedPromptScope(selected, catalog),
                           orderedPromptTurnGuide(selected, catalog),
+                          authoring
+                            ? undefined
+                            : orderedPromptGroup(selected, catalog),
+                          authoring
+                            ? undefined
+                            : orderedPromptBehavior(selected, catalog),
                         )
                       }
                     >
@@ -568,6 +751,41 @@ export function OrderedPlayPromptEditor({
                   </label>
                 )}
               </div>
+              {!authoring &&
+                (selected.kind === "user" || selected.kind === "builtin") &&
+                (selected.kind === "user" || selectedGroup !== undefined) && (
+                  <div className="ordered-play-behavior">
+                    <label>
+                      {uiText("选项组")}
+                      <select
+                        value={selectedGroup ?? ""}
+                        disabled={readOnly || selected.kind === "builtin"}
+                        onChange={(event) => {
+                          if (selected.kind !== "user") return;
+                          const value = event.target.value;
+                          if (value === "" || isPromptGroup(value))
+                            setGroup(selected, value || undefined);
+                        }}
+                      >
+                        <option value="">{uiText("不分组")}</option>
+                        {promptGroups.map((group) => (
+                          <option key={group} value={group}>
+                            {uiText(groupNames[group])}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {selectedGroup !== undefined && (
+                      <PromptBehaviorEditor
+                        entry={selected}
+                        group={selectedGroup}
+                        catalog={catalog}
+                        readOnly={readOnly}
+                        onChange={update}
+                      />
+                    )}
+                  </div>
+                )}
               {entryDetails?.(selected.id)}
               {isModelPrompt ? (
                 <>
