@@ -73,7 +73,9 @@ function gameplayTargetBlock(
 describe("tabletop authoring target", () => {
   test("a tabletop package states its current tools, rules and owner-only change", () => {
     const en = gameplayTargetBlock(compileSetting(d20, "en"))!;
-    expect(en).toContain("Tabletop · d20");
+    expect(en).toContain("# Resolution tools\n");
+    expect(en).toContain("This content package uses d20.");
+    expect(en).toContain("idle content-package settings");
     expect(en).toContain(
       resolutionToolDefinition("d20_check", "en").description,
     );
@@ -82,7 +84,10 @@ describe("tabletop authoring target", () => {
     expect(en).toContain("existing worlds never follow the source package");
 
     const zh = gameplayTargetBlock(compileSetting(bag, "zh-CN"))!;
-    expect(zh).toContain("跑团 · 混乱袋");
+    expect(zh).toContain("# 判定工具\n");
+    expect(zh).toContain("当前内容包的判定工具为 混乱袋");
+    expect(zh).toContain("内容包闲置时通过界面切换");
+    expect(zh).toContain("已有世界不随源内容包变化");
     expect(zh).toContain(
       resolutionToolDefinition("bag_check", "zh-CN").description,
     );
@@ -92,7 +97,9 @@ describe("tabletop authoring target", () => {
 
   test("a tabletop world revision states its fixed scheme and that a revision cannot change it", () => {
     const en = gameplayTargetBlock(compileRevision(bag, "en"))!;
-    expect(en).toContain("Tabletop · Chaos bag");
+    expect(en).toContain("# Resolution tools (fixed)");
+    expect(en).toContain("The world under revision uses Chaos bag.");
+    expect(en).toContain("fixed at creation");
     expect(en).toContain(
       resolutionToolDefinition("bag_check", "en").description,
     );
@@ -100,7 +107,9 @@ describe("tabletop authoring target", () => {
     expect(en).not.toContain("may be changed");
 
     const zh = gameplayTargetBlock(compileRevision(d20, "zh-CN"))!;
-    expect(zh).toContain("跑团 · d20");
+    expect(zh).toContain("# 判定工具（固定）");
+    expect(zh).toContain("当前修订的世界使用 d20");
+    expect(zh).toContain("判定工具在世界创建后固定");
     expect(zh).toContain("修订不能修改 control/gameplay.json");
   });
 

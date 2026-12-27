@@ -312,7 +312,7 @@ describe("内容包玩法 V1 请求", () => {
       expect(item.gameplay).toEqual(fiction);
   });
 
-  test("content.replace 改变玩法模式时返回 invalid_request，而不是内部错误", async () => {
+  test("content.replace 改变判定工具时返回 invalid_request，而不是内部错误", async () => {
     const root = await temporaryRoot();
     const runtime = new V1Runtime({
       dataRoot: root,
@@ -343,9 +343,7 @@ describe("内容包玩法 V1 请求", () => {
     });
     await expect(rejected).rejects.toBeInstanceOf(V1ProtocolError);
     await expect(rejected).rejects.toMatchObject({ code: "invalid_request" });
-    await expect(rejected).rejects.toThrow(
-      /Gameplay mode and resolution scheme are fixed/su,
-    );
+    await expect(rejected).rejects.toThrow(/Resolution tools are fixed here/su);
     expect(
       (await call(runtime, {
         type: "content.read",
