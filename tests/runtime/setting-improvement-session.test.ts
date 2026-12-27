@@ -125,12 +125,12 @@ test("editing can revert only this conversation's later AI changes, once", async
       {
         id: `read-${id}`,
         name: "setting_read",
-        arguments: { path: "opening.md" },
+        arguments: { documents: ["opening.md"] },
       },
       {
         id: `write-${id}`,
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents },
+        arguments: { documents: [{ path: "opening.md", contents }] },
       },
     ],
   });
@@ -206,11 +206,17 @@ test("editing with revert reports every conflicting path and leaves files and di
     {
       outcome: "response",
       toolCalls: [
-        { id: "read", name: "setting_read", arguments: { path: "opening.md" } },
+        {
+          id: "read",
+          name: "setting_read",
+          arguments: { documents: ["opening.md"] },
+        },
         {
           id: "write",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "AI version.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "AI version.\n" }],
+          },
         },
       ],
     },
@@ -264,12 +270,16 @@ test("revert rejects a newly dangling reference from another conversation", asyn
           id: "create",
           name: "setting_create",
           arguments: {
-            path: "world/notes/created.yaml",
-            ref: "created-note",
-            title: "Created",
-            summary: "Created note",
-            aliases: [],
-            body: "status: active\n",
+            documents: [
+              {
+                path: "world/notes/created.yaml",
+                ref: "created-note",
+                title: "Created",
+                summary: "Created note",
+                aliases: [],
+                body: "status: active\n",
+              },
+            ],
           },
         },
       ],
@@ -281,16 +291,24 @@ test("revert rejects a newly dangling reference from another conversation", asyn
         {
           id: "read",
           name: "setting_read",
-          arguments: { path: "@current-situation" },
+          arguments: { documents: ["@current-situation"] },
         },
         {
           id: "reference",
           name: "setting_patch",
           arguments: {
-            document: "@current-situation",
-            op: "add",
-            locator: ["linkedNote"],
-            value: { $ref: "@created-note" },
+            documents: [
+              {
+                target: "@current-situation",
+                edits: [
+                  {
+                    op: "add",
+                    locator: ["linkedNote"],
+                    value: { $ref: "@created-note" },
+                  },
+                ],
+              },
+            ],
           },
         },
       ],
@@ -344,12 +362,14 @@ test("an edit rejects a conversation that advanced while its model binding was o
         {
           id: "read-later",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
         {
           id: "write-later",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "Later change.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "Later change.\n" }],
+          },
         },
       ],
     },
@@ -423,12 +443,14 @@ test("another service cannot edit or send while a live response is in flight", a
           {
             id: "late-read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "late-write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "Live change.\n" },
+            arguments: {
+              documents: [{ path: "opening.md", contents: "Live change.\n" }],
+            },
           },
         ],
       },
@@ -616,12 +638,14 @@ test.each(["before publication", "after publication"] as const)(
           {
             id: "read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "AI version.\n" },
+            arguments: {
+              documents: [{ path: "opening.md", contents: "AI version.\n" }],
+            },
           },
         ],
       },
@@ -962,12 +986,14 @@ test("an applied draft migrated by v1.0.0 is sealed; fresh edits retain its appl
           {
             id: "later-read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "later-write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "Later change.\n" },
+            arguments: {
+              documents: [{ path: "opening.md", contents: "Later change.\n" }],
+            },
           },
         ],
       },
@@ -1033,26 +1059,34 @@ test("Google setting conversation settles ordered mixed calls and continues afte
   const { localId } = await content.createCurrentTreeContentPackage();
   const { host, sent } = googleAuthoringHost([
     googleTools([
-      { id: "read", name: "setting_read", arguments: { path: "opening.md" } },
+      {
+        id: "read",
+        name: "setting_read",
+        arguments: { documents: ["opening.md"] },
+      },
       {
         id: "write",
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents: "First change.\n" },
+        arguments: {
+          documents: [{ path: "opening.md", contents: "First change.\n" }],
+        },
       },
       {
         id: "fail",
         name: "setting_write_file",
-        arguments: { path: "missing.md", contents: "No.\n" },
+        arguments: { documents: [{ path: "missing.md", contents: "No.\n" }] },
       },
       {
         id: "read-again",
         name: "setting_read",
-        arguments: { path: "opening.md" },
+        arguments: { documents: ["opening.md"] },
       },
       {
         id: "write-again",
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents: "Final change.\n" },
+        arguments: {
+          documents: [{ path: "opening.md", contents: "Final change.\n" }],
+        },
       },
     ]),
     googleSignedText("The changes are live."),
@@ -2236,7 +2270,7 @@ test("retry retains the original request identity through a subsequent tool exch
           {
             id: "read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
         ],
       },
@@ -2691,7 +2725,7 @@ test.each([false, true])(
           {
             id: `read-opening-${index}`,
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           ...(index === 0
             ? [
@@ -2699,8 +2733,12 @@ test.each([false, true])(
                   id: "published-opening",
                   name: "setting_write_file",
                   arguments: {
-                    path: "opening.md",
-                    contents: "The opening is published.",
+                    documents: [
+                      {
+                        path: "opening.md",
+                        contents: "The opening is published.",
+                      },
+                    ],
                   },
                 },
               ]
@@ -2867,7 +2905,7 @@ test("synthetic schema 2 paused state continues without inventing a retry checkp
         {
           id: `read-${index}`,
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
       ],
     })),
@@ -2914,14 +2952,18 @@ test("完整工具响应直接原子发布当前树，并把推理、调用、�
         {
           id: "read-opening",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
         {
           id: "write-opening",
           name: "setting_write_file",
           arguments: {
-            path: "opening.md",
-            contents: "Rain needles the midnight harbor.\n",
+            documents: [
+              {
+                path: "opening.md",
+                contents: "Rain needles the midnight harbor.\n",
+              },
+            ],
           },
         },
       ],
@@ -2979,12 +3021,16 @@ test("历史 AI 修改可按文件回滚到精确前像，重试保持幂等且�
         {
           id: "rollback-read-opening",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
         {
           id: "rollback-write-opening",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "AI changed opening.\n" },
+          arguments: {
+            documents: [
+              { path: "opening.md", contents: "AI changed opening.\n" },
+            ],
+          },
         },
       ],
     },
@@ -3058,12 +3104,14 @@ test("所选文件后来被修改时仍直接覆盖为历史前像", async () =>
         {
           id: "conflict-read-opening",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
         {
           id: "conflict-write-opening",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "AI edit.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "AI edit.\n" }],
+          },
         },
       ],
     },
@@ -3136,20 +3184,25 @@ test("move 的两个文件变化可以分别选择回滚", async () => {
           id: "create-rollback-note",
           name: "setting_create",
           arguments: {
-            path: "world/notes/rollback.yaml",
-            ref: "rollback-note",
-            title: "Rollback note",
-            summary: "A note used to verify atomic move rollback.",
-            aliases: [],
-            body: "status: active\n",
+            documents: [
+              {
+                path: "world/notes/rollback.yaml",
+                ref: "rollback-note",
+                title: "Rollback note",
+                summary: "A note used to verify atomic move rollback.",
+                aliases: [],
+                body: "status: active\n",
+              },
+            ],
           },
         },
         {
           id: "move-rollback-note",
           name: "setting_move",
           arguments: {
-            from: "@rollback-note",
-            to: "world/archive/rollback.yaml",
+            documents: [
+              { from: "@rollback-note", to: "world/archive/rollback.yaml" },
+            ],
           },
         },
       ],
@@ -3202,12 +3255,16 @@ test("回滚所选删除文件会直接恢复历史前像", async () => {
           id: "create-delete-rollback-note",
           name: "setting_create",
           arguments: {
-            path,
-            ref: "deleted-rollback",
-            title: "Deleted rollback note",
-            summary: "A note used to verify delete rollback.",
-            aliases: [],
-            body: "status: active\n",
+            documents: [
+              {
+                path,
+                ref: "deleted-rollback",
+                title: "Deleted rollback note",
+                summary: "A note used to verify delete rollback.",
+                aliases: [],
+                body: "status: active\n",
+              },
+            ],
           },
         },
       ],
@@ -3219,7 +3276,7 @@ test("回滚所选删除文件会直接恢复历史前像", async () => {
         {
           id: "delete-rollback-note",
           name: "setting_delete",
-          arguments: { document: "@deleted-rollback" },
+          arguments: { documents: ["@deleted-rollback"] },
         },
       ],
     },
@@ -3276,12 +3333,16 @@ test("所选创建文件即使已有后来引用也直接回滚", async () => {
           id: "create-referenced-rollback-note",
           name: "setting_create",
           arguments: {
-            path: "world/notes/referenced-rollback.yaml",
-            ref: "referenced-rollback",
-            title: "Referenced rollback note",
-            summary: "A note that receives a later reference.",
-            aliases: [],
-            body: "status: active\n",
+            documents: [
+              {
+                path: "world/notes/referenced-rollback.yaml",
+                ref: "referenced-rollback",
+                title: "Referenced rollback note",
+                summary: "A note that receives a later reference.",
+                aliases: [],
+                body: "status: active\n",
+              },
+            ],
           },
         },
       ],
@@ -3293,16 +3354,24 @@ test("所选创建文件即使已有后来引用也直接回滚", async () => {
         {
           id: "read-situation-before-reference",
           name: "setting_read",
-          arguments: { path: "@current-situation" },
+          arguments: { documents: ["@current-situation"] },
         },
         {
           id: "add-later-reference",
           name: "setting_patch",
           arguments: {
-            document: "@current-situation",
-            op: "add",
-            locator: ["rollbackReference"],
-            value: { $ref: "@referenced-rollback" },
+            documents: [
+              {
+                target: "@current-situation",
+                edits: [
+                  {
+                    op: "add",
+                    locator: ["rollbackReference"],
+                    value: { $ref: "@referenced-rollback" },
+                  },
+                ],
+              },
+            ],
           },
         },
       ],
@@ -3451,7 +3520,7 @@ test("另一个对话改动当前树后，旧对话的读取授权失效并要�
         {
           id: "a-read-opening",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
       ],
     },
@@ -3462,12 +3531,14 @@ test("另一个对话改动当前树后，旧对话的读取授权失效并要�
         {
           id: "b-read-opening",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: { documents: ["opening.md"] },
         },
         {
           id: "b-write-opening",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "Changed by B.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "Changed by B.\n" }],
+          },
         },
       ],
     },
@@ -3478,7 +3549,9 @@ test("另一个对话改动当前树后，旧对话的读取授权失效并要�
         {
           id: "a-stale-write",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "Stale A write.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "Stale A write.\n" }],
+          },
         },
       ],
     },
@@ -3581,8 +3654,9 @@ test("完整工具响应若缺少原树结算意图，恢复会失败关闭而�
           id: "unconfirmed-write",
           name: "setting_write_file",
           arguments: {
-            path: "opening.md",
-            contents: "Must never be replayed.\n",
+            documents: [
+              { path: "opening.md", contents: "Must never be replayed.\n" },
+            ],
           },
         },
       ],
@@ -3689,15 +3763,26 @@ test.each([false, true])(
         {
           id: "confirmed-read",
           name: "setting_read",
-          arguments: { path: "opening.md" },
+          arguments: sealed
+            ? { path: "opening.md" }
+            : { documents: ["opening.md"] },
         },
         {
           id: "confirmed-write",
           name: "setting_write_file",
-          arguments: {
-            path: "opening.md",
-            contents: "Recovered from confirmed response.\n",
-          },
+          arguments: sealed
+            ? {
+                path: "opening.md",
+                contents: "Recovered from confirmed response.\n",
+              }
+            : {
+                documents: [
+                  {
+                    path: "opening.md",
+                    contents: "Recovered from confirmed response.\n",
+                  },
+                ],
+              },
         },
       ],
     });
@@ -3837,12 +3922,16 @@ test("tool settlement waits for an overlapping package operation and persists it
           {
             id: "read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "Settled change.\n" },
+            arguments: {
+              documents: [
+                { path: "opening.md", contents: "Settled change.\n" },
+              ],
+            },
           },
         ],
       },
@@ -3940,14 +4029,15 @@ test.each([false, true])(
             {
               id: "read-before-crash",
               name: "setting_read",
-              arguments: { path: "opening.md" },
+              arguments: { documents: ["opening.md"] },
             },
             {
               id: "write-before-crash",
               name: "setting_write_file",
               arguments: {
-                path: "opening.md",
-                contents: "Recovered change.\n",
+                documents: [
+                  { path: "opening.md", contents: "Recovered change.\n" },
+                ],
               },
             },
           ],
@@ -4059,14 +4149,18 @@ test("当前树已发布但收据未落盘时，重启确认既有结算而不�
             {
               id: "read-published-opening",
               name: "setting_read",
-              arguments: { path: "opening.md" },
+              arguments: { documents: ["opening.md"] },
             },
             {
               id: "write-published-opening",
               name: "setting_write_file",
               arguments: {
-                path: "opening.md",
-                contents: "Already published change.\n",
+                documents: [
+                  {
+                    path: "opening.md",
+                    contents: "Already published change.\n",
+                  },
+                ],
               },
             },
           ],
@@ -4163,20 +4257,23 @@ test("当前树限制只拒绝越界调用，不回滚同响应中已接受的�
           {
             id: "read-before-oversized-write",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "accepted-write",
             name: "setting_write_file",
             arguments: {
-              path: "opening.md",
-              contents: "Accepted sibling change.\n",
+              documents: [
+                { path: "opening.md", contents: "Accepted sibling change.\n" },
+              ],
             },
           },
           {
             id: "oversized-write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "x".repeat(4_100) },
+            arguments: {
+              documents: [{ path: "opening.md", contents: "x".repeat(4_100) }],
+            },
           },
         ],
       },
@@ -4394,7 +4491,9 @@ test("schema-v2 对未知字段和损坏的非 opaque 结构 fail closed", async
         {
           id: "pending-write",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "Pending\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "Pending\n" }],
+          },
         },
       ],
     } as const,
@@ -4514,14 +4613,20 @@ test("新内容包会话预载控制文档，未读即可修改预载文档，�
           id: "write-preloaded-control",
           name: "setting_write_file",
           arguments: {
-            path: "control/blocks/world.md",
-            contents: "# 本世界\n\n预载后直接修改。",
+            documents: [
+              {
+                path: "control/blocks/world.md",
+                contents: "# 本世界\n\n预载后直接修改。",
+              },
+            ],
           },
         },
         {
           id: "write-listed-opening",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "未读不能写入。" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "未读不能写入。" }],
+          },
         },
       ],
     },
@@ -4565,12 +4670,14 @@ test("a crash after settled receipts resumes the next frozen exchange exactly on
           {
             id: "read",
             name: "setting_read",
-            arguments: { path: "opening.md" },
+            arguments: { documents: ["opening.md"] },
           },
           {
             id: "write",
             name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "Saved.\n" },
+            arguments: {
+              documents: [{ path: "opening.md", contents: "Saved.\n" }],
+            },
           },
         ],
       },
@@ -4731,11 +4838,17 @@ test("setting retries the next exchange after final settlement save fails once",
     {
       outcome: "response",
       toolCalls: [
-        { id: "read", name: "setting_read", arguments: { path: "opening.md" } },
+        {
+          id: "read",
+          name: "setting_read",
+          arguments: { documents: ["opening.md"] },
+        },
         {
           id: "write",
           name: "setting_write_file",
-          arguments: { path: "opening.md", contents: "Saved.\n" },
+          arguments: {
+            documents: [{ path: "opening.md", contents: "Saved.\n" }],
+          },
         },
       ],
     },
@@ -4818,11 +4931,17 @@ authoringTargetContract("content package", async (steps, delay = false) => {
   const write: ScriptedModelHostStep = {
     outcome: "response",
     toolCalls: [
-      { id: "read", name: "setting_read", arguments: { path: "opening.md" } },
+      {
+        id: "read",
+        name: "setting_read",
+        arguments: { documents: ["opening.md"] },
+      },
       {
         id: "write",
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents: "AI version.\n" },
+        arguments: {
+          documents: [{ path: "opening.md", contents: "AI version.\n" }],
+        },
       },
     ],
   };
@@ -5158,12 +5277,14 @@ test("151 cold resume Google setting after published tools", async () => {
       {
         id: "read-151",
         name: "setting_read",
-        arguments: { path: "opening.md" },
+        arguments: { documents: ["opening.md"] },
       },
       {
         id: "write-151",
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents: "Only once." },
+        arguments: {
+          documents: [{ path: "opening.md", contents: "Only once." }],
+        },
       },
     ]),
     interruptedGoogleWrite("setting_write_file", "opening.md"),
@@ -5739,10 +5860,12 @@ test("one response publishes both authorized patches once despite a rejected sib
     id,
     name: "setting_patch",
     arguments: {
-      document: "@current-situation",
-      op: "add",
-      locator,
-      value: id,
+      documents: [
+        {
+          target: "@current-situation",
+          edits: [{ op: "add", locator, value: id }],
+        },
+      ],
     },
   });
   const host = new ScriptedModelHost({

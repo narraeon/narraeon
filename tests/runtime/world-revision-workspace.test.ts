@@ -81,13 +81,21 @@ test("Google world revision keeps changes in its epoch and requires rereading af
   const source = seeded.find((file) => file.path === path)!.contents;
   const { host, sent } = googleAuthoringHost([
     googleTools([
-      { id: "read", name: "world_revision_read", arguments: { path } },
+      {
+        id: "read",
+        name: "world_revision_read",
+        arguments: { documents: [path] },
+      },
       {
         id: "write",
         name: "world_revision_write_file",
         arguments: {
-          path,
-          contents: source.replace("name: 旧商人", "name: 第一位商人"),
+          documents: [
+            {
+              path,
+              contents: source.replace("name: 旧商人", "name: 第一位商人"),
+            },
+          ],
         },
       },
     ]),
@@ -97,19 +105,28 @@ test("Google world revision keeps changes in its epoch and requires rereading af
         id: "stale",
         name: "world_revision_write_file",
         arguments: {
-          path,
-          contents: source.replace("name: 旧商人", "name: 越权"),
+          documents: [
+            { path, contents: source.replace("name: 旧商人", "name: 越权") },
+          ],
         },
       },
     ]),
     googleTools([
-      { id: "reread", name: "world_revision_read", arguments: { path } },
+      {
+        id: "reread",
+        name: "world_revision_read",
+        arguments: { documents: [path] },
+      },
       {
         id: "second",
         name: "world_revision_write_file",
         arguments: {
-          path,
-          contents: source.replace("name: 旧商人", "name: 第二位商人"),
+          documents: [
+            {
+              path,
+              contents: source.replace("name: 旧商人", "name: 第二位商人"),
+            },
+          ],
         },
       },
     ]),
@@ -577,12 +594,12 @@ test("Google world revision records failures when a complete tool response lacks
       {
         id: "read-one",
         name: "world_revision_read",
-        arguments: { path: "state/current-situation.yaml" },
+        arguments: { documents: ["state/current-situation.yaml"] },
       },
       {
         id: "read-two",
         name: "world_revision_read",
-        arguments: { path: "state/current-situation.yaml" },
+        arguments: { documents: ["state/current-situation.yaml"] },
       },
     ]),
     googleText("Continued after failed settlement."),
@@ -648,14 +665,18 @@ test("Google revision recovers a published response receipt durably after settle
       {
         id: "read",
         name: "world_revision_read",
-        arguments: { path: "state/current-situation.yaml" },
+        arguments: { documents: ["state/current-situation.yaml"] },
       },
       {
         id: "write",
         name: "world_revision_write_file",
         arguments: {
-          path: "state/current-situation.yaml",
-          contents: source.replace("地点: 未设定", "地点: 已发布"),
+          documents: [
+            {
+              path: "state/current-situation.yaml",
+              contents: source.replace("地点: 未设定", "地点: 已发布"),
+            },
+          ],
         },
       },
     ]),
@@ -1044,7 +1065,7 @@ test("世界修订工具只暴露 state/control，共用读取授权并拒绝 op
     {
       id: "read-opening",
       name: "world_revision_read",
-      arguments: { path: "opening.md" },
+      arguments: { documents: ["opening.md"] },
     },
   ])[0];
   expect(opening).toMatchObject({ isError: true, changes: [] });
@@ -1076,8 +1097,12 @@ test("世界修订工具只暴露 state/control，共用读取授权并拒绝 op
         id: "write-without-read",
         name: "world_revision_write_file",
         arguments: {
-          path,
-          contents: original?.replace("地点: 未设定", "地点: 雨夜码头"),
+          documents: [
+            {
+              path,
+              contents: original?.replace("地点: 未设定", "地点: 雨夜码头"),
+            },
+          ],
         },
       },
     ])[0],
@@ -1088,14 +1113,18 @@ test("世界修订工具只暴露 state/control，共用读取授权并拒绝 op
       {
         id: "read-current",
         name: "world_revision_read",
-        arguments: { path },
+        arguments: { documents: [path] },
       },
       {
         id: "write-current",
         name: "world_revision_write_file",
         arguments: {
-          path,
-          contents: original?.replace("地点: 未设定", "地点: 雨夜码头"),
+          documents: [
+            {
+              path,
+              contents: original?.replace("地点: 未设定", "地点: 雨夜码头"),
+            },
+          ],
         },
       },
     ]),
@@ -1116,10 +1145,12 @@ test("世界修订工具只暴露 state/control，共用读取授权并拒绝 op
         id: "patch-current-by-state-path",
         name: "world_revision_patch",
         arguments: {
-          document: path,
-          op: "replace",
-          locator: ["地点"],
-          value: "潮湿栈桥",
+          documents: [
+            {
+              target: path,
+              edits: [{ op: "replace", locator: ["地点"], value: "潮湿栈桥" }],
+            },
+          ],
         },
       },
     ])[0],
@@ -1129,7 +1160,7 @@ test("世界修订工具只暴露 state/control，共用读取授权并拒绝 op
       {
         id: "reject-content-package-namespace",
         name: "world_revision_read",
-        arguments: { path: "world/current-situation.yaml" },
+        arguments: { documents: ["world/current-situation.yaml"] },
       },
     ])[0],
   ).toMatchObject({ isError: true, changes: [] });
@@ -1147,20 +1178,25 @@ test("世界修订工具只暴露 state/control，共用读取授权并拒绝 op
     {
       id: "read-control-for-batch",
       name: "world_revision_read",
-      arguments: { path: controlPath },
+      arguments: { documents: [controlPath] },
     },
     {
       id: "write-state-in-batch",
       name: "world_revision_write_file",
       arguments: {
-        path,
-        contents: currentAfterPatch.replace("潮湿栈桥", "钟楼广场"),
+        documents: [
+          { path, contents: currentAfterPatch.replace("潮湿栈桥", "钟楼广场") },
+        ],
       },
     },
     {
       id: "write-control-in-batch",
       name: "world_revision_write_file",
-      arguments: { path: controlPath, contents: `${control}\n保持克制。\n` },
+      arguments: {
+        documents: [
+          { path: controlPath, contents: `${control}\n保持克制。\n` },
+        ],
+      },
     },
   ]);
   expect(batched[1]?.markdown).not.toContain("当前树自动检查");
@@ -1184,7 +1220,7 @@ test("世界修订工具只暴露 state/control，共用读取授权并拒绝 op
     {
       id: "read-literal-content",
       name: "world_revision_read",
-      arguments: { path },
+      arguments: { documents: [path] },
     },
   ])[0];
   expect(literalRead?.markdown).toContain(
@@ -1213,7 +1249,7 @@ test("世界修订工具只暴露 state/control，共用读取授权并拒绝 op
     {
       id: "read-literal-control",
       name: "world_revision_read",
-      arguments: { path: "control/blocks/world.md" },
+      arguments: { documents: ["control/blocks/world.md"] },
     },
   ]);
   expect(literalSearch?.markdown).toMatch(/^- @current-situation · \d+:\d+/mu);
@@ -1264,37 +1300,39 @@ test("世界修订可以删除与移动无引用的既有状态文档，检查�
     {
       id: "delete-unread",
       name: "world_revision_delete",
-      arguments: { document: "state/npc/old.yaml" },
+      arguments: { documents: ["state/npc/old.yaml"] },
     },
     {
       id: "read-control",
       name: "world_revision_read",
-      arguments: { path: "control/frame.yaml" },
+      arguments: { documents: ["control/frame.yaml"] },
     },
     {
       id: "delete-control",
       name: "world_revision_delete",
-      arguments: { document: "control/frame.yaml" },
+      arguments: { documents: ["control/frame.yaml"] },
     },
     {
       id: "read-old",
       name: "world_revision_read",
-      arguments: { path: "@oldnpc" },
+      arguments: { documents: ["@oldnpc"] },
     },
     {
       id: "delete-old",
       name: "world_revision_delete",
-      arguments: { document: "@oldnpc" },
+      arguments: { documents: ["@oldnpc"] },
     },
     {
       id: "read-place",
       name: "world_revision_read",
-      arguments: { path: "@place" },
+      arguments: { documents: ["@place"] },
     },
     {
       id: "move-place",
       name: "world_revision_move",
-      arguments: { from: "@place", to: "state/places/dock.yaml" },
+      arguments: {
+        documents: [{ from: "@place", to: "state/places/dock.yaml" }],
+      },
     },
   ]);
   expect(unread).toMatchObject({ isError: true, changes: [] });
@@ -1331,12 +1369,12 @@ test("世界修订删除仍被引用的文档时逐条列出全部阻挡位置�
     {
       id: "read-situation",
       name: "world_revision_read",
-      arguments: { path: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
     },
     {
       id: "delete-situation",
       name: "world_revision_delete",
-      arguments: { document: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
     },
   ]);
   expect(read).toMatchObject({ isError: false });
@@ -1373,12 +1411,16 @@ test("世界修订逐条报告 $ref 和维护时钟的删除阻挡位置", () =>
       id: "create-holder",
       name: "world_revision_create",
       arguments: {
-        path: "state/holder.yaml",
-        ref: "holder",
-        title: "持有者",
-        summary: "引用旧商人的文档。",
-        aliases: [],
-        body: "merchant:\n  $ref: '@oldnpc'\n",
+        documents: [
+          {
+            path: "state/holder.yaml",
+            ref: "holder",
+            title: "持有者",
+            summary: "引用旧商人的文档。",
+            aliases: [],
+            body: "merchant:\n  $ref: '@oldnpc'\n",
+          },
+        ],
       },
     },
   ]);
@@ -1400,12 +1442,12 @@ test("世界修订逐条报告 $ref 和维护时钟的删除阻挡位置", () =>
     {
       id: "read-old",
       name: "world_revision_read",
-      arguments: { path: "@oldnpc" },
+      arguments: { documents: ["@oldnpc"] },
     },
     {
       id: "delete-old",
       name: "world_revision_delete",
-      arguments: { document: "@oldnpc" },
+      arguments: { documents: ["@oldnpc"] },
     },
   ]);
   expect(read).toMatchObject({ isError: false });
@@ -1658,22 +1700,24 @@ test("应用含删除与移动的修订后世界文件随之变化，回退到�
     {
       id: "read-old",
       name: "world_revision_read",
-      arguments: { path: "@oldnpc" },
+      arguments: { documents: ["@oldnpc"] },
     },
     {
       id: "delete-old",
       name: "world_revision_delete",
-      arguments: { document: "@oldnpc" },
+      arguments: { documents: ["@oldnpc"] },
     },
     {
       id: "read-place",
       name: "world_revision_read",
-      arguments: { path: "@place" },
+      arguments: { documents: ["@place"] },
     },
     {
       id: "move-place",
       name: "world_revision_move",
-      arguments: { from: "@place", to: "state/places/dock.yaml" },
+      arguments: {
+        documents: [{ from: "@place", to: "state/places/dock.yaml" }],
+      },
     },
   ]);
   expect(edited.every(({ isError }) => !isError)).toBe(true);
@@ -1949,22 +1993,32 @@ test("世界修订工具写入玩法文件时只接受模式与方案都不变�
     {
       id: "read-gameplay",
       name: "world_revision_read",
-      arguments: { path: gameplayPath },
+      arguments: { documents: [gameplayPath] },
     },
     {
       id: "switch-scheme",
       name: "world_revision_write_file",
       arguments: {
-        path: gameplayPath,
-        contents: gameplayFile({ mode: "tabletop", scheme: "d100" }).contents,
+        documents: [
+          {
+            path: gameplayPath,
+            contents: gameplayFile({ mode: "tabletop", scheme: "d100" })
+              .contents,
+          },
+        ],
       },
     },
     {
       id: "same-scheme",
       name: "world_revision_write_file",
       arguments: {
-        path: gameplayPath,
-        contents: gameplayFile({ mode: "tabletop", scheme: "d20" }).contents,
+        documents: [
+          {
+            path: gameplayPath,
+            contents: gameplayFile({ mode: "tabletop", scheme: "d20" })
+              .contents,
+          },
+        ],
       },
     },
   ]);
@@ -2105,13 +2159,21 @@ test("editing a world-revision message can revert its AI changes before continui
       {
         outcome: "response",
         toolCalls: [
-          { id: "read-edit", name: "world_revision_read", arguments: { path } },
+          {
+            id: "read-edit",
+            name: "world_revision_read",
+            arguments: { documents: [path] },
+          },
           {
             id: "write-edit",
             name: "world_revision_write_file",
             arguments: {
-              path,
-              contents: source.replace("地点: 未设定", "地点: 修订"),
+              documents: [
+                {
+                  path,
+                  contents: source.replace("地点: 未设定", "地点: 修订"),
+                },
+              ],
             },
           },
         ],
@@ -2198,14 +2260,18 @@ test.each(["manual", "applied", "discarded"] as const)(
             {
               id: "read-protect",
               name: "world_revision_read",
-              arguments: { path },
+              arguments: { documents: [path] },
             },
             {
               id: "write-protect",
               name: "world_revision_write_file",
               arguments: {
-                path,
-                contents: source.replace("地点: 未设定", "地点: AI"),
+                documents: [
+                  {
+                    path,
+                    contents: source.replace("地点: 未设定", "地点: AI"),
+                  },
+                ],
               },
             },
           ],
@@ -2310,14 +2376,18 @@ test.each([
             {
               id: "read-cut",
               name: "world_revision_read",
-              arguments: { path },
+              arguments: { documents: [path] },
             },
             {
               id: "write-cut",
               name: "world_revision_write_file",
               arguments: {
-                path,
-                contents: source.replace("地点: 未设定", "地点: AI"),
+                documents: [
+                  {
+                    path,
+                    contents: source.replace("地点: 未设定", "地点: AI"),
+                  },
+                ],
               },
             },
           ],
@@ -2630,14 +2700,18 @@ test("world revision retries the next exchange after final settlement save fails
           {
             id: "read",
             name: "world_revision_read",
-            arguments: { path },
+            arguments: { documents: [path] },
           },
           {
             id: "write",
             name: "world_revision_write_file",
             arguments: {
-              path,
-              contents: source.replace("地点: 未设定", "地点: 保存"),
+              documents: [
+                {
+                  path,
+                  contents: source.replace("地点: 未设定", "地点: 保存"),
+                },
+              ],
             },
           },
         ],
@@ -2713,14 +2787,18 @@ test("a crash after settled receipts resumes the next frozen exchange exactly on
           {
             id: "read-crash",
             name: "world_revision_read",
-            arguments: { path },
+            arguments: { documents: [path] },
           },
           {
             id: "write-crash",
             name: "world_revision_write_file",
             arguments: {
-              path,
-              contents: source.replace("地点: 未设定", "地点: 保存"),
+              documents: [
+                {
+                  path,
+                  contents: source.replace("地点: 未设定", "地点: 保存"),
+                },
+              ],
             },
           },
         ],
@@ -2964,14 +3042,18 @@ test.each([
             {
               id: "read-overview",
               name: "world_revision_read",
-              arguments: { path },
+              arguments: { documents: [path] },
             },
             {
               id: "write-overview",
               name: "world_revision_write_file",
               arguments: {
-                path,
-                contents: source.replace("地点: 未设定", "地点: recovered"),
+                documents: [
+                  {
+                    path,
+                    contents: source.replace("地点: 未设定", "地点: recovered"),
+                  },
+                ],
               },
             },
           ],
@@ -3334,14 +3416,14 @@ test.each([false, true])(
           {
             id: `${prefix}-${index}`,
             name: "world_revision_read",
-            arguments: { path },
+            arguments: { documents: [path] },
           },
           ...(prefix === "first-read" && index === 0
             ? [
                 {
                   id: "published-situation",
                   name: "world_revision_write_file",
-                  arguments: { path, contents: changed },
+                  arguments: { documents: [{ path, contents: changed }] },
                 },
               ]
             : []),
@@ -3456,14 +3538,18 @@ test("AI 对话写入同一工作树，应用后继续原对话会收到新 epoc
           {
             id: "read-current-first-epoch",
             name: "world_revision_read",
-            arguments: { path: "state/current-situation.yaml" },
+            arguments: { documents: ["state/current-situation.yaml"] },
           },
           {
             id: "write-current-first-epoch",
             name: "world_revision_write_file",
             arguments: {
-              path: "state/current-situation.yaml",
-              contents: source.replace("地点: 未设定", "地点: 第一座桥"),
+              documents: [
+                {
+                  path: "state/current-situation.yaml",
+                  contents: source.replace("地点: 未设定", "地点: 第一座桥"),
+                },
+              ],
             },
           },
         ],
@@ -3476,8 +3562,12 @@ test("AI 对话写入同一工作树，应用后继续原对话会收到新 epoc
             id: "stale-write-after-apply",
             name: "world_revision_write_file",
             arguments: {
-              path: "state/current-situation.yaml",
-              contents: source.replace("地点: 未设定", "地点: 越权写入"),
+              documents: [
+                {
+                  path: "state/current-situation.yaml",
+                  contents: source.replace("地点: 未设定", "地点: 越权写入"),
+                },
+              ],
             },
           },
         ],
@@ -3488,14 +3578,18 @@ test("AI 对话写入同一工作树，应用后继续原对话会收到新 epoc
           {
             id: "reread-after-apply",
             name: "world_revision_read",
-            arguments: { path: "state/current-situation.yaml" },
+            arguments: { documents: ["state/current-situation.yaml"] },
           },
           {
             id: "write-after-reread",
             name: "world_revision_write_file",
             arguments: {
-              path: "state/current-situation.yaml",
-              contents: source.replace("地点: 未设定", "地点: 第二座桥"),
+              documents: [
+                {
+                  path: "state/current-situation.yaml",
+                  contents: source.replace("地点: 未设定", "地点: 第二座桥"),
+                },
+              ],
             },
           },
         ],
@@ -3657,16 +3751,20 @@ test("世界修订预览保留检查点与增长基准，应用记录显式世�
           {
             id: "read-clock",
             name: "world_revision_read",
-            arguments: { path: "state/current-situation.yaml" },
+            arguments: { documents: ["state/current-situation.yaml"] },
           },
           {
             id: "patch-clock",
             name: "world_revision_patch",
             arguments: {
-              document: "@current-situation",
-              op: "replace",
-              locator: ["时间"],
-              value: "第2天08:00",
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [
+                    { op: "replace", locator: ["时间"], value: "第2天08:00" },
+                  ],
+                },
+              ],
             },
           },
         ],
@@ -3792,7 +3890,7 @@ test("世界修订对话可只读导航已提交历史，历史调用不改变�
           {
             id: "read-situation",
             name: "world_revision_read",
-            arguments: { path: "state/current-situation.yaml" },
+            arguments: { documents: ["state/current-situation.yaml"] },
           },
         ],
       },
@@ -3824,8 +3922,12 @@ test("世界修订对话可只读导航已提交历史，历史调用不改变�
             id: "write-situation",
             name: "world_revision_write_file",
             arguments: {
-              path: "state/current-situation.yaml",
-              contents: source.replace("地点: 未设定", "地点: 码头"),
+              documents: [
+                {
+                  path: "state/current-situation.yaml",
+                  contents: source.replace("地点: 未设定", "地点: 码头"),
+                },
+              ],
             },
           },
         ],
@@ -4042,13 +4144,18 @@ authoringTargetContract("world revision", async (steps, delay = false) => {
   const write: ScriptedModelHostStep = {
     outcome: "response",
     toolCalls: [
-      { id: "read", name: "world_revision_read", arguments: { path } },
+      {
+        id: "read",
+        name: "world_revision_read",
+        arguments: { documents: [path] },
+      },
       {
         id: "write",
         name: "world_revision_write_file",
         arguments: {
-          path,
-          contents: source.replace("地点: 未设定", "地点: AI"),
+          documents: [
+            { path, contents: source.replace("地点: 未设定", "地点: AI") },
+          ],
         },
       },
     ],
@@ -4201,16 +4308,20 @@ test("世界修订 write_file 用 @ref 一次更新已读取的有效文档正�
     {
       id: "read-old",
       name: "world_revision_read",
-      arguments: { path: "@oldnpc" },
+      arguments: { documents: ["@oldnpc"] },
     },
     {
       id: "write-old",
       name: "world_revision_write_file",
       arguments: {
-        path: "@oldnpc",
-        contents: "id: npc.old\nname: 旧商人\nstatus: 已离开\n",
-        title: "离开的商人",
-        summary: "已经离开码头的商人。",
+        documents: [
+          {
+            path: "@oldnpc",
+            contents: "id: npc.old\nname: 旧商人\nstatus: 已离开\n",
+            title: "离开的商人",
+            summary: "已经离开码头的商人。",
+          },
+        ],
       },
     },
   ]);
@@ -4259,24 +4370,32 @@ function seededRevisionBase() {
       id: "create-old",
       name: "world_revision_create",
       arguments: {
-        path: "state/npc/old.yaml",
-        ref: "oldnpc",
-        title: "旧商人",
-        summary: "只在旧档案中出现的商人。",
-        aliases: [],
-        body: "id: npc.old\nname: 旧商人\n",
+        documents: [
+          {
+            path: "state/npc/old.yaml",
+            ref: "oldnpc",
+            title: "旧商人",
+            summary: "只在旧档案中出现的商人。",
+            aliases: [],
+            body: "id: npc.old\nname: 旧商人\n",
+          },
+        ],
       },
     },
     {
       id: "create-place",
       name: "world_revision_create",
       arguments: {
-        path: "state/place.yaml",
-        ref: "place",
-        title: "码头",
-        summary: "河岸边的码头。",
-        aliases: [],
-        body: "id: place.dock\nname: 码头\n",
+        documents: [
+          {
+            path: "state/place.yaml",
+            ref: "place",
+            title: "码头",
+            summary: "河岸边的码头。",
+            aliases: [],
+            body: "id: place.dock\nname: 码头\n",
+          },
+        ],
       },
     },
   ]);
@@ -4356,8 +4475,12 @@ test("世界修订 bootstrap 预载 frame 注入的当前情境，模型可直�
             id: "write-preloaded-situation",
             name: "world_revision_write_file",
             arguments: {
-              path: "state/current-situation.yaml",
-              contents: source.replace("地点: 未设定", "地点: 预载直写"),
+              documents: [
+                {
+                  path: "state/current-situation.yaml",
+                  contents: source.replace("地点: 未设定", "地点: 预载直写"),
+                },
+              ],
             },
           },
         ],
@@ -4427,14 +4550,18 @@ test("world author rules refresh after restart without changing the active tool 
           {
             id: "read",
             name: "world_revision_read",
-            arguments: { path: "control/blocks/world.md" },
+            arguments: { documents: ["control/blocks/world.md"] },
           },
           {
             id: "write",
             name: "world_revision_write_file",
             arguments: {
-              path: "control/blocks/world.md",
-              contents: "# Revised control\nFIRST_WORLD_WRITE",
+              documents: [
+                {
+                  path: "control/blocks/world.md",
+                  contents: "# Revised control\nFIRST_WORLD_WRITE",
+                },
+              ],
             },
           },
         ],
@@ -4588,14 +4715,18 @@ test("151 cold resume Google revision after published tools", async () => {
       {
         id: "read",
         name: "world_revision_read",
-        arguments: { path: "state/current-situation.yaml" },
+        arguments: { documents: ["state/current-situation.yaml"] },
       },
       {
         id: "write",
         name: "world_revision_write_file",
         arguments: {
-          path: "state/current-situation.yaml",
-          contents: source.replace("地点: 未设定", "地点: 已发布"),
+          documents: [
+            {
+              path: "state/current-situation.yaml",
+              contents: source.replace("地点: 未设定", "地点: 已发布"),
+            },
+          ],
         },
       },
     ]),
