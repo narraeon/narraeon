@@ -831,7 +831,7 @@ test("source conditions appear in the AI batch and on the exact saved prompt rev
     });
     await changes
       .locator("summary")
-      .filter({ hasText: /^1 orchestration changes$/u })
+      .filter({ hasText: /^1 playstyle changes$/u })
       .click();
     await changes
       .locator("summary")
