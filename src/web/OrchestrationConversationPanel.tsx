@@ -43,7 +43,7 @@ import {
   behaviorFields,
   behaviorFieldLabels,
   behaviorFieldValue,
-} from "./PlayBehaviorSummary.tsx";
+} from "./play-behavior-display.ts";
 import { groupNames } from "./play-prompt-mode-data.ts";
 import { modelSendRecovery } from "./ModelSendRecovery.ts";
 import { ModelCallAttempts } from "./ModelCallAttempts.tsx";

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { V1PlayerActionInput } from "../../src/protocol/v1.ts";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -185,12 +186,9 @@ test("channel typing preserves spaces; accepting a normalized submission still c
 
 test("a cleared default draft follows the next projection but an explicit nondefault identity survives", () => {
   const original = renderHook(
-    ({ fallback }) => useLocalPlayDraft("world", fallback),
-    {
-      initialProps: { fallback: { intent: "roleplay" } as const } as {
-        fallback: import("../../src/protocol/v1.ts").V1PlayerActionInput;
-      },
-    },
+    ({ fallback }: { fallback: V1PlayerActionInput }) =>
+      useLocalPlayDraft("world", fallback),
+    { initialProps: { fallback: { intent: "roleplay" } } },
   );
   act(() => original.result.current.setText("Walk in"));
   act(() =>

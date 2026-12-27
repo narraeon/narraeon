@@ -1,7 +1,7 @@
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import { createServer } from "node:http";
 import { test } from "../support/isolatedRuntimeTest.ts";
-import type { V1Request } from "../../src/protocol/v1.ts";
+import type { V1PlayCallChainView, V1Request } from "../../src/protocol/v1.ts";
 import type { FileNativePlayPresetLibrary } from "../../src/runtime/play/FileNativePlayPresetStore.ts";
 import type { OrchestrationPreviewResult } from "../../src/protocol/orchestrationPreview.ts";
 import type { ObjectPreferencesView } from "../../src/protocol/objectPreferences.ts";
@@ -577,7 +577,7 @@ test("cloned option behavior survives save and drives the actual composer and hi
     ).toBeVisible();
     expect(calls.join("\n")).toContain("[行动身份：旁观推演]");
     const inspect = () =>
-      command<import("../../src/protocol/v1.ts").V1PlayCallChainView>(page, {
+      command<V1PlayCallChainView>(page, {
         type: "play.chain.inspect",
         worldId: world.worldId,
       });
