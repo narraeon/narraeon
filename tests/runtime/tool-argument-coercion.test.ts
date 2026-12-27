@@ -114,7 +114,7 @@ test("a oneOf parses only when every branch states the same definite type", () =
   });
 });
 
-test("nesting stops after two levels", () => {
+test("nesting repairs through five levels and stops before arbitrary deeper structures", () => {
   const deep = {
     type: "object",
     properties: {
@@ -123,19 +123,32 @@ test("nesting stops after two levels", () => {
         items: {
           type: "object",
           properties: {
-            b: { type: "array", items: { type: "object" } },
+            b: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  c: { type: "array", items: { type: "object" } },
+                },
+              },
+            },
           },
         },
       },
     },
   };
-  // a (level 1) and a[0] (level 2) are repaired; a[0].b (level 3) is not.
+  // a[0].b[0].c is level 5; c[0] is level 6 and must remain unchanged.
   expect(
-    coerceToolArguments(deep, { a: [{ b: '[{"x":1}]' }] }).arguments,
-  ).toEqual({ a: [{ b: '[{"x":1}]' }] });
+    coerceToolArguments(deep, {
+      a: [{ b: [{ c: JSON.stringify(['{"x":1}']) }] }],
+    }),
+  ).toEqual({
+    arguments: { a: [{ b: [{ c: ['{"x":1}'] }] }] },
+    coerced: ["a[0].b[0].c"],
+  });
   expect(
-    coerceToolArguments(deep, { a: '[{"b":[{"x":1}]}]' }).arguments,
-  ).toEqual({ a: [{ b: [{ x: 1 }] }] });
+    coerceToolArguments(deep, { a: '[{"b":[{"c":[{"x":1}]}]}]' }).arguments,
+  ).toEqual({ a: [{ b: [{ c: [{ x: 1 }] }] }] });
 });
 
 test("unchanged positions keep their identity and no copy is made", () => {
