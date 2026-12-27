@@ -113,7 +113,7 @@ content-package 的本地标题 -> 新世界的初始本地名称
 
 ### 5.3 跑团判定、玩家视图与玩法扩展
 
-- **机械判定工具**（[ADR-0043](adr/0043-tabletop-gameplay-is-world-identity-and-runtime-derives-resolution.md)、[ADR-0056](adr/0056-playstyles-and-resolution-tools-are-independent.md)）：`control/gameplay.json` 在世界创建后固定判定工具选择（无/`d20`/`d100`/`bag`），Runtime 派生判定工具与只读规则块；随机种子仅单次结算内存现生、不持久化（未结算遇崩溃重试重掷，已结算保留；[ADR-0044](adr/0044-runtime-is-single-process-and-recovers-by-retry.md)）；结构化判定回执随 `tool_result` 保存；普通重试和只重写正文保留已结算回执，主动重推可撤回旧结果并重新判定，暗骰可见性不变。
+- **机械判定工具**（[ADR-0043](adr/0043-tabletop-gameplay-is-world-identity-and-runtime-derives-resolution.md)、[ADR-0055](adr/0055-playstyles-and-resolution-tools-are-independent.md)）：`control/gameplay.json` 在世界创建后固定判定工具选择（无/`d20`/`d100`/`bag`），Runtime 派生判定工具与只读规则块；随机种子仅单次结算内存现生、不持久化（未结算遇崩溃重试重掷，已结算保留；[ADR-0044](adr/0044-runtime-is-single-process-and-recovers-by-retry.md)）；结构化判定回执随 `tool_result` 保存；普通重试和只重写正文保留已结算回执，主动重推可撤回旧结果并重新判定，暗骰可见性不变。
 - **玩家视图与玩法扩展**（[ADR-0028](adr/0028-artifacts-project-through-a-trusted-frontend-host.md)、[ADR-0046](adr/0046-artifacts-live-in-the-world-directory-as-stateful-records.md)）：`control/player-views.yaml` 用精确选择器只读展示原值，不展开 `$ref`、非权限系统。主叙事后串行派发后置请求（互不可见、不推进 Authority）；产物作为带状态记录存于世界目录 `artifacts/`（无事件日志），分叉经 `forkArtifactClosure` 随目录发布；`extension-controls.json` 管世界级开关与代际失效；来源脚本授权按内容指纹本地绑定、默认关闭、互不传染、撤权即生效。
 
 游玩细则见 [`docs/specs/play-history-and-world-lifecycle.md`](specs/play-history-and-world-lifecycle.md)；扩展与产物见 [`docs/specs/extensions-and-player-views.md`](specs/extensions-and-player-views.md)。

@@ -4,7 +4,7 @@ status: accepted
 
 # 跑团玩法是世界身份，判定由 Runtime 从世界派生
 
-> 由 [ADR-0056](0056-playstyles-and-resolution-tools-are-independent.md) 演进内容包的选择与术语；世界的机械身份与结算边界仍有效。
+> 由 [ADR-0055](0055-playstyles-and-resolution-tools-are-independent.md) 演进内容包的选择与术语；世界的机械身份与结算边界仍有效。
 
 玩法模式是内容包与世界的身份属性。内容包创建时在互动式小说与跑团之间二选一，选择保存在 `control/gameplay.json`（`narraeon.gameplay/v1`）中；缺失该文件即为互动式小说，因此既有内容包无需迁移。跑团包另带判定方案 `d20`、`d100` 或基础混乱袋，方案可在内容包创作中改写，模式永不改变。世界创建时复制内容包的玩法并固定，世界修订与控制编辑都不能修改它；之后对内容包的编辑只影响之后新建的世界。复制、导入、导出与分叉都继承玩法：世界备份归档（[ADR-0042](0042-world-archives-reuse-fork-closures-through-a-quarantine.md)）经分叉闭包携带 `control/gameplay.json`，导入后的世界报告相同的模式与方案，且与其他世界一样拒绝改变它们的控制编辑。
 

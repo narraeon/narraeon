@@ -137,7 +137,7 @@ Runtime 从受限 YAML 当前情境选择精确顶层的历史背景，随每条
 
 跑团与互动式小说运行在同一套游玩运行时上（[ADR-0043](../adr/0043-tabletop-gameplay-is-world-identity-and-runtime-derives-resolution.md)）：
 
-- **判定工具身份**：保存在 `control/gameplay.json`（`narraeon.gameplay/v1`），缺失或互动式小说存储值即为无判定工具，跑团存储值另指定 `d20`、`d100` 或基础混乱袋 `bag`。内容包创作阶段允许用户切换判定工具，世界创建时复制并固定，世界修订、控制编辑与归档导入后的世界均拒绝改变机械身份（[ADR-0056](../adr/0056-playstyles-and-resolution-tools-are-independent.md)）。与玩法无关。
+- **判定工具身份**：保存在 `control/gameplay.json`（`narraeon.gameplay/v1`），缺失或互动式小说存储值即为无判定工具，跑团存储值另指定 `d20`、`d100` 或基础混乱袋 `bag`。内容包创作阶段允许用户切换判定工具，世界创建时复制并固定，世界修订、控制编辑与归档导入后的世界均拒绝改变机械身份（[ADR-0055](../adr/0055-playstyles-and-resolution-tools-are-independent.md)）。与玩法无关。
 - **工具与规则派生**：跑团世界每次正常发送由 Runtime 派生对应判定工具（`d20_check`、`percentile_check` 或 `bag_check`）以及辅助工具 `roll_dice`、`calculate`，并在世界占位处注入只读跑团规则块；互动式小说不获得任何判定工具。工具与规则块均独立于编排方案。
 - **机械与语义分工**：Runtime 拥有随机、算术、比较、工具契约与结构化回执；AI 拥有行动目标、字段、数值、难度、世界规则、叙事与世界更新。判定成功须兑现声明目标，失败不得兑现，关键结果不得在抽样后改写；无效参数仅构成工具错误，不构成角色行动失败。
 - **随机种子与崩溃恢复**（[ADR-0043](../adr/0043-tabletop-gameplay-is-world-identity-and-runtime-derives-resolution.md)、[ADR-0044](../adr/0044-runtime-is-single-process-and-recovers-by-retry.md)）：

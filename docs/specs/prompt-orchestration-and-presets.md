@@ -14,7 +14,7 @@
 
 - 一份 file-native 编排方案同时携带游玩编排（`playPrompts`）、作者编排（`authorPrompts`）、后置请求编排与跨世界通用状态样式，是复制、导入、导出、应用与每次发送冻结的共同便携与 revision 边界；合入同一方案不扩大任一入口的工具或写入权限。
 - 每次正常游玩发送（含空输入续写）或作者主动发送按对象选择加载有效方案的已应用版本，并把局部提示词开关和实际连接一并冻结到当次发送及工具循环。对象绑定预览使用同一解析与编译路径。
-- **不绑定判定工具**。面向用户的「玩法」是同一跨世界编排资产（Playstyle），可服务无判定工具及不同判定工具的对象（[ADR-0056](../adr/0056-playstyles-and-resolution-tools-are-independent.md)）。跑团世界的判定工具与世界占位处的只读规则块由 Runtime 依据世界的 `control/gameplay.json` 派生；内置跑团指导项（`play.tabletop`、`author.tabletop`）仅在跑团世界或跑团内容包编译中展开，互动式小说请求保持逐字节不变。用户自定义提示块也可限定为仅跑团生效；克隆跑团限定内置项时保留该限定。
+- **不绑定判定工具**。面向用户的「玩法」是同一跨世界编排资产（Playstyle），可服务无判定工具及不同判定工具的对象（[ADR-0055](../adr/0055-playstyles-and-resolution-tools-are-independent.md)）。跑团世界的判定工具与世界占位处的只读规则块由 Runtime 依据世界的 `control/gameplay.json` 派生；内置跑团指导项（`play.tabletop`、`author.tabletop`）仅在跑团世界或跑团内容包编译中展开，互动式小说请求保持逐字节不变。用户自定义提示块也可限定为仅跑团生效；克隆跑团限定内置项时保留该限定。
 
 ### 1.1 对象选择与共享库
 
