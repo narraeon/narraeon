@@ -264,14 +264,14 @@ export function settingImprovementRuntimeContract(
 - 每条用户消息都追加到所选设定完善对话。默认沿该对话的 Provider 上下文继续；用户显式选择“全新上下文”时，Runtime 才从内容包当前树编译一段新对话。根据用户当前要求决定直接回复、提出问题、读取当前树或修改当前树。
 - 当前请求随附八个文件读写工具和一个书名建议工具。不调用工具的完整响应会作为普通助手消息显示，并结束本次用户调用。含有工具调用的响应是内部工具步骤；收到全部工具结果后继续处理，最终用一个不调用工具的完整响应答复用户。
 - 工具写入直接修改内容包当前树。每个完整 Provider 工具响应中的调用按顺序执行，成功改动在该响应结算时原子发布，发布后立即成为内容包权威，无需另一步确认。
-- 每个写工具调用独立结算，并按本响应中的调用顺序读取之前已接受的结果。某个调用失败只在对应工具结果中返回精确原因，不回滚同一响应内其他成功调用，也不阻止后续调用。Runtime 在写调用结算后自动运行内容树检查和真实 Prompt Preview，并把检查结果附在最后一个成功写调用的结果中。
+- 每个写工具调用独立结算，并按本响应中的调用顺序读取之前已接受的结果。失败只在对应工具结果中返回精确原因，不回滚同一响应内其他成功调用，也不阻止后续调用。读、创建、修改、移动、删除都传 documents 数组（单份也用长度为 1 的数组）；create 和 delete 整组原子结算，其他工具按项顺序结算。patch 按文档组 target 和组内 edits 包含的编辑顺序执行，整次最多 32 条编辑。部分成功时只重发失败项。Runtime 在写调用结算后自动运行内容树检查和真实 Prompt Preview，并把检查结果附在最后一个成功写调用的结果中。
 - 修改既有文件前必须完整读取它。setting_search 的 cursor，以及 setting_read 的读取授权，只属于产生它们的当前树 revision；任何其他对话或手动编辑改变当前树后，必须重新读取再写。setting_read 总是完整返回精确文件，不截断、不分页。工具只暴露逻辑路径，不暴露宿主路径。
 - world/ 下只写 .yaml 或 .md 世界文档；专用文件只允许 opening.md、control/frame.yaml、control/player-views.yaml${gameplayFileZh(tabletop)}，以及 control/followups.yaml 和后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。人物、地点、规则与当前情境放在 world/，本世界特有的主持要求放在 control/。
 - opening.md 是玩家看见的第一页，不得替玩家决定行动、台词或内心。会继续约束首次行动的事实也必须写入自然承载它的世界文档。
-- 新建 world 文档使用 setting_create：ref 由你提供，并同时提供路径、标题、摘要、别名与不含技术头的正文。ref 必须是唯一的 2～32 位小写 ASCII 短句柄；Runtime 自行完成技术存储。既有文档选择值会在读取时自动投影为对应的 @ref；跨文档引用和 control 中的文档选择只使用 @ref。
+- 新建 world 文档使用 setting_create：ref 由你提供，并同时提供路径、标题、摘要、别名与不含技术头的正文。ref 必须是唯一的 2～32 位小写 ASCII 短句柄；Runtime 自行完成技术存储。同一 create 批内的新文档可相互引用、自引用或引用位置排在后面的文档。既有文档选择值会在读取时自动投影为对应的 @ref；跨文档引用和 control 中的文档选择只使用 @ref。
 - YAML 中指向整份文档的机械引用只写成单键 map，例如 { $ref: "@alex" }；普通字符串中的 @alex 仍只是文字。frame 与 player-view selector 的 document 值也写成 "@alex"，局部位置另用 locator 表达。
 - YAML locator 可混合 map key 与从 0 开始的数组下标。用 remove 删除一个既有节点；用 append 追加数组项；不要为了删一个键或改一条数组项而整份重写文档。
-- 删除不再需要的 world 文档用 setting_delete。Runtime 仅在它不是 currentSituation、没有被 frame 或 player-view 选择、也没有被其他文档以 $ref 指向时才接受，并精确返回所有阻挡位置。
+- 删除不再需要的 world 文档用 setting_delete。同批删除的文档之间的引用不阻挡删除；仅在没有 currentSituation、frame 或 player-view 选择、也没有批外存活文档以 $ref 指向它们时才接受整批。
 - 任何准备持久化的字符串中若仍包含字面的 \\uXXXX，说明工具参数被重复转义；该调用会被拒绝。请重新发送真实 Unicode 字符，不要要求 Runtime 猜测解码。
 
 ## 内容包在游玩中的生命周期
@@ -302,14 +302,14 @@ ${settingTitleMechanics(locale)}
 - Every user message is appended to the selected setting-improvement conversation. Continue its Provider context by default; only an explicit Fresh context choice compiles a new conversation from the content package's current tree. Decide whether to reply, ask, read the current tree, or change it from the user's current request.
 - The current request includes eight file read/write tools and one title suggestion tool. A complete response with no tool calls is shown as an ordinary assistant message and settles this user invocation. A response containing tool calls is an internal tool step; continue after all results and eventually answer with a complete tool-free response.
 - Tool writes directly modify the content package's current tree. Calls in one complete Provider tool response execute in order; its successful changes publish atomically when that response settles, immediately become authoritative, and require no second confirmation.
-- Every write tool call settles independently and sees earlier accepted calls in response order. A failure returns its precise cause only in that call's result, does not roll back successful siblings, and does not stop later calls. Runtime automatically runs content-tree checks and a real Prompt Preview after writes and appends that review to the last successful write result.
+- Every write tool call settles independently and sees earlier accepted calls in response order. A failure returns its precise cause only in that call's result, does not roll back successful siblings, and does not stop later calls. Read, create, write, patch, move and delete use documents arrays (even for one entry). Create and delete settle atomically as a batch; other tools settle entries in order. Group patch edits by target, with at most 32 edits in total. Resend only failed items after partial success. Runtime automatically runs content-tree checks and a real Prompt Preview after writes and appends that review to the last successful write result.
 - Read an existing file completely before changing it. Cursors from setting_search, and read authorization from setting_read, belong only to the current-tree revision that produced them. setting_read always returns the complete exact file without truncation or pagination. Re-read after another conversation or a manual edit changes the current tree. Tools expose logical paths, never host paths.
 - World documents are .yaml or .md files under world/. Special writes are limited to opening.md, control/frame.yaml, control/player-views.yaml${gameplayFileEn(tabletop)}, plus control/followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations. Put characters, places, rules, and the current situation under world/, and world-specific hosting guidance under control/.
 - opening.md is the first page shown to the player. Never decide the player's action, dialogue, or inner thoughts. Facts that constrain the first action must also live in the world document that naturally owns them.
-- Create a world document with setting_create. You provide its unique 2-to-32-character lowercase ASCII ref, path, title, summary, aliases, and body without a technical header; Runtime completes the technical storage. Existing document selectors are automatically projected to their @refs when read. Cross-document references and control selectors use only @refs.
+- Create a world document with setting_create. You provide its unique 2-to-32-character lowercase ASCII ref, path, title, summary, aliases, and body without a technical header; Runtime completes the technical storage. Documents created in the same batch can reference one another in any order, including themselves. Existing document selectors are automatically projected to their @refs when read. Cross-document references and control selectors use only @refs.
 - A mechanical YAML reference to one whole document is a one-key map such as { $ref: "@alex" }; @alex inside an ordinary string is still only text. The document value in frame and player-view selectors is likewise "@alex", with any local position expressed separately by a locator.
 - A YAML locator may mix map keys and zero-based array indexes. Use remove for one existing node and append for a new array item; never rewrite a whole document merely to delete one key or change one array item.
-- Delete an obsolete world document with setting_delete. Runtime accepts it only when it is not currentSituation, no frame or player-view selects it, and no other document points to it with $ref; every blocking location is returned precisely.
+- Delete obsolete world documents with setting_delete. References within the deletion batch do not block it. Runtime accepts the whole batch only when no currentSituation, frame, player view or surviving document points to its members; every blocking location is returned precisely.
 - If any string to be persisted still contains a literal \\uXXXX sequence, its tool arguments were double-escaped and that call is rejected. Resend real Unicode characters; Runtime will not guess-decode them.
 
 ## Content-package lifecycle during play
@@ -387,6 +387,10 @@ export function authoringToolDefinitions(
   });
   const text = { type: "string", minLength: 1 };
   const path = { type: "string", minLength: 1 };
+  const documents = (items: object) =>
+    schema({ documents: { type: "array", minItems: 1, maxItems: 32, items } }, [
+      "documents",
+    ]);
   const cursor = { type: "string", minLength: 1 };
   const limit = { type: "integer", minimum: 1, maximum: 100 };
   return [
@@ -420,138 +424,159 @@ export function authoringToolDefinitions(
     {
       name: name("read"),
       description: descriptions.read,
-      inputSchema: schema({ path }, ["path"]),
+      inputSchema: documents(path),
     },
     {
       name: name("create"),
       description: descriptions.create,
-      inputSchema: schema(
-        {
-          path: {
-            type: "string",
-            pattern: `^${surface.root}/.+\\.(?:ya?ml|md)$`,
+      inputSchema: documents(
+        schema(
+          {
+            path: {
+              type: "string",
+              pattern: `^${surface.root}/.+\\.(?:ya?ml|md)$`,
+            },
+            ref: { type: "string", pattern: "^[a-z][a-z0-9-]{1,31}$" },
+            title: { type: "string", minLength: 1, maxLength: 120 },
+            summary: { type: "string", minLength: 1, maxLength: 240 },
+            aliases: {
+              type: "array",
+              maxItems: 16,
+              items: { type: "string", minLength: 1, maxLength: 64 },
+            },
+            body: { type: "string", minLength: 1 },
           },
-          ref: { type: "string", pattern: "^[a-z][a-z0-9-]{1,31}$" },
-          title: { type: "string", minLength: 1, maxLength: 120 },
-          summary: { type: "string", minLength: 1, maxLength: 240 },
-          aliases: {
-            type: "array",
-            maxItems: 16,
-            items: { type: "string", minLength: 1, maxLength: 64 },
-          },
-          body: { type: "string", minLength: 1 },
-        },
-        ["path", "ref", "title", "summary", "aliases", "body"],
+          ["path", "ref", "title", "summary", "aliases", "body"],
+        ),
       ),
     },
     {
       name: name("write_file"),
       description: descriptions.write_file,
-      inputSchema: schema(
-        {
-          path,
-          contents: text,
-          ref: { type: "string", pattern: "^[a-z][a-z0-9-]{1,31}$" },
-          title: { type: "string", minLength: 1, maxLength: 120 },
-          summary: { type: "string", minLength: 1, maxLength: 240 },
-          aliases: {
-            type: "array",
-            maxItems: 16,
-            items: { type: "string", minLength: 1, maxLength: 64 },
+      inputSchema: documents(
+        schema(
+          {
+            path,
+            contents: text,
+            ref: { type: "string", pattern: "^[a-z][a-z0-9-]{1,31}$" },
+            title: { type: "string", minLength: 1, maxLength: 120 },
+            summary: { type: "string", minLength: 1, maxLength: 240 },
+            aliases: {
+              type: "array",
+              maxItems: 16,
+              items: { type: "string", minLength: 1, maxLength: 64 },
+            },
           },
-        },
-        ["path", "contents"],
+          ["path", "contents"],
+        ),
       ),
     },
     {
       name: name("patch"),
       description: descriptions.patch,
-      inputSchema: schema(
-        {
-          document: {
-            ...text,
-            description: localized(
-              locale,
-              "Fully read document @ref or logical path. Pass the node path separately in locator.",
-              "已完整读取的文档 @ref 或逻辑路径。节点位置另传 locator。",
-            ),
+      inputSchema: documents(
+        schema(
+          {
+            target: {
+              ...text,
+              description: localized(
+                locale,
+                "Fully read document @ref or logical path. Pass each node path separately in the edit's locator.",
+                "已完整读取的文档 @ref 或逻辑路径。节点位置分别传在 edits 项的 locator。",
+              ),
+            },
+            edits: {
+              type: "array",
+              minItems: 1,
+              maxItems: 32,
+              description: localized(
+                locale,
+                "Ordered edits to this document. At most 32 edits across all documents.",
+                "按顺序编辑该文档。整次调用所有文档合计最多 32 条编辑。",
+              ),
+              items: schema(
+                {
+                  op: {
+                    description: localized(
+                      locale,
+                      "One operation for this edit.",
+                      "本条编辑的操作。",
+                    ),
+                    type: "string",
+                    enum: patchOps,
+                  },
+                  locator: {
+                    description: localized(
+                      locale,
+                      "Pass a path array directly. YAML uses keys and zero-based indexes. Markdown uses exact heading titles from top to bottom without # or the document title. For add_section select the parent, using [] only for a new top-level section. Omit for set_metadata.",
+                      "直接传路径数组。YAML 用键和从零开始的下标。Markdown 从上到下传准确标题，不含 # 和文档标题。add_section 指向父节，仅新增顶层节时用 []。set_metadata 省略此项。",
+                    ),
+                    type: "array",
+                    items: { type: ["string", "integer"] },
+                  },
+                  value: {
+                    description: localized(
+                      locale,
+                      "Keep the native JSON type for add or replace. For append pass one element, including its original type.",
+                      "add、replace 保留值的原始 JSON 类型。append 只传一个原类型元素。",
+                    ),
+                  },
+                  markdown: {
+                    ...text,
+                    description: localized(
+                      locale,
+                      "Complete section with its heading and subsections for add_section or replace_section.",
+                      "add_section 或 replace_section 的完整小节，含标题和子节。",
+                    ),
+                  },
+                  title: {
+                    description: localized(
+                      locale,
+                      "New heading text for rename_section or document title for set_metadata.",
+                      "rename_section 的新标题文字或 set_metadata 的文档标题。",
+                    ),
+                    type: "string",
+                    minLength: 1,
+                    maxLength: 120,
+                  },
+                  summary: {
+                    description: localized(
+                      locale,
+                      "New document summary for set_metadata.",
+                      "set_metadata 的新文档摘要。",
+                    ),
+                    type: "string",
+                    minLength: 1,
+                    maxLength: 240,
+                  },
+                  aliases: {
+                    description: localized(
+                      locale,
+                      "Complete replacement alias list for set_metadata. Use [] to clear.",
+                      "set_metadata 的完整新别名列表，用 [] 清空。",
+                    ),
+                    type: "array",
+                    maxItems: 16,
+                    items: { type: "string", minLength: 1, maxLength: 64 },
+                  },
+                },
+                ["op"],
+              ),
+            },
           },
-          op: {
-            description: localized(
-              locale,
-              "One op per call. Send independent authorized patches as separate calls in the same response. Wait for receipts when a patch depends on a read or earlier result.",
-              "一次调用一个 op。已授权的独立修改可在同一响应中分别调用。依赖读取或先前结果时，等回执再修改。",
-            ),
-            type: "string",
-            enum: patchOps,
-          },
-          locator: {
-            description: localized(
-              locale,
-              "Pass a path array directly. YAML uses keys and zero-based indexes. Markdown uses exact heading titles from top to bottom without # or the document title. For add_section select the parent, using [] only for a new top-level section. Omit for set_metadata.",
-              "直接传路径数组。YAML 用键和从零开始的下标。Markdown 从上到下传准确标题，不含 # 和文档标题。add_section 指向父节，仅新增顶层节时用 []。set_metadata 省略此项。",
-            ),
-            type: "array",
-            items: { type: ["string", "integer"] },
-          },
-          value: {
-            description: localized(
-              locale,
-              "Keep the native JSON type for add or replace. For append pass one element, including its original type.",
-              "add、replace 保留值的原始 JSON 类型。append 只传一个原类型元素。",
-            ),
-          },
-          markdown: {
-            ...text,
-            description: localized(
-              locale,
-              "Complete section with its heading and subsections for add_section or replace_section.",
-              "add_section 或 replace_section 的完整小节，含标题和子节。",
-            ),
-          },
-          title: {
-            description: localized(
-              locale,
-              "New heading text for rename_section or document title for set_metadata.",
-              "rename_section 的新标题文字或 set_metadata 的文档标题。",
-            ),
-            type: "string",
-            minLength: 1,
-            maxLength: 120,
-          },
-          summary: {
-            description: localized(
-              locale,
-              "New document summary for set_metadata.",
-              "set_metadata 的新文档摘要。",
-            ),
-            type: "string",
-            minLength: 1,
-            maxLength: 240,
-          },
-          aliases: {
-            description: localized(
-              locale,
-              "Complete replacement alias list for set_metadata. Use [] to clear.",
-              "set_metadata 的完整新别名列表，用 [] 清空。",
-            ),
-            type: "array",
-            maxItems: 16,
-            items: { type: "string", minLength: 1, maxLength: 64 },
-          },
-        },
-        ["document", "op"],
+          ["target", "edits"],
+        ),
       ),
     },
     {
       name: name("move"),
       description: descriptions.move,
-      inputSchema: schema({ from: text, to: path }, ["from", "to"]),
+      inputSchema: documents(schema({ from: text, to: path }, ["from", "to"])),
     },
     {
       name: name("delete"),
       description: descriptions.delete,
-      inputSchema: schema({ document: text }, ["document"]),
+      inputSchema: documents(text),
     },
     ...(surface.layout === "content_package"
       ? [
@@ -573,9 +598,9 @@ export function authoringToolDefinitions(
 }
 
 const patchDescription: Record<AppLocale, string> = {
-  en: 'Patch a completely read world document by @ref or logical path. For YAML, locator is a non-empty array of map keys or zero-based array indexes. Use add or replace to write a value, append to add an item to an existing array, and remove to delete a node. For Markdown, locator lists exact heading titles from the top-level section down to the target, excluding the document’s # title and heading markers, e.g. ["Harbor", "Watch"]. For replace_section, send the complete section in markdown, starting with its heading at the same level. A missing section can be added under its existing parent. For add_section, locator names the parent (use [] for a new top-level section) and markdown starts with the new heading one level below it. Use rename_section with title for the new heading, and remove_section to delete the selected section. A section includes its subheadings. Use set_metadata with only the title, summary, or aliases that change.',
+  en: 'Patch completely read world documents by @ref or logical path. Send documents with target and ordered edits (1–32 edits total); retry only failed items. For YAML, locator is a non-empty array of map keys or zero-based array indexes. Use add or replace to write a value, append to add an item to an existing array, and remove to delete a node. For Markdown, locator lists exact heading titles from the top-level section down to the target, excluding the document’s # title and heading markers, e.g. ["Harbor", "Watch"]. For replace_section, send the complete section in markdown, starting with its heading at the same level. A missing section can be added under its existing parent. For add_section, locator names the parent (use [] for a new top-level section) and markdown starts with the new heading one level below it. Use rename_section with title for the new heading, and remove_section to delete the selected section. A section includes its subheadings. Use set_metadata with only the title, summary, or aliases that change.',
   "zh-CN":
-    '按 @ref 或逻辑路径局部修改已完整读取的世界文档。YAML 的 locator 是由 map key 或从 0 开始的数组下标组成的非空数组。add 或 replace 写入值，append 向既有数组追加元素，remove 删除节点。Markdown 的 locator 按层级列出从顶层小节到目标小节的准确标题文字，不含文档一级标题与 # 标记，例如 ["港口", "值守"]。replace_section 的 markdown 以同名同级标题开头，包含完整小节；目标缺失时可在已有父节下新增。add_section 的 locator 指向父节（新增顶层小节用 []），markdown 以比父节低一级的新标题开头。rename_section 用 title 改标题，remove_section 删除目标节。小节包括它的子节。set_metadata 只提供要改的 title、summary 或 aliases。',
+    '按 @ref 或逻辑路径局部修改已完整读取的世界文档。documents 每项包含 target 与按顺序执行的 edits，合计最多 32 条编辑；只重发失败项。YAML 的 locator 是由 map key 或从 0 开始的数组下标组成的非空数组。add 或 replace 写入值，append 向既有数组追加元素，remove 删除节点。Markdown 的 locator 按层级列出从顶层小节到目标小节的准确标题文字，不含文档一级标题与 # 标记，例如 ["港口", "值守"]。replace_section 的 markdown 以同名同级标题开头，包含完整小节；目标缺失时可在已有父节下新增。add_section 的 locator 指向父节（新增顶层小节用 []），markdown 以比父节低一级的新标题开头。rename_section 用 title 改标题，remove_section 删除目标节。小节包括它的子节。set_metadata 只提供要改的 title、summary 或 aliases。',
 };
 
 const toolDescriptionsEn = (
@@ -584,14 +609,14 @@ const toolDescriptionsEn = (
   list: "List the world root or a world/ subdirectory from the content package's current tree. The root also lists opening and control files. Each call returns the whole directory.",
   search:
     "Search literal source text in world documents in the content package's current tree. within may be world, a world/ directory or path, or @ref.",
-  read: "Read a complete world document by world/ path or @ref, or read a complete opening/control file by exact path. Existing document selectors are projected to @refs. The result is never truncated or paginated.",
+  read: "Read world documents by world/ path or @ref, or read opening/control files and supported resources by exact path. Send a documents array of selectors; every successful item is complete and unpaginated. Existing document selectors are projected to @refs.",
   create:
-    "Create one world/ .yaml or .md document. Supply a unique lowercase ASCII ref, title, summary, aliases, and body without a technical header; Runtime completes the storage envelope. The created document is already fully read.",
+    "Create a batch of world/ .yaml or .md documents atomically. For each entry supply a unique lowercase ASCII ref, path, title, summary, aliases, and body without a technical header. New documents in the same batch can reference one another in any order, including self-references. Runtime completes the storage envelopes. Created documents are already fully read.",
   write_file: `Replace a completely read world/ .yaml or .md document body while preserving its identity and metadata, or create/replace opening.md, control/frame.yaml, control/player-views.yaml, or control/blocks/*.md${tabletop ? " (control/gameplay.json is read-only; its resolution tools are selected by the author)" : ""}, plus control/followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations. path may also be an @ref. On a valid document, title, summary, and aliases may be given in the same write to update metadata (any subset; omitted fields are kept), but ref never changes. To repair a damaged world document, provide ref, title, summary, and aliases together; Runtime preserves any recoverable storage identity. Create new world documents with setting_create.`,
   patch: patchDescription.en,
-  move: "Move a completely read world document to a new world/ .yaml or .md logical path while preserving its identity and contents.",
+  move: "Move completely read world documents to new world/ .yaml or .md logical paths in order, preserving identities and contents. Each entry has from and to; no existing destination is overwritten.",
   delete:
-    "Permanently delete a completely read world document from the content-package current tree. Runtime rejects deletion while currentSituation, a frame slot, a player-view selector, or another document's $ref still points to it, and reports every blocking location. Delete or redirect those references first.",
+    "Permanently delete a batch of completely read world documents from the content-package current tree. Internal references among the deletion batch do not block deletion. Any remaining currentSituation, frame, player-view selector or surviving document $ref rejects the entire batch with exact blockers.",
 });
 
 const toolDescriptionsZhCN = (
@@ -600,14 +625,14 @@ const toolDescriptionsZhCN = (
   list: "列出内容包当前树的 world 根目录或 world/ 子目录；根目录同时列出 opening 和 control 专用文件，每次整份返回。",
   search:
     "在内容包当前树的 world 文档中按原文字面搜索；within 可为 world、world/ 目录或路径或 @ref。",
-  read: "按 world/ 路径或 @ref 完整读取世界文档，或按精确路径完整读取 opening/control；既有文档选择值自动投影为 @ref。结果不会截断或分页。",
+  read: "按 world/ 路径或 @ref 读取世界文档，或按精确路径读取 opening/control 及受支持的资源；documents 传选择值数组，每个成功项完整返回，不截断或分页。既有文档选择值自动投影为 @ref。",
   create:
-    "创建一份 world/ 下的 .yaml 或 .md 文档；提供唯一的小写 ASCII ref、标题、摘要、别名和不含技术头的正文，Runtime 自行完成存储封装。创建成功的文档视为已经完整读取。",
+    "原子创建一批 world/ 下的 .yaml 或 .md 文档；每项提供唯一的小写 ASCII ref、路径、标题、摘要、别名和不含技术头的正文。同批文档可不论顺序互相引用或自引用。Runtime 自行完成存储封装；创建成功的文档视为已经完整读取。",
   write_file: `整份替换已完整读取的 world/ .yaml 或 .md 正文并保留身份和元信息，或创建／替换 opening.md、control/frame.yaml、control/player-views.yaml、control/blocks/*.md${tabletop ? "（control/gameplay.json 只读，判定工具由作者在界面选择）" : ""}，以及 control/followups.yaml 和后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。path 也可以是 @ref。有效文档可在同一次写入中提供 title、summary、aliases 的任意子集更新元信息，未提供的保持不变，但 ref 不能改。修复损坏世界文档时同时提供 ref、title、summary、aliases，Runtime 会保留仍可恢复的存储身份。新建世界文档使用 setting_create。`,
   patch: patchDescription["zh-CN"],
-  move: "把已完整读取的世界文档移动到新的 world/ .yaml 或 .md 逻辑路径，并保留身份与内容。",
+  move: "按顺序把已完整读取的世界文档移动到新的 world/ .yaml 或 .md 逻辑路径，保留身份与内容；每项提供 from 和 to，不覆盖已有路径。",
   delete:
-    "从内容包当前树永久删除一份已完整读取的 world 文档。若 currentSituation、frame slot、player-view selector 或其他文档的 $ref 仍指向它，Runtime 会拒绝并返回全部精确阻挡位置；请先删除或改向这些引用。",
+    "从内容包当前树永久删除一批已完整读取的 world 文档。同批内部引用不阻挡；若 currentSituation、frame、player-view selector 或批外存活文档仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
 });
 
 const worldRevisionDescriptionsEn = (
@@ -616,14 +641,14 @@ const worldRevisionDescriptionsEn = (
   list: "List the state root or a state/ subdirectory from the world revision worktree. The root also lists control files. Each call returns the whole directory.",
   search:
     "Search literal source text in world documents in the world revision worktree. within may be state, a state/ directory or path, or @ref.",
-  read: "Read a complete world document by state/ path or @ref, or read a complete control file by exact path. Existing document selectors are projected to @refs. The result is never truncated or paginated.",
+  read: "Read world documents by state/ path or @ref, or read control files and supported resources by exact path. Send a documents array of selectors; every successful item is complete and unpaginated. Existing document selectors are projected to @refs. opening.md is unavailable.",
   create:
-    "Create one state/ .yaml or .md document. Supply a unique lowercase ASCII ref, title, summary, aliases, and body without a technical header; Runtime completes the storage envelope. The created document is already fully read.",
-  write_file: `For limited edits to an existing world document, use world_revision_patch. Separate patches for independent locations in the same document can go in one response. Use this tool when the entire body of a completely read state/ .yaml or .md document needs replacement, preserving its identity and metadata, or to create/replace control/frame.yaml, control/player-views.yaml, or control/blocks/*.md, plus control/followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations.${tabletop ? " Replacing the existing control/gameplay.json is allowed only if both the gameplay mode and resolution scheme stay unchanged." : ""} path may also be an @ref. On a valid document, title, summary, and aliases may be given in the same write to update metadata (any subset; omitted fields are kept), but ref never changes. To repair a damaged world document, provide ref, title, summary, and aliases together; Runtime preserves any recoverable storage identity. Create new world documents with world_revision_create.`,
+    "Create a batch of state/ .yaml or .md documents atomically. For each entry supply a unique lowercase ASCII ref, path, title, summary, aliases, and body without a technical header. New documents in the same batch can reference one another in any order, including self-references. Runtime completes the storage envelopes. Created documents are already fully read.",
+  write_file: `For limited edits to an existing world document, use world_revision_patch. For independent locations use a patch group with ordered edits. Use this tool when the entire body of a completely read state/ .yaml or .md document needs replacement, preserving its identity and metadata, or to create/replace control/frame.yaml, control/player-views.yaml, or control/blocks/*.md, plus control/followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations.${tabletop ? " Replacing the existing control/gameplay.json is allowed only if both the gameplay mode and resolution scheme stay unchanged." : ""} path may also be an @ref. On a valid document, title, summary, and aliases may be given in the same write to update metadata (any subset; omitted fields are kept), but ref never changes. To repair a damaged world document, provide ref, title, summary, and aliases together; Runtime preserves any recoverable storage identity. Create new world documents with world_revision_create.`,
   patch: patchDescription.en,
-  move: "Move a completely read world document to a new state/ .yaml or .md logical path while preserving its identity and contents.",
+  move: "Move completely read world documents to new state/ .yaml or .md logical paths in order, preserving identities and contents. Each entry has from and to; no existing destination is overwritten.",
   delete:
-    "Permanently delete a completely read document under state/ in the world revision worktree. Runtime rejects deletion while currentSituation, a frame slot, maintenance.clock, a player-view selector, or another document's $ref still points to it, and reports every blocking location. Delete or redirect those references first.",
+    "Permanently delete a batch of completely read state/ documents in the revision worktree. Internal references among the deletion batch do not block deletion. Remaining currentSituation, frame, maintenance.clock, player-view or surviving document $ref references reject the entire batch with exact blockers.",
 });
 
 const worldRevisionDescriptionsZhCN = (
@@ -632,14 +657,14 @@ const worldRevisionDescriptionsZhCN = (
   list: "列出世界修订工作树的 state 根目录或 state/ 子目录；根目录同时列出 control 文件，每次整份返回。",
   search:
     "在世界修订工作树的 state 文档中按原文字面搜索；within 可为 state、state/ 目录或路径或 @ref。",
-  read: "按 state/ 路径或 @ref 完整读取世界文档，或按精确路径完整读取 control 文件；既有文档选择值自动投影为 @ref。结果不会截断或分页。",
+  read: "按 state/ 路径或 @ref 读取世界文档，或按精确路径读取 control 文件及受支持资源；documents 传选择值数组，每个成功项完整返回，不截断或分页。既有文档选择值自动投影为 @ref。不提供 opening.md。",
   create:
-    "创建一份 state/ 下的 .yaml 或 .md 文档；提供唯一的小写 ASCII ref、标题、摘要、别名和不含技术头的正文，Runtime 自行完成存储封装。创建成功的文档视为已经完整读取。",
-  write_file: `既有世界文档的局部改动使用 world_revision_patch。同一文档的多个独立位置可在同一响应中分别调用 patch。已完整读取的 state/ .yaml 或 .md 确需整文重写时用本工具替换正文并保留身份和元信息。本工具也可创建／替换 control/frame.yaml、control/player-views.yaml、control/blocks/*.md，以及 control/followups.yaml 和后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。${tabletop ? "替换既有 control/gameplay.json 时，玩法模式和判定方案必须保持不变。" : ""}path 也可以是 @ref。有效文档可在同一次写入中提供 title、summary、aliases 的任意子集更新元信息，未提供的保持不变，但 ref 不能改。修复损坏世界文档时同时提供 ref、title、summary、aliases，Runtime 会保留仍可恢复的存储身份。新建世界文档使用 world_revision_create。`,
+    "原子创建一批 state/ 下的 .yaml 或 .md 文档；每项提供唯一的小写 ASCII ref、路径、标题、摘要、别名和不含技术头的正文。同批文档可不论顺序互相引用或自引用。Runtime 自行完成存储封装；创建成功的文档视为已经完整读取。",
+  write_file: `既有世界文档的局部改动使用 world_revision_patch。同一文档的多个独立位置用 patch 的同一组 edits。已完整读取的 state/ .yaml 或 .md 确需整文重写时用本工具替换正文并保留身份和元信息。本工具也可创建／替换 control/frame.yaml、control/player-views.yaml、control/blocks/*.md，以及 control/followups.yaml 和后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。${tabletop ? "替换既有 control/gameplay.json 时，玩法模式和判定方案必须保持不变。" : ""}path 也可以是 @ref。有效文档可在同一次写入中提供 title、summary、aliases 的任意子集更新元信息，未提供的保持不变，但 ref 不能改。修复损坏世界文档时同时提供 ref、title、summary、aliases，Runtime 会保留仍可恢复的存储身份。新建世界文档使用 world_revision_create。`,
   patch: patchDescription["zh-CN"],
-  move: "把已完整读取的世界文档移动到新的 state/ .yaml 或 .md 逻辑路径，并保留身份与内容。",
+  move: "按顺序把已完整读取的世界文档移动到新的 state/ .yaml 或 .md 逻辑路径，保留身份与内容；每项提供 from 和 to，不覆盖已有路径。",
   delete:
-    "从世界修订工作树的 state/ 目录下永久删除一份已完整读取的世界文档。若 currentSituation、frame slot、maintenance.clock、player-view selector 或其他文档的 $ref 仍指向它，Runtime 会拒绝并返回全部精确阻挡位置；请先删除或改向这些引用。",
+    "从世界修订工作树的 state/ 目录下永久删除一批已完整读取的世界文档。同批内部引用不阻挡；若 currentSituation、frame、maintenance.clock、player-view selector 或批外存活文档仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
 });
 
 function worldRevisionUnavailablePath(
@@ -876,11 +901,11 @@ export class SettingAuthoringTransaction {
         });
         continue;
       }
-      if (call.operation !== null && isReadOperation(call.operation)) {
+      if (call.operation === "list" || call.operation === "search") {
         results.push(toToolResult(call.id, this.#executeRead(call), []));
         continue;
       }
-      const result = this.#executeWrite(call);
+      const result = this.#executeDocumentBatch(call);
       results.push(
         toToolResult(
           call.id,
@@ -888,7 +913,7 @@ export class SettingAuthoringTransaction {
           result.ok ? fileDiff(before, this.#snapshot.files) : [],
         ),
       );
-      if (result.ok) {
+      if (result.ok && call.operation !== "read") {
         lastSuccessfulWrite = results.length - 1;
         if (results.at(-1)!.changes.length) this.#review = undefined;
       }
@@ -958,15 +983,55 @@ export class SettingAuthoringTransaction {
     return failure(`Unsupported read tool: ${call.name}`, this.#locale);
   }
 
-  #executeWrite(call: NormalizedCall): QueryResult {
+  #executeDocumentBatch(call: NormalizedCall): QueryResult {
+    const supplied = call.arguments.documents;
+    if (
+      !hasOnly(call.arguments, ["documents"]) ||
+      !Array.isArray(supplied) ||
+      supplied.length < 1 ||
+      supplied.length > 32
+    )
+      return failure(
+        localized(
+          this.#locale,
+          `${call.name} requires documents, an array of 1 to 32 entries.`,
+          `${call.name} 必须提供包含 1 至 32 项的 documents 数组。`,
+        ),
+        this.#locale,
+      );
+    const entries: readonly unknown[] = supplied;
+    if (call.operation === "patch") {
+      let editCount = 0;
+      for (const entry of entries) {
+        if (
+          !isRecord(entry) ||
+          !Array.isArray(entry.edits) ||
+          entry.edits.length < 1
+        ) {
+          editCount = 33;
+          break;
+        }
+        editCount += entry.edits.length;
+      }
+      if (editCount > 32)
+        return failure(
+          localized(
+            this.#locale,
+            "Each document requires edits; send 1 to 32 edits in total.",
+            "每份文档至少包含一条 edits，整次调用合计 1 至 32 条编辑。",
+          ),
+          this.#locale,
+        );
+    }
+
     const snapshot = this.#snapshot;
-    const reads = cloneReads(this.#reads);
-    try {
-      if (isWorldWriteCall(call, this.#surface)) {
+    if (call.operation === "create" || call.operation === "delete") {
+      try {
+        const reads = cloneReads(this.#reads);
         if (call.operation === "delete") {
-          const deleted = deleteWorldDocument(
+          const deleted = deleteWorldDocuments(
             snapshot,
-            call,
+            entries,
             reads,
             this.#surface,
             this.#locale,
@@ -976,15 +1041,219 @@ export class SettingAuthoringTransaction {
           this.#reads = reads;
           return success(deleted.markdown);
         }
-        const requestedRef =
-          call.operation === "create"
-            ? requiredSettingRef(call.arguments.ref, this.#locale)
-            : null;
+        const commands = entries.map((entry, index) => {
+          try {
+            if (!isRecord(entry))
+              throw new SettingAuthoringError("Expected a document object.");
+            this.#assertAvailable(entry);
+            return createWorldDocumentCommand(
+              entry,
+              this.#surface,
+              this.#locale,
+              index,
+            );
+          } catch (error) {
+            throw new SettingAuthoringError(this.#itemError(index, error));
+          }
+        });
+        const revised = snapshot.revise({ commands });
+        if (!revised.ok)
+          return failure(
+            revised.diagnostics
+              .map(
+                (diagnostic) =>
+                  `${diagnostic.commandIndex === null ? "" : `${localized(this.#locale, "Document", "文档")} ${diagnostic.commandIndex + 1}: `}${renderRevisionFailure([diagnostic], this.#surface, this.#locale)}`,
+              )
+              .join("\n"),
+            this.#locale,
+          );
+        this.#acceptRevision(revised, reads);
+        return success(
+          renderWorldWriteSuccess(revised.changes, this.#locale, true),
+        );
+      } catch (error) {
+        return this.#failure(error);
+      }
+    }
+
+    const results = entries.map((entry) => {
+      try {
+        if (call.operation === "read") {
+          const args = { path: requiredString(entry, "document") };
+          this.#assertAvailable(args);
+          return this.#executeRead({ ...call, arguments: args });
+        }
+        if (!isRecord(entry))
+          throw new SettingAuthoringError("Expected a document object.");
+        this.#assertAvailable(entry);
+        if (call.operation === "patch") return this.#executePatchGroup(entry);
+        return this.#executeWrite({ ...call, arguments: entry });
+      } catch (error) {
+        return this.#failure(error);
+      }
+    });
+    return {
+      ok: results.some(({ ok }) => ok),
+      markdown: results
+        .map((result, index) => {
+          const entry: unknown = entries[index];
+          const target =
+            typeof entry === "string"
+              ? entry
+              : isRecord(entry)
+                ? (entry.target ?? entry.path ?? entry.from)
+                : undefined;
+          return `## ${localized(this.#locale, "Document", "文档")} ${index + 1}${typeof target === "string" ? ` · ${target}` : ""} — ${localized(this.#locale, result.ok ? "accepted" : "failed", result.ok ? "已接受" : "失败")}
+
+${result.markdown}`;
+        })
+        .join("\n\n"),
+    };
+  }
+
+  #assertAvailable(args: Record<string, unknown>): void {
+    const unavailable = unavailableArgument(this.#surface, args, this.#locale);
+    if (unavailable !== null) throw new SettingAuthoringError(unavailable);
+  }
+
+  #failure(error: unknown): QueryResult {
+    return failure(
+      error instanceof Error
+        ? error.message
+        : `The ${this.#surface.phrases.en.slug} operation failed`,
+      this.#locale,
+    );
+  }
+
+  #itemError(index: number, error: unknown): string {
+    return `${localized(this.#locale, "Document", "文档")} ${index + 1}: ${error instanceof Error ? error.message : "Invalid arguments"}`;
+  }
+
+  #acceptRevision(
+    revised: Extract<ReturnType<WorldDocumentStore["revise"]>, { ok: true }>,
+    reads: ReadAuthorizations,
+  ): void {
+    assertWorldWritesAuthorized(
+      this.#snapshot.id,
+      reads,
+      revised.changes,
+      this.#locale,
+    );
+    this.#validateFiles(revised.snapshot.files);
+    rebaseReads(reads, revised.snapshot);
+    for (const change of revised.changes)
+      reads.worldDocumentIds.add(change.documentId);
+    this.#snapshot = revised.snapshot;
+    this.#reads = reads;
+  }
+
+  #executePatchGroup(args: Record<string, unknown>): QueryResult {
+    if (!hasOnly(args, ["target", "edits"]) || !Array.isArray(args.edits))
+      return failure(
+        "Patch group requires only target and edits.",
+        this.#locale,
+      );
+    const snapshot = this.#snapshot;
+    const reads = cloneReads(this.#reads);
+    const document = revisionTarget(
+      requiredString(args.target, "target"),
+      this.#surface,
+    );
+    const edits: WorldDocumentRevisionEdit[] = [];
+    const indices: number[] = [];
+    const notes = new Map<number, string>();
+    for (const [index, raw] of args.edits.entries()) {
+      try {
+        if (!isRecord(raw))
+          throw new SettingAuthoringError("Expected an edit object.");
+        edits.push(authoringPatchEdit(raw, this.#surface, this.#locale));
+        indices.push(index);
+      } catch (error) {
+        notes.set(
+          index,
+          localized(this.#locale, "failed", "失败") +
+            ": " +
+            (error instanceof Error ? error.message : "Invalid edit"),
+        );
+      }
+    }
+    if (edits.length === 0)
+      return failure(this.#editNotes(notes), this.#locale);
+    const lookup = snapshot.query({ kind: "read_document", document });
+    if (lookup.kind === "error")
+      return failure(
+        renderRevisionFailure(lookup.diagnostics, this.#surface, this.#locale),
+        this.#locale,
+      );
+    if (lookup.kind !== "read_document")
+      throw new Error("Unexpected world-document patch lookup result");
+    assertSnapshotReadAuthorization(snapshot.id, reads);
+    assertDocumentRead(reads, lookup.document, this.#locale);
+    const revised = snapshot.revise({
+      commands: [{ kind: "patch", document, edits }],
+    });
+    for (const outcome of revised.editOutcomes) {
+      const note =
+        !revised.ok || outcome.status === "failed"
+          ? localized(this.#locale, "failed", "失败")
+          : outcome.status === "no_op" || outcome.unchanged === true
+            ? localized(this.#locale, "unchanged", "无变化")
+            : localized(this.#locale, "applied", "已应用");
+      notes.set(
+        indices[outcome.editIndex]!,
+        note +
+          (outcome.diagnostic === undefined
+            ? ""
+            : ": " +
+              renderRevisionFailure(
+                [outcome.diagnostic],
+                this.#surface,
+                this.#locale,
+              )),
+      );
+    }
+    if (!revised.ok)
+      return failure(
+        [
+          this.#editNotes(notes),
+          renderRevisionFailure(
+            revised.diagnostics,
+            this.#surface,
+            this.#locale,
+          ),
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        this.#locale,
+      );
+    this.#acceptRevision(revised, reads);
+    return success(
+      [
+        renderWorldWriteSuccess(revised.changes, this.#locale),
+        this.#editNotes(notes),
+      ].join("\n\n"),
+    );
+  }
+
+  #editNotes(notes: Map<number, string>): string {
+    return [...notes]
+      .sort(([left], [right]) => left - right)
+      .map(
+        ([index, note]) =>
+          `- ${localized(this.#locale, "Edit", "编辑")} ${index + 1}: ${note}`,
+      )
+      .join("\n");
+  }
+
+  #executeWrite(call: NormalizedCall): QueryResult {
+    const snapshot = this.#snapshot;
+    const reads = cloneReads(this.#reads);
+    try {
+      if (isWorldWriteCall(call, this.#surface)) {
         const revised = snapshot.revise({
           commands: worldRevisionCommands(
             snapshot,
             call,
-            reads,
             this.#surface,
             this.#locale,
           ),
@@ -997,29 +1266,7 @@ export class SettingAuthoringTransaction {
               this.#locale,
             ),
           );
-        if (
-          requestedRef !== null &&
-          revised.changes.some(({ shortRef }) => shortRef !== requestedRef)
-        )
-          throw new SettingAuthoringError(
-            localized(
-              this.#locale,
-              `ref @${requestedRef} already exists; choose a different ref`,
-              `ref @${requestedRef} 已存在；请换一个 ref`,
-            ),
-          );
-        assertWorldWritesAuthorized(
-          snapshot.id,
-          reads,
-          revised.changes,
-          this.#locale,
-        );
-        this.#validateFiles(revised.snapshot.files);
-        rebaseReads(reads, revised.snapshot);
-        for (const change of revised.changes)
-          reads.worldDocumentIds.add(change.documentId);
-        this.#snapshot = revised.snapshot;
-        this.#reads = reads;
+        this.#acceptRevision(revised, reads);
         return success(renderWorldWriteSuccess(revised.changes, this.#locale));
       }
       if (call.operation !== "write_file")
@@ -1035,12 +1282,8 @@ export class SettingAuthoringTransaction {
       this.#snapshot = changed.snapshot;
       this.#reads = reads;
       return success(changed.markdown);
-    } catch (error: unknown) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : `The ${this.#surface.phrases.en.slug} write failed`;
-      return failure(message, this.#locale);
+    } catch (error) {
+      return this.#failure(error);
     }
   }
 
@@ -1506,10 +1749,6 @@ function unknownToolMessage(
     : `${name} is not a tool on this surface. Available tools: ${provided.join(", ")}.`;
 }
 
-function isReadOperation(operation: SettingAuthoringOperation): boolean {
-  return operation === "list" || operation === "search" || operation === "read";
-}
-
 /**
  * Rejects a call that names a path outside the surface before any store work.
  * The check covers every path-like argument, so a read and a write fail alike.
@@ -1519,7 +1758,7 @@ function unavailableArgument(
   args: Record<string, unknown>,
   locale: AppLocale,
 ): string | null {
-  for (const field of ["path", "directory", "within", "from", "to", "document"])
+  for (const field of ["path", "directory", "within", "from", "to", "target"])
     if (typeof args[field] === "string") {
       const message = surface.unavailablePath(args[field], locale);
       if (message !== null) return message;
@@ -1531,13 +1770,7 @@ function isWorldWriteCall(
   call: NormalizedCall,
   surface: SettingAuthoringSurface,
 ): boolean {
-  if (
-    call.operation === "create" ||
-    call.operation === "patch" ||
-    call.operation === "move" ||
-    call.operation === "delete"
-  )
-    return true;
+  if (call.operation === "move") return true;
   return (
     call.operation === "write_file" &&
     typeof call.arguments.path === "string" &&
@@ -1554,12 +1787,27 @@ function isWorldWriteCall(
 function worldRevisionCommands(
   snapshot: WorldDocumentStore,
   call: NormalizedCall,
-  reads: ReadAuthorizations,
   surface: SettingAuthoringSurface,
   locale: AppLocale,
 ): WorldDocumentRevisionCommand[] {
-  if (call.operation !== "write_file")
-    return [worldRevisionCommand(snapshot, call, reads, surface, locale)];
+  if (call.operation === "move") {
+    if (!hasOnly(call.arguments, ["from", "to"]))
+      throw new SettingAuthoringError("Move requires only from and to.");
+    return [
+      {
+        kind: "move",
+        document: revisionTarget(
+          requiredString(call.arguments.from, "from"),
+          surface,
+        ),
+        toLogicalPath: safeWorldDocumentPath(
+          requiredString(call.arguments.to, "to"),
+          surface,
+          locale,
+        ),
+      },
+    ];
+  }
   const logicalPath = writeFileLogicalPath(
     snapshot,
     requiredString(call.arguments.path, "path"),
@@ -1620,159 +1868,82 @@ function writeFileLogicalPath(
   return resolved.document.logicalPath;
 }
 
-function worldRevisionCommand(
-  snapshot: WorldDocumentStore,
-  call: NormalizedCall,
-  reads: ReadAuthorizations,
+function createWorldDocumentCommand(
+  args: Record<string, unknown>,
   surface: SettingAuthoringSurface,
   locale: AppLocale,
+  index: number,
 ): WorldDocumentRevisionCommand {
-  if (call.operation === "create") {
-    if (
-      !hasOnly(call.arguments, [
-        "path",
-        "ref",
-        "title",
-        "summary",
-        "aliases",
-        "body",
-      ])
-    )
-      throw new SettingAuthoringError(
-        `${authoringToolName(surface, "create")} accepts only path, ref, title, summary, aliases, and body`,
-      );
-    const logicalPath = safeWorldDocumentPath(
-      requiredString(call.arguments.path, "path"),
-      surface,
-      locale,
+  if (!hasOnly(args, ["path", "ref", "title", "summary", "aliases", "body"]))
+    throw new SettingAuthoringError(
+      `${authoringToolName(surface, "create")} accepts only path, ref, title, summary, aliases, and body`,
     );
-    const ref = requiredSettingRef(call.arguments.ref, locale);
-    const title = requiredString(call.arguments.title, "title");
-    const summary = requiredString(call.arguments.summary, "summary");
-    const aliases = requiredAliases(call.arguments.aliases);
-    const body = requiredString(call.arguments.body, "body");
-    assertNoLiteralUnicodeEscapes(
-      { ref, title, summary, aliases, body },
-      locale,
-    );
-    return {
-      kind: "create",
-      temporaryName: "setting-document",
-      logicalPath,
-      codec: logicalPath.endsWith(".md") ? "markdown" : "yaml",
-      refHint: ref,
-      title,
-      summary,
-      aliases,
-      body,
-    };
-  }
-  if (call.operation === "move") {
-    const toLogicalPath = safePath(
-      requiredString(call.arguments.to, "to"),
-      surface,
-    );
-    if (!documentPathPattern(surface).test(toLogicalPath))
-      throw new SettingAuthoringError(
-        `${authoringToolName(surface, "move")}.to must be a ${surface.root}/ .yaml or .md path`,
-      );
-    return {
-      kind: "move",
-      document: revisionTarget(
-        requiredString(call.arguments.from, "from"),
-        surface,
+  const logicalPath = safeWorldDocumentPath(
+    requiredString(args.path, "path"),
+    surface,
+    locale,
+  );
+  const ref = requiredSettingRef(args.ref, locale);
+  const title = requiredString(args.title, "title");
+  const summary = requiredString(args.summary, "summary");
+  const aliases = requiredAliases(args.aliases);
+  const body = requiredString(args.body, "body");
+  assertNoLiteralUnicodeEscapes({ ref, title, summary, aliases, body }, locale);
+  return {
+    kind: "create",
+    temporaryName: `setting-document-${index + 1}`,
+    logicalPath,
+    codec: logicalPath.endsWith(".md") ? "markdown" : "yaml",
+    refHint: ref,
+    title,
+    summary,
+    aliases,
+    body,
+  };
+}
+
+function authoringPatchEdit(
+  args: Record<string, unknown>,
+  surface: SettingAuthoringSurface,
+  locale: AppLocale,
+): WorldDocumentRevisionEdit {
+  if (isRecord(args.locator) && "yaml" in args.locator)
+    throw new SettingAuthoringError(
+      localized(
+        locale,
+        "Pass locator as an array directly, without a yaml wrapper.",
+        "locator 直接传数组，不用 yaml 包装。",
       ),
-      toLogicalPath,
-    };
-  }
-  if (call.operation === "patch") {
-    const args = call.arguments;
-    if ("edits" in args || (isRecord(args.locator) && "yaml" in args.locator)) {
-      const tool = authoringToolName(surface, "patch");
-      const example =
-        '{"document":"@example","op":"replace","locator":["items",0],"value":42}';
-      throw new SettingAuthoringError(
-        localized(
-          locale,
-          `${tool} takes one op per call. Pass locator as an array directly, without a yaml wrapper or edits. Example: ${example}`,
-          `${tool} 每次调用只传一个 op。locator 直接传数组，不用 yaml 包装或 edits。示例：${example}`,
-        ),
-      );
-    }
-    const op = requiredPatchOp(args, surface);
-    const document = revisionTarget(
-      requiredString(args.document, "document"),
-      surface,
     );
-    if (isMarkdownSectionPatchOp(op)) {
-      const target = snapshot.query({ kind: "read_document", document });
-      if (target.kind === "error")
-        throw new SettingAuthoringError(
-          renderRevisionFailure(target.diagnostics, surface, locale),
-        );
-      if (target.kind !== "read_document")
-        throw new Error("Unexpected world-document patch lookup result");
-      assertSnapshotReadAuthorization(snapshot.id, reads);
-      assertDocumentRead(reads, target.document, locale);
-      if (target.codec !== "markdown")
-        throw new SettingAuthoringError(
-          localized(
-            locale,
-            "Section edits require a Markdown world document",
-            "小节编辑需要 Markdown 世界文档",
-          ),
-        );
-      return {
-        kind: "patch",
-        document,
-        edits: [markdownSectionPatchEdit(op, args, surface, locale)],
-      };
-    }
-    if (op === "set_metadata") {
-      const metadata = metadataFields(args, surface, locale);
-      return {
-        kind: "patch",
-        document,
-        edits: [{ op: "set_metadata", ...metadata }],
-      };
-    }
-    const locator = requiredYamlLocatorPath(args.locator, "locator");
-    if (op === "remove") {
-      if (!hasOnly(args, ["document", "op", "locator"]))
-        throw new SettingAuthoringError(
-          `${authoringToolName(surface, "patch")} remove accepts only document, op, and locator`,
-        );
-      assertNoLiteralUnicodeEscapes(locator, locale);
-      return {
-        kind: "patch",
-        document,
-        edits: [{ op: "remove", locator: { yaml: locator } }],
-      };
-    }
-    if (
-      !hasOnly(args, ["document", "op", "locator", "value"]) ||
-      !Object.hasOwn(args, "value")
-    )
+  const op = requiredPatchOp(args, surface);
+  if (isMarkdownSectionPatchOp(op))
+    return markdownSectionPatchEdit(op, args, surface, locale);
+  if (op === "set_metadata") {
+    if (!hasOnly(args, ["op", "title", "summary", "aliases"]))
       throw new SettingAuthoringError(
-        `${authoringToolName(surface, "patch")} ${op} requires document, op, locator, and value`,
+        "set_metadata accepts only title, summary, and aliases.",
       );
-    const value = structuredClone(args.value) as WorldDocumentRevisionYamlValue;
-    assertNoLiteralUnicodeEscapes({ locator, value }, locale);
-    return {
-      kind: "patch",
-      document,
-      edits: [
-        {
-          op,
-          locator: {
-            yaml: locator,
-          },
-          value,
-        },
-      ],
-    };
+    return { op, ...metadataFields(args, surface, locale) };
   }
-  throw new SettingAuthoringError(`Unsupported write tool: ${call.name}`);
+  const locator = requiredYamlLocatorPath(args.locator, "locator");
+  if (op === "remove") {
+    if (!hasOnly(args, ["op", "locator"]))
+      throw new SettingAuthoringError(
+        `${authoringToolName(surface, "patch")} remove accepts only op and locator`,
+      );
+    assertNoLiteralUnicodeEscapes(locator, locale);
+    return { op: "remove", locator: { yaml: locator } };
+  }
+  if (
+    !hasOnly(args, ["op", "locator", "value"]) ||
+    !Object.hasOwn(args, "value")
+  )
+    throw new SettingAuthoringError(
+      `${authoringToolName(surface, "patch")} ${op} requires op, locator, and value`,
+    );
+  const value = structuredClone(args.value) as WorldDocumentRevisionYamlValue;
+  assertNoLiteralUnicodeEscapes({ locator, value }, locale);
+  return { op, locator: { yaml: locator }, value };
 }
 
 function markdownSectionPatchEdit(
@@ -1790,7 +1961,7 @@ function markdownSectionPatchEdit(
         `${op} 的 locator 必须是准确标题文字的数组；仅在 add_section 新增顶层小节时使用 []`,
       ),
     );
-  const allowed = ["document", "op", "locator"];
+  const allowed = ["op", "locator"];
   if (op === "rename_section") allowed.push("title");
   else if (op !== "remove_section") allowed.push("markdown");
   if (!hasOnly(args, allowed))
@@ -2032,79 +2203,106 @@ export interface SettingDocumentDeletionBlocker {
   locator: string;
 }
 
-function deleteWorldDocument(
+function deleteWorldDocuments(
   snapshot: WorldDocumentStore,
-  call: NormalizedCall,
+  entries: readonly unknown[],
   reads: ReadAuthorizations,
   surface: SettingAuthoringSurface,
   locale: AppLocale,
 ): { snapshot: WorldDocumentStore; markdown: string } {
-  const tool = authoringToolName(surface, "delete");
-  if (!hasOnly(call.arguments, ["document"]))
-    throw new SettingAuthoringError(
-      `${tool} accepts only the document argument`,
+  const targets = new Map<string, WorldDocumentDescriptor>();
+  const receipts: string[] = [];
+  for (const [index, entry] of entries.entries()) {
+    const supplied = requiredString(entry, "document");
+    const unavailable = surface.unavailablePath(supplied, locale);
+    if (unavailable !== null) throw new SettingAuthoringError(unavailable);
+    const selector = documentSelector(supplied, surface);
+    if (selector === null)
+      throw new SettingAuthoringError(
+        localized(
+          locale,
+          `Document ${index + 1}: must be an @ref or ${surface.root}/ document path`,
+          `文档 ${index + 1}：必须是 @ref 或 ${surface.root}/ 文档路径`,
+        ),
+      );
+    const resolved = snapshot.query({
+      kind: "read_document",
+      document: selector,
+    });
+    if (resolved.kind === "error")
+      throw new SettingAuthoringError(
+        `${localized(locale, "Document", "文档")} ${index + 1} · ${supplied}: ${renderRevisionFailure(resolved.diagnostics, surface, locale)}`,
+      );
+    if (resolved.kind !== "read_document")
+      throw new Error("Unexpected world-document delete lookup result");
+    const target = resolved.document;
+    if (
+      reads.snapshotId !== snapshot.id ||
+      !reads.worldDocumentIds.has(target.documentId)
+    )
+      throw new SettingAuthoringError(
+        localized(
+          locale,
+          `Read @${target.shortRef} completely before deleting it`,
+          `删除 @${target.shortRef} 前必须完整读取该文档`,
+        ),
+      );
+    receipts.push(
+      `${localized(locale, "Document", "文档")} ${index + 1}: ` +
+        (targets.has(target.documentId)
+          ? localized(
+              locale,
+              `Already included @${target.shortRef}`,
+              `已包含 @${target.shortRef}`,
+            )
+          : localized(
+              locale,
+              `Deleted @${target.shortRef} · ${target.logicalPath}`,
+              `已删除 @${target.shortRef} · ${target.logicalPath}`,
+            )),
     );
-  const supplied = requiredString(call.arguments.document, "document");
-  const selector = documentSelector(supplied, surface);
-  if (selector === null)
-    throw new SettingAuthoringError(
-      localized(
-        locale,
-        `${tool}.document must be an @ref or ${surface.root}/ document path`,
-        `${tool}.document 必须是 @ref 或 ${surface.root}/ 文档路径`,
-      ),
+    targets.set(target.documentId, target);
+  }
+  const paths = new Set(
+    [...targets.values()].map(({ logicalPath }) => logicalPath),
+  );
+  const blocked = [...targets.values()].flatMap((target) => {
+    const blockers = settingDocumentDeletionBlockers(snapshot, target).filter(
+      ({ path }) => !paths.has(path),
     );
-  const resolved = snapshot.query({
-    kind: "read_document",
-    document: selector,
-  });
-  if (resolved.kind === "error")
-    throw new SettingAuthoringError(
-      renderRevisionFailure(resolved.diagnostics, surface, locale),
-    );
-  if (resolved.kind !== "read_document")
-    throw new Error("Unexpected world-document delete lookup result");
-  const target = resolved.document;
-  if (
-    reads.snapshotId !== snapshot.id ||
-    !reads.worldDocumentIds.has(target.documentId)
-  )
-    throw new SettingAuthoringError(
-      localized(
-        locale,
-        `Read @${target.shortRef} completely before deleting it`,
-        `删除 @${target.shortRef} 前必须完整读取该文档`,
-      ),
-    );
-  const blockers = settingDocumentDeletionBlockers(snapshot, target);
-  if (blockers.length > 0) {
+    if (blockers.length === 0) return [];
     const locations = blockers
       .map(({ path, locator }) => `- ${path} · ${locator}`)
       .join("\n");
-    throw new SettingAuthoringError(
+    return [
       localized(
         locale,
         `Cannot delete @${target.shortRef}; remove or redirect every reference first:\n${locations}`,
         `无法删除 @${target.shortRef}；请先删除或改向全部引用：\n${locations}`,
       ),
-    );
-  }
+    ];
+  });
+  if (blocked.length) throw new SettingAuthoringError(blocked.join("\n\n"));
   const revised = WorldDocumentStore.open({
     layout: surface.layout,
-    files: sortFiles(
-      snapshot.files.filter(({ path }) => path !== target.logicalPath),
-    ),
+    files: sortFiles(snapshot.files.filter(({ path }) => !paths.has(path))),
   });
   rebaseReads(reads, revised);
-  reads.worldDocumentIds.delete(target.documentId);
-  reads.damagedWorldPaths.delete(target.logicalPath);
+  for (const target of targets.values()) {
+    reads.worldDocumentIds.delete(target.documentId);
+    reads.damagedWorldPaths.delete(target.logicalPath);
+  }
   return {
     snapshot: revised,
-    markdown: localized(
-      locale,
-      `# Current-tree deletion accepted\n\nDeleted @${target.shortRef} · ${target.logicalPath}. No currentSituation binding, frame slot, player-view selector, or cross-document $ref points to it.`,
-      `# 当前树删除已接受\n\n已删除 @${target.shortRef} · ${target.logicalPath}。没有 currentSituation、frame slot、player-view selector 或跨文档 $ref 指向它。`,
-    ),
+    markdown: [
+      localized(
+        locale,
+        "# Current-tree deletion accepted",
+        "# 当前树删除已接受",
+      ),
+      "",
+      ...receipts,
+    ].join("\n"),
   };
 }
 
@@ -2377,6 +2575,7 @@ function assertDocumentRead(
 function renderWorldWriteSuccess(
   changes: readonly WorldDocumentRevisionChange[],
   locale: AppLocale,
+  creationBatch = false,
 ): string {
   return [
     localized(
@@ -2389,7 +2588,7 @@ function renderWorldWriteSuccess(
       ? [localized(locale, "- No file changed", "- 没有文件发生变化")]
       : changes.map((change) => {
           if (change.before === null)
-            return `- ${localized(locale, "Created", "创建")} @${change.shortRef} · ${change.after.logicalPath}`;
+            return `- ${creationBatch && change.commandIndex !== null ? `${localized(locale, "Document", "文档")} ${change.commandIndex + 1}: ` : ""}${localized(locale, "Created", "创建")} @${change.shortRef} · ${change.after.logicalPath}`;
           if (change.before.logicalPath === change.after.logicalPath)
             return `- ${localized(locale, "Updated", "更新")} @${change.shortRef} · ${change.after.logicalPath}`;
           return `- ${localized(locale, "Moved", "移动")} @${change.shortRef} · ${change.before.logicalPath} → ${change.after.logicalPath}`;
@@ -2412,9 +2611,7 @@ function renderRevisionFailure(
       [
         code,
         ...(logicalPath === undefined ? [] : [logicalPath]),
-        ...(locator !== undefined && "markdown" in locator
-          ? [formatWorldDocumentLocator(locator)]
-          : []),
+        ...(locator !== undefined ? [formatWorldDocumentLocator(locator)] : []),
         code === "locator_ambiguous" &&
         locator !== undefined &&
         "markdown" in locator
@@ -2841,6 +3038,11 @@ function publicSettingDiagnosticMessage(
       `Document ref must be a 2-to-32-character lowercase ASCII short handle; repair it with ${writeFile} and public metadata`,
       `文档 ref 必须是 2～32 位小写 ASCII 短句柄；请用 ${writeFile} 和公开元信息修复`,
     );
+  if (
+    code === "document_short_ref_duplicate" &&
+    /@[a-z][a-z0-9-]+/u.test(message)
+  )
+    return message;
   if (code === "document_short_ref_duplicate" || code === "duplicate_ref")
     return localized(
       locale,
@@ -2982,7 +3184,7 @@ function requiredPatchOp(
   const op = args.op;
   if (isPatchOp(op)) return op;
   throw new SettingAuthoringError(
-    `${authoringToolName(surface, "patch")} document ${JSON.stringify(args.document)} received op ${JSON.stringify(op)}; valid ops: ${patchOps.join(", ")}`,
+    `${authoringToolName(surface, "patch")} received op ${JSON.stringify(op)}; valid ops: ${patchOps.join(", ")}`,
   );
 }
 
