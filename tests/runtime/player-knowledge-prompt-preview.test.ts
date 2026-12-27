@@ -23,7 +23,7 @@ const contracts = {
       "开场与设定文档停在同一时间点",
     ],
     knowledge: [
-      "玩家角色早已知道某件即将到期或马上要错过的约定/交接，而玩家此前在故事里从未读到过",
+      "该角色早已知道某件即将到期或马上要错过的约定/交接，而玩家此前在故事里从未读到过",
       "即使玩家没问",
       "人物台词、眼前物件或自然回忆",
       "要做什么、找谁、条件是什么",
@@ -33,7 +33,7 @@ const contracts = {
       "只有开场白、已提交故事、玩家自己的话和界面公开信息才算",
       "揭示范围由选定镜头决定",
     ],
-    tail: "镜头限玩家角色所知所感；角色已知且当前必需的未读前提写进正文，不剧透。",
+    tail: "镜头限明确焦点所知所感；无焦点只写现场可观察变化；交代焦点已知而玩家未读的必要前提。",
   },
   en: {
     opening: [
@@ -47,7 +47,7 @@ const contracts = {
       "Stop the opening and world files at the exact same moment",
     ],
     knowledge: [
-      "a deadline, handover, or request known to the player character is about to come due",
+      "a deadline, handover, or request known to the focal character is about to come due",
       "the player has never seen it in play",
       "surface the actionable premise through dialogue, an observable object, or grounded memory",
       "what needs doing, who, where, and conditions",
@@ -57,7 +57,7 @@ const contracts = {
       "only the opening, committed story, player statements, and visible public UI do",
       "The chosen viewpoint governs disclosure",
     ],
-    tail: "Limit the viewpoint to the player character; surface established, needed premises still unread without spoiling secrets.",
+    tail: "Limit viewpoint to the clear focus, observable scene changes if none; surface needed focal knowledge not shown.",
   },
 } as const;
 

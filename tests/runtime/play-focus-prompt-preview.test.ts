@@ -32,8 +32,8 @@ const contracts = {
       "尊重玩家明确的详写",
       "结合近几轮上下文",
       "自然反馈",
-      "给出证据能支撑的结论，保持对应的确定程度",
-      "除非玩家表示要说出口，不写成台词",
+      "以当前焦点可知的证据给出相应确定程度的结论",
+      "不把未表达的话写成台词",
       "按选定镜头具体呈现新发生的变化",
     ],
   },
@@ -49,8 +49,8 @@ const contracts = {
       "Honor explicit requests to linger",
       "recent turns",
       "natural feedback",
-      "deliver what the evidence supports",
-      "Turn it into spoken dialogue only if the player means to say it aloud",
+      "deliver what the evidence available to the current focus supports",
+      "not as unexpressed dialogue",
       "Depict newly established outcomes concretely",
     ],
   },
@@ -282,7 +282,7 @@ test.each(["en", "zh-CN"] as const)(
               "不必因为一个小停顿或新细节就过早切停",
             ],
             "style-intimate": ["距离和已经发生的触感", "没有接触时"],
-            "style-noir": ["可感知的细节"],
+            "style-noir": ["当前镜头可展示的范围内", "可观察细节"],
             "style-action": ["已经成立的代价"],
             "style-literary": ["实际经过的时间"],
             "save-timing": ["其余能从玩家原文和故事正文还原的变化"],
@@ -323,7 +323,10 @@ test.each(["en", "zh-CN"] as const)(
               "distance and touch that has already occurred",
               "Without contact",
             ],
-            "style-noir": ["perceptible details"],
+            "style-noir": [
+              "chosen viewpoint’s information range",
+              "observable details",
+            ],
             "style-action": ["established costs"],
             "style-literary": ["time that actually elapsed"],
             "save-timing": [
@@ -376,12 +379,12 @@ test.each(["en", "zh-CN"] as const)(
         expect(preview.compilation.turnGuide?.text).toContain(
           locale === "zh-CN"
             ? "在首个世界回应前演出本轮新动作和玩家要传达的话"
-            : "Stage only new acts and speech first",
+            : "Stage new acts/speech first; if none, advance",
         );
         expect(preview.compilation.turnGuide?.text).toContain(
           locale === "zh-CN"
             ? "只约束行动的保留意见留在话外"
-            : "Keep private limits unspoken",
+            : "Keep limits unspoken",
         );
       }
       expect(

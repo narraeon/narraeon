@@ -187,8 +187,8 @@ export function actionSourceGuide(action: V1PlayerActionIdentity): string {
   switch (action.intent) {
     case "observe":
       return zh
-        ? "输入来源为旁观推演，不是角色行动。附言中的止点是上限，不是强制结果；未自然到达时在合适边界停下。可概写长跨度过程，但须保存形成的状态、认知与进展。"
-        : "The input asks to observe an unfolding situation, not to act as a character. A stated stopping point is an upper bound, not a required outcome; stop at a natural boundary if it is not reached. Longer spans may be summarized, but persist resulting states, knowledge and progress.";
+        ? "输入来源为旁观推演，本次没有新角色行动。附言中的止点是上限，不是保证达成的结果。"
+        : "The input requests observation, with no new character action. A stated stopping point is an upper bound, not a guaranteed outcome.";
     case "director_event":
       return zh
         ? "输入来源为导演 / 世界事件，不是角色的发言或行动。"
@@ -199,8 +199,8 @@ export function actionSourceGuide(action: V1PlayerActionIdentity): string {
         : "The input explicitly requests out-of-character discussion or maintenance, not a character action.";
     case "roleplay":
       return zh
-        ? "行动身份标记给出玩家本次所选角色；不代表该角色具有其他角色的知识。"
-        : "The action identity identifies the player's chosen role for this submission; it does not grant that role other characters' knowledge.";
+        ? "行动身份标记给出玩家本次所选角色。"
+        : "The action identity identifies the player’s chosen role for this submission.";
   }
 }
 
