@@ -98,7 +98,7 @@ test("prompt preview labels and inputs are clickable at desktop, compact and mob
     await packageSelect.selectOption(repair.localId);
     await expect(submit).toBeDisabled();
     await expect(blocker).toBeVisible();
-    await expect(gameplay).toHaveText("Tabletop · d20");
+    await expect(gameplay).toHaveText("Resolution tools: d20");
     await expect(gameplay).toBeVisible();
     expect
       .soft(
@@ -111,7 +111,9 @@ test("prompt preview labels and inputs are clickable at desktop, compact and mob
     await packageSelect.selectOption(first.localId);
     await expect(blocker).toBeHidden();
     await expect(submit).toBeEnabled();
-    await expect(gameplay).toHaveText("Interactive fiction");
+    await expect(gameplay).toHaveText(
+      "Resolution tools: None (narrative adjudication)",
+    );
     const selectBox = (await packageSelect.boundingBox())!;
     const gameplayBox = (await gameplay.boundingBox())!;
     expect

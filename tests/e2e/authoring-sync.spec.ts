@@ -1949,7 +1949,7 @@ test("a lost package gameplay receipt refreshes authoring metadata before drafts
   });
   await page.goto(`/#/content/${pack.localId}`);
   await openDetails(
-    page.getByRole("region", { name: "玩法" }).locator("summary"),
+    page.getByRole("region", { name: "判定工具" }).locator("summary"),
   );
   await expect(
     page.getByRole("radio", { name: "d20", exact: true }),
