@@ -125,9 +125,10 @@ for (const outcome of ["confirmed", "lost receipt", "not delivered"] as const) {
       const before = reads.length;
       contentGate.release();
       // Let the new ReadTarget read the old selection before the user's one
-      // write reaches Runtime. No fabricated preference response is used.
+      // write reaches Runtime. Creation explicitly chose the recommended
+      // playstyle; no fabricated preference response is used.
       await expect.poll(() => reads.length).toBeGreaterThan(before);
-      expect(reads.at(-1)).toBe("fallback");
+      expect(reads.at(-1)).toBe("recommendation");
       await expect(select).toBeDisabled();
       // The authoring composer must not become eligible based on the new
       // target's pre-write configuration, even though its content has loaded.
@@ -162,7 +163,7 @@ for (const outcome of ["confirmed", "lost receipt", "not delivered"] as const) {
       expect(reads.length).toBe(before + 2);
       const persisted = await readPreference(page, packageId);
       expect(persisted.preset.source).toBe(
-        expected === "" ? "fallback" : "local",
+        expected === "" ? "recommendation" : "local",
       );
       if (expected !== "") expect(persisted.preset.id).toBe(expected);
     } finally {

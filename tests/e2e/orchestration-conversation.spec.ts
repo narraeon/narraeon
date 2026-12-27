@@ -531,7 +531,9 @@ test("AI editing switches to the author surface on mobile and opens saved reques
     await expect(
       panel.getByText("This conversation has no draft changes yet."),
     ).toBeVisible();
-    await display.getByRole("button", { name: "Playstyle" }).click();
+    await display
+      .getByRole("button", { name: "Orchestration", exact: true })
+      .click();
     await expect(
       page.getByRole("button", { name: "Add prompt", exact: true }),
     ).toBeVisible();
