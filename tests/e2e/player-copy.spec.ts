@@ -203,10 +203,9 @@ for (const locale of ["zh-CN", "en"] as const) {
     const unlistedTitle = t("测试用未列出文档", "Unlisted fixture document");
     const failedRead = "@fixture-unlisted#/missing";
     const responses = [
-      { ref: firstRead },
+      { documents: [firstRead] },
       { text: "Fixture first reply" },
-      { ref: secondRead },
-      { ref: failedRead },
+      { documents: [secondRead, failedRead] },
       { text: "Fixture second reply" },
       { text: "Fixture new-chat reply" },
       { text: "Fixture regenerated reply" },
@@ -222,7 +221,7 @@ for (const locale of ["zh-CN", "en"] as const) {
           return;
         }
         const delta =
-          "ref" in next
+          "documents" in next
             ? {
                 tool_calls: [
                   {
@@ -231,7 +230,7 @@ for (const locale of ["zh-CN", "en"] as const) {
                     type: "function",
                     function: {
                       name: "context_read",
-                      arguments: JSON.stringify({ ref: next.ref }),
+                      arguments: JSON.stringify({ documents: next.documents }),
                     },
                   },
                 ],

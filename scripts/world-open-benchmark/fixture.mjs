@@ -40,8 +40,12 @@ const patchCall = (round) => ({
   id: `watch-${round}`,
   name: "world_patch",
   arguments: {
-    target: "@current-situation",
-    edits: [{ op: "replace", locator: { yaml: ["watch"] }, value: round }],
+    documents: [
+      {
+        target: "@current-situation",
+        edits: [{ op: "set", path: ["watch"], value: round }],
+      },
+    ],
   },
 });
 const hash = (contents) =>

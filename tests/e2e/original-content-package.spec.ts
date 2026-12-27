@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { parse } from "yaml";
 import type {
   ContentTreeFile,
   V1PlayTimelinePage,
@@ -23,6 +24,9 @@ const reply =
 const authorReply = "The opening, immediate situation, and ticket are ready.";
 const ticketPath = "world/items/tomorrow-ticket.yaml";
 const ticketRef = "@tomorrow-ticket";
+const gatePath = "world/locations/north-gate.yaml";
+const gateRef = "@north-gate";
+const gateClue = "Only dawn tickets pass the north gate.";
 const situationPath = "world/current-situation.yaml";
 const hostRulesPath = "control/blocks/world.md";
 
@@ -66,46 +70,72 @@ test("a one-sentence idea becomes an editable package and a first played turn af
   const responses = [
     toolResponse(
       [
-        tool("setting_read", { path: "opening.md" }),
-        tool("setting_read", { path: situationPath }),
-        tool("setting_read", { path: hostRulesPath }),
+        tool("setting_read", { documents: ["opening.md"] }),
+        tool("setting_read", { documents: [situationPath] }),
+        tool("setting_read", { documents: [hostRulesPath] }),
       ],
       1,
     ),
     toolResponse(
       [
-        tool("setting_write_file", { path: "opening.md", contents: opening }),
+        tool("setting_write_file", {
+          documents: [{ path: "opening.md", contents: opening }],
+        }),
         tool("setting_create", {
-          path: ticketPath,
-          ref: ticketRef.slice(1),
-          title: "Tomorrow's punched ticket",
-          summary: "A physical ticket offered to the night tram apprentice.",
-          aliases: [],
-          body: `date: tomorrow\nheld_by: Inspector Mara\nclue: ${clue}\n`,
+          documents: [
+            {
+              path: ticketPath,
+              ref: ticketRef.slice(1),
+              title: "Tomorrow's punched ticket",
+              summary:
+                "A physical ticket offered to the night tram apprentice.",
+              aliases: [],
+              body: `date: tomorrow\nheld_by: Inspector Mara\nclue: ${clue}\ndestination: { $ref: "${gateRef}" }\n`,
+            },
+            {
+              path: gatePath,
+              ref: gateRef.slice(1),
+              title: "North Gate",
+              summary: "The gate reached by the tomorrow ticket.",
+              aliases: [],
+              body: `rule: ${gateClue}\nrequired_ticket: { $ref: "${ticketRef}" }\n`,
+            },
+          ],
         }),
         tool("setting_write_file", {
-          path: situationPath,
-          contents: [
-            "location: The last stop of the night tram",
-            "present: [The night tram apprentice, Inspector Mara]",
-            "pending_offer:",
-            "  speaker: Inspector Mara",
-            `  words: "${offer}"`,
-            `  offered_ticket: { $ref: "${ticketRef}" }`,
-            "",
-          ].join("\n"),
+          documents: [
+            {
+              path: situationPath,
+              contents: [
+                "location: The last stop of the night tram",
+                "present: [The night tram apprentice, Inspector Mara]",
+                "pending_offer:",
+                "  speaker: Inspector Mara",
+                `  words: "${offer}"`,
+                `  offered_ticket: { $ref: "${ticketRef}" }`,
+                "",
+              ].join("\n"),
+            },
+          ],
         }),
         tool("setting_write_file", {
-          path: hostRulesPath,
-          contents:
-            "# The night tram\n\nLet the apprentice question tram workers, examine objects, and decide which errands to accept. Play the city's mysteries through those choices.",
+          documents: [
+            {
+              path: hostRulesPath,
+              contents:
+                "# The night tram\n\nLet the apprentice question tram workers, examine objects, and decide which errands to accept. Play the city's mysteries through those choices.",
+            },
+          ],
         }),
       ],
       2,
     ),
     null,
     [{ content: authorReply }, "stop"],
-    toolResponse([tool("context_read", { ref: ticketRef })], 5),
+    toolResponse(
+      [tool("context_read", { documents: [ticketRef, gateRef] })],
+      5,
+    ),
     [{ content: reply }, "stop"],
   ] as const;
   const requests: string[] = [];
@@ -249,9 +279,23 @@ test("a one-sentence idea becomes an editable package and a first played turn af
             `date: tomorrow\nheld_by: Inspector Mara\nclue: ${clue}`,
           ),
         },
+        {
+          path: gatePath,
+          contents: expect.stringContaining(gateClue),
+        },
         { path: situationPath, contents: expect.stringContaining(offer) },
       ]),
     );
+    // The create call publishes both identities before the retry, including
+    // its forward and reverse mechanical references. Storage uses durable IDs.
+    const ticket = parse(
+      beforeRetry.files.find(({ path }) => path === ticketPath)!.contents,
+    ) as { $document: { id: string }; destination: unknown };
+    const gate = parse(
+      beforeRetry.files.find(({ path }) => path === gatePath)!.contents,
+    ) as { $document: { id: string }; required_ticket: unknown };
+    expect(ticket.destination).toEqual({ $ref: gate.$document.id });
+    expect(gate.required_ticket).toEqual({ $ref: ticket.$document.id });
 
     await page.reload();
     await expect(page).toHaveURL(packageUrl);
@@ -355,6 +399,14 @@ test("a one-sentence idea becomes an editable package and a first played turn af
         content: expect.stringContaining(clue),
       }),
     );
+    const readReceipt = continuation.messages.find(
+      ({ role, tool_call_id }) =>
+        role === "tool" && tool_call_id === "fixture-5-0",
+    )?.content;
+    expect(readReceipt).toContain(gateClue);
+    expect(readReceipt).toContain(gateRef);
+    expect(readReceipt).not.toContain(gate.$document.id);
+    expect(readReceipt).not.toContain(ticket.$document.id);
 
     await page.reload();
     await expect(story.getByText(reply, { exact: true })).toBeVisible();

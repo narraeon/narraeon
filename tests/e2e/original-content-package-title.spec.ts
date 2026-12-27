@@ -51,11 +51,11 @@ async function startProvider(
 ) {
   const requests: string[] = [];
   const responses = [
-    [{ name: "setting_read", arguments: { path: "opening.md" } }],
+    [{ name: "setting_read", arguments: { documents: ["opening.md"] } }],
     [
       {
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents: opening },
+        arguments: { documents: [{ path: "opening.md", contents: opening }] },
       },
       { name: "setting_suggest_title", arguments: { title: suggestion } },
     ],

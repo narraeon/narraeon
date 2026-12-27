@@ -8,11 +8,14 @@ test.use({ runtimeScope: "model-call-details" });
 
 type Surface = "play" | "setting" | "revision";
 const tools: Record<Surface, { name: string; parameters: object }> = {
-  play: { name: "context_read", parameters: { ref: "@current-situation" } },
-  setting: { name: "setting_read", parameters: { path: "opening.md" } },
+  play: {
+    name: "context_read",
+    parameters: { documents: ["@current-situation"] },
+  },
+  setting: { name: "setting_read", parameters: { documents: ["opening.md"] } },
   revision: {
     name: "world_revision_read",
-    parameters: { path: "state/current-situation.yaml" },
+    parameters: { documents: ["state/current-situation.yaml"] },
   },
 };
 let provider: Server;

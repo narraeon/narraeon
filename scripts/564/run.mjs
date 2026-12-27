@@ -118,8 +118,12 @@ try {
                   function: {
                     name: "world_patch",
                     arguments: JSON.stringify({
-                      target,
-                      edits: [{ op: "set", path, value }],
+                      documents: [
+                        {
+                          target,
+                          edits: [{ op: "set", path, value }],
+                        },
+                      ],
                     }),
                   },
                 }),
