@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 
 import {
   assertSameGameplay,
-  assertSameGameplayMode,
   gameplayFile,
   gameplayLabel,
   gameplayPath,
@@ -155,32 +154,7 @@ test("gameplayFile 以固定 JSON 形式序列化，并能被原样读回", () =
   );
 });
 
-test("内容编辑可以改判定方案，但不能改玩法模式", () => {
-  const d20 = [
-    {
-      path: gameplayPath,
-      contents: gameplayFile({ mode: "tabletop", scheme: "d20" }).contents,
-    },
-  ];
-  const bag = [
-    {
-      path: gameplayPath,
-      contents: gameplayFile({ mode: "tabletop", scheme: "bag" }).contents,
-    },
-  ];
-  const fiction = [{ path: "opening.md", contents: "开场" }];
-
-  expect(() => assertSameGameplayMode(d20, bag)).not.toThrow();
-  expect(() => assertSameGameplayMode(d20, fiction)).toThrow(
-    /Gameplay mode is fixed/u,
-  );
-  expect(() => assertSameGameplayMode(fiction, d20)).toThrow(
-    /Gameplay mode is fixed/u,
-  );
-  expect(() => assertSameGameplayMode(fiction, fiction)).not.toThrow();
-});
-
-test("世界要求模式与判定方案都不变", () => {
+test("普通编辑与世界要求判定工具身份不变", () => {
   const d20 = [
     {
       path: gameplayPath,
@@ -198,6 +172,7 @@ test("世界要求模式与判定方案都不变", () => {
   expect(() => assertSameGameplay(d20, d20)).not.toThrow();
   expect(() => assertSameGameplay(d20, d100)).toThrow(/fixed/u);
   expect(() => assertSameGameplay(d20, fiction)).toThrow(/fixed/u);
+  expect(() => assertSameGameplay(fiction, d20)).toThrow(/fixed/u);
   expect(() => assertSameGameplay(fiction, fiction)).not.toThrow();
 });
 

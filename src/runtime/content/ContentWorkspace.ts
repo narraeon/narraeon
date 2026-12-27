@@ -1,5 +1,7 @@
 import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
+import { isBuiltinOrchestrationKey } from "../../shared/builtin-orchestration-templates.ts";
+import { packageOrchestrationRecommendationFile } from "../../shared/package-orchestration.ts";
 import { withContinuityScaffold } from "../../shared/continuity-scaffold.ts";
 import { isAbsolute, win32 } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -134,13 +136,25 @@ export class ContentWorkspace {
     );
   }
 
-  createCurrentTreeContentPackage(gameplay: Gameplay = fictionGameplay) {
+  createCurrentTreeContentPackage(
+    gameplay: Gameplay = fictionGameplay,
+    templateKey?: string,
+  ) {
     const locale = this.#locale();
     const chosen = parseGameplay(gameplay);
+    if (templateKey !== undefined && !isBuiltinOrchestrationKey(templateKey))
+      throw new InvalidContentTreeError(
+        "Unknown built-in orchestration template",
+      );
     return this.#currentTreeLibrary.createPackage({
       title: defaultContentPackageTitle(locale, "new"),
       files: [
         ...minimalFileNativeContentScaffold(locale),
+        // New clients always declare the recommendation. Legacy callers that
+        // omit it keep the established implicit fallback.
+        ...(templateKey === undefined
+          ? []
+          : [packageOrchestrationRecommendationFile(templateKey)]),
         ...(chosen.mode === "tabletop" ? [gameplayFile(chosen)] : []),
       ],
     });
@@ -238,7 +252,7 @@ export class ContentWorkspace {
 
   setCurrentTreeContentGameplayScheme(
     localId: string,
-    scheme: ResolutionScheme,
+    scheme: ResolutionScheme | null,
     options: ContentWorkspaceOperationOptions = {},
   ) {
     return this.#currentTreeLibrary.setGameplayScheme(localId, scheme, options);

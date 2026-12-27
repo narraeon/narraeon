@@ -40,7 +40,8 @@ import {
 
 import { portableContentTreePathKey } from "../../protocol/contentTree.ts";
 import {
-  assertSameGameplayMode,
+  assertSameGameplay,
+  fictionGameplay,
   gameplayFile,
   gameplayPath,
   readGameplay,
@@ -86,6 +87,8 @@ interface StoredLocalMetadata {
 interface StoredCurrentTree {
   schemaVersion: 1;
   files: ContentTreeFile[];
+  /** Local authoring context boundary (not part of the portable tree). */
+  resolutionRevision?: string;
 }
 
 export interface EditableContentPackageSummary {
@@ -100,6 +103,8 @@ export interface EditableContentPackageSummary {
 export interface EditableContentPackageDetail extends EditableContentPackageSummary {
   /** Digest of the editable files. Display-only backgrounds use independent operations. */
   treeRevision: string;
+  /** Changes only when the package owner changes its resolution tools. */
+  resolutionRevision?: string;
   files: ContentTreeFile[];
   documents: FileNativeContentDocument[];
   issues: FileNativeContentIssue[];
@@ -525,7 +530,13 @@ export class CurrentTreeContentLibrary {
       );
     }
     const inspection = inspectContentPackageCurrentTree(files);
-    return detail(localId, metadata.title, files, inspection);
+    return detail(
+      localId,
+      metadata.title,
+      files,
+      inspection,
+      storedTree.resolutionRevision,
+    );
   }
 
   async #readPackageMetadata(localId: string): Promise<StoredLocalMetadata> {
@@ -615,32 +626,58 @@ export class CurrentTreeContentLibrary {
   }
 
   /**
-   * Change only the resolution scheme of a tabletop package. The edit reads the
-   * tree under the same lease as ordinary saves, so it publishes atomically and
-   * follows the same conflict rules.
+   * The explicit package-owner operation is the only path that can change
+   * resolution identity. Publish the new tools, old implicit recommendation
+   * (if needed), and the authoring context boundary in the same tree envelope.
    */
   setGameplayScheme(
     localId: string,
-    scheme: ResolutionScheme,
+    scheme: ResolutionScheme | null,
     options: CurrentTreeMutationOptions = {},
   ): Promise<EditableContentPackageDetail> {
     return this.#mutate(async () => {
       const lease = await this.acquireOperationLease(localId, {
-        wait: options.waitForLease !== false,
+        wait: options.waitForLease === true,
       });
       try {
         options.signal?.throwIfAborted();
         const current = lease.package;
-        if (current.gameplay.mode !== "tabletop")
-          throw new InvalidContentTreeError(
-            "Only a tabletop content package has a resolution scheme / 只有跑团内容包有判定方案",
+        if (
+          (current.gameplay.mode === "interactive-fiction" &&
+            scheme === null) ||
+          (current.gameplay.mode === "tabletop" &&
+            current.gameplay.scheme === scheme)
+        )
+          return copyPackageDetail(current);
+        const next: Gameplay =
+          scheme === null ? fictionGameplay : { mode: "tabletop", scheme };
+        // Pending authoring-edit recovery uses its usual text-only lease. Read
+        // the full authoritative tree under that same lease for publication.
+        const full = await this.#readPackageSnapshot(localId);
+        const files = full.files.filter(({ path }) => path !== gameplayPath);
+        if (next.mode === "tabletop") files.push(gameplayFile(next));
+        // Existing packages without a portable recommendation relied on the
+        // previous identity's legacy fallback. Make that same recommendation
+        // explicit before changing the identity; local bindings and switches
+        // are not touched.
+        if (readPackageOrchestrationRecommendation(current.files) === undefined)
+          files.push(
+            packageOrchestrationRecommendationFile(
+              defaultOrchestrationKey(current.gameplay),
+            ),
           );
-        const replacement = gameplayFile({ mode: "tabletop", scheme });
-        return await lease.replace(
-          current.files.map((file) =>
-            file.path === gameplayPath ? replacement : file,
+        const normalized = normalizeCurrentContentTreeFiles(
+          files,
+          this.#limits,
+        );
+        return copyPackageDetail(
+          await this.#replaceNormalizedCurrentTree(
+            localId,
+            current.title,
+            normalized,
+            options.signal,
+            randomUUID(),
           ),
-          options,
         );
       } finally {
         lease.release();
@@ -728,7 +765,7 @@ export class CurrentTreeContentLibrary {
                 ],
             this.#limits,
           );
-          assertGameplayModeUnchanged(package_.files, normalized);
+          assertGameplayUnchanged(package_.files, normalized);
           const previousRecommendation =
             readPackageOrchestrationRecommendation(package_.files) ??
             defaultOrchestrationKey(package_.gameplay);
@@ -744,6 +781,7 @@ export class CurrentTreeContentLibrary {
             package_.title,
             normalized,
             options.signal,
+            package_.resolutionRevision,
           );
           if (
             preferences !== undefined &&
@@ -774,6 +812,7 @@ export class CurrentTreeContentLibrary {
     title: string,
     normalized: ContentTreeFile[],
     signal?: AbortSignal,
+    resolutionRevision?: string,
   ): Promise<EditableContentPackageDetail> {
     const packageRoot = this.#packageRoot(localId);
     const temporaryPath = join(
@@ -785,7 +824,7 @@ export class CurrentTreeContentLibrary {
       signal?.throwIfAborted();
       await writeDurableNewFile(
         temporaryPath,
-        serializeCurrentTree(normalized),
+        serializeCurrentTree(normalized, resolutionRevision),
       );
       signal?.throwIfAborted();
       await this.#beforeCurrentTreeReplace?.();
@@ -830,6 +869,7 @@ export class CurrentTreeContentLibrary {
       title,
       normalized,
       inspectContentPackageCurrentTree(normalized),
+      resolutionRevision,
     );
   }
 
@@ -933,9 +973,11 @@ function detail(
   title: string,
   files: readonly ContentTreeFile[],
   inspection: FileNativeContentInspection,
+  resolutionRevision?: string,
 ): EditableContentPackageDetail {
   return {
     ...summary(localId, title, readGameplay(files), inspection),
+    ...(resolutionRevision === undefined ? {} : { resolutionRevision }),
     treeRevision: treeRevisionOf(
       files.filter((file) => !isBackgroundPath(file.path)),
     ),
@@ -1114,15 +1156,17 @@ export function normalizeCurrentContentTreeFiles(
   );
 }
 
-function assertGameplayModeUnchanged(
+function assertGameplayUnchanged(
   before: readonly ContentTreeFile[],
   after: readonly ContentTreeFile[],
 ): void {
   try {
-    assertSameGameplayMode(before, after);
+    assertSameGameplay(before, after);
   } catch (error: unknown) {
     throw new InvalidContentTreeError(
-      error instanceof Error ? error.message : "Gameplay mode is fixed",
+      error instanceof Error
+        ? error.message
+        : "Resolution tools can only be changed by the package owner",
     );
   }
 }
@@ -1214,6 +1258,7 @@ async function writeStoredLocalMetadata(
 
 function* serializeCurrentTree(
   files: readonly ContentTreeFile[],
+  resolutionRevision?: string,
 ): Iterable<string> {
   // Encode one file at a time so staging never needs a second whole-tree string
   // or its UTF-8 buffer. Readers still see the same JSON envelope.
@@ -1223,7 +1268,9 @@ function* serializeCurrentTree(
     yield separator + JSON.stringify(file);
     separator = ",";
   }
-  yield "]}\n";
+  yield resolutionRevision === undefined
+    ? "]}\n"
+    : `],"resolutionRevision":${JSON.stringify(resolutionRevision)}}\n`;
 }
 
 async function writeDurableNewFile(
@@ -1287,7 +1334,14 @@ function normalizePackageTitle(title: string): string {
 function isStoredCurrentTree(value: unknown): value is StoredCurrentTree {
   return (
     isPlainObject(value) &&
-    Object.keys(value).length === 2 &&
+    Object.keys(value).every(
+      (key) =>
+        key === "schemaVersion" ||
+        key === "files" ||
+        key === "resolutionRevision",
+    ) &&
+    (value.resolutionRevision === undefined ||
+      typeof value.resolutionRevision === "string") &&
     value.schemaVersion === 1 &&
     Array.isArray(value.files)
   );

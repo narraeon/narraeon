@@ -769,6 +769,11 @@ export class V1Runtime {
       hasCommandPrefix(request, "artifacts")
     )
       return this.#worldCommands.handle(request);
+    if (request.type === "content.gameplay.set")
+      return this.#settingImprovements.setGameplayScheme(
+        request.packageId,
+        request.scheme,
+      );
     if (hasCommandPrefix(request, "content"))
       return handleContentCommand(request, this.#content, this.#locale);
     if (hasCommandPrefix(request, "image")) return this.images.handle(request);

@@ -117,8 +117,7 @@ ${contract}`;
 }
 
 /**
- * Author-side statement of a tabletop package or world revision: the mode and
- * scheme, what a write may change, and the scheme's rules.
+ * Author-side statement of the package/world resolution tools and their rules.
  */
 export function tabletopAuthoringRulesBlock(
   gameplay: TabletopGameplay,
@@ -134,31 +133,31 @@ export function tabletopAuthoringRulesBlock(
   const markdown =
     target === "setting"
       ? locale === "zh-CN"
-        ? `# 玩法模式与判定方案
+        ? `# 判定工具
 
-当前内容包是跑团内容包，当前判定方案为 ${label}。玩法模式固定为跑团，不能改为互动式小说。判定方案可通过写入 control/gameplay.json 改为 d20、d100 或 bag；这只影响之后创建的世界，已有世界不随源内容包变化。改变方案时，应同步调整人物数值、难度与规则，使其符合新方案的数值尺度。
+当前内容包的判定工具为 ${label}。control/gameplay.json 只读，作者可在内容包闲置时通过界面切换；这只影响之后创建的世界，已有世界不随源内容包变化。若作者已切换判定工具并希望整理设定，按当前方案的规则调整人物数值、难度与世界规则。
 
 当前方案的判定工具规则：
 
 ${rules}`
-        : `# Gameplay mode and resolution scheme
+        : `# Resolution tools
 
-This content package is tabletop, with current resolution scheme ${label}. The gameplay mode is fixed as tabletop and cannot become interactive fiction. The scheme may be changed by writing control/gameplay.json to d20, d100 or bag. The change affects only worlds created later; existing worlds never follow the source package. When changing the scheme, adjust character values, difficulty and rules so they match the new scheme's numeric scale.
+This content package uses ${label}. control/gameplay.json is read-only; the author can change resolution tools in the idle content-package settings. The change affects only worlds created later; existing worlds never follow the source package. If the author has switched tools and requests a rules review, adjust character values, difficulty and world rules to match the current scheme.
 
 Check-tool rules for the current scheme:
 
 ${rules}`
       : locale === "zh-CN"
-        ? `# 玩法模式与判定方案（固定）
+        ? `# 判定工具（固定）
 
-当前修订的世界是跑团世界，判定方案为 ${label}。玩法模式与判定方案在世界创建后固定，修订不能修改 control/gameplay.json。数值与难度须遵循该方案。
+当前修订的世界使用 ${label}。判定工具在世界创建后固定，修订不能修改 control/gameplay.json。数值与难度须遵循该方案。
 
 当前方案的判定工具规则：
 
 ${rules}`
-        : `# Gameplay mode and resolution scheme (fixed)
+        : `# Resolution tools (fixed)
 
-The world under revision is tabletop, with resolution scheme ${label}. Its gameplay mode and scheme were fixed at creation; a revision cannot change control/gameplay.json. Numeric values and difficulty must follow this scheme.
+The world under revision uses ${label}. Its resolution tools were fixed at creation; a revision cannot change control/gameplay.json. Numeric values and difficulty must follow this scheme.
 
 Check-tool rules for the current scheme:
 
@@ -184,19 +183,4 @@ export function bagAuthoringGuidance(locale: AppLocale): string {
 - Default bag: when the world documents define no tokens, the check uses the default bag: +1, 0 ×2, -1 ×2, -2, critical success, critical failure.
 - World-documented bag: write each token's label and count in the world documents, and give each token exactly one of a modifier or a critical outcome. Read that list and supply it exactly when checking.
 - You maintain any change to the bag's contents in the world documents. Each drawn token returns to the bag, so drawing never changes the bag itself.`;
-}
-
-/** The receipt sent after a successful gameplay write; it teaches the new scheme's rules mid-conversation. */
-export function tabletopSchemeReceipt(
-  gameplay: TabletopGameplay,
-  locale: AppLocale,
-): string {
-  const rules = tabletopSchemeRules(gameplay, locale);
-  const receipt =
-    locale === "zh-CN"
-      ? `新判定方案规则（之后请按此调整数值与难度）：\n\n${rules}`
-      : `New resolution-scheme rules (adjust numbers and difficulty to match from now on):\n\n${rules}`;
-  return gameplay.scheme === "bag"
-    ? `${receipt}\n\n${bagAuthoringGuidance(locale)}`
-    : receipt;
 }
