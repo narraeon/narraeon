@@ -6,7 +6,7 @@ import type {
 import {
   applyPromptCombination,
   classifyPromptCombination,
-  effectiveBuiltinSwitches,
+  effectivePromptSwitches,
   promptSoftConflicts,
   type PromptCombinationFamily,
 } from "../../src/web/play-prompt-projection.ts";
@@ -55,11 +55,11 @@ const entries: OrderedPlayPrompt[] = [
 
 test("classifies the enabled builtin combination rather than relying on a saved mode", () => {
   expect(
-    classifyPromptCombination(effectiveBuiltinSwitches(entries), family),
+    classifyPromptCombination(effectivePromptSwitches(entries), family),
   ).toBe("one");
   const mixed = [
-    { builtin: "one", enabled: true },
-    { builtin: "two", enabled: true },
+    { key: "one", enabled: true },
+    { key: "two", enabled: true },
   ];
   expect(classifyPromptCombination(mixed, family)).toBeUndefined();
   expect(classifyPromptCombination(mixed.slice(0, 1), family)).toBeUndefined();
@@ -87,7 +87,7 @@ test("explicit choice changes only enabled flags; preserves custom entries, orde
   ]);
   expect(changed[1]).toBe(entries[1]);
   expect(
-    classifyPromptCombination(effectiveBuiltinSwitches(changed), family),
+    classifyPromptCombination(effectivePromptSwitches(changed), family),
   ).toBe("two");
   expect(applyPromptCombination(entries, family, "unknown", catalog)).toBe(
     entries,
@@ -102,13 +102,13 @@ test("soft conflicts only match explicitly declared simultaneously enabled refer
     { id: "conflict", enabledTogether: ["one", "two"], turnOff: "two" },
   ];
   expect(
-    promptSoftConflicts(effectiveBuiltinSwitches(entries), conflicts),
+    promptSoftConflicts(effectivePromptSwitches(entries), conflicts),
   ).toEqual([]);
   expect(
     promptSoftConflicts(
       [
-        { builtin: "one", enabled: true },
-        { builtin: "two", enabled: true },
+        { key: "one", enabled: true },
+        { key: "two", enabled: true },
       ],
       conflicts,
     ),
@@ -178,10 +178,10 @@ test("shared official combinations round-trip; perspective is independent and on
   for (const id of Object.keys(playPromptCombinations)) {
     const prepared = applyPromptCombination(initial, combo, id, catalog);
     expect(
-      classifyPromptCombination(effectiveBuiltinSwitches(prepared), combo),
+      classifyPromptCombination(effectivePromptSwitches(prepared), combo),
     ).toBe(id);
     expect(
-      promptSoftConflicts(effectiveBuiltinSwitches(prepared), warnings),
+      promptSoftConflicts(effectivePromptSwitches(prepared), warnings),
     ).toEqual([]);
   }
   const dialogue = applyPromptCombination(
@@ -191,12 +191,9 @@ test("shared official combinations round-trip; perspective is independent and on
     catalog,
   );
   expect(
-    effectiveBuiltinSwitches(dialogue)
-      .filter(
-        ({ builtin, enabled }) =>
-          builtin.startsWith("play.continue-") && enabled,
-      )
-      .map(({ builtin }) => builtin),
+    effectivePromptSwitches(dialogue)
+      .filter(({ key, enabled }) => key.startsWith("play.continue-") && enabled)
+      .map(({ key }) => key),
   ).toEqual(["play.continue-advance"]);
   const changeAxis = (entries: OrderedPlayPrompt[], id: string) => {
     const axis = families
@@ -205,27 +202,25 @@ test("shared official combinations round-trip; perspective is independent and on
     return applyPromptCombination(entries, axis, id, catalog);
   };
   expect(
-    effectiveBuiltinSwitches(dialogue)
-      .filter(
-        ({ builtin, enabled }) => builtin.startsWith("play.agency-") && enabled,
-      )
-      .map(({ builtin }) => builtin),
+    effectivePromptSwitches(dialogue)
+      .filter(({ key, enabled }) => key.startsWith("play.agency-") && enabled)
+      .map(({ key }) => key),
   ).toEqual(["play.agency-strict"]);
   const openDialogue = changeAxis(dialogue, "play.agency-open");
-  expect(effectiveBuiltinSwitches(openDialogue)).toEqual(
+  expect(effectivePromptSwitches(openDialogue)).toEqual(
     expect.arrayContaining([
-      { builtin: "play.agency-open", enabled: true },
-      { builtin: "play.agency-strict", enabled: false },
-      { builtin: "play.continue-advance", enabled: true },
-      { builtin: "play.stop-dialogue", enabled: true },
+      { key: "play.agency-open", enabled: true },
+      { key: "play.agency-strict", enabled: false },
+      { key: "play.continue-advance", enabled: true },
+      { key: "play.stop-dialogue", enabled: true },
     ]),
   );
   expect(
-    promptSoftConflicts(effectiveBuiltinSwitches(openDialogue), warnings),
+    promptSoftConflicts(effectivePromptSwitches(openDialogue), warnings),
   ).toEqual([]);
   const stagedDialogue = changeAxis(dialogue, "play.continue-stage");
   const dialogueWarnings = promptSoftConflicts(
-    effectiveBuiltinSwitches(stagedDialogue),
+    effectivePromptSwitches(stagedDialogue),
     warnings,
   );
   expect(dialogueWarnings).toEqual([
@@ -249,14 +244,14 @@ test("shared official combinations round-trip; perspective is independent and on
     "play.viewpoint-omniscient",
   );
   expect(
-    classifyPromptCombination(effectiveBuiltinSwitches(omniscient), combo),
+    classifyPromptCombination(effectivePromptSwitches(omniscient), combo),
   ).toBeUndefined();
   expect(
-    promptSoftConflicts(effectiveBuiltinSwitches(omniscient), warnings),
+    promptSoftConflicts(effectivePromptSwitches(omniscient), warnings),
   ).toEqual([]);
   const mixed = changeAxis(omniscient, "play.agency-director");
   const conflicts = promptSoftConflicts(
-    effectiveBuiltinSwitches(mixed),
+    effectivePromptSwitches(mixed),
     warnings,
   );
   expect(conflicts).toHaveLength(1);
@@ -265,7 +260,7 @@ test("shared official combinations round-trip; perspective is independent and on
   )!.repair!;
   expect(
     promptSoftConflicts(
-      effectiveBuiltinSwitches(
+      effectivePromptSwitches(
         applyPromptCombination(mixed, repair.family, repair.choiceId, catalog),
       ),
       warnings,
@@ -280,8 +275,6 @@ test("ordinary selectors include custom members and switch only those named in t
     await import("../../src/shared/play-prompt-combinations.ts");
   const { promptModeFamilies } =
     await import("../../src/web/play-prompt-mode-data.ts");
-  const { effectiveChoiceSwitches } =
-    await import("../../src/web/play-prompt-projection.ts");
   const catalog = builtinPlayPrompts("en");
   const items: OrderedPlayPrompt[] = [
     ...defaultOrderedPlayPrompts().map((entry) =>
@@ -319,10 +312,10 @@ test("ordinary selectors include custom members and switch only those named in t
     label: "My own agency",
   });
   expect(
-    classifyPromptCombination(effectiveChoiceSwitches(items), agency),
+    classifyPromptCombination(effectivePromptSwitches(items), agency),
   ).toBe("entry:custom-agency");
   expect(
-    classifyPromptCombination(effectiveChoiceSwitches(items), group),
+    classifyPromptCombination(effectivePromptSwitches(items), group),
   ).toBeUndefined();
   const next = applyPromptCombination(
     items,

@@ -13,7 +13,7 @@ import { uiText } from "./i18n.ts";
 import {
   promptSoftConflicts,
   promptChoiceKey,
-  type EffectiveBuiltinSwitch,
+  type EffectivePromptSwitch,
 } from "./play-prompt-projection.ts";
 
 const comboNames = {
@@ -160,11 +160,11 @@ export function playPromptModeConflicts(
 export function objectPromptConflicts(
   prompts: readonly ObjectPromptChoice[],
 ): string[] {
-  const switches: EffectiveBuiltinSwitch[] = prompts.flatMap((prompt) =>
+  const switches: EffectivePromptSwitch[] = prompts.flatMap((prompt) =>
     prompt.entry.startsWith("builtin:")
       ? [
           {
-            builtin: prompt.entry.slice("builtin:".length),
+            key: prompt.entry.slice("builtin:".length),
             enabled: prompt.enabled && prompt.applies,
           },
         ]

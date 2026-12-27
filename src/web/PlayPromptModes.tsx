@@ -7,8 +7,7 @@ import { uiText } from "./i18n.ts";
 import {
   applyPromptCombination,
   classifyPromptCombination,
-  effectiveBuiltinSwitches,
-  effectiveChoiceSwitches,
+  effectivePromptSwitches,
   promptSoftConflicts,
   type PromptCombinationFamily,
   type PromptSoftConflict,
@@ -41,7 +40,7 @@ export function PlayPromptModes({
   onChange: (entries: OrderedPlayPrompt[]) => void;
   readOnly?: boolean;
 }) {
-  const switches = effectiveChoiceSwitches(entries);
+  const switches = effectivePromptSwitches(entries);
   const enabledOrder = entries.flatMap((entry) =>
     entry.kind === "world"
       ? ["world"]
@@ -78,9 +77,7 @@ export function PlayPromptModes({
       );
     });
   const conflictIds = new Set(
-    promptSoftConflicts(effectiveBuiltinSwitches(entries), conflicts).map(
-      ({ id }) => id,
-    ),
+    promptSoftConflicts(switches, conflicts).map(({ id }) => id),
   );
   const familyGrid = (items: readonly PromptModeChoiceFamily[]) => (
     <div className="play-prompt-mode-grid">
