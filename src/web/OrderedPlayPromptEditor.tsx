@@ -7,6 +7,8 @@ import {
   orderedPromptScope,
   orderedPromptGroup,
   orderedPromptBehavior,
+  defaultPlayBehavior,
+  playBehaviorFields,
   isPromptGroup,
   promptGroups,
   type PromptGroup,
@@ -37,11 +39,7 @@ type BehaviorEntry = Extract<OrderedPlayPrompt, { kind: "user" | "builtin" }>;
 
 function withoutBehavior<T extends BehaviorEntry>(entry: T): T {
   const next = { ...entry };
-  delete next.defaultIntent;
-  delete next.showIdentitySelector;
-  delete next.offerObserveShortcut;
-  delete next.playerPresentation;
-  delete next.textFormat;
+  for (const field of playBehaviorFields) delete next[field];
   return next;
 }
 
@@ -61,15 +59,7 @@ function PromptBehaviorEditor({
   if (group !== "agency" && group !== "continue" && group !== "format")
     return null;
   const behavior = orderedPromptBehavior(entry, catalog);
-  const explicit = (
-    [
-      "defaultIntent",
-      "showIdentitySelector",
-      "offerObserveShortcut",
-      "playerPresentation",
-      "textFormat",
-    ] as const
-  ).some((key) => entry[key] !== undefined);
+  const explicit = playBehaviorFields.some((key) => entry[key] !== undefined);
   const intentLabels: Record<PlayBehavior["defaultIntent"], string> = {
     roleplay: "扮演角色",
     observe: "旁观推演",
@@ -84,7 +74,9 @@ function PromptBehaviorEditor({
           <label>
             {uiText("默认行动身份")}
             <select
-              value={behavior.defaultIntent ?? "roleplay"}
+              value={
+                behavior.defaultIntent ?? defaultPlayBehavior.defaultIntent
+              }
               disabled={readOnly}
               onChange={(event) => {
                 const value = event.target.value;
@@ -105,7 +97,10 @@ function PromptBehaviorEditor({
           <label>
             <input
               type="checkbox"
-              checked={behavior.showIdentitySelector ?? false}
+              checked={
+                behavior.showIdentitySelector ??
+                defaultPlayBehavior.showIdentitySelector
+              }
               disabled={readOnly}
               onChange={(event) =>
                 onChange({
@@ -119,7 +114,10 @@ function PromptBehaviorEditor({
           <label>
             <input
               type="checkbox"
-              checked={behavior.offerObserveShortcut ?? false}
+              checked={
+                behavior.offerObserveShortcut ??
+                defaultPlayBehavior.offerObserveShortcut
+              }
               disabled={readOnly}
               onChange={(event) =>
                 onChange({
@@ -136,7 +134,10 @@ function PromptBehaviorEditor({
         <label>
           {uiText("玩家输入呈现")}
           <select
-            value={behavior.playerPresentation ?? "staged"}
+            value={
+              behavior.playerPresentation ??
+              defaultPlayBehavior.playerPresentation
+            }
             disabled={readOnly}
             onChange={(event) => {
               const value = event.target.value;
@@ -153,7 +154,7 @@ function PromptBehaviorEditor({
         <label>
           {uiText("正文解析格式")}
           <select
-            value={behavior.textFormat ?? "markdown"}
+            value={behavior.textFormat ?? defaultPlayBehavior.textFormat}
             disabled={readOnly}
             onChange={(event) => {
               const value = event.target.value;

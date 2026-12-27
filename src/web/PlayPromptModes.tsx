@@ -1,5 +1,6 @@
 import {
   defaultEnabledBuiltin,
+  playBehaviorFields,
   type BuiltinPlayPrompt,
   type OrderedPlayPrompt,
 } from "../shared/ordered-play-prompts.ts";
@@ -69,11 +70,7 @@ export function PlayPromptModes({
           entry.kind === "tail" ||
           (entry.kind === "builtin" &&
             (entry.turnGuide !== undefined ||
-              entry.defaultIntent !== undefined ||
-              entry.showIdentitySelector !== undefined ||
-              entry.offerObserveShortcut !== undefined ||
-              entry.playerPresentation !== undefined ||
-              entry.textFormat !== undefined)))
+              playBehaviorFields.some((key) => entry[key] !== undefined))))
       );
     });
   const conflictIds = new Set(

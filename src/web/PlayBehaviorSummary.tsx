@@ -1,13 +1,10 @@
-import type { PlayBehavior } from "../shared/ordered-play-prompts.ts";
+import {
+  playBehaviorFields as behaviorFields,
+  type PlayBehavior,
+} from "../shared/ordered-play-prompts.ts";
 import { uiText } from "./i18n.ts";
 
-export const behaviorFields = [
-  "defaultIntent",
-  "showIdentitySelector",
-  "offerObserveShortcut",
-  "playerPresentation",
-  "textFormat",
-] as const satisfies readonly (keyof PlayBehavior)[];
+export { behaviorFields };
 
 export const behaviorFieldLabels: Record<keyof PlayBehavior, string> = {
   defaultIntent: "默认行动身份",

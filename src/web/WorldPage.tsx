@@ -73,7 +73,10 @@ import {
   defaultPlayerAction,
 } from "./player-action.ts";
 import type { V1PlayerActionInput } from "../protocol/v1.ts";
-import type { PlayBehavior } from "../shared/ordered-play-prompts.ts";
+import {
+  defaultPlayBehavior,
+  type PlayBehavior,
+} from "../shared/ordered-play-prompts.ts";
 import { useAutosizeTextarea } from "./useAutosizeTextarea.ts";
 import {
   authoringConversationActions,
@@ -355,8 +358,12 @@ export function WorldPage({
   const [readingPreferencesSaving, setReadingPreferencesSaving] =
     useState(false);
   const defaultAction =
-    defaultActions[playBehavior?.defaultIntent ?? "roleplay"];
-  const showIdentitySelector = playBehavior?.showIdentitySelector ?? false;
+    defaultActions[
+      playBehavior?.defaultIntent ?? defaultPlayBehavior.defaultIntent
+    ];
+  const showIdentitySelector =
+    playBehavior?.showIdentitySelector ??
+    defaultPlayBehavior.showIdentitySelector;
   const {
     text: playerText,
     action: playerAction,
