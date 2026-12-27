@@ -182,7 +182,20 @@ for (const locale of ["zh-CN", "en"] as const)
         exact: true,
       }),
     ).toBeDisabled();
-    await expect(sendActions.getByRole("button")).toHaveCount(2);
+    await expect(
+      sendActions.getByRole("button", {
+        name: english ? "Advance one beat" : "推演一拍",
+        exact: true,
+      }),
+    ).toBeEnabled();
+    await expect(
+      sendActions.getByRole("button", {
+        name: english
+          ? "Continue in a new chat (keep story progress)"
+          : "用新对话继续（保留故事进度）",
+        exact: true,
+      }),
+    ).toBeDisabled();
     await shortcut.focus();
     await page.keyboard.press("Enter");
     await expect(note).toBeFocused();
@@ -394,6 +407,19 @@ for (const locale of ["zh-CN", "en"] as const)
       exact: true,
     });
     await expect(retryInChat).toBeEnabled();
+    // A frozen failed request is resumed, never turned into a new observe.
+    await expect(
+      sendActions.getByRole("button", {
+        name: english ? "Advance one beat" : "推演一拍",
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    await expect(
+      sendActions.getByRole("button", {
+        name: english ? "Observe to this point" : "按止点推演",
+        exact: true,
+      }),
+    ).toHaveCount(0);
     await expect(retryInChat).toHaveAccessibleDescription(
       english
         ? "Use this world’s current connection with the saved input and conversation."
