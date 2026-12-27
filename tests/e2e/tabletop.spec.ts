@@ -86,7 +86,7 @@ test("独立选择推荐玩法与判定工具，切换只影响新世界", async
 
     const gameplay = page.getByRole("region", { name: "判定工具" });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(gameplay.getByText("d20", { exact: true })).toBeVisible();
+    await expect(gameplay.locator("summary strong")).toHaveText("d20");
     const options = gameplay.locator("details");
     const summary = options.locator("summary");
     await expect(options).not.toHaveAttribute("open", "");
@@ -178,9 +178,9 @@ test("独立选择推荐玩法与判定工具，切换只影响新世界", async
       (await (await fictionResponse).json()) as { result: { localId: string } }
     ).result.localId;
     const fictionGameplay = page.getByRole("region", { name: "判定工具" });
-    await expect(
-      fictionGameplay.getByText("无（叙事裁决）", { exact: true }),
-    ).toBeVisible();
+    await expect(fictionGameplay.locator("summary strong")).toHaveText(
+      "无（叙事裁决）",
+    );
     await expect(fictionGameplay.getByRole("radio")).toHaveCount(0);
   } finally {
     if (worldId !== undefined)

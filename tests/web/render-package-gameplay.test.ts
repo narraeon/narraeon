@@ -178,7 +178,9 @@ describe("内容包 Gameplay 区块", () => {
       }),
     );
     const section = screen.getByRole("region", { name: "判定工具" });
-    expect(within(section).getByText("无（叙事裁决）")).toBeTruthy();
+    expect(
+      within(section).getByText("无（叙事裁决）", { selector: "strong" }),
+    ).toBeTruthy();
     openGameplayOptions(section);
     expect(
       within(section).getByRole("radio", { name: "无（叙事裁决）" }),
@@ -376,7 +378,9 @@ describe("内容包 Gameplay 区块", () => {
     fireEvent.click(screen.getByRole("button", { name: "打开内容包：跑团包" }));
     await screen.findByRole("heading", { name: "跑团包 · AI 设定完善" });
     const section = await screen.findByRole("region", { name: "判定工具" });
-    expect(within(section).getByText("无（叙事裁决）")).toBeTruthy();
+    expect(
+      within(section).getByText("无（叙事裁决）", { selector: "strong" }),
+    ).toBeTruthy();
     openGameplayOptions(section);
     expect(
       within(section).getByRole("radio", { name: "无（叙事裁决）" }),

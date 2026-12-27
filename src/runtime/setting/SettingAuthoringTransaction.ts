@@ -2290,8 +2290,8 @@ function writeOpaque(
         : [
             localized(
               locale,
-              `Current gameplay: ${gameplayLabel(gameplay, locale)}.`,
-              `当前玩法：${gameplayLabel(gameplay, locale)}。`,
+              `Current resolution tools: ${gameplayLabel(gameplay, locale)}.`,
+              `当前判定工具：${gameplayLabel(gameplay, locale)}。`,
             ),
           ]),
     ].join("\n\n"),

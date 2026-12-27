@@ -603,7 +603,7 @@ describe("ArtifactExtensionHost React lifetime", () => {
       locale: "en",
       regionName: "Player-view panel diagnostics",
       head: "Committed player-view projection · head: commit:1",
-      source: "Player view ID: status · Active orchestration: preset-1/rev-1",
+      source: "Player view ID: status · Active playstyle: preset-1/rev-1",
     },
   ] as const)(
     "玩家视图面板调试区显示对应 app bridge 事件 ($locale)",

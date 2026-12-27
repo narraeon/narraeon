@@ -1304,7 +1304,7 @@ export function SettingImprovementPanel({
             />
 
             <AuthoringPromptPreview
-              key={`${packageName}:${view?.sessionId ?? "fresh"}:${view?.messages.length ?? 0}`}
+              key={`${packageName}:${view?.sessionId ?? "fresh"}:${view?.messages.length ?? 0}:${resolutionContextClosed}`}
               configurationKey={configurationKey}
               requests={view?.requestPreviews ?? []}
               onRequestPreview={
@@ -1312,7 +1312,9 @@ export function SettingImprovementPanel({
                   ? undefined
                   : (requestId) => onRequestPreview(view.sessionId, requestId)
               }
-              {...(onPreview === undefined ? {} : { onPreview })}
+              {...(onPreview === undefined || resolutionContextClosed
+                ? {}
+                : { onPreview })}
             />
 
             <div className="setting-conversation-messages">

@@ -104,6 +104,50 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(installObservationProbe);
 });
 
+test("resolution tools switch archives authoring but preserves history and permits a new context", async ({
+  page,
+}) => {
+  const target = await prepare(page, "setting");
+  const old = await sendFreshConversation(
+    page,
+    target.prefix,
+    "Retain this old conversation.",
+  );
+  const switcher = page.getByRole("region", { name: "判定工具" });
+  await switcher.locator("summary").click();
+  await switcher.getByRole("radio", { name: "d20", exact: true }).check();
+  await expect(switcher.locator("summary strong")).toHaveText("d20");
+  await expect(page.getByText("此对话仅供查阅", { exact: true })).toBeVisible();
+  await expect(composer(page)).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "修改消息", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "预览下一条请求", exact: true }),
+  ).toHaveCount(0);
+  await expect(userText(page, "Retain this old conversation.")).toBeVisible();
+  await expect(page.getByText("The authoring reply is visible.")).toBeVisible();
+  expect(await target.readSession(old.sessionId)).toMatchObject({
+    freshContextReason: "resolution_tools_changed",
+    messages: old.messages,
+  });
+  expect(providerCalls).toBe(1);
+  await page.getByRole("button", { name: "用新上下文", exact: true }).click();
+  const next = await sendFreshConversation(
+    page,
+    target.prefix,
+    "Start with the selected tools.",
+  );
+  expect(next.sessionId).not.toBe(old.sessionId);
+  expect(providerCalls).toBe(2);
+  expect(await target.readSession(old.sessionId)).toMatchObject({
+    freshContextReason: "resolution_tools_changed",
+    messages: old.messages,
+  });
+  await page.reload();
+  await expect(userText(page, "Start with the selected tools.")).toBeVisible();
+});
+
 for (const kind of ["setting", "revision"] as const) {
   test(`${kind} unsent message persists on switching object and refreshing, then clears on acceptance`, async ({
     page,
@@ -1084,8 +1128,13 @@ for (const kind of ["setting", "revision"] as const) {
     await send(page, "Keep this conversation through rejected validation.");
     const baseline = await target.files();
     const editor = await openEditor(page, kind);
+    // Setting packages deliberately permit invalid document bodies for repair.
+    // Exercise a real storage rejection instead: one path segment exceeds
+    // the portable storage limit. Revision has strict document parsing.
     const invalidPath =
-      kind === "setting" ? "world/invalid.yaml" : "state/invalid.yaml";
+      kind === "setting"
+        ? `state/${"a".repeat(81)}.yaml`
+        : "state/invalid.yaml";
     const invalid = "This is not a valid document.\n";
     await page.getByText("新建文件", { exact: true }).click();
     await page.getByLabel("新文件路径", { exact: true }).fill(invalidPath);
