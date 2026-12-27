@@ -370,3 +370,164 @@ test("guided combination preserves the advanced draft and real compilation, buil
     );
   }
 });
+
+test("cloned option behavior survives save and drives the actual composer and history independently of builtin ID", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const calls: string[] = [];
+  const provider = createServer((request, response) => {
+    let body = "";
+    request.setEncoding("utf8");
+    request.on("data", (chunk: string) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      calls.push(body);
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
+      response.end(
+        'data: {"choices":[{"delta":{"content":"Fixture behavior 598."}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      );
+    });
+  });
+  await new Promise<void>((resolve) =>
+    provider.listen(0, "127.0.0.1", resolve),
+  );
+  try {
+    const address = provider.address();
+    if (!address || typeof address === "string")
+      throw new Error("No fixture server");
+    await command(page, { type: "preferences.save", locale: "zh-CN" });
+    await command(page, {
+      type: "model.save",
+      activate: true,
+      connection: {
+        name: "Fixture 598",
+        presetId: "custom",
+        provider: "chat_completions",
+        baseUrl: `http://127.0.0.1:${address.port}/v1`,
+        authMode: "none",
+        modelId: "fixture",
+        contextWindowTokens: 64000,
+        maxOutputTokens: 8192,
+      },
+    });
+    await page.goto("/#/orchestrations/builtin-template-director-dialogue");
+    await page.getByRole("button", { name: "复制为新编排方案" }).click();
+    const presetId = await page.getByLabel("切换编排方案").inputValue();
+    await page.getByRole("button", { name: "高级编排", exact: true }).click();
+    const list = page.getByRole("list", { name: "提示词顺序" });
+    const { builtinPlayPrompts } =
+      await import("../../src/shared/ordered-play-prompts.ts");
+    const catalog = builtinPlayPrompts("zh-CN");
+    async function clone(id: string, name: string) {
+      const builtin = catalog.find((item) => item.id === id)!;
+      await list
+        .getByRole("button", { name: builtin.name, exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "克隆提示词", exact: true })
+        .click();
+      await page.getByLabel("提示词名称", { exact: true }).fill(name);
+      await expect(
+        list.getByRole("checkbox", {
+          name: `启用 ${builtin.name}`,
+          exact: true,
+        }),
+      ).not.toBeChecked();
+    }
+    await clone("play.agency-director", "我的导演权限");
+    await page.getByText("交互与呈现", { exact: true }).click();
+    await expect(page.getByLabel("默认行动身份")).toHaveValue("observe");
+    await expect(page.getByLabel("常驻行动身份栏")).toBeChecked();
+    await page.getByLabel("常驻行动身份栏").uncheck();
+    await clone("play.continue-director", "我的承接规则");
+    const continuation = page.getByText("交互与呈现", { exact: true });
+    if (!(await page.getByLabel("玩家输入呈现").isVisible()))
+      await continuation.click();
+    await page.getByLabel("玩家输入呈现").selectOption("direct");
+    await clone("play.format-dialogue", "我的正文格式");
+    if (!(await page.getByLabel("正文解析格式").isVisible()))
+      await page.getByText("交互与呈现", { exact: true }).click();
+    await expect(page.getByLabel("正文解析格式")).toHaveValue("dialogue-v1");
+    await page.getByRole("button", { name: "普通配置", exact: true }).click();
+    const modes = page.getByRole("region", { name: "常用玩法设置" });
+    await modes.getByText("更多玩法选项", { exact: true }).click();
+    await expect(
+      modes
+        .getByRole("combobox", { name: "角色控制" })
+        .locator("option:checked"),
+    ).toHaveText("我的导演权限");
+    await expect(
+      modes
+        .getByRole("combobox", { name: "承接玩家输入" })
+        .locator("option:checked"),
+    ).toHaveText("我的承接规则");
+    await expect(
+      modes
+        .getByRole("combobox", { name: "呈现形式" })
+        .locator("option:checked"),
+    ).toHaveText("我的正文格式");
+    await page.getByRole("button", { name: "保存并应用", exact: true }).click();
+    await expect(
+      page.getByText("编排方案检查通过", { exact: true }),
+    ).toBeVisible();
+    const { localId } = await command<{ localId: string }>(page, {
+      type: "content.create-sample",
+      locale: "zh-CN",
+      sampleId: "baker-street-fog",
+    });
+    await command(page, {
+      type: "object-preferences.set",
+      target: { kind: "package", id: localId },
+      change: { kind: "preset", id: presetId },
+    });
+    const { world } = await command<{ world: { worldId: string } }>(page, {
+      type: "world.create",
+      packageId: localId,
+      operationId: crypto.randomUUID(),
+    });
+    const target = { kind: "world" as const, id: world.worldId };
+    const preferences = await command<ObjectPreferencesView>(page, {
+      type: "object-preferences.read",
+      target,
+    });
+    expect(preferences.playBehavior).toMatchObject({
+      defaultIntent: "observe",
+      showIdentitySelector: false,
+      playerPresentation: "direct",
+      textFormat: "dialogue-v1",
+    });
+    await page.goto(`/#/world/${world.worldId}`);
+    const composer = page.locator(".world-composer-dock");
+    const identity = composer.getByLabel("行动身份", { exact: true });
+    await expect(
+      composer.getByRole("button", { name: "推演一拍", exact: true }),
+    ).toBeEnabled();
+    await expect(identity).toHaveCount(0);
+    await composer.getByLabel("更多", { exact: true }).click();
+    await composer
+      .getByRole("button", { name: "行动身份", exact: false })
+      .click();
+    await expect(identity).toHaveValue("observe");
+    await composer
+      .getByRole("button", { name: "推演一拍", exact: true })
+      .click();
+    await expect(
+      page.getByText("Fixture behavior 598.", { exact: true }),
+    ).toBeVisible();
+    expect(calls.join("\n")).toContain("[行动身份：旁观推演]");
+    const chain = await command<
+      import("../../src/protocol/v1.ts").V1PlayCallChainView
+    >(page, { type: "play.chain.inspect", worldId: world.worldId });
+    expect(
+      chain.events.filter((event) => event.kind === "player"),
+    ).toMatchObject([
+      { action: { intent: "observe", presentation: "direct" } },
+    ]);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      provider.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});

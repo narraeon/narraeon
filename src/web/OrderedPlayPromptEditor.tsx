@@ -350,12 +350,13 @@ export function OrderedPlayPromptEditor({
     turnGuide?: string,
     group?: PromptGroup,
     behavior?: Partial<PlayBehavior>,
+    enabled = true,
   ) {
     insert({
       id: browserUUID(),
       kind: "user",
       name: title,
-      enabled: true,
+      enabled,
       body,
       messageRole,
       ...(gameplay === undefined ? {} : { gameplay }),
@@ -684,6 +685,7 @@ export function OrderedPlayPromptEditor({
                           authoring
                             ? undefined
                             : orderedPromptBehavior(selected, catalog),
+                          selectedGroup === undefined || selected.enabled,
                         )
                       }
                     >
