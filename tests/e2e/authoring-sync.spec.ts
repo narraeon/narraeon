@@ -188,10 +188,14 @@ for (const kind of ["setting", "revision"] as const) {
     )!.contents;
     const prefix = kind === "setting" ? "setting" : "world_revision";
     toolBatches.push([
-      { name: `${prefix}_read`, arguments: { path } },
+      { name: `${prefix}_read`, arguments: { documents: [path] } },
       {
         name: `${prefix}_write_file`,
-        arguments: { path, contents: current + "\n\nPublished tool edit.\n" },
+        arguments: {
+          documents: [
+            { path, contents: current + "\n\nPublished tool edit.\n" },
+          ],
+        },
       },
     ]);
     const files = Promise.withResolvers<void>();
@@ -282,14 +286,14 @@ for (const kind of ["setting", "revision"] as const) {
       title?: string;
     }) => ({
       name: `${prefix}_patch`,
-      arguments: { document: "@section-rules", ...args },
+      arguments: { documents: [{ target: "@section-rules", edits: [args] }] },
     });
     const exact = patch({
       op: "replace_section",
       locator: ["Harbor", "Watch"],
       markdown: `### Watch\n\n${newBody}`,
     });
-    const read = { name: `${prefix}_read`, arguments: { path } };
+    const read = { name: `${prefix}_read`, arguments: { documents: [path] } };
     const draftPath = "control/blocks/world.md";
     const initialFiles =
       kind === "setting"
@@ -321,10 +325,12 @@ for (const kind of ["setting", "revision"] as const) {
         markdown: "### Watch\n\nThis would duplicate the existing heading.",
       }),
       exact,
-      { name: `${prefix}_read`, arguments: { path: draftPath } },
+      { name: `${prefix}_read`, arguments: { documents: [draftPath] } },
       {
         name: `${prefix}_write_file`,
-        arguments: { path: draftPath, contents: updatedControl },
+        arguments: {
+          documents: [{ path: draftPath, contents: updatedControl }],
+        },
       },
     ]);
     const requestText = "Change just the harbor watch rule.";
