@@ -37,7 +37,7 @@ const expected: Record<string, string> = {
   "zh-CN/interactive-fiction-coplay":
     "a7b5e553fc89f21bfdabc2b32a1c40de35027c5b828775820dc6d2c6972dda0a",
   "en/tabletop-coplay":
-    "9e219461b7cb54db2392feb25d6df68355a7dd4fd57694e4f262727d83bca316",
+    "79769065e5495db36649d62465f2f40ae967c32568565c0d11967506e0ed40b7",
   "zh-CN/tabletop-coplay":
     "737ae1437fabaa357d332542e52b388ea1a85280f9566daa168259bbeebcf5aa",
 };

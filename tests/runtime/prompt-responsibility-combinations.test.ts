@@ -114,7 +114,7 @@ test.each(["zh-CN", "en"] as const)(
             : "outcomes are uncertain and consequential",
         );
         expect(tabletop.turnGuide).toContain(
-          zh ? "成败不确定且后果有意义" : "uncertain, consequential results",
+          zh ? "成败不确定且后果有意义" : "uncertain, consequential attempts",
         );
         expect(tabletop.authorSummary).toContain(
           zh ? "成败不确定且有意义后果" : "uncertain, consequential actions",

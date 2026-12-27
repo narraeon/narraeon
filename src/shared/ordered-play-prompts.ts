@@ -700,7 +700,7 @@ ${historyUseGuidance(locale)}`,
       gameplay: "tabletop",
       turnGuide: zh
         ? "仅对实际已选且尝试、成败不确定且后果有意义的行动先调用判定工具并完整兑现回执。"
-        : "For actual chosen attempts with uncertain, consequential results, call the resolution tool first and honor its receipt.",
+        : "For chosen, uncertain, consequential attempts, call the resolution tool first and honor its receipt fully.",
     },
   ];
 }
