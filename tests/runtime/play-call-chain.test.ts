@@ -20200,11 +20200,11 @@ test("explicit empty observe is a new committed turn, frozen retry remains one d
   const observeSuffix = nextHost.requests[1]!.appended.findLast(
     (item) => item.kind === "runtime_notice" && item.notice === "turn_guide",
   );
-  expect(observeSuffix).toMatchObject({
-    text: expect.stringContaining(
-      "The player delegates this turn’s performance to the host",
-    ),
-  });
+  if (observeSuffix?.kind !== "runtime_notice")
+    throw new Error("Missing observation turn guide");
+  expect(observeSuffix.text).toContain(
+    "The player delegates this turn’s performance to the host",
+  );
   const continued = await cold.append({
     worldId,
     chainId: "observe",
@@ -20221,16 +20221,14 @@ test("explicit empty observe is a new committed turn, frozen retry remains one d
   expect(current.filter(({ kind }) => kind === "player")).toEqual(
     nextHost.requests[1]!.appended.filter(({ kind }) => kind === "player"),
   );
-  expect(
-    current.findLast(
-      (item) =>
-        item.kind === "runtime_notice" && item.notice === "continuation",
-    ),
-  ).toMatchObject({
-    text: expect.stringContaining(
-      "本次是普通续写，没有追加新的玩家原文，也没有新的角色托管请求",
-    ),
-  });
+  const continuation = current.findLast(
+    (item) => item.kind === "runtime_notice" && item.notice === "continuation",
+  );
+  if (continuation?.kind !== "runtime_notice")
+    throw new Error("Missing current continuation notice");
+  expect(continuation.text).toContain(
+    "本次是普通续写，没有追加新的玩家原文，也没有新的角色托管请求",
+  );
   const ordinarySuffix = current.findLast(
     (item) => item.kind === "runtime_notice" && item.notice === "turn_guide",
   );
