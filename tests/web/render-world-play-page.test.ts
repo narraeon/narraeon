@@ -1,3 +1,7 @@
+import {
+  defaultPlayBehavior,
+  type PlayBehavior,
+} from "../../src/shared/ordered-play-prompts.ts";
 import { emptyAggregatedModelUsage } from "../../src/protocol/modelUsage.ts";
 import type {
   ConversationTarget,
@@ -4295,6 +4299,46 @@ describe("世界游玩页面", () => {
     },
   );
 
+  test("co-play can advance from fresh context when the interrupted context no longer has a recovery", async () => {
+    const chain: V1PlayCallChainView = {
+      ...playChainView("old-protocol", "first", "A prior player message"),
+      requiresFreshContext: true,
+      freshContextReason: "play_tool_protocol_changed",
+      status: "interrupted",
+      canRetry: true,
+      canContinuePartial: true,
+    };
+    const request = vi.fn((input: V1Request): Promise<unknown> => {
+      if (input.type === "world.read") return Promise.resolve(worldView(chain));
+      if (input.type === "play.chain.start")
+        return Promise.resolve(
+          playChainView(input.chainId, input.exchangeId, input.playerText),
+        );
+      return Promise.resolve([]);
+    });
+    renderWorld({ request }, undefined, {
+      playBehavior: { ...defaultPlayBehavior, offerObserveShortcut: true },
+    });
+    const observe = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "推演一拍",
+    });
+    await waitFor(() => expect(observe.disabled).toBe(false));
+    expect(screen.queryByRole("button", { name: "重试本轮" })).toBeNull();
+    fireEvent.click(observe);
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "play.chain.start",
+          playerText: "",
+          action: { intent: "observe" },
+        }),
+      ),
+    );
+    expect(request).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "play.chain.append" }),
+    );
+  });
+
   test.each(["ready", "interrupted"] as const)(
     "allows verbatim fresh revisions of completed and unfinished sealed actions (%s)",
     async (status) => {
@@ -5887,6 +5931,7 @@ function renderWorld(
     modelConfigured?: boolean;
     activeModelProtocol?: V1PlayCallChainView["modelProtocol"];
     simulateCombinedRevision?: boolean;
+    playBehavior?: PlayBehavior;
   } = {},
 ) {
   let receive: Parameters<ObserveConversation>[1] | undefined;
@@ -6019,6 +6064,7 @@ function renderWorld(
         ? {}
         : { initialReadingPreferences: options.initialReadingPreferences }),
       modelConfigured: options.modelConfigured ?? true,
+      playBehavior: options.playBehavior,
     }),
   );
 }

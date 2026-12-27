@@ -63,7 +63,7 @@ test("package and world pages show independent effective choices and recover del
     "跟随内容包推荐",
   );
   await expect(packagePreset).toHaveAccessibleDescription(
-    "互动式小说 · 玩法默认",
+    "互动式小说 · 亲自扮演 · 玩法默认",
   );
   await packagePreset.selectOption(preset.id);
   await expect(packagePreset).toHaveAccessibleDescription(
@@ -163,7 +163,7 @@ test("package and world pages show independent effective choices and recover del
   );
   await worldPreset.selectOption("");
   await expect(worldPreset).toHaveAccessibleDescription(
-    "互动式小说 · 本页指定",
+    "互动式小说 · 亲自扮演 · 本页指定",
   );
   await expect(worldSettings.getByText(/指定的模型连接已删除/u)).toBeVisible();
   await expect(worldModel.locator("option:checked")).toBeDisabled();
@@ -267,8 +267,8 @@ test("author recommendations create two independent worlds without a model and l
   await recommend(a, "tabletop-host");
 
   for (const [worldId, templateKey, label] of [
-    [worldA, "interactive-fiction", "互动式小说"],
-    [worldB, "tabletop-host", "跑团主持"],
+    [worldA, "interactive-fiction", "互动式小说 · 亲自扮演"],
+    [worldB, "tabletop-host", "跑团主持 · 亲自扮演"],
   ] as const) {
     await page.goto("/#/world/" + worldId);
     await page
@@ -382,7 +382,9 @@ test("unknown portable template survives imported world backup, displays the act
     "未知模板 future-ensemble",
   );
   await expect(choice.locator("option:checked")).toBeDisabled();
-  await expect(choice).toHaveAccessibleDescription("互动式小说 · 玩法默认");
+  await expect(choice).toHaveAccessibleDescription(
+    "互动式小说 · 亲自扮演 · 玩法默认",
+  );
   expect(await readBinding()).toMatchObject(expected);
   await page.reload();
   choice = await openSettings();
@@ -395,7 +397,9 @@ test("unknown portable template survives imported world backup, displays the act
   await expect(choice).toHaveValue(
     builtinOrchestrationId("interactive-fiction"),
   );
-  await expect(choice).toHaveAccessibleDescription("互动式小说 · 本页指定");
+  await expect(choice).toHaveAccessibleDescription(
+    "互动式小说 · 亲自扮演 · 本页指定",
+  );
   expect(await readBinding()).toMatchObject({
     id: builtinOrchestrationId("interactive-fiction"),
     source: "local",

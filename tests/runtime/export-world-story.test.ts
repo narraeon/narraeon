@@ -200,7 +200,7 @@ test.each([
       ].join("\n\n"),
     );
     expect(story.content).not.toMatch(
-      /行动身份：|Action identity:|Advance one beat\./u,
+      /行动身份：|Action identity:|Advance (?:one beat|the current situation)\./u,
     );
     expect(await treeBytes(worldRoot)).toEqual(before);
   },

@@ -1029,15 +1029,31 @@ export function WorldPage({
   }, [playIdle]);
   const actions = workspace?.core.actions;
   const isObserve = playerAction.intent === "observe";
+  const offerObserveShortcut =
+    playBehavior?.offerObserveShortcut === true &&
+    defaultAction.intent === "roleplay" &&
+    playerAction.intent === "roleplay" &&
+    playerAction.actorRef === undefined &&
+    playerAction.actorName === undefined &&
+    !activeCanRetry &&
+    !activeCanContinuePartial &&
+    !canAcceptPartial &&
+    !pendingReplay;
+  const emptyObserveShortcut = offerObserveShortcut && !hasPlayerText;
   const canStartFresh =
-    (hasPlayerText || isObserve) && playIdle && actions?.start === true;
+    (hasPlayerText || isObserve || emptyObserveShortcut) &&
+    playIdle &&
+    actions?.start === true;
   const currentRecovery =
     activeStatus === "interrupted" && activeCanRetry
       ? activeFailureKind === "dispatch_budget"
         ? "resume"
         : "retry"
       : null;
-  const hasNewAction = hasPlayerText || (isObserve && currentRecovery === null);
+  const hasNewAction =
+    hasPlayerText ||
+    emptyObserveShortcut ||
+    (isObserve && currentRecovery === null);
   const canAppend =
     playIdle &&
     (activeChainId === null
@@ -1050,7 +1066,7 @@ export function WorldPage({
     preferFreshContext || activeChainId === null || activeChainStale;
   const defaultSubmitEnabled = defaultSubmitFresh ? canStartFresh : canAppend;
   const primaryAction =
-    isObserve && (defaultSubmitFresh || hasNewAction)
+    emptyObserveShortcut || (isObserve && (defaultSubmitFresh || hasNewAction))
       ? "observe"
       : defaultSubmitFresh
         ? "fresh"
@@ -1076,15 +1092,36 @@ export function WorldPage({
     context: "fresh" | "append",
     explicitText?: string,
     recovery?: "continue_partial",
+    observeStop = false,
   ): Promise<void> {
-    const submittedText = explicitText ?? playerText;
+    let submittedText = explicitText ?? playerText;
     const fresh = context === "fresh" || activeChainId === null;
     const hasSubmittedText = submittedText.trim().length > 0;
+    const shortcut =
+      explicitText === undefined &&
+      offerObserveShortcut &&
+      (observeStop || !hasSubmittedText);
+    if (observeStop && !shortcut) return;
+    // A blank shortcut sends an empty observation even if the draft only held whitespace.
+    if (shortcut && !hasSubmittedText) submittedText = "";
+    const submittedAction: V1PlayerActionInput = shortcut
+      ? {
+          intent: "observe",
+          ...(playerAction.channel === undefined
+            ? {}
+            : { channel: playerAction.channel }),
+        }
+      : playerAction;
     // An explicit blank observation is a new action, whereas an empty recovery
     // resumes the old immutable request even if the player selected another role.
     const newAction =
       explicitText === undefined &&
-      (hasSubmittedText || (isObserve && (fresh || currentRecovery === null)));
+      (hasSubmittedText ||
+        (submittedAction.intent === "observe" &&
+          (fresh || currentRecovery === null)));
+    const submittedDraft = newAction
+      ? { text: playerText, action: playerAction }
+      : undefined;
     const allowed = fresh
       ? newAction && actions?.start === true
       : newAction
@@ -1144,7 +1181,7 @@ export function WorldPage({
             chainId,
             exchangeId,
             playerText: submittedText,
-            ...(newAction ? actionRequestField(playerAction) : {}),
+            ...(newAction ? actionRequestField(submittedAction) : {}),
             ...turnNoteField(submittedTurnNote ?? ""),
           } satisfies Extract<V1Request, { type: "play.chain.start" }>)
         : ({
@@ -1154,13 +1191,14 @@ export function WorldPage({
             chainId,
             exchangeId,
             playerText: submittedText,
-            ...(newAction ? actionRequestField(playerAction) : {}),
+            ...(newAction ? actionRequestField(submittedAction) : {}),
             ...turnNoteField(submittedTurnNote ?? ""),
           } satisfies Extract<V1Request, { type: "play.chain.append" }>);
-      // Capture the draft owner at dispatch: a later configuration publication
-      // may change the default identity before the accepted input is observed.
+      // Keep the submission-time draft owner and original composer action:
+      // a temporary observe action or a later default change cannot alter it.
       const clearDraft = () =>
-        clearSubmittedPlayerText(submittedText, request.action);
+        submittedDraft !== undefined &&
+        clearSubmittedPlayerText(submittedDraft.text, submittedDraft.action);
       unconfirmedSubmission.current = { request, clearDraft };
       const { chain, outcome, playerAccepted } = await submitPlay(
         client,
@@ -1219,7 +1257,11 @@ export function WorldPage({
               : uiText("调用链已返回；模型完成的叙事和世界变化已经分别提交。"),
         });
       }
-      if (newAction && playerAccepted) {
+      if (
+        submittedDraft !== undefined &&
+        playerAccepted &&
+        unconfirmedSubmission.current?.request === request
+      ) {
         unconfirmedSubmission.current = null;
         clearDraft();
       }
@@ -2630,6 +2672,17 @@ export function WorldPage({
               defaultSubmitEnabled,
               submitting: pending === "play-fresh" || pending === "play-append",
               onSubmitAlternate: submitPlayChain,
+              ...(offerObserveShortcut && hasPlayerText
+                ? {
+                    onSubmitObserveStop: () =>
+                      submitPlayChain(
+                        defaultSubmitFresh ? "fresh" : "append",
+                        undefined,
+                        undefined,
+                        true,
+                      ),
+                  }
+                : {}),
             }}
             disabled={
               pending !== null ||

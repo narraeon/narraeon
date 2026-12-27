@@ -205,12 +205,16 @@ test("AI replacement and edits preserve effective grouped attributes, and restor
   expect(resolvePlayBehavior(entries, catalog)).toMatchObject({
     ...defaultPlayBehavior,
     playerPresentation: "direct",
+    offerObserveShortcut: true,
   });
   edit({ op: "update", entryId: "my-agency", group: null });
   expect(entries.find(({ id }) => id === "my-agency")).not.toHaveProperty(
     "playerPresentation",
   );
-  expect(resolvePlayBehavior(entries, catalog)).toEqual(defaultPlayBehavior);
+  expect(resolvePlayBehavior(entries, catalog)).toEqual({
+    ...defaultPlayBehavior,
+    offerObserveShortcut: true,
+  });
   expect(() =>
     edit({ op: "update", entryId: "play.agency-open", group: "format" }),
   ).toThrow();
@@ -242,6 +246,65 @@ test("AI replacement and edits preserve effective grouped attributes, and restor
     showIdentitySelector: true,
     offerObserveShortcut: false,
   });
+});
+
+test("co-play shortcut defaults to open agency and survives copying or restoring overrides", () => {
+  const entries = structuredClone(structure.playPrompts!);
+  const edit = (op: object) =>
+    applyEditOperation({
+      entries,
+      operation: parseEditOperation({ operationId: "coplay", ...op }),
+      catalog,
+      surface: "playPrompts",
+      wasRead: () => true,
+    });
+  expect(resolvePlayBehavior(entries, catalog).offerObserveShortcut).toBe(
+    false,
+  );
+  edit({ op: "update", entryId: "play.agency-open", enabled: true });
+  expect(resolvePlayBehavior(entries, catalog)).toMatchObject({
+    defaultIntent: "roleplay",
+    offerObserveShortcut: true,
+  });
+  edit({
+    op: "update",
+    entryId: "play.agency-open",
+    offerObserveShortcut: false,
+  });
+  expect(resolvePlayBehavior(entries, catalog).offerObserveShortcut).toBe(
+    false,
+  );
+  edit({
+    op: "update",
+    entryId: "play.agency-open",
+    offerObserveShortcut: null,
+  });
+  expect(resolvePlayBehavior(entries, catalog).offerObserveShortcut).toBe(true);
+  edit({
+    op: "replace_builtin",
+    entryId: "play.agency-open",
+    newEntryId: "my-coplay-agency",
+    name: "My co-play",
+    body: "Everyday interaction stays faithful to the setting.",
+  });
+  expect(entries.find(({ id }) => id === "my-coplay-agency")).toMatchObject({
+    kind: "user",
+    group: "agency",
+    enabled: true,
+    offerObserveShortcut: true,
+  });
+  expect(entries.find(({ id }) => id === "play.agency-open")).toMatchObject({
+    enabled: false,
+  });
+  expect(resolvePlayBehavior(entries, catalog).offerObserveShortcut).toBe(true);
+  edit({
+    op: "update",
+    entryId: "my-coplay-agency",
+    offerObserveShortcut: false,
+  });
+  expect(resolvePlayBehavior(entries, catalog).offerObserveShortcut).toBe(
+    false,
+  );
 });
 
 test("portable export and import preserve explicit grouped overrides and omit untouched attributes", async () => {

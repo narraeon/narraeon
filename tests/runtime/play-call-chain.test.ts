@@ -20145,7 +20145,7 @@ test("explicit empty observe is a new committed turn, frozen retry remains one d
     (item) => item.kind === "player",
   )!;
   expect(firstInput.kind === "player" && modelHostInputText(firstInput)).toBe(
-    "<current_player_input>\n[Action identity: Observe]\nAdvance one beat.\n</current_player_input>",
+    "<current_player_input>\n[Action identity: Observe]\nAdvance the current situation.\n</current_player_input>",
   );
   expect(JSON.stringify(firstHost.requests[0]!.appended)).toContain(
     "upper bound",
@@ -20207,7 +20207,7 @@ test("explicit empty observe is a new committed turn, frozen retry remains one d
   const exported = (await worlds.exportStory(worldId, "text", "en")).content;
   expect(exported).toContain("\n\nObserve\n\n[Alice]: Look.");
   expect(exported).toContain("\n\nObserve: Until dinner\n\n[Bob]: Wait.");
-  expect(exported).not.toContain("Advance one beat.");
+  expect(exported).not.toContain("Advance the current situation.");
   expect(exported).not.toContain("Action identity:");
 });
 

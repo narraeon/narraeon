@@ -173,7 +173,7 @@ test.each(["zh-CN", "en"] as const)(
         zh ? "没有新角色行动" : "no new character action",
       );
       expect(source).toContain(
-        zh ? "止点是上限" : "stopping point is an upper bound",
+        zh ? "输入中指定的停笔位置是上限" : "stopping point is an upper bound",
       );
       expect(source).not.toMatch(
         /保存形成|persist resulting|必须到达|stop at a natural boundary/u,

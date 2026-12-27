@@ -61,12 +61,24 @@ function recommendedTemplate(
 /** Stable, language-neutral portable identities for application-owned templates. */
 export const builtinOrchestrationTemplates = {
   "interactive-fiction": {
-    labels: { "zh-CN": "互动式小说", en: "Interactive fiction" },
+    labels: {
+      "zh-CN": "互动式小说 · 亲自扮演",
+      en: "Interactive fiction · Direct play",
+    },
     files: applicationPresetFilesForLocale,
   },
+  "interactive-fiction-coplay": recommendedTemplate(
+    { "zh-CN": "互动式小说 · 托管推演", en: "Interactive fiction · Co-play" },
+    "roleplay-coplay",
+  ),
   "tabletop-host": recommendedTemplate(
-    { "zh-CN": "跑团主持", en: "Tabletop host" },
+    { "zh-CN": "跑团主持 · 亲自扮演", en: "Tabletop host · Direct play" },
     "roleplay-prose",
+    true,
+  ),
+  "tabletop-coplay": recommendedTemplate(
+    { "zh-CN": "跑团主持 · 托管推演", en: "Tabletop host · Co-play" },
+    "roleplay-coplay",
     true,
   ),
   "director-sandbox": recommendedTemplate(

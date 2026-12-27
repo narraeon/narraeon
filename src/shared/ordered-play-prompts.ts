@@ -487,31 +487,32 @@ ${historyUseGuidance(locale)}`,
       category: "choice",
       group: "agency",
       authorSummary: zh
-        ? "可补普通连带动作与寒暄，目标、立场、承诺、给予／接受、关系及风险选择限玩家原文（续写也不例外），遇新条件及保留判断则停；只记录玩家已表达感情。"
-        : "May fill routine steps and greetings, but goals, stance, promises, giving/accepting, ties and risks require explicit input even in continuations. Stop for new conditions or reserved judgments; record only expressed feelings.",
+        ? "可补普通连带动作与寒暄；无新行动时世界仍可推进，但不扩大代理权。目标、立场、承诺、给予／接受、关系及风险选择限玩家原文，遇新条件及保留判断则停；只记录玩家已表达感情。"
+        : "May fill routine steps and greetings. The world can advance without new action; goals, stance, promises, giving/accepting, ties and risks still require explicit input. Stop for new conditions or reserved judgments; record only expressed feelings.",
       turnGuide: zh
-        ? "可补连带动作与寒暄；续写也不新增玩家未表达的关键选择；遇新条件、保留判断即停。"
-        : "Fill minor steps and greetings. No unexpressed player choices in continuations; stop for new conditions or judgments.",
+        ? "可补连带动作与寒暄；无新行动时世界可推进，不扩大代理权；遇新条件、保留判断即停。"
+        : "Fill minor steps/greetings; world advances without new player decisions. Hand back new conditions or reserved judgments.",
     }),
     block("agency-strict", {
       category: "choice",
       group: "agency",
       authorSummary: zh
-        ? "只允许原文明示的动作与台词，连带动作不越过原文边界，不补寒暄、台词、选择或未表达感情；是否重演由承接规则决定。"
-        : "Allows only stated actions and lines, with supporting moves confined to the input and no added greetings, choices or unexpressed feelings. Continuation decides staging.",
+        ? "只允许原文明示的动作与台词，连带动作不越过原文边界，不补寒暄、台词、选择或未表达感情；无新行动时世界仍可自主推进，是否重演由承接规则决定。"
+        : "Allows only stated actions and lines, with supporting moves confined to input and no added greetings, choices or unexpressed feelings. The world can still advance. Continuation decides staging.",
       turnGuide: zh
-        ? "只允许原文明示的动作与台词，不越过原文边界、不补台词或选择；是否重演本轮动作由承接规则决定。"
-        : "Limit action and dialogue to explicit input; add no lines or choices. Continuation decides staging.",
+        ? "只允许原文明示的动作与台词、不补选择；世界仍可推进，是否重演本轮动作由承接规则决定。"
+        : "Limit actions/lines to input; the world may advance, not add player choices. Continuation decides staging.",
     }),
     block("agency-open", {
       category: "choice",
       group: "agency",
+      offerObserveShortcut: true,
       authorSummary: zh
-        ? "可替玩家接普通对话与日常互动（贴合既有性格与立场），但承诺、给予／接受、关系转折与风险选择仍交回玩家。"
-        : "May handle routine dialogue and everyday interaction consistent with established character and stance, while promises, giving/accepting, relationship turns, and risks return to the player.",
+        ? "可替玩家接贴合既有性格、认知、口吻与立场的日常往来；无新角色行动的推演也临时接手世界设定中由玩家扮演的角色，承诺、给予／接受、关系转折与风险选择仍交回玩家。"
+        : "May carry routine interaction in line with established traits, knowledge, voice and stance, including the character played by the player in the world setting during observation. Promises, giving/accepting, ties and risks remain the player’s choices.",
       turnGuide: zh
-        ? "可以替玩家接普通对话、推进日常互动；承诺、给予、关系转折和风险选择仍交回玩家。"
-        : "Carry small talk and routine interaction for the player; promises, giving, relationship turns and risks return to them.",
+        ? "推演也可替世界设定中由玩家扮演的角色接日常往来，贴合既有性格与立场；承诺、给予／接受、关系及风险选择交回玩家。"
+        : "In observation, carry routine acts in character for the player’s role in this world; hand back key choices/commitments.",
     }),
     block("agency-director", {
       category: "choice",

@@ -134,7 +134,7 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
   const refreshedPreset = refreshed.presets.find(({ id }) => id === preset.id);
   const localizedSeed = refreshed.presets.find(({ id }) => id === seed.id);
   expect(localizedSeed?.revision).not.toBe(seed.revision);
-  expect(localizedSeed?.name).toBe("Interactive fiction");
+  expect(localizedSeed?.name).toBe("Interactive fiction · Direct play");
   expect(refreshedPreset?.revision).toBe(preset.revision);
   expect(refreshedPreset?.name).toBe(preset.name);
   expect(refreshedPreset?.draft).toBeUndefined();
