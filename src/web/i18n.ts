@@ -51,8 +51,6 @@ const englishMessages: Record<string, string> = {
   "想向主持询问什么？": "What would you like to ask the host?",
   "点击旁观推演，观察世界如何发展。":
     "Advance one beat to see how the world develops.",
-  "当前编排可能侧重角色扮演；可在世界编排中调整主持方式。":
-    "This orchestration may focus on roleplay. Adjust the world's host guidance if desired.",
   无效的草稿行动身份: "Invalid draft action identity",
   对话呈现: "Dialogue display",
   原文: "Original text",
@@ -112,10 +110,6 @@ const englishMessages: Record<string, string> = {
   停笔时机: "Stopping point",
   "对话剧先演玩家行动时，AI 可能重复呈现玩家台词；可改为直接推进。":
     "Staging the player's action in dialogue drama may repeat their lines. Consider advancing directly.",
-  "导演模式与角色行动承接混用时，纯场外事件可能被当作角色行动。":
-    "Combining director mode with character-action continuation may interpret out-of-character events as character actions.",
-  "角色控制与导演承接混用时，事件推进可能与玩家角色的选择边界混淆。":
-    "Combining character control with director continuation may blur event progression and the player's choices.",
   "切换为 {name}": "Switch to {name}",
   "其他提示词（{count}项，其中{enabled}项已启用）":
     "Other prompts ({count}, {enabled} enabled)",

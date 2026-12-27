@@ -105,8 +105,8 @@ export function promptModeFamilies(
   ];
 }
 
-/** Mixed continuation choices can make input hard to interpret or replay it unnecessarily. */
-const mixedHostConflicts = [
+/** Concrete advisory: staged player input may be repeated in dialogue drama. */
+const knownPromptConflicts = [
   {
     id: "dialogue/stage",
     enabledTogether: ["play.format-dialogue", "play.continue-stage"],
@@ -114,27 +114,11 @@ const mixedHostConflicts = [
     repairChoice: "play.continue-advance",
     label: "对话剧先演玩家行动时，AI 可能重复呈现玩家台词；可改为直接推进。",
   },
-  ...["play.continue-stage", "play.continue-advance"].map((continuation) => ({
-    id: `director/${continuation}`,
-    enabledTogether: ["play.agency-director", continuation],
-    turnOff: continuation,
-    repairChoice: "play.continue-director",
-    label: "导演模式与角色行动承接混用时，纯场外事件可能被当作角色行动。",
-  })),
-  ...["play.agency-default", "play.agency-strict", "play.agency-open"].map(
-    (agency) => ({
-      id: `${agency}/director`,
-      enabledTogether: [agency, "play.continue-director"],
-      turnOff: "play.continue-director",
-      repairChoice: "play.continue-stage",
-      label: "角色控制与导演承接混用时，事件推进可能与玩家角色的选择边界混淆。",
-    }),
-  ),
 ];
 export function playPromptModeConflicts(
   families: readonly PromptModeChoiceFamily[],
 ): PromptModeConflict[] {
-  return mixedHostConflicts.flatMap(({ repairChoice, ...conflict }) => {
+  return knownPromptConflicts.flatMap(({ repairChoice, ...conflict }) => {
     // The family is a single choice axis, not a whole combination.
     const family = families
       .slice(1)
@@ -170,10 +154,10 @@ export function objectPromptConflicts(
         ]
       : [],
   );
-  const conflicts = promptSoftConflicts(switches, mixedHostConflicts);
+  const conflicts = promptSoftConflicts(switches, knownPromptConflicts);
   return [
     ...new Set(
-      mixedHostConflicts
+      knownPromptConflicts
         .filter(({ id }) => conflicts.some((match) => match.id === id))
         .map(({ label }) => uiText(label)),
     ),

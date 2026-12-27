@@ -88,7 +88,6 @@ export function PlayComposer({
     readChoices: ReadActorChoices;
     prominent: boolean;
     defaultAction: V1PlayerActionInput;
-    note?: string | undefined;
   };
   note: {
     text: string;
@@ -315,7 +314,6 @@ export function PlayComposer({
           onChange={identity.onChange}
           readChoices={identity.readChoices}
           disabled={disabled}
-          note={identity.note}
         />
       ) : null}
       <div className={`world-composer-row ${styles.row}`}>

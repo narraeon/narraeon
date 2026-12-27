@@ -118,7 +118,7 @@ test("soft conflicts only match explicitly declared simultaneously enabled refer
 test("object advisory conflicts use only current applicable enabled members", async () => {
   const { objectPromptConflicts } =
     await import("../../src/web/play-prompt-mode-data.ts");
-  const prompts = ["play.agency-director", "play.continue-stage"].map((id) => ({
+  const prompts = ["play.format-dialogue", "play.continue-stage"].map((id) => ({
     entry: "builtin:" + id,
     name: id,
     enabled: true,
@@ -163,7 +163,7 @@ test("ordinary modes cannot select omitted catalog members, including whole comb
   expect(conflict?.repair).toBeUndefined();
 });
 
-test("shared official combinations round-trip; perspective is independent and only known host mismatch warns", async () => {
+test("shared official combinations round-trip; perspective, agency and continuation are independent", async () => {
   const { builtinPlayPrompts, defaultOrderedPlayPrompts } =
     await import("../../src/shared/ordered-play-prompts.ts");
   const { playPromptCombinations } =
@@ -250,19 +250,13 @@ test("shared official combinations round-trip; perspective is independent and on
     promptSoftConflicts(effectivePromptSwitches(omniscient), warnings),
   ).toEqual([]);
   const mixed = changeAxis(omniscient, "play.agency-director");
-  const conflicts = promptSoftConflicts(
-    effectivePromptSwitches(mixed),
-    warnings,
+  expect(promptSoftConflicts(effectivePromptSwitches(mixed), warnings)).toEqual(
+    [],
   );
-  expect(conflicts).toHaveLength(1);
-  const repair = warnings.find(
-    (warning) => warning.id === conflicts[0]!.id,
-  )!.repair!;
+  const directorContinuation = changeAxis(omniscient, "play.continue-director");
   expect(
     promptSoftConflicts(
-      effectivePromptSwitches(
-        applyPromptCombination(mixed, repair.family, repair.choiceId, catalog),
-      ),
+      effectivePromptSwitches(directorContinuation),
       warnings,
     ),
   ).toEqual([]);

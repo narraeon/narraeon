@@ -2605,15 +2605,6 @@ export function WorldPage({
               readChoices: readActorChoices,
               defaultAction,
               prominent: showIdentitySelector,
-              note:
-                !showIdentitySelector &&
-                defaultAction.intent !== "observe" &&
-                (playerAction.intent === "observe" ||
-                  playerAction.intent === "director_event")
-                  ? uiText(
-                      "当前编排可能侧重角色扮演；可在世界编排中调整主持方式。",
-                    )
-                  : undefined,
             }}
             note={{
               text: turnNote,
