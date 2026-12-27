@@ -648,7 +648,7 @@ const worldRevisionDescriptionsEn = (
   patch: patchDescription.en,
   move: "Move completely read world documents to new state/ .yaml or .md logical paths in order, preserving identities and contents. Each entry has from and to; no existing destination is overwritten.",
   delete:
-    "Permanently delete a batch of completely read state/ documents in the revision worktree. Internal references among the deletion batch do not block deletion. Remaining currentSituation, frame, maintenance.clock, player-view or surviving document $ref references reject the entire batch with exact blockers.",
+    "Permanently delete a batch of completely read state/ documents in the world revision worktree. Internal references among the deletion batch do not block deletion. Remaining currentSituation, frame, maintenance.clock, player-view or surviving document $ref references reject the entire batch with exact blockers.",
 });
 
 const worldRevisionDescriptionsZhCN = (
@@ -1103,7 +1103,12 @@ export class SettingAuthoringTransaction {
               : isRecord(entry)
                 ? (entry.target ?? entry.path ?? entry.from)
                 : undefined;
-          return `## ${localized(this.#locale, "Document", "文档")} ${index + 1}${typeof target === "string" ? ` · ${target}` : ""} — ${localized(this.#locale, result.ok ? "accepted" : "failed", result.ok ? "已接受" : "失败")}
+          const displayTarget =
+            typeof target === "string" &&
+            this.#surface.unavailablePath(target, this.#locale) === null
+              ? ` · ${target}`
+              : "";
+          return `## ${localized(this.#locale, "Document", "文档")} ${index + 1}${displayTarget} — ${localized(this.#locale, result.ok ? "accepted" : "failed", result.ok ? "已接受" : "失败")}
 
 ${result.markdown}`;
         })
