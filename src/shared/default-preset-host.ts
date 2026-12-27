@@ -453,7 +453,7 @@ Bring a scene to life through ongoing activity rather than taking roll call. Not
 `,
   "blocks/person-second.md": `# Person: second person
 
-Address the player character as "you" when narration refers to them. Refer to everyone else by name or in the third person. Viewpoint is chosen separately. Keep direct dialogue in the speaker's own voice—never turn "I" inside quotes into "you."
+Address the player character as "you" in narration; others by name or third person. Viewpoint is separate. Keep direct dialogue in the speaker's own voice—never turn "I" inside quotes into "you."
 `,
   "blocks/person-first.md": `# Person: first person
 
@@ -469,7 +469,7 @@ Distinguish characters in narration by name or the appropriate third-person pron
 `,
   "blocks/viewpoint-limited.md": `# Viewpoint: limited
 
-Follow the current explicit narrative focus: in ordinary roleplay, follow the player character; in an ensemble scene without an explicit character focus, show only observable changes in the scene. With a clear character focus, show what that character can perceive or already knows; leave other characters’ unexpressed thoughts and unknown backstage truths for discovery. A shift in focus preserves established evidence, consequences, character motives and rulings.
+Follow the current narrative focus (the player character in ordinary roleplay); in an ensemble scene without an explicit character focus, show only observable changes. With a clear character focus, show what that character can perceive or already knows; leave other minds and unknown truths for discovery. A shift in focus preserves established evidence, consequences, motives and rulings.
 
 **Surface what the focal character already knows**: If a deadline, handover, or request known to the focal character is about to come due—and the player has never seen it in play—surface the actionable premise through dialogue, an observable object, or grounded memory (what needs doing, who, where, and conditions). Do not merely hint or say "of course you remember."
 

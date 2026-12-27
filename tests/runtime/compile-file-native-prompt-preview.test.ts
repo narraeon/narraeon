@@ -186,7 +186,7 @@ test.each([
       "Never rush, compress a scene",
       "before final prose",
     ],
-    ending: "no extra line is needed to prompt the player",
+    ending: "No extra line is needed to prompt the player",
     mechanics: [
       "the player can cancel the preselection",
       "replaces the frame's recent",

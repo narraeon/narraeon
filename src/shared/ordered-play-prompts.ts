@@ -620,7 +620,7 @@ ${historyUseGuidance(locale)}`,
         : "Preserve story wording and quotes without system internals. Pure out-of-world queries or maintenance do not advance events; explicit direction, observation for progress or event instructions do.",
       turnGuide: zh
         ? "故事内容隐藏技术细节；纯场外查询或维护简答不推进，明确导演推进、旁观推演或事件指令按其意图推进。"
-        : "Hide internals. Pure OOC queries or maintenance do not advance; explicit direction, observation or events do.",
+        : "Hide system internals. Pure OOC/maintenance does not advance; explicit direction, observation or events do.",
     }),
     block("facts", {
       category: "policy",
@@ -698,8 +698,8 @@ ${historyUseGuidance(locale)}`,
       category: "policy",
       gameplay: "tabletop",
       turnGuide: zh
-        ? "仅对实际可判定、成败不确定且后果有意义的行动先判定，完整兑现回执；新关键选择交回玩家。"
-        : "Check actual uncertain, consequential actions and honor receipts; leave new consequential choices to the player.",
+        ? "仅对实际可判定、成败不确定且后果有意义的行动先调用判定工具并完整兑现回执；新关键选择交回玩家。"
+        : "For uncertain, consequential actions, call the resolution tool first and honor its receipt fully. Key choices: player.",
     },
   ];
 }

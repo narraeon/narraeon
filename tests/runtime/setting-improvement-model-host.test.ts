@@ -10,7 +10,7 @@ test.each([
   {
     locale: "zh-CN" as const,
     heading: "创建后游玩语义边界（只读参考）",
-    perspectiveSummary: "第二人称“你”叙事",
+    perspectiveSummary: "第二人称“你”称呼玩家角色",
     outputSummary: "故事内容保留原话",
     warning: "不要模仿这些块的句式、节奏或镜头写入 world/",
   },
