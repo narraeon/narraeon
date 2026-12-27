@@ -42,11 +42,11 @@ test("orchestration restores different input drafts after closing the assistant 
       name: "关闭 AI 编辑",
       exact: true,
     });
-    const message = page.getByRole("textbox", { name: "给编排助手的消息" });
+    const message = page.getByRole("textbox", { name: "给玩法助手的消息" });
     await page.goto(`/#/orchestrations/${first.preset.id}`);
-    await expect(
-      page.getByRole("combobox", { name: "切换编排方案" }),
-    ).toHaveValue(first.preset.id);
+    await expect(page.getByRole("combobox", { name: "切换玩法" })).toHaveValue(
+      first.preset.id,
+    );
     await launch.click();
     await message.fill("第一个编排的草稿");
     await close.click();
@@ -54,32 +54,32 @@ test("orchestration restores different input drafts after closing the assistant 
     await expect(message).toHaveValue("第一个编排的草稿");
     await close.click();
     await page.goto(`/#/orchestrations/${second.preset.id}`);
-    await expect(
-      page.getByRole("combobox", { name: "切换编排方案" }),
-    ).toHaveValue(second.preset.id);
+    await expect(page.getByRole("combobox", { name: "切换玩法" })).toHaveValue(
+      second.preset.id,
+    );
     await launch.click();
     await expect(message).toHaveValue("");
     await message.fill("第二个编排的草稿");
     await close.click();
     await page.goto(`/#/orchestrations/${first.preset.id}`);
-    await expect(
-      page.getByRole("combobox", { name: "切换编排方案" }),
-    ).toHaveValue(first.preset.id);
+    await expect(page.getByRole("combobox", { name: "切换玩法" })).toHaveValue(
+      first.preset.id,
+    );
     await launch.click();
     await page.reload();
     await expect(message).toHaveValue("第一个编排的草稿");
     expect(calls).toBe(0);
     await page
-      .getByRole("button", { name: "发送给编排助手", exact: true })
+      .getByRole("button", { name: "发送给玩法助手", exact: true })
       .click();
     await expect(message).toHaveValue("");
     await page.reload();
     await expect(message).toHaveValue("");
     await close.click();
     await page.goto(`/#/orchestrations/${second.preset.id}`);
-    await expect(
-      page.getByRole("combobox", { name: "切换编排方案" }),
-    ).toHaveValue(second.preset.id);
+    await expect(page.getByRole("combobox", { name: "切换玩法" })).toHaveValue(
+      second.preset.id,
+    );
     await launch.click();
     await expect(message).toHaveValue("第二个编排的草稿");
     expect(calls).toBe(1);
@@ -134,14 +134,14 @@ test("orchestration draws live text while the changed preset read is held", asyn
     await page.goto(`/#/orchestrations/${preset.id}`);
     await page.getByRole("button", { name: "AI editing", exact: true }).click();
     const panel = page.getByRole("region", {
-      name: "AI orchestration editing",
+      name: "AI playstyle editing",
       exact: true,
     });
     const send = panel.getByRole("button", {
-      name: "Send to the orchestration assistant",
+      name: "Send to the playstyle assistant",
     });
     const message = panel.getByRole("textbox", {
-      name: "Message to the orchestration assistant",
+      name: "Message to the playstyle assistant",
     });
     await message.fill("Commit an edit and continue.");
     await expect(send).toBeEnabled();
@@ -250,11 +250,11 @@ test("orchestration chat retains concurrent local edits and restores durable bat
     await advanced(page);
     await page.getByRole("button", { name: "AI 编辑", exact: true }).click();
     const panel = page.getByRole("region", {
-      name: "编排方案 AI 编辑",
+      name: "玩法 AI 编辑",
       exact: true,
     });
-    const message = panel.getByRole("textbox", { name: "给编排助手的消息" });
-    const send = panel.getByRole("button", { name: "发送给编排助手" });
+    const message = panel.getByRole("textbox", { name: "给玩法助手的消息" });
+    const send = panel.getByRole("button", { name: "发送给玩法助手" });
 
     await message.fill("普通咨询");
     await send.click();
@@ -306,13 +306,13 @@ test("orchestration chat retains concurrent local edits and restores durable bat
       "本地并发草稿必须保留",
     );
     await expect(
-      panel.getByText("编排草稿已在别处更新。你的本地修改仍保留。", {
+      panel.getByText("玩法草稿已在别处更新。你的本地修改仍保留。", {
         exact: true,
       }),
     ).toBeVisible();
     await panel.getByRole("button", { name: "保存本地修改" }).click();
     await expect(
-      page.getByText("编排草稿已更新。请核对最新草稿后再试。", { exact: true }),
+      page.getByText("玩法草稿已更新。请核对最新草稿后再试。", { exact: true }),
     ).toBeVisible();
     await expect(message).toHaveValue("保存或放弃后继续发送的文字");
     await panel.getByRole("button", { name: "放弃本地修改" }).click();
@@ -324,7 +324,7 @@ test("orchestration chat retains concurrent local edits and restores durable bat
 
     await peer.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     await expect(
-      peer.getByText("编排草稿已更新。请核对最新草稿后再试。", { exact: true }),
+      peer.getByText("玩法草稿已更新。请核对最新草稿后再试。", { exact: true }),
     ).toBeVisible();
     await expect(peer.getByLabel("提示词正文", { exact: true })).toHaveValue(
       "另一标签页的本地草稿",
@@ -340,7 +340,7 @@ test("orchestration chat retains concurrent local edits and restores durable bat
     const edits = panel.getByRole("region", { name: "草稿改动", exact: true });
     await edits
       .locator("summary")
-      .filter({ hasText: /^1 项编排改动$/u })
+      .filter({ hasText: /^1 项玩法改动$/u })
       .click();
     await edits
       .locator("summary")
@@ -368,7 +368,7 @@ test("orchestration chat retains concurrent local edits and restores durable bat
     ).toBe(true);
     await page
       .locator("summary")
-      .filter({ hasText: /^编排方案操作$/u })
+      .filter({ hasText: /^玩法操作$/u })
       .click();
     const downloaded = page.waitForEvent("download");
     await page
@@ -396,7 +396,7 @@ test("orchestration chat retains concurrent local edits and restores durable bat
     ).toBe(true);
     expect(await library(page)).not.toHaveProperty("currentPresetId");
     await page
-      .getByRole("combobox", { name: "切换编排方案" })
+      .getByRole("combobox", { name: "切换玩法" })
       .selectOption(preset.id);
 
     await page.reload();
@@ -407,7 +407,7 @@ test("orchestration chat retains concurrent local edits and restores durable bat
     await expect(message).toHaveValue("保存或放弃后继续发送的文字");
     await edits
       .locator("summary")
-      .filter({ hasText: /^1 项编排改动$/u })
+      .filter({ hasText: /^1 项玩法改动$/u })
       .click();
     await edits.getByRole("button", { name: "撤销此批改动" }).click();
     await page
@@ -465,18 +465,18 @@ test("AI editing switches to the author surface on mobile and opens saved reques
     await page.getByRole("tab", { name: /Setting improvement/ }).click();
     await page.getByRole("button", { name: "AI editing", exact: true }).click();
     const panel = page.getByRole("region", {
-      name: "AI orchestration editing",
+      name: "AI playstyle editing",
       exact: true,
     });
     await expect(
       panel.getByText(/Setting improvement and world revision/),
     ).toBeVisible();
     const composer = panel.getByRole("textbox", {
-      name: "Message to the orchestration assistant",
+      name: "Message to the playstyle assistant",
     });
     await composer.fill("Where does style belong?");
     await panel
-      .getByRole("button", { name: "Send to the orchestration assistant" })
+      .getByRole("button", { name: "Send to the playstyle assistant" })
       .click();
     await expect(
       panel.getByText("Inspect both surfaces before changing prose style.", {
@@ -525,13 +525,13 @@ test("AI editing switches to the author surface on mobile and opens saved reques
       compilation: { provider: { protocol: "chat_completions" } },
     });
     const display = page.getByRole("navigation", {
-      name: "Orchestration editing views",
+      name: "Playstyle editing views",
     });
     await display.getByRole("button", { name: "Changes" }).click();
     await expect(
       panel.getByText("This conversation has no draft changes yet."),
     ).toBeVisible();
-    await display.getByRole("button", { name: "Orchestration" }).click();
+    await display.getByRole("button", { name: "Playstyle" }).click();
     await expect(
       page.getByRole("button", { name: "Add prompt", exact: true }),
     ).toBeVisible();
@@ -539,12 +539,12 @@ test("AI editing switches to the author surface on mobile and opens saved reques
       .getByRole("combobox", { name: "Interface language", exact: true })
       .selectOption("zh-CN");
     await page
-      .getByRole("navigation", { name: "编排编辑视图", exact: true })
+      .getByRole("navigation", { name: "玩法编辑视图", exact: true })
       .getByRole("button", { name: "对话", exact: true })
       .click();
     await expect(
       page
-        .getByRole("region", { name: "编排方案 AI 编辑", exact: true })
+        .getByRole("region", { name: "玩法 AI 编辑", exact: true })
         .getByText(/设定完善与世界修订/),
     ).toBeVisible();
   } finally {
@@ -586,14 +586,14 @@ test("the 64-step pause resumes and a cancelled dispatch can replay the frozen r
     await page.goto(`/#/orchestrations/${preset.id}`);
     await page.getByRole("button", { name: "AI editing", exact: true }).click();
     const panel = page.getByRole("region", {
-      name: "AI orchestration editing",
+      name: "AI playstyle editing",
       exact: true,
     });
     const message = panel.getByRole("textbox", {
-      name: "Message to the orchestration assistant",
+      name: "Message to the playstyle assistant",
     });
     const send = panel.getByRole("button", {
-      name: "Send to the orchestration assistant",
+      name: "Send to the playstyle assistant",
     });
     await message.fill("Pause at the runtime limit");
     await send.click();
@@ -675,13 +675,13 @@ test("an incompatible retry waits for an explicit fresh orchestration conversati
     await page.goto(`/#/orchestrations/${preset.id}`);
     await page.getByRole("button", { name: "AI editing", exact: true }).click();
     const panel = page.getByRole("region", {
-      name: "AI orchestration editing",
+      name: "AI playstyle editing",
     });
     const message = panel.getByRole("textbox", {
-      name: "Message to the orchestration assistant",
+      name: "Message to the playstyle assistant",
     });
     const send = panel.getByRole("button", {
-      name: "Send to the orchestration assistant",
+      name: "Send to the playstyle assistant",
     });
     await message.fill("Review the opening prompts.");
     await send.click();
@@ -810,16 +810,16 @@ test("source conditions appear in the AI batch and on the exact saved prompt rev
     await page.goto(`/#/orchestrations/${preset.id}`);
     await page.getByRole("button", { name: "AI editing", exact: true }).click();
     const panel = page.getByRole("region", {
-      name: "AI orchestration editing",
+      name: "AI playstyle editing",
       exact: true,
     });
     await panel
-      .getByRole("textbox", { name: "Message to the orchestration assistant" })
+      .getByRole("textbox", { name: "Message to the playstyle assistant" })
       .fill(
         "Extract the source condition as a disabled choice for author review.",
       );
     await panel
-      .getByRole("button", { name: "Send to the orchestration assistant" })
+      .getByRole("button", { name: "Send to the playstyle assistant" })
       .click();
     await expect(
       panel.getByText("The cited block is ready for review.", { exact: true }),

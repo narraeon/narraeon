@@ -597,7 +597,7 @@ describe("ArtifactExtensionHost React lifetime", () => {
       locale: "zh-CN",
       regionName: "玩家视图面板诊断",
       head: "已提交玩家视图投影 · head：commit:1",
-      source: "玩家视图 ID：status · 当前编排方案：preset-1/rev-1",
+      source: "玩家视图 ID：status · 当前玩法：preset-1/rev-1",
     },
     {
       locale: "en",

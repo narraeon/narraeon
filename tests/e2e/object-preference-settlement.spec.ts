@@ -45,9 +45,9 @@ async function openPreference(page: Page) {
     .locator(".object-preferences");
   await settings
     .locator("summary")
-    .filter({ hasText: "编排与模型偏好" })
+    .filter({ hasText: "玩法与模型偏好" })
     .click();
-  const select = settings.getByLabel("编排方案", { exact: true });
+  const select = settings.getByLabel("玩法", { exact: true });
   await expect(select).toBeEnabled();
   return { settings, select };
 }
@@ -133,7 +133,7 @@ for (const outcome of ["confirmed", "lost receipt", "not delivered"] as const) {
       // target's pre-write configuration, even though its content has loaded.
       await page
         .locator("summary")
-        .filter({ hasText: "内容包推荐编排" })
+        .filter({ hasText: "内容包推荐玩法" })
         .click();
       await expect(page.getByLabel("推荐内置模板")).toBeEnabled();
       await page
@@ -223,7 +223,7 @@ test("settling an old package preference does not read or overwrite the newly op
       .click();
     const current = await openPreference(page);
     // Detail has arrived, so the new package has no pending initial source swap.
-    await page.locator("summary").filter({ hasText: "内容包推荐编排" }).click();
+    await page.locator("summary").filter({ hasText: "内容包推荐玩法" }).click();
     await expect(page.getByLabel("推荐内置模板")).toBeEnabled();
     await expect(current.select).toBeEnabled();
     await expect(current.select).toHaveValue("");

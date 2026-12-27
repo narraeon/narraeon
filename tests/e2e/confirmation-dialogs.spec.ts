@@ -525,14 +525,14 @@ for (const locale of ["en", "zh-CN"] as const) {
     const writes = browserWrites(page, ["play.delete"]);
     await page.goto(`/#/orchestrations/${preset.id}`);
     await page
-      .getByText(cn ? "编排方案操作" : "Orchestration actions", { exact: true })
+      .getByText(cn ? "玩法操作" : "Playstyle actions", { exact: true })
       .click();
     const opener = page.getByRole("button", {
-      name: cn ? "删除编排方案" : "Delete orchestration",
+      name: cn ? "删除玩法" : "Delete playstyle",
       exact: true,
     });
     const input = page.getByRole("textbox", {
-      name: cn ? "编排方案名称" : "Orchestration name",
+      name: cn ? "玩法名称" : "Playstyle name",
       exact: true,
     });
     await input.fill("Unsaved orchestration name");
@@ -543,7 +543,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       page,
       opener,
       cn
-        ? /删除编排方案“Orchestration to remove”.*草稿.*无法撤销/
+        ? /删除玩法“Orchestration to remove”.*草稿.*无法撤销/
         : /Delete orchestration “Orchestration to remove”.*draft.*cannot be undone/,
       writes,
       { type: "play.delete", presetId: preset.id },
@@ -554,7 +554,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(
       page
         .getByRole("combobox", {
-          name: cn ? "切换编排方案" : "Switch orchestration",
+          name: cn ? "切换玩法" : "Switch playstyle",
         })
         .getByRole("option", { name }),
     ).toHaveCount(0);

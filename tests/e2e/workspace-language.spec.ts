@@ -94,10 +94,10 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
   await page.getByRole("button", { name: "高级编排", exact: true }).click();
   await page
     .locator("summary")
-    .filter({ hasText: /^编排方案操作$/u })
+    .filter({ hasText: /^玩法操作$/u })
     .click();
   const name = page.getByRole("textbox", {
-    name: /^(编排方案名称|Orchestration name)$/u,
+    name: /^(玩法名称|Orchestration name)$/u,
   });
   await name.fill("Edited orchestration");
   await page.getByRole("button", { name: "新增提示词", exact: true }).click();
@@ -110,14 +110,14 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
   await expect(
     page.getByText("Interface language saved.", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel("Switch orchestration")).toHaveValue(preset.id);
+  await expect(page.getByLabel("Switch playstyle")).toHaveValue(preset.id);
   await expect(
     page.getByRole("button", { name: "新提示词", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(prompt).toHaveValue("Preserve the lantern's light.");
   await page
     .locator("summary")
-    .filter({ hasText: /^Orchestration actions$/u })
+    .filter({ hasText: /^Playstyle actions$/u })
     .click();
   await expect(name).toHaveValue("Edited orchestration");
   await expect(page).toHaveURL(
@@ -147,7 +147,7 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
     refreshedPreset?.revision,
   );
   await expect(
-    page.getByText("Orchestration saved.", { exact: true }),
+    page.getByText("Playstyle saved.", { exact: true }),
   ).toBeVisible();
   const saved = await runtime<FileNativePlayPresetLibrary>(page, {
     type: "play.read",
@@ -183,7 +183,7 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
     await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
     expect((await staleSave).expectedRevision).toBe(durable.revision);
     await expect(
-      page.getByText("编排草稿已更新。请核对最新草稿后再试。", { exact: true }),
+      page.getByText("玩法草稿已更新。请核对最新草稿后再试。", { exact: true }),
     ).toBeVisible();
     await expect(prompt).toHaveValue("My next unsaved edit.");
     const library = await runtime<FileNativePlayPresetLibrary>(page, {

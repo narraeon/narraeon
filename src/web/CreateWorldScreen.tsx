@@ -1,6 +1,7 @@
 import type { WorkspaceNavigationProtection } from "./WorkspaceLocation.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { gameplayLabel, type Gameplay } from "../protocol/gameplay.ts";
+import type { Gameplay } from "../protocol/gameplay.ts";
+import { resolutionToolsLabel } from "./gameplayChoices.ts";
 import type {
   ProtagonistTemplate,
   ProtagonistTemplatesView,
@@ -10,7 +11,7 @@ import type { ContentTreeFile } from "../protocol/v1.ts";
 import type { RuntimeClient } from "./runtimeClient.ts";
 import { useReadTarget } from "./useReadTarget.ts";
 import { SyncNotice } from "./SyncNotice.tsx";
-import { getWebLocale, uiText } from "./i18n.ts";
+import { uiText } from "./i18n.ts";
 import { StoryMarkdown } from "./StoryMarkdown.tsx";
 import { StorySourceCopy } from "./StorySourceCopy.tsx";
 
@@ -144,7 +145,7 @@ export function CreateWorldScreen({
               )}
               {packages.map((item) => (
                 <option key={item.localId} value={item.localId}>
-                  {`${item.title} · ${gameplayLabel(item.gameplay, getWebLocale())}`}
+                  {`${item.title} · ${uiText("判定工具：{name}", { name: resolutionToolsLabel(item.gameplay) })}`}
                   {item.status === "needs_repair" ? uiText(" · 需要修复") : ""}
                 </option>
               ))}
@@ -225,7 +226,9 @@ export function CreateWorldScreen({
           <div className="create-world-preview-title">
             <h2>{selected.title}</h2>
             <p className="create-world-gameplay">
-              {gameplayLabel(selected.gameplay, getWebLocale())}
+              {uiText("判定工具：{name}", {
+                name: resolutionToolsLabel(selected.gameplay),
+              })}
             </p>
           </div>
         )}

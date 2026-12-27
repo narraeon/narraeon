@@ -84,17 +84,17 @@ describe("玩法标签", () => {
     expect(
       within(
         screen.getByRole("button", { name: "打开内容包：雾港来信" }),
-      ).getByText("跑团 · d20"),
+      ).getByText("判定工具：d20"),
     ).toBeTruthy();
     expect(
       within(
         screen.getByRole("button", { name: "打开内容包：旧塔草稿" }),
-      ).getByText("互动式小说"),
+      ).getByText("判定工具：无（叙事裁决）"),
     ).toBeTruthy();
     expect(
       within(
         screen.getByRole("button", { name: "打开世界：雾港第一夜" }),
-      ).getByText("跑团 · 混乱袋"),
+      ).getByText("判定工具：混乱袋"),
     ).toBeTruthy();
   });
 
@@ -140,10 +140,13 @@ describe("玩法标签", () => {
     const options = within(select)
       .getAllByRole("option")
       .map((option) => option.textContent);
-    expect(options).toEqual(["雾港来信 · 跑团 · d20", "旧塔草稿 · 互动式小说"]);
+    expect(options).toEqual([
+      "雾港来信 · 判定工具：d20",
+      "旧塔草稿 · 判定工具：无（叙事裁决）",
+    ]);
     await waitFor(() => expect(screen.getByText("雾起")).toBeTruthy());
     const preview = screen.getByRole("article", { name: "开场白预览" });
-    expect(within(preview).getByText("跑团 · d20")).toBeTruthy();
+    expect(within(preview).getByText("判定工具：d20")).toBeTruthy();
   });
 
   test("新建世界同时保留主角模板选择与玩法标签，并把所选模板交给创建", async () => {
@@ -192,7 +195,7 @@ describe("玩法标签", () => {
     ).toEqual(["不使用", "夜巡人"]);
     expect(screen.getByRole("button", { name: "管理主角模板" })).toBeTruthy();
     const preview = screen.getByRole("article", { name: "开场白预览" });
-    expect(within(preview).getByText("跑团 · d20")).toBeTruthy();
+    expect(within(preview).getByText("判定工具：d20")).toBeTruthy();
 
     fireEvent.change(templates, { target: { value: template.id } });
     expect(props.onTemplateSelect).toHaveBeenCalledWith(template.id);
@@ -241,12 +244,12 @@ describe("玩法标签", () => {
       }),
     );
 
-    expect(screen.getByText("跑团 · d20")).toBeTruthy();
+    expect(screen.getByText("判定工具：d20")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("预览内容包"), {
       target: { value: "package-fiction" },
     });
-    expect(screen.getByText("互动式小说")).toBeTruthy();
-    expect(screen.queryByText("跑团 · d20")).toBeNull();
+    expect(screen.getByText("判定工具：无（叙事裁决）")).toBeTruthy();
+    expect(screen.queryByText("判定工具：d20")).toBeNull();
     expect(requests).toEqual([]);
   });
 });

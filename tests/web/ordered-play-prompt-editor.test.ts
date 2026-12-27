@@ -190,8 +190,12 @@ test("tabletop scope survives cloning, can be toggled on user entries, and is ba
   fireEvent.click(
     screen.getByRole("button", { name: "Tabletop resolution guidance" }),
   );
-  expect(screen.getAllByText("Tabletop only").length).toBeGreaterThan(0);
-  expect(screen.queryByLabelText("Tabletop worlds only")).toBeNull();
+  expect(
+    screen.getAllByText("Requires resolution tools").length,
+  ).toBeGreaterThan(0);
+  expect(
+    screen.queryByLabelText("Worlds with resolution tools only"),
+  ).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Clone prompt" }));
   const cloned = changes
@@ -202,7 +206,9 @@ test("tabletop scope survives cloning, can be toggled on user entries, and is ba
         entry.name === "Tabletop resolution guidance copy",
     );
   expect(cloned).toMatchObject({ kind: "user", gameplay: "tabletop" });
-  const scope = screen.getByLabelText<HTMLInputElement>("Tabletop worlds only");
+  const scope = screen.getByLabelText<HTMLInputElement>(
+    "Worlds with resolution tools only",
+  );
   expect(scope.checked).toBe(true);
 
   fireEvent.click(scope);
@@ -210,10 +216,11 @@ test("tabletop scope survives cloning, can be toggled on user entries, and is ba
     changes.at(-1)!.find((entry) => entry.id === cloned!.id),
   ).not.toHaveProperty("gameplay");
   expect(
-    screen.getByLabelText<HTMLInputElement>("Tabletop worlds only").checked,
+    screen.getByLabelText<HTMLInputElement>("Worlds with resolution tools only")
+      .checked,
   ).toBe(false);
 
-  fireEvent.click(screen.getByLabelText("Tabletop worlds only"));
+  fireEvent.click(screen.getByLabelText("Worlds with resolution tools only"));
   expect(
     changes.at(-1)!.find((entry) => entry.id === cloned!.id),
   ).toMatchObject({ gameplay: "tabletop" });
@@ -245,7 +252,7 @@ test("cloning an unscoped builtin leaves the copy unscoped", () => {
   expect(cloned).toBeDefined();
   expect(cloned).not.toHaveProperty("gameplay");
   // Only the scoped builtin itself carries the badge; the unscoped copy has none.
-  expect(screen.getAllByText("Tabletop only")).toHaveLength(1);
+  expect(screen.getAllByText("Requires resolution tools")).toHaveLength(1);
 });
 
 test("choice groups are exclusive, builtin lines can be overridden or restored, and tail lines join the preview", () => {

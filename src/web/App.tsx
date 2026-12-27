@@ -412,7 +412,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       target.presetId !== undefined &&
       !next.playPresets.presets.some(({ id }) => id === target.presetId)
     )
-      failure = uiText("找不到该编排方案。");
+      failure = uiText("找不到该玩法。");
     if (failure || target === null) {
       switchLocation({ screen: "home" }, "replace");
       setNotice(failure, "warning");
@@ -748,7 +748,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           ? "找不到该内容包。"
           : missingWorld
             ? "找不到该世界。"
-            : "找不到该编排方案。",
+            : "找不到该玩法。",
       ),
       "warning",
     );
@@ -814,12 +814,16 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   }
 
   /** The creation dialog keeps itself open and shows the error when Runtime refuses the package. */
-  async function createPackage(gameplay: Gameplay): Promise<void> {
+  async function createPackage(
+    gameplay: Gameplay,
+    templateKey: string,
+  ): Promise<void> {
     setCreatingPackage(true);
     try {
       const created = await client.request<HomeContentPackage>({
         type: "content.create",
         gameplay,
+        templateKey,
       });
       setPackageDialogOpen(false);
       acceptPackage(created);
@@ -833,7 +837,9 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     }
   }
 
-  async function setPackageScheme(scheme: ResolutionScheme): Promise<void> {
+  async function setPackageScheme(
+    scheme: ResolutionScheme | null,
+  ): Promise<void> {
     try {
       // File drafts stay closed until the saved tree is re-read, so none can be saved over the scheme.
       await authoringWorkspace.holdDraftsWhile(async () => {
@@ -844,7 +850,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         });
       });
       if (location === locationRef.current)
-        setNotice(uiText("判定方案已保存；已有世界保持原方案。"), "success");
+        setNotice(uiText("判定工具已保存；已有世界保持原工具。"), "success");
     } catch (error: unknown) {
       report(error);
     }
@@ -1384,7 +1390,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     <>
       {screen === "content" && selected !== "" && (
         <details className="object-preferences" key={selected}>
-          <summary>{uiText("内容包推荐编排")}</summary>
+          <summary>{uiText("内容包推荐玩法")}</summary>
           <p className="field-note">
             {uiText("随内容包分享；仅影响设定完善和新建世界，不改变已有世界。")}
           </p>
@@ -1404,7 +1410,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             >
               <option value="">
                 {uiText(
-                  selectedPackageDetail === null ? "正在加载…" : "使用玩法默认",
+                  selectedPackageDetail === null ? "正在加载…" : "使用默认玩法",
                 )}
               </option>
               {recommendedKey !== undefined &&
@@ -1464,7 +1470,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           return;
         const id = target?.id ?? objectChoice?.preset.id;
         if (id == null || !library.presets.some((preset) => preset.id === id)) {
-          setNotice(uiText("找不到该编排方案。"), "warning");
+          setNotice(uiText("找不到该玩法。"), "warning");
           return;
         }
         const open = () => {

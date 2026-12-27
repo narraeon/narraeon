@@ -2892,7 +2892,7 @@ export function WorldPage({
                       )
                     }
                   >
-                    {uiText("查看编排")}
+                    {uiText("查看玩法")}
                   </button>
                 )}
               </div>

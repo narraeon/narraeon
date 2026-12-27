@@ -354,7 +354,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     const library = button("内容库", "Content library");
     const settings = button("模型设置", "Model settings");
     const tools = button("创作工具", "Creation tools");
-    const plans = button("编排方案", "Orchestrations");
+    const plans = button("玩法", "Playstyles");
     const preview = button("提示词预览", "Prompt Preview");
     const menu = button("切换页面", "Switch page");
     const androidBack = () =>

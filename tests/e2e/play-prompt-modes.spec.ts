@@ -58,16 +58,16 @@ test("guided combination preserves the advanced draft and real compilation, buil
     .filter({ hasText: /^发送给 AI 的内容预览$/u });
   await previewSummary.click();
   await expect(
-    page.getByRole("region", { name: "编排预览", exact: true }),
+    page.getByRole("region", { name: "玩法预览", exact: true }),
   ).toBeVisible();
   await capture(page, info, "builtin-advanced");
   await previewSummary.click();
-  await page.getByRole("button", { name: "复制为新编排方案" }).click();
+  await page.getByRole("button", { name: "复制为新玩法" }).click();
   await expect(combo).toBeEnabled();
-  const presetId = await page.getByLabel("切换编排方案").inputValue();
+  const presetId = await page.getByLabel("切换玩法").inputValue();
   expect(presetId).not.toBe(builtinId);
   await expect(
-    page.getByLabel("切换编排方案").locator("option:checked"),
+    page.getByLabel("切换玩法").locator("option:checked"),
   ).toHaveText("上帝视角 · 群像沙盒（副本）");
   await advanced.click();
   // On a narrow screen collapsed creation controls share a row; the
@@ -203,9 +203,7 @@ test("guided combination preserves the advanced draft and real compilation, buil
   expect(await positions()).toEqual(beforeSave);
   await capture(page, info, "advanced-config");
   await page.getByRole("button", { name: "保存并应用", exact: true }).click();
-  await expect(
-    page.getByText("编排方案检查通过", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("玩法检查通过", { exact: true })).toBeVisible();
   const library = await command<FileNativePlayPresetLibrary>(page, {
     type: "play.read",
   });
@@ -341,7 +339,7 @@ test("guided combination preserves the advanced draft and real compilation, buil
     const preferences = page.locator(".object-preferences");
     await preferences
       .locator("summary")
-      .filter({ hasText: "编排与模型偏好" })
+      .filter({ hasText: "玩法与模型偏好" })
       .click();
     await preferences.getByText("游玩提示词", { exact: true }).click();
     const target = { kind: "world" as const, id: world.worldId };
@@ -413,11 +411,11 @@ test("cloned option behavior survives save and drives the actual composer and hi
       },
     });
     await page.goto("/#/orchestrations/builtin-template-director-dialogue");
-    await page.getByRole("button", { name: "复制为新编排方案" }).click();
-    await expect(page.getByLabel("切换编排方案")).not.toHaveValue(
+    await page.getByRole("button", { name: "复制为新玩法" }).click();
+    await expect(page.getByLabel("切换玩法")).not.toHaveValue(
       "builtin-template-director-dialogue",
     );
-    const presetId = await page.getByLabel("切换编排方案").inputValue();
+    const presetId = await page.getByLabel("切换玩法").inputValue();
     await page.getByRole("button", { name: "高级编排", exact: true }).click();
     const list = page.getByRole("list", { name: "提示词顺序" });
     const { builtinPlayPrompts } =
@@ -451,7 +449,7 @@ test("cloned option behavior survives save and drives the actual composer and hi
         exact: true,
       }),
     ).not.toBeChecked();
-    await page.getByLabel("仅跑团世界生效").check();
+    await page.getByLabel("仅有判定工具时生效").check();
     await clone("play.continue-director", "我的承接规则");
     const continuation = page.getByText("交互与呈现", { exact: true });
     if (!(await page.getByLabel("玩家输入呈现").isVisible()))
@@ -480,9 +478,7 @@ test("cloned option behavior survives save and drives the actual composer and hi
         .locator("option:checked"),
     ).toHaveText("我的正文格式");
     await page.getByRole("button", { name: "保存并应用", exact: true }).click();
-    await expect(
-      page.getByText("编排方案检查通过", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText("玩法检查通过", { exact: true })).toBeVisible();
     const currentPreset = async () =>
       (
         await command<FileNativePlayPresetLibrary>(page, { type: "play.read" })
@@ -622,7 +618,7 @@ test("cloned option behavior survives save and drives the actual composer and hi
     const preferencePanel = page.locator(".object-preferences");
     await preferencePanel
       .locator("summary")
-      .filter({ hasText: "编排与模型偏好" })
+      .filter({ hasText: "玩法与模型偏好" })
       .click();
     await preferencePanel.getByText("游玩提示词", { exact: true }).click();
     const agencyGroup = preferencePanel.getByRole("combobox", {
@@ -630,13 +626,13 @@ test("cloned option behavior survives save and drives the actual composer and hi
       exact: true,
     });
     const scopedOption = agencyGroup.getByRole("option", {
-      name: "跑团专用角色控制 · 不适用于当前玩法",
+      name: "跑团专用角色控制 · 不适用于当前判定工具",
       exact: true,
     });
     await expect(scopedOption).toHaveCount(1);
     await expect(scopedOption).not.toBeDisabled();
     await agencyGroup.selectOption({
-      label: "跑团专用角色控制 · 不适用于当前玩法",
+      label: "跑团专用角色控制 · 不适用于当前判定工具",
     });
     await expect
       .poll(
@@ -650,7 +646,7 @@ test("cloned option behavior survives save and drives the actual composer and hi
       )
       .toBe("roleplay");
     await expect(agencyGroup.locator("option:checked")).toHaveText(
-      "跑团专用角色控制 · 不适用于当前玩法",
+      "跑团专用角色控制 · 不适用于当前判定工具",
     );
     await agencyGroup.selectOption("inherit");
     await expect

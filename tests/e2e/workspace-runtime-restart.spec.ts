@@ -61,9 +61,9 @@ for (const kind of ["setting", "orchestration"] as const) {
       const composer =
         kind === "setting"
           ? page.locator("#setting-conversation-input")
-          : page.getByRole("textbox", { name: "给编排助手的消息" });
+          : page.getByRole("textbox", { name: "给玩法助手的消息" });
       const send = page.getByRole("button", {
-        name: kind === "setting" ? "发送" : "发送给编排助手",
+        name: kind === "setting" ? "发送" : "发送给玩法助手",
         exact: true,
       });
       await composer.fill("Keep my unsent draft after restart.");

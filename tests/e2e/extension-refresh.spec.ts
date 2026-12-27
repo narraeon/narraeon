@@ -157,9 +157,7 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
       'h2 { color: rgb(12, 34, 56); } h2::after { content: "<"; } /* </style><script data-css-escape>bad()</script> */',
     );
     await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
-    await expect(
-      page.getByText("编排方案已保存。", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText("玩法已保存。", { exact: true })).toBeVisible();
     const savedLibrary = await runtime<{
       presets: { id: string; draft?: { validation: unknown } }[];
     }>(page, { type: "play.read" });
@@ -168,7 +166,7 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
         ?.validation,
     ).toEqual({ status: "valid" });
     await page
-      .getByRole("button", { name: "应用方案修改", exact: true })
+      .getByRole("button", { name: "应用玩法修改", exact: true })
       .click();
     const content = await runtime<{ localId: string }>(page, {
       type: "content.create",
@@ -445,11 +443,9 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
     await page.getByLabel("启用 Edited multi-output request").uncheck();
     await page.getByLabel("启用 second").uncheck();
     await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
-    await expect(
-      page.getByText("编排方案已保存。", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText("玩法已保存。", { exact: true })).toBeVisible();
     await page
-      .getByRole("button", { name: "应用方案修改", exact: true })
+      .getByRole("button", { name: "应用玩法修改", exact: true })
       .click();
     await open();
     await page
@@ -465,11 +461,9 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
     await openAdvancedPromptEditor(page);
     await page.getByLabel("启用 场景回顾（系统示例）").check();
     await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
-    await expect(
-      page.getByText("编排方案已保存。", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText("玩法已保存。", { exact: true })).toBeVisible();
     await page
-      .getByRole("button", { name: "应用方案修改", exact: true })
+      .getByRole("button", { name: "应用玩法修改", exact: true })
       .click();
     await open();
     await page.getByLabel("你的行动").fill("Generate the system recap.");
@@ -488,11 +482,9 @@ test("浏览器多产物编辑、停用及后置内容同端点刷新、观察�
     await openAdvancedPromptEditor(page);
     await page.getByLabel("启用 场景回顾（系统示例）").uncheck();
     await page.getByRole("button", { name: "仅保存草稿", exact: true }).click();
-    await expect(
-      page.getByText("编排方案已保存。", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText("玩法已保存。", { exact: true })).toBeVisible();
     await page
-      .getByRole("button", { name: "应用方案修改", exact: true })
+      .getByRole("button", { name: "应用玩法修改", exact: true })
       .click();
     await open();
     paginationMode = true;

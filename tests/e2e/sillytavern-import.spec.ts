@@ -72,7 +72,7 @@ test("preset wizard gives the source detail the empty variables column", async (
   await page.goto("/");
   await page.locator(".workspace-locale-picker select").selectOption("en");
   await openWorkspaceCreationTool(page);
-  await page.getByText("Manage orchestrations", { exact: true }).click();
+  await page.getByText("Manage playstyles", { exact: true }).click();
   await page.getByLabel("Choose SillyTavern JSON file").setInputFiles({
     name: "variables.json",
     mimeType: "application/json",
@@ -155,7 +155,7 @@ for (const locale of ["zh-CN", "en"] as const)
     const text =
       locale === "en"
         ? {
-            manage: "Manage orchestrations",
+            manage: "Manage playstyles",
             file: "Choose SillyTavern JSON file",
             wizard: "SillyTavern import wizard",
             preview: "Conversion preview",
@@ -166,13 +166,13 @@ for (const locale of ["zh-CN", "en"] as const)
             unordered: "Unordered prompts",
           }
         : {
-            manage: "编排方案管理",
+            manage: "玩法管理",
             file: "选择 SillyTavern JSON 文件",
             wizard: "SillyTavern 导入向导",
             preview: "转换预览",
             cancel: "取消",
             import: "导入独立副本",
-            status: "已从 SillyTavern 预设导入独立编排方案",
+            status: "已从 SillyTavern 预设导入独立玩法",
             unordered: "未编排提示",
           };
     test(`SillyTavern file selection, review, cancel and import (${locale}, ${mobile ? "mobile" : "desktop"})`, async ({
@@ -305,9 +305,7 @@ for (const locale of ["zh-CN", "en"] as const)
         })
         .click();
       await wizard
-        .getByLabel(
-          locale === "en" ? "New orchestration name" : "新编排方案名称",
-        )
+        .getByLabel(locale === "en" ? "New playstyle name" : "新玩法名称")
         .fill("changed");
       await expect(
         wizard.getByRole("button", { name: text.import }),
@@ -370,7 +368,7 @@ test("switching order groups replaces defaults and clears a previous conversion"
 }) => {
   await page.goto("/#/orchestrations");
   await page.locator(".workspace-locale-picker select").selectOption("en");
-  await page.getByText("Manage orchestrations", { exact: true }).click();
+  await page.getByText("Manage playstyles", { exact: true }).click();
   await page.getByLabel("Choose SillyTavern JSON file").setInputFiles({
     name: "order-test.json",
     mimeType: "application/json",
@@ -463,7 +461,7 @@ test("Prompt Manager defaults open an editable unconnected orchestration and set
 }) => {
   await page.goto("/#/orchestrations");
   await page.locator(".workspace-locale-picker select").selectOption("en");
-  await page.getByText("Manage orchestrations", { exact: true }).click();
+  await page.getByText("Manage playstyles", { exact: true }).click();
   const manager = {
     version: 1,
     type: "full",
@@ -500,17 +498,15 @@ test("Prompt Manager defaults open an editable unconnected orchestration and set
     .click();
   await expect(
     page
-      .getByRole("combobox", { name: "Switch orchestration", exact: true })
+      .getByRole("combobox", { name: "Switch playstyle", exact: true })
       .locator("option:checked"),
   ).toHaveText("offline-manager");
   const originalUrl = page.url();
   const assistant = page.getByRole("region", {
-    name: "AI orchestration editing",
+    name: "AI playstyle editing",
     exact: true,
   });
-  const pending = assistant.getByLabel(
-    "Message to the orchestration assistant",
-  );
+  const pending = assistant.getByLabel("Message to the playstyle assistant");
   const configure = assistant.getByRole("button", {
     name: "Configure model",
     exact: true,
@@ -533,7 +529,7 @@ test("Prompt Manager defaults open an editable unconnected orchestration and set
     .getByRole("button", { name: "Save draft only", exact: true })
     .click();
   await expect(
-    page.getByText("Orchestration saved.", { exact: true }),
+    page.getByText("Playstyle saved.", { exact: true }),
   ).toBeVisible();
 
   const commands: V1Request[] = [];
@@ -576,7 +572,7 @@ test("Prompt Manager defaults open an editable unconnected orchestration and set
     page.getByText("Fixture save rejected.", { exact: true }),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: "Back to orchestration", exact: true })
+    .getByRole("button", { name: "Back to playstyle", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Discard and leave", exact: true })
@@ -615,7 +611,7 @@ for (const mobile of [false, true]) {
     await page.goto("/");
     await page.locator(".workspace-locale-picker select").selectOption("zh-CN");
     await openWorkspaceCreationTool(page);
-    await page.getByText("编排方案管理", { exact: true }).click();
+    await page.getByText("玩法管理", { exact: true }).click();
     const macroSource = {
       prompts: [
         {

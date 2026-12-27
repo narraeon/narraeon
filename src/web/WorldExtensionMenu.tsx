@@ -44,7 +44,7 @@ export function WorldExtensionMenu({
     }
   };
   const sources = {
-    preset: uiText("编排方案"),
+    preset: uiText("玩法"),
     package: uiText("内容包"),
     builtin: uiText("系统示例"),
     world: uiText("世界"),

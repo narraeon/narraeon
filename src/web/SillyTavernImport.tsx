@@ -432,7 +432,7 @@ export function SillyTavernImport({
               <>
                 <div className="st-import-fields">
                   <label>
-                    {uiText("新编排方案名称")}
+                    {uiText("新玩法名称")}
                     <input
                       disabled={busy}
                       value={name}
@@ -884,7 +884,7 @@ export function SillyTavernImport({
                         ))}
                       </ol>
                     </details>
-                    <h3>{uiText("目标编排方案")}</h3>
+                    <h3>{uiText("目标玩法")}</h3>
                     <ul>
                       {preview.target.map((item, index) => (
                         <li key={index}>

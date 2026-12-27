@@ -1,7 +1,8 @@
 import type { SampleContentPackageId } from "../protocol/sampleContentPackages.ts";
 import { sampleStoryChoices } from "../shared/sample-packages/catalog.ts";
 import { SampleStoryDialog } from "./SampleStoryDialog.tsx";
-import { gameplayLabel, type Gameplay } from "../protocol/gameplay.ts";
+import type { Gameplay } from "../protocol/gameplay.ts";
+import { resolutionToolsLabel } from "./gameplayChoices.ts";
 import { getWebLocale, uiText } from "./i18n.ts";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -273,7 +274,9 @@ export function HomeScreen({
                       <span className="home-world-card-story">
                         <strong>{world.title}</strong>
                         <small className="home-world-card-gameplay">
-                          {gameplayLabel(world.gameplay, getWebLocale())}
+                          {uiText("判定工具：{name}", {
+                            name: resolutionToolsLabel(world.gameplay),
+                          })}
                         </small>
                         <span className="home-world-card-activity">
                           {world.pendingUpgrade === true ? (
@@ -533,7 +536,9 @@ export function HomeScreen({
                           className="home-package-card-gameplay"
                           id={`home-package-gameplay-${item.localId}`}
                         >
-                          {gameplayLabel(item.gameplay, getWebLocale())}
+                          {uiText("判定工具：{name}", {
+                            name: resolutionToolsLabel(item.gameplay),
+                          })}
                         </span>
                         {item.status === "needs_repair" && (
                           <span
@@ -739,7 +744,7 @@ export function HomeScreen({
       </div>
       <footer className="home-status-line" aria-label={uiText("工作区状态")}>
         <button type="button" disabled={pending} onClick={onOpenPlayPresets}>
-          {uiText("编排方案")}
+          {uiText("玩法")}
         </button>
         <span>
           {uiText("可用内容包")} · {usablePackageCount}

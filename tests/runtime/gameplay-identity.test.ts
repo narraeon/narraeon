@@ -176,24 +176,24 @@ test("普通编辑与世界要求判定工具身份不变", () => {
   expect(() => assertSameGameplay(fiction, fiction)).not.toThrow();
 });
 
-test("玩法标签按语言显示模式与方案", () => {
+test("判定工具标签不携带玩法身份", () => {
   expect(gameplayLabel({ mode: "interactive-fiction" }, "zh-CN")).toBe(
-    "互动式小说",
+    "无（叙事裁决）",
   );
   expect(gameplayLabel({ mode: "interactive-fiction" }, "en")).toBe(
-    "Interactive fiction",
+    "None (narrative adjudication)",
   );
   expect(gameplayLabel({ mode: "tabletop", scheme: "d20" }, "zh-CN")).toBe(
-    "跑团 · d20",
+    "d20",
   );
   expect(gameplayLabel({ mode: "tabletop", scheme: "d100" }, "en")).toBe(
-    "Tabletop · d100",
+    "d100",
   );
   expect(gameplayLabel({ mode: "tabletop", scheme: "bag" }, "zh-CN")).toBe(
-    "跑团 · 混乱袋",
+    "混乱袋",
   );
   expect(gameplayLabel({ mode: "tabletop", scheme: "bag" }, "en")).toBe(
-    "Tabletop · Chaos bag",
+    "Chaos bag",
   );
 });
 

@@ -22,7 +22,7 @@ export type WorkspaceScreen =
   | "world";
 
 const creationDestinations = [
-  ["plays", "编排方案"],
+  ["plays", "玩法"],
   ["preview", "提示词预览"],
 ] as const;
 

@@ -1085,7 +1085,7 @@ for (const kind of ["setting", "revision"] as const) {
     const baseline = await target.files();
     const editor = await openEditor(page, kind);
     const invalidPath =
-      kind === "setting" ? "control/gameplay.json" : "state/invalid.yaml";
+      kind === "setting" ? "world/invalid.yaml" : "state/invalid.yaml";
     const invalid = "This is not a valid document.\n";
     await page.getByText("新建文件", { exact: true }).click();
     await page.getByLabel("新文件路径", { exact: true }).fill(invalidPath);
@@ -1099,9 +1099,7 @@ for (const kind of ["setting", "revision"] as const) {
 
     const { save, discard } = fileDraftActions(page, kind);
     await save.click();
-    await expect(page.getByRole("alert")).toContainText(
-      kind === "setting" ? "玩法文件必须是合法 JSON" : invalidPath,
-    );
+    await expect(page.getByRole("alert")).toContainText(invalidPath);
     const messageDraft = "Keep this draft while correcting the file.";
     await expectPausedComposer(page, messageDraft);
     await expect(save).toBeEnabled();

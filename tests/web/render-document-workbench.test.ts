@@ -148,8 +148,8 @@ test("opening an existing empty world document leaves it empty", () => {
   expect(onFilesChange).not.toHaveBeenCalled();
 });
 
-describe("文档工作区与编排方案文件", () => {
-  test("内容包中的 control/gameplay.json 可以打开和编辑，不显示 JSON 不支持的提示", () => {
+describe("文档工作区与玩法文件", () => {
+  test("内容包中的 control/gameplay.json 通过专用设置管理，原文只读", () => {
     const onFilesChange = vi.fn();
     render(
       createElement(WorkbenchHarness, {
@@ -168,15 +168,13 @@ describe("文档工作区与编排方案文件", () => {
 
     expect(screen.queryByRole("alert")).toBeNull();
     const editor = screen.getByLabelText("编辑 control/gameplay.json");
-    expect(editor.getAttribute("readonly")).toBeNull();
-    expect(
-      screen.getByText("内容包玩法身份，只能修改跑团判定方案"),
-    ).toBeTruthy();
+    expect(editor.getAttribute("readonly")).not.toBeNull();
+    expect(screen.getByText("在内容包的判定工具设置中修改")).toBeTruthy();
     fireEvent.change(editor, { target: { value: `${gameplay.contents} ` } });
-    expect(onFilesChange).toHaveBeenCalled();
+    expect(onFilesChange).not.toHaveBeenCalled();
   });
 
-  test("新建 control/gameplay.json 的路径仍会被当作草稿路径检查，其他 JSON 继续被拒绝", () => {
+  test("新建 control/gameplay.json 必须使用专用设置，其他 JSON 继续被拒绝", () => {
     render(
       createElement(WorkbenchHarness, {
         workspace: {
@@ -194,7 +192,9 @@ describe("文档工作区与编排方案文件", () => {
     const input = screen.getByLabelText("新文件路径");
 
     fireEvent.change(input, { target: { value: "control/gameplay.json" } });
-    expect(screen.queryByText(/不接受 manifest/u)).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "在内容包的判定工具设置中修改",
+    );
 
     fireEvent.change(input, { target: { value: "control/other.json" } });
     expect(screen.getByRole("alert").textContent).toContain(
@@ -202,7 +202,7 @@ describe("文档工作区与编排方案文件", () => {
     );
   });
 
-  test("世界修订中的编排方案文件只读，并且不显示 JSON 或修订路径的误导提示", () => {
+  test("世界修订中的玩法文件只读，并且不显示 JSON 或修订路径的误导提示", () => {
     render(
       createElement(WorkbenchHarness, {
         workspace: {
@@ -224,7 +224,7 @@ describe("文档工作区与编排方案文件", () => {
 
     const editor = screen.getByLabelText("编辑 control/gameplay.json");
     expect(editor.getAttribute("readonly")).not.toBeNull();
-    expect(screen.getByText("世界玩法身份，修订中保持不变")).toBeTruthy();
+    expect(screen.getByText("世界判定工具，修订中保持不变")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

@@ -82,20 +82,22 @@ export function assertSameGameplay(
 ): void {
   if (gameplayKey(readGameplay(before)) !== gameplayKey(readGameplay(after)))
     throw new Error(
-      "Gameplay mode and resolution scheme are fixed / 玩法模式与判定方案固定，不能修改",
+      "Resolution tools are fixed here / 此处的判定工具固定，不能修改",
     );
 }
 
 export function gameplayLabel(gameplay: Gameplay, locale: AppLocale): string {
   if (gameplay.mode !== "tabletop")
-    return locale === "zh-CN" ? "互动式小说" : "Interactive fiction";
+    return locale === "zh-CN"
+      ? "无（叙事裁决）"
+      : "None (narrative adjudication)";
   const scheme =
     gameplay.scheme === "bag"
       ? locale === "zh-CN"
         ? "混乱袋"
         : "Chaos bag"
       : gameplay.scheme;
-  return locale === "zh-CN" ? `跑团 · ${scheme}` : `Tabletop · ${scheme}`;
+  return scheme;
 }
 
 function gameplayKey(gameplay: Gameplay): string {

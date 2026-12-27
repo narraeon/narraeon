@@ -176,7 +176,7 @@ interface SettingImprovementPanelProps {
   ) => void;
   packageGameplay?: {
     gameplay: Gameplay;
-    onChangeScheme: (scheme: ResolutionScheme) => Promise<void>;
+    onChangeScheme: (scheme: ResolutionScheme | null) => Promise<void>;
   };
   /** A saved-tree change is in flight, so no file draft may start. */
   draftsLocked?: boolean;
@@ -388,8 +388,11 @@ export function SettingImprovementPanel({
   const editBusy =
     running || rollbackRunning || finishingRevision || savingTitle;
   const revisingWorld = target === "world-revision";
+  const resolutionContextClosed =
+    view?.freshContextReason === "resolution_tools_changed";
   const completedSetting =
     !revisingWorld &&
+    !resolutionContextClosed &&
     view?.sessionId === latestSessionId &&
     view.runStatus === "ready" &&
     view.lastFailure === null
@@ -435,6 +438,7 @@ export function SettingImprovementPanel({
       (!savedTitleChanged && packageName !== suggestedTitle));
   const titleDirty = showTitleSuggestion && titleChanged;
   const editSubmitDisabled =
+    resolutionContextClosed ||
     editBusy ||
     loading ||
     hasUnsavedFileDraft ||
@@ -446,7 +450,8 @@ export function SettingImprovementPanel({
   const interactionLocked = editBusy || editing !== null;
   if (
     editing !== null &&
-    (view?.sessionId !== editing.sessionId ||
+    (resolutionContextClosed ||
+      view?.sessionId !== editing.sessionId ||
       !view.turns.some((turn) => turn.user.id === editing.messageId))
   )
     setEditing(null);
@@ -476,6 +481,7 @@ export function SettingImprovementPanel({
     hasUnsavedFileDraft ||
     titleDirty;
   const resumeDisabled =
+    resolutionContextClosed ||
     loading ||
     interactionLocked ||
     configurationPending ||
@@ -484,7 +490,11 @@ export function SettingImprovementPanel({
     hasUnsavedFileDraft ||
     titleDirty;
   const rollbackDisabled =
-    loading || interactionLocked || hasUnsavedFileDraft || draftsLocked;
+    resolutionContextClosed ||
+    loading ||
+    interactionLocked ||
+    hasUnsavedFileDraft ||
+    draftsLocked;
   const packageActionLocked =
     loading || interactionLocked || hasUnsavedFileDraft || draftsLocked;
   const createWorldDisabled =
@@ -629,7 +639,13 @@ export function SettingImprovementPanel({
   }
   const sendText = useCallback(
     async (text: string): Promise<void> => {
-      if (disabled || submittingRef.current || text.trim().length === 0) return;
+      if (
+        disabled ||
+        view?.freshContextReason !== undefined ||
+        submittingRef.current ||
+        text.trim().length === 0
+      )
+        return;
       submittingRef.current = true;
       setSubmitting(true);
       setRightRailOpen(false);
@@ -650,11 +666,18 @@ export function SettingImprovementPanel({
         setSubmitting(false);
       }
     },
-    [clearSubmittedMessage, disabled, onSend, view?.sessionId],
+    [
+      clearSubmittedMessage,
+      disabled,
+      onSend,
+      view?.sessionId,
+      view?.freshContextReason,
+    ],
   );
 
   const resume = async (recovery?: "continue_partial"): Promise<void> => {
     if (
+      resolutionContextClosed ||
       (recovery === "continue_partial" || view?.runStatus === "paused"
         ? resumeDisabled
         : disabled) ||
@@ -678,6 +701,7 @@ export function SettingImprovementPanel({
   ): Promise<void> => {
     if (
       editing === null ||
+      resolutionContextClosed ||
       onEditMessage === undefined ||
       editBusy ||
       loading ||
@@ -1111,7 +1135,7 @@ export function SettingImprovementPanel({
             {packageGameplay === undefined ? null : (
               <PackageGameplaySection
                 gameplay={packageGameplay.gameplay}
-                disabled={interactionLocked || hasUnsavedFileDraft || loading}
+                disabled={packageActionLocked || titleDirty}
                 onChangeScheme={packageGameplay.onChangeScheme}
               />
             )}
@@ -1331,7 +1355,9 @@ export function SettingImprovementPanel({
                     editing={
                       editing?.messageId === turn.user.id ? editing : null
                     }
-                    editEnabled={onEditMessage !== undefined}
+                    editEnabled={
+                      onEditMessage !== undefined && !resolutionContextClosed
+                    }
                     editDisabled={disabled || draftsLocked}
                     editSaving={editBusy}
                     onEdit={() =>
@@ -1471,7 +1497,7 @@ export function SettingImprovementPanel({
                             onViewPromptOrder(requestRecovery.target)
                           }
                         >
-                          {uiText("查看编排")}
+                          {uiText("查看玩法")}
                         </button>
                       )}
                     </>
@@ -1598,9 +1624,11 @@ export function SettingImprovementPanel({
             </div>
           )}
           <label htmlFor="setting-conversation-input">
-            {startingFresh
-              ? uiText("用全新上下文给 AI 发消息")
-              : uiText("继续这段对话")}
+            {resolutionContextClosed
+              ? uiText("此对话仅供查阅")
+              : startingFresh
+                ? uiText("用全新上下文给 AI 发消息")
+                : uiText("继续这段对话")}
           </label>
           <div className="setting-conversation-composer-row">
             <textarea
@@ -1608,7 +1636,7 @@ export function SettingImprovementPanel({
               id="setting-conversation-input"
               rows={2}
               value={message}
-              disabled={interactionLocked}
+              disabled={interactionLocked || resolutionContextClosed}
               aria-describedby={
                 titleDirty ? "setting-composer-title-note" : undefined
               }

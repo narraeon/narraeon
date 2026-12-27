@@ -663,7 +663,7 @@ export function PlayPresetScreen({
 
   const refreshPreset = useCallback(async () => {
     if ((await target.read()) === null)
-      throw new Error(uiText("无法刷新编排草稿。"));
+      throw new Error(uiText("无法刷新玩法草稿。"));
   }, [target]);
 
   function discardSavedDraft(presetId: string, expectedRevision: string): void {
@@ -677,7 +677,7 @@ export function PlayPresetScreen({
       applyLibrary(receipt);
       setFeedback({
         kind: "status",
-        text: uiText("已放弃尚未应用的编排草稿。"),
+        text: uiText("已放弃尚未应用的玩法草稿。"),
       });
     });
   }
@@ -702,10 +702,10 @@ export function PlayPresetScreen({
           typeof error.details === "object" &&
           error.details !== null &&
           "revision" in error.details
-            ? uiText("编排草稿已更新。请核对最新草稿后再试。")
+            ? uiText("玩法草稿已更新。请核对最新草稿后再试。")
             : error instanceof Error
               ? error.message
-              : uiText("编排方案操作失败"),
+              : uiText("玩法操作失败"),
       });
     } finally {
       setPending(false);
@@ -717,9 +717,7 @@ export function PlayPresetScreen({
     if (dirty && id !== selectedId) {
       setFeedback({
         kind: "error",
-        text: uiText(
-          "当前编排方案有未保存修改；请先保存或撤销，再切换编排方案。",
-        ),
+        text: uiText("当前玩法有未保存修改；请先保存或撤销，再切换玩法。"),
       });
       return;
     }
@@ -807,7 +805,7 @@ export function PlayPresetScreen({
         return {
           ...current,
           resourceError:
-            error instanceof Error ? error.message : uiText("编排方案操作失败"),
+            error instanceof Error ? error.message : uiText("玩法操作失败"),
         };
       }
     });
@@ -819,7 +817,7 @@ export function PlayPresetScreen({
       setFeedback({
         kind: "error",
         text: uiText(
-          "编排方案原文与表单均有修改，请先保留一种编辑结果再保存，以免覆盖当前修改。",
+          "玩法原文与表单均有修改，请先保留一种编辑结果再保存，以免覆盖当前修改。",
         ),
       });
       return;
@@ -850,7 +848,7 @@ export function PlayPresetScreen({
         setFeedback({
           kind: "status",
           text: uiText(
-            apply ? "草稿需要修复，已应用版本不变。" : "编排方案已保存。",
+            apply ? "草稿需要修复，已应用版本不变。" : "玩法已保存。",
           ),
         });
       }
@@ -869,7 +867,7 @@ export function PlayPresetScreen({
     acceptPreset(receipt);
     setFeedback({
       kind: "status",
-      text: uiText("已应用此编排方案；游玩修改将在下一次正常发送时生效。"),
+      text: uiText("已应用此玩法；游玩修改将在下一次正常发送时生效。"),
     });
   }
 
@@ -888,7 +886,7 @@ export function PlayPresetScreen({
         }),
       );
       if (outcome !== "cancelled")
-        setFeedback({ kind: "status", text: uiText("编排方案已导出。") });
+        setFeedback({ kind: "status", text: uiText("玩法已导出。") });
     });
   }
 
@@ -907,20 +905,20 @@ export function PlayPresetScreen({
         )
       )
         throw new Error(
-          uiText("无法识别此编排方案。请选择通过“导出编排方案”生成的文件。"),
+          uiText("无法识别此玩法。请选择通过“导出玩法”生成的文件。"),
         );
       const result = await request<PlayPresetReceipt>({
         type: "play.import",
         name:
           file.name.replace(/\.orchestration\.json$/iu, "") ||
-          uiText("导入的编排方案"),
+          uiText("导入的玩法"),
         files: parsed as { path: string; contents: string }[],
       });
       acceptPreset(result);
       setFeedback({
         kind: "status",
         text: uiText(
-          "编排方案已导入为独立副本，JavaScript 默认关闭；信任其内容后可在编排方案操作中启用。",
+          "玩法已导入为独立副本，JavaScript 默认关闭；信任其内容后可在玩法操作中启用。",
         ),
       });
     });
@@ -935,7 +933,7 @@ export function PlayPresetScreen({
       opener,
       fallback: opener.closest("details")?.querySelector("summary") ?? null,
       message: uiText(
-        "删除编排方案“{name}”？它的修订和草稿都会从编排方案库移除，且无法撤销。",
+        "删除玩法“{name}”？它的修订和草稿都会从玩法库移除，且无法撤销。",
         { name },
       ),
       confirmLabel: uiText("删除"),
@@ -958,7 +956,7 @@ export function PlayPresetScreen({
         schemaVersion: 2,
         presets: library.presets.filter((preset) => preset.id !== id),
       });
-      setFeedback({ kind: "status", text: uiText("编排方案已删除。") });
+      setFeedback({ kind: "status", text: uiText("玩法已删除。") });
     });
   }
 
@@ -995,7 +993,7 @@ export function PlayPresetScreen({
       <header className="play-preset-header">
         <div>
           <p className="eyebrow">{uiText("提示词编排")}</p>
-          <h2 id="play-preset-title">{uiText("编排方案工作台")}</h2>
+          <h2 id="play-preset-title">{uiText("玩法工作台")}</h2>
           <p className="play-preset-lede">
             {uiText("在同一处编辑设定完善方法、主持规则、后置请求与界面展示。")}
           </p>
@@ -1029,17 +1027,17 @@ export function PlayPresetScreen({
         onRead={() => target.recover()}
       />
       <fieldset disabled={pending} className="play-preset-workspace">
-        <legend className="visually-hidden">{uiText("编排方案工作区")}</legend>
+        <legend className="visually-hidden">{uiText("玩法工作区")}</legend>
         <div className="play-preset-layout">
           <div className="play-preset-toolbar">
             <aside
               className="panel-card play-preset-library"
-              aria-label={uiText("编排方案列表")}
+              aria-label={uiText("玩法列表")}
             >
               <label>
-                <span className="visually-hidden">{uiText("编排方案")}</span>
+                <span className="visually-hidden">{uiText("玩法")}</span>
                 <select
-                  aria-label={uiText("切换编排方案")}
+                  aria-label={uiText("切换玩法")}
                   value={selectedId ?? ""}
                   disabled={pending || dirty}
                   onChange={(event) => selectDraft(event.target.value)}
@@ -1052,16 +1050,16 @@ export function PlayPresetScreen({
                 </select>
               </label>
               <details ref={libraryMenu}>
-                <summary>{uiText("编排方案管理")}</summary>
+                <summary>{uiText("玩法管理")}</summary>
 
                 <section
                   className="play-preset-library-actions"
-                  aria-label={uiText("新建与导入编排方案")}
+                  aria-label={uiText("新建与导入玩法")}
                 >
                   <h4>{uiText("新建或导入")}</h4>
                   <input
-                    aria-label={uiText("新编排方案名称")}
-                    placeholder={uiText("新编排方案名称")}
+                    aria-label={uiText("新玩法名称")}
+                    placeholder={uiText("新玩法名称")}
                     value={newName}
                     onChange={(event) => setNewName(event.currentTarget.value)}
                   />
@@ -1078,12 +1076,12 @@ export function PlayPresetScreen({
                         acceptPreset(result);
                         setFeedback({
                           kind: "status",
-                          text: uiText("已新建普通编排方案。"),
+                          text: uiText("已新建普通玩法。"),
                         });
                       })
                     }
                   >
-                    {uiText("新建空白编排方案")}
+                    {uiText("新建空白玩法")}
                   </button>
                   <SillyTavernImport
                     client={client}
@@ -1108,15 +1106,15 @@ export function PlayPresetScreen({
                       setFeedback({
                         kind: "status",
                         text: uiText(
-                          "已从 SillyTavern 预设导入独立编排方案，JavaScript 默认关闭。",
+                          "已从 SillyTavern 预设导入独立玩法，JavaScript 默认关闭。",
                         ),
                       });
                     }}
                   />
                   <label className="play-preset-import-control">
-                    {uiText("导入编排方案")}
+                    {uiText("导入玩法")}
                     <input
-                      aria-label={uiText("选择要导入的编排方案")}
+                      aria-label={uiText("选择要导入的玩法")}
                       type="file"
                       accept=".json,application/json"
                       disabled={pending || dirty}
@@ -1134,7 +1132,7 @@ export function PlayPresetScreen({
                 <nav
                   className="play-preset-workspace-nav"
                   role="tablist"
-                  aria-label={uiText("编排方案编辑区域")}
+                  aria-label={uiText("玩法编辑区域")}
                 >
                   {playPresetWorkspaceViews
                     .filter(
@@ -1160,12 +1158,12 @@ export function PlayPresetScreen({
                 </nav>
                 {!readOnly && (
                   <details className="play-preset-operations">
-                    <summary>{uiText("编排方案操作")}</summary>
+                    <summary>{uiText("玩法操作")}</summary>
                     <div className="play-preset-operations-content">
                       <label className="play-preset-name-field">
-                        {uiText("编排方案名称")}
+                        {uiText("玩法名称")}
                         <input
-                          aria-label={uiText("编排方案名称")}
+                          aria-label={uiText("玩法名称")}
                           maxLength={160}
                           value={draft.name}
                           onChange={(event) =>
@@ -1179,11 +1177,11 @@ export function PlayPresetScreen({
 
                       <div
                         className="play-preset-management"
-                        aria-label={uiText("编排方案操作")}
+                        aria-label={uiText("玩法操作")}
                       >
                         <p>
                           {uiText(
-                            "这些操作只管理这份本地编排方案；内容编辑和保存仍在页面底部完成。",
+                            "这些操作只管理这份本地玩法；内容编辑和保存仍在页面底部完成。",
                           )}
                         </p>
                         <button
@@ -1229,15 +1227,13 @@ export function PlayPresetScreen({
                               acceptPreset(copied);
                               setFeedback({
                                 kind: "status",
-                                text: uiText("已复制为独立编排方案。"),
+                                text: uiText("已复制为独立玩法。"),
                               });
                             })
                           }
                         >
                           {uiText(
-                            saved?.draft
-                              ? "从已保存草稿复制"
-                              : "复制为新编排方案",
+                            saved?.draft ? "从已保存草稿复制" : "复制为新玩法",
                           )}
                         </button>
                         <button
@@ -1246,9 +1242,7 @@ export function PlayPresetScreen({
                           disabled={pending || dirty}
                           onClick={() => void exportPreset()}
                         >
-                          {uiText(
-                            saved?.draft ? "导出已保存草稿" : "导出编排方案",
-                          )}
+                          {uiText(saved?.draft ? "导出已保存草稿" : "导出玩法")}
                         </button>
                         <button
                           type="button"
@@ -1258,7 +1252,7 @@ export function PlayPresetScreen({
                             requestDeletion(draft, event.currentTarget)
                           }
                         >
-                          {uiText("删除编排方案")}
+                          {uiText("删除玩法")}
                         </button>
                       </div>
                       <p className="field-note">
@@ -1295,18 +1289,18 @@ export function PlayPresetScreen({
 
           {draft === null ? (
             <section className="panel-card" role="status">
-              {uiText("还没有编排方案。")}
+              {uiText("还没有玩法。")}
             </section>
           ) : (
             <section
               className="panel-card play-preset-editor"
-              aria-label={uiText("编排方案编辑器")}
+              aria-label={uiText("玩法编辑器")}
             >
               {readOnly ? (
                 <header className="play-preset-editor-header play-preset-readonly-header">
                   <p>
                     {uiText(
-                      "内置编排随应用更新。复制后可独立编辑，不影响内置模板。",
+                      "内置玩法随应用更新。复制后可独立编辑，不影响内置模板。",
                     )}
                   </p>
                   <button
@@ -1323,7 +1317,7 @@ export function PlayPresetScreen({
                       })
                     }
                   >
-                    {uiText("复制为新编排方案")}
+                    {uiText("复制为新玩法")}
                   </button>
                 </header>
               ) : (
@@ -1366,7 +1360,7 @@ export function PlayPresetScreen({
               {!readOnly && aiPanelOpen && (
                 <nav
                   className="orchestration-mobile-views"
-                  aria-label={uiText("编排编辑视图")}
+                  aria-label={uiText("玩法编辑视图")}
                 >
                   {(["editor", "conversation", "changes"] as const).map(
                     (pane) => (
@@ -1428,7 +1422,7 @@ export function PlayPresetScreen({
                         >
                           {promptRoleOrderRule()}
                           {orderNavigation.target === undefined && (
-                            <> {uiText("此诊断没有记录本次请求的编排方案。")}</>
+                            <> {uiText("此诊断没有记录本次请求的玩法。")}</>
                           )}
                         </p>
                       )}
@@ -1554,7 +1548,7 @@ export function PlayPresetScreen({
                         if (draft.files[path] !== undefined) {
                           setFeedback({
                             kind: "error",
-                            text: uiText("该编排方案文件路径已经存在。"),
+                            text: uiText("该玩法文件路径已经存在。"),
                           });
                           return;
                         }
@@ -1564,7 +1558,7 @@ export function PlayPresetScreen({
                         setFeedback({
                           kind: "status",
                           text: uiText(
-                            "已加入修复草稿，保存时将检查编排方案格式。",
+                            "已加入修复草稿，保存时将检查玩法格式。",
                           ),
                         });
                       }}
@@ -1610,7 +1604,7 @@ export function PlayPresetScreen({
                               summary.focus({ preventScroll: true });
                           }}
                         >
-                          {uiText("编排方案检查通过")}
+                          {uiText("玩法检查通过")}
                         </summary>
                         <p>{nextSend}</p>
                       </details>
@@ -1620,7 +1614,7 @@ export function PlayPresetScreen({
                       {structuralConflict ? (
                         <p role="alert" className="workspace-feedback">
                           {uiText(
-                            "编排方案原文与表单均有修改，请先保留一种编辑结果再保存，以免覆盖当前修改。",
+                            "玩法原文与表单均有修改，请先保留一种编辑结果再保存，以免覆盖当前修改。",
                           )}
                         </p>
                       ) : null}
@@ -1632,7 +1626,7 @@ export function PlayPresetScreen({
                               ? uiText("草稿需要修复")
                               : saved?.draft !== undefined
                                 ? uiText("草稿已保存，待应用")
-                                : uiText("编排方案检查通过")}
+                                : uiText("玩法检查通过")}
                         </strong>
                         <p>{nextSend}</p>
                         {draft.validation.status === "invalid" && (
@@ -1655,7 +1649,7 @@ export function PlayPresetScreen({
                                 },
                                 opener: event.currentTarget,
                                 message: uiText(
-                                  "放弃这份尚未应用的编排草稿？保存的手动与 AI 改动都会丢失。",
+                                  "放弃这份尚未应用的玩法草稿？保存的手动与 AI 改动都会丢失。",
                                 ),
                                 confirmLabel: uiText("放弃已保存草稿"),
                               })
@@ -1700,7 +1694,7 @@ export function PlayPresetScreen({
                               );
                           }}
                         >
-                          {uiText(canSave ? "保存并应用" : "应用方案修改")}
+                          {uiText(canSave ? "保存并应用" : "应用玩法修改")}
                         </button>
                       </div>
                     </footer>
@@ -2182,14 +2176,14 @@ function PresetFileWorkspace({
       <header className="play-preset-workspace-heading">
         <div>
           <h4 id="play-preset-files-title" ref={headingRef} tabIndex={-1}>
-            {uiText("完整编排方案文件")}
+            {uiText("完整玩法文件")}
           </h4>
         </div>
       </header>
       <label className="play-preset-file-jump">
         {uiText("快速跳转文件")}
         <select
-          aria-label={uiText("编排方案文件")}
+          aria-label={uiText("玩法文件")}
           value={filePath}
           onChange={(event) => onFilePathChange(event.currentTarget.value)}
         >
@@ -2202,7 +2196,7 @@ function PresetFileWorkspace({
         </select>
       </label>
       <div className="play-preset-file-browser">
-        <aside aria-label={uiText("编排方案文件列表")}>
+        <aside aria-label={uiText("玩法文件列表")}>
           <ul>
             {paths.map((path) => {
               const info = describePresetFile(path, files[path] ?? "");
@@ -2212,7 +2206,7 @@ function PresetFileWorkspace({
                     type="button"
                     className={path === filePath ? "selected" : ""}
                     aria-pressed={path === filePath}
-                    aria-label={uiText("打开编排方案文件 {path}", { path })}
+                    aria-label={uiText("打开玩法文件 {path}", { path })}
                     onClick={() => onFilePathChange(path)}
                   >
                     <strong>{fileTitle(path)}</strong>
@@ -2237,14 +2231,14 @@ function PresetFileWorkspace({
             </div>
             <p>
               {retainedPaths.has(filePath) && presetResourcePath.test(filePath)
-                ? uiText("未绑定资源仍随编排方案保存；可在模板编辑器重新引用。")
+                ? uiText("未绑定资源仍随玩法保存；可在模板编辑器重新引用。")
                 : selectedInfo.description}
             </p>
           </header>
           <label className="play-preset-source-editor">
             <span>{uiText("完整文件内容")}</span>
             <textarea
-              aria-label={uiText("编辑编排方案文件 {path}", {
+              aria-label={uiText("编辑玩法文件 {path}", {
                 path: filePath,
               })}
               wrap="soft"
@@ -2295,7 +2289,7 @@ function PresetFileWorkspace({
           <label>
             {uiText("新文件路径（prompt/regex/renderer/script/asset）")}
             <input
-              aria-label={uiText("新增编排方案文件路径")}
+              aria-label={uiText("新增玩法文件路径")}
               placeholder="renderers/my-panel.html"
               value={newFilePath}
               onChange={(event) =>

@@ -63,7 +63,7 @@ async function setup(page: Page) {
   for (const suffix of ["一", "二"]) {
     const result = await runtime<{ preset: { id: string } }>(page, {
       type: "play.create",
-      name: `${name}-编排方案${suffix}`,
+      name: `${name}-玩法${suffix}`,
     });
     presets.push(result.preset.id);
   }
@@ -75,7 +75,7 @@ async function setup(page: Page) {
   };
 }
 
-test("世界、内容包、编排方案刷新恢复，书签直接打开世界沿用轻量加载", async ({
+test("世界、内容包、玩法刷新恢复，书签直接打开世界沿用轻量加载", async ({
   page,
 }) => {
   const data = await setup(page);
@@ -130,13 +130,13 @@ test("世界、内容包、编排方案刷新恢复，书签直接打开世界�
   ).toBeVisible();
   await openWorkspaceCreationTool(page);
   const length = await page.evaluate(() => history.length);
-  await page.getByLabel("切换编排方案").selectOption(data.presets[1]!);
+  await page.getByLabel("切换玩法").selectOption(data.presets[1]!);
   await expect(page).toHaveURL(
     new RegExp(`#/orchestrations/${data.presets[1]}$`, "u"),
   );
   expect(await page.evaluate(() => history.length)).toBe(length);
   await page.reload();
-  await expect(page.getByLabel("切换编排方案")).toHaveValue(data.presets[1]!);
+  await expect(page.getByLabel("切换玩法")).toHaveValue(data.presets[1]!);
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`#/content/${data.packageId}$`, "u"));
   await expect(
@@ -149,17 +149,17 @@ test("世界、内容包、编排方案刷新恢复，书签直接打开世界�
     page.getByRole("button", { name: "返回工作区", exact: true }),
   ).toBeEnabled();
   await page.goForward();
-  await expect(page.getByLabel("切换编排方案")).toHaveValue(data.presets[1]!);
+  await expect(page.getByLabel("切换玩法")).toHaveValue(data.presets[1]!);
   await page.evaluate((id) => {
     window.location.hash = `#/orchestrations/${id}`;
   }, data.presets[0]!);
-  await expect(page.getByLabel("切换编排方案")).toHaveValue(data.presets[0]!);
+  await expect(page.getByLabel("切换玩法")).toHaveValue(data.presets[0]!);
   await expect(page).toHaveURL(
     new RegExp(`#/orchestrations/${data.presets[0]}$`, "u"),
   );
 });
 
-test("列表书签按界面语言显示编排方案", async ({ page }) => {
+test("列表书签按界面语言显示玩法", async ({ page }) => {
   await runtime(page, { type: "preferences.save", locale: "en" });
   await page.goto("/#/orchestrations");
   await expect(page).toHaveURL(/#\/orchestrations$/u);
@@ -172,16 +172,16 @@ test("列表书签按界面语言显示编排方案", async ({ page }) => {
   await expect(
     page
       .getByRole("navigation", { name: "Workspace navigation" })
-      .getByRole("button", { name: "Orchestrations", exact: true }),
+      .getByRole("button", { name: "Playstyles", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   await expect(
-    page.getByRole("region", { name: "Orchestrations", exact: true }),
+    page.getByRole("region", { name: "Playstyles", exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel("Switch orchestration")).toBeVisible();
+  await expect(page.getByLabel("Switch playstyle")).toBeVisible();
 });
 
 for (const removed of [false, true])
-  test(`编排方案刷新后浏览器后退恢复内容包页面与地址（${removed ? "原编排方案已删除" : "原编排方案仍存在"}）`, async ({
+  test(`玩法刷新后浏览器后退恢复内容包页面与地址（${removed ? "原玩法已删除" : "原玩法仍存在"}）`, async ({
     page,
   }) => {
     await runtime(page, { type: "preferences.save", locale: "zh-CN" });
@@ -195,7 +195,7 @@ for (const removed of [false, true])
     });
     const preset = await runtime<{ preset: { id: string } }>(page, {
       type: "play.create",
-      name: "返回前的编排方案",
+      name: "返回前的玩法",
     });
     await page.goto(`/#/content/${package_.localId}`);
     await expect(
@@ -205,9 +205,9 @@ for (const removed of [false, true])
       }),
     ).toBeVisible();
     await openWorkspaceCreationTool(page);
-    await page.getByLabel("切换编排方案").selectOption(preset.preset.id);
+    await page.getByLabel("切换玩法").selectOption(preset.preset.id);
     await page.reload();
-    await expect(page.getByLabel("切换编排方案")).toHaveValue(preset.preset.id);
+    await expect(page.getByLabel("切换玩法")).toHaveValue(preset.preset.id);
     if (removed)
       await runtime(page, { type: "play.delete", presetId: preset.preset.id });
     await page.goBack();
@@ -227,12 +227,10 @@ for (const removed of [false, true])
     if (removed) {
       await expect(page).toHaveURL(/#\/$/u);
       await expect(
-        page.getByText("找不到该编排方案。", { exact: true }),
+        page.getByText("找不到该玩法。", { exact: true }),
       ).toBeVisible();
     } else {
-      await expect(page.getByLabel("切换编排方案")).toHaveValue(
-        preset.preset.id,
-      );
+      await expect(page.getByLabel("切换玩法")).toHaveValue(preset.preset.id);
       await expect(page).toHaveURL(
         new RegExp(`#/orchestrations/${preset.preset.id}$`, "u"),
       );
@@ -320,10 +318,10 @@ for (const draft of [
       );
     } else if (draft === "preset") {
       await openWorkspaceCreationTool(page);
-      await page.getByText("编排方案操作", { exact: true }).click();
+      await page.getByText("玩法操作", { exact: true }).click();
       await fillWithUnloadProtection(
-        page.getByLabel("编排方案名称", { exact: true }),
-        "地址测试未保存编排方案",
+        page.getByLabel("玩法名称", { exact: true }),
+        "地址测试未保存玩法",
       );
     } else if (draft === "model") {
       await page.getByRole("button", { name: "模型设置", exact: true }).click();
@@ -394,14 +392,14 @@ for (const draft of [
     expect(await page.evaluate(() => history.length)).toBe(historyLength);
     const labels = {
       content: "编辑 opening.md",
-      preset: "编排方案名称",
+      preset: "玩法名称",
       model: "配置名称",
       world: `编辑 ${worldRulesPath}`,
       revision: "编辑 state/current-situation.yaml",
     };
     const values = {
       content: "地址测试未保存开场",
-      preset: "地址测试未保存编排方案",
+      preset: "地址测试未保存玩法",
       model: "地址测试未保存模型",
       world: "地址测试未保存控制",
       revision: "地址测试未保存修订",
@@ -449,7 +447,7 @@ test("无效、缺少身份或已删除的地址回首页且不会新建内容�
     [`#/content/${data.packageId}`, "找不到该内容包。"],
     [`#/world/${data.worldId}`, "找不到该世界。"],
     ["#/world/not-a-world", "找不到该世界。"],
-    ["#/orchestrations/missing", "找不到该编排方案。"],
+    ["#/orchestrations/missing", "找不到该玩法。"],
     ["#/presets", "找不到该页面。"],
     [`#/presets/${data.presets[0]}`, "找不到该页面。"],
     ["#/unknown", "找不到该页面。"],

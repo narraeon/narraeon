@@ -13,9 +13,7 @@ async function runtime<T>(page: Page, request: V1Request): Promise<T> {
   return ((await response.json()) as { result: T }).result;
 }
 
-test("跑团内容包在对话框选择判定方案，改方案后世界卡片显示新标签，互动式小说没有方案控件", async ({
-  page,
-}) => {
+test("独立选择推荐玩法与判定工具，切换只影响新世界", async ({ page }) => {
   test.setTimeout(120_000);
   let tabletopPackageId: string | undefined;
   let fictionPackageId: string | undefined;
@@ -46,12 +44,13 @@ test("跑团内容包在对话框选择判定方案，改方案后世界卡片�
 
     await page.getByRole("button", { name: "新建内容包", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "新建内容包" });
-    await expect(dialog.getByRole("group", { name: "判定方案" })).toHaveCount(
-      0,
-    );
-    await dialog.getByRole("radio", { name: "跑团", exact: true }).check();
-    const scheme = dialog.getByRole("group", { name: "判定方案" });
-    await expect(scheme.getByRole("radio", { name: "d100" })).toBeChecked();
+    await dialog
+      .getByRole("combobox", { name: "推荐玩法" })
+      .selectOption("director-sandbox");
+    const scheme = dialog.getByRole("group", { name: "判定工具" });
+    await expect(
+      scheme.getByRole("radio", { name: "无（叙事裁决）" }),
+    ).toBeChecked();
     await scheme.getByRole("radio", { name: "d20", exact: true }).check();
     const createdResponse = page.waitForResponse(
       (response) =>
@@ -73,12 +72,21 @@ test("跑团内容包在对话框选择判定方案，改方案后世界卡片�
       scheme: "d20",
     });
     await expect(dialog).toHaveCount(0);
+    expect(
+      await runtime(page, {
+        type: "object-preferences.read",
+        target: { kind: "package", id: tabletopPackageId },
+      }),
+    ).toMatchObject({
+      preset: {
+        id: "builtin-template-director-sandbox",
+        source: "recommendation",
+      },
+    });
 
-    const gameplay = page.getByRole("region", { name: "玩法" });
+    const gameplay = page.getByRole("region", { name: "判定工具" });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(
-      gameplay.getByText("跑团 · d20", { exact: true }),
-    ).toBeVisible();
+    await expect(gameplay.getByText("d20", { exact: true })).toBeVisible();
     const options = gameplay.locator("details");
     const summary = options.locator("summary");
     await expect(options).not.toHaveAttribute("open", "");
@@ -92,9 +100,7 @@ test("跑团内容包在对话框选择判定方案，改方案后世界卡片�
     await summary.press("Enter");
     await expect(options).toHaveAttribute("open", "");
     await gameplay.getByRole("radio", { name: "混乱袋", exact: true }).check();
-    await expect(
-      gameplay.getByText("跑团 · 混乱袋", { exact: true }),
-    ).toBeVisible();
+    await expect(gameplay.locator("summary strong")).toHaveText("混乱袋");
     await expect(
       gameplay.getByRole("radio", { name: "混乱袋", exact: true }),
     ).toBeChecked();
@@ -128,19 +134,34 @@ test("跑团内容包在对话框选择判定方案，改方案后世界卡片�
     }>(page, { type: "workspace.read" });
     worldId = workspace.worlds.find((world) => world.title === title)?.worldId;
 
+    await page.goto("/#/content/" + tabletopPackageId);
+    const switcher = page.getByRole("region", { name: "判定工具" });
+    await switcher.locator("summary").click();
+    await switcher
+      .getByRole("radio", { name: "无（叙事裁决）", exact: true })
+      .check();
+    await expect(switcher.locator("summary strong")).toHaveText(
+      "无（叙事裁决）",
+    );
+    expect(
+      await runtime(page, {
+        type: "content.read",
+        packageId: tabletopPackageId,
+      }),
+    ).toMatchObject({ gameplay: { mode: "interactive-fiction" } });
     await page.goto("/");
     await expect(
       page.getByRole("button", { name: `打开内容包：${title}` }),
-    ).toContainText("跑团 · 混乱袋");
+    ).toContainText("判定工具：无（叙事裁决）");
     await expect(
       page.getByRole("button", { name: `打开世界：${title}` }),
-    ).toContainText("跑团 · 混乱袋");
+    ).toContainText("判定工具：混乱袋");
 
     await page.getByRole("button", { name: "新建内容包", exact: true }).click();
     const fictionDialog = page.getByRole("dialog", { name: "新建内容包" });
     await expect(
-      fictionDialog.getByRole("group", { name: "判定方案" }),
-    ).toHaveCount(0);
+      fictionDialog.getByRole("radio", { name: "无（叙事裁决）" }),
+    ).toBeChecked();
     const fictionResponse = page.waitForResponse(
       (response) =>
         response.url().endsWith("/api/runtime/v1") &&
@@ -156,9 +177,9 @@ test("跑团内容包在对话框选择判定方案，改方案后世界卡片�
     fictionPackageId = (
       (await (await fictionResponse).json()) as { result: { localId: string } }
     ).result.localId;
-    const fictionGameplay = page.getByRole("region", { name: "玩法" });
+    const fictionGameplay = page.getByRole("region", { name: "判定工具" });
     await expect(
-      fictionGameplay.getByText("互动式小说", { exact: true }),
+      fictionGameplay.getByText("无（叙事裁决）", { exact: true }),
     ).toBeVisible();
     await expect(fictionGameplay.getByRole("radio")).toHaveCount(0);
   } finally {

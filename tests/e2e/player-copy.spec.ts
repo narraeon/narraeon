@@ -97,7 +97,7 @@ for (const locale of ["zh-CN", "en"] as const) {
       })
       .click();
     const preview = page.getByRole("region", {
-      name: t("编排预览", "Orchestration preview"),
+      name: t("玩法预览", "Playstyle preview"),
     });
     await expect(
       preview.getByText(
@@ -185,7 +185,7 @@ for (const locale of ["zh-CN", "en"] as const) {
     );
     await page.goto("/#/orchestrations");
     const presets = page.getByRole("region", {
-      name: t("编排方案工作台", "Orchestrations"),
+      name: t("玩法工作台", "Playstyles"),
     });
     await expect(presets).toBeVisible();
     await expect(presets.locator(".play-preset-header .eyebrow")).toHaveText(

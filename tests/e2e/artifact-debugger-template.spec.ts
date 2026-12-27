@@ -42,12 +42,9 @@ for (const locale of appLocales) {
       reading: defaultAppReadingPreferences,
     });
     await page.goto("/#/orchestrations");
-    const manage = page.getByText(
-      label("编排方案管理", "Manage orchestrations"),
-      {
-        exact: true,
-      },
-    );
+    const manage = page.getByText(label("玩法管理", "Manage playstyles"), {
+      exact: true,
+    });
     await manage.click();
     await expect(
       page.getByRole("button", {
@@ -55,11 +52,11 @@ for (const locale of appLocales) {
       }),
     ).toHaveCount(0);
     await page
-      .getByLabel(label("新编排方案名称", "New orchestration name"))
+      .getByLabel(label("新玩法名称", "New playstyle name"))
       .fill(`Workbench clone ${locale}`);
     await page
       .getByRole("button", {
-        name: label("新建空白编排方案", "Create blank orchestration"),
+        name: label("新建空白玩法", "Create blank playstyle"),
         exact: true,
       })
       .click();
@@ -70,7 +67,7 @@ for (const locale of appLocales) {
     expect(initial.structure?.followups).toEqual([]);
 
     await page
-      .getByText(label("编排方案操作", "Orchestration actions"), {
+      .getByText(label("玩法操作", "Playstyle actions"), {
         exact: true,
       })
       .click();
@@ -142,7 +139,7 @@ for (const locale of appLocales) {
       })
       .click();
     await expect(
-      page.getByText(label("编排方案已保存。", "Orchestration saved."), {
+      page.getByText(label("玩法已保存。", "Playstyle saved."), {
         exact: true,
       }),
     ).toBeVisible();
@@ -167,14 +164,14 @@ for (const locale of appLocales) {
 
     await page
       .getByRole("button", {
-        name: label("应用方案修改", "Apply orchestration changes"),
+        name: label("应用玩法修改", "Apply playstyle changes"),
         exact: true,
       })
       .click();
     await expect.poll(async () => (await readPreset(id)).draft).toBeUndefined();
     expect(await library()).not.toHaveProperty("currentPresetId");
     await page
-      .getByText(label("编排方案操作", "Orchestration actions"), {
+      .getByText(label("玩法操作", "Playstyle actions"), {
         exact: true,
       })
       .click();
@@ -188,7 +185,7 @@ for (const locale of appLocales) {
       page.waitForEvent("download"),
       page
         .getByRole("button", {
-          name: label("导出编排方案", "Export orchestration"),
+          name: label("导出玩法", "Export playstyle"),
           exact: true,
         })
         .click(),
@@ -203,9 +200,7 @@ for (const locale of appLocales) {
     });
     await manage.click();
     await page
-      .getByLabel(
-        label("选择要导入的编排方案", "Choose an orchestration to import"),
-      )
+      .getByLabel(label("选择要导入的玩法", "Choose an playstyle to import"))
       .setInputFiles({
         name: `debug-${locale}.orchestration.json`,
         mimeType: "application/json",
@@ -215,7 +210,7 @@ for (const locale of appLocales) {
       page.getByText(
         new RegExp(
           label(
-            "编排方案已导入为独立副本",
+            "玩法已导入为独立副本",
             "Orchestration imported as an independent copy",
           ),
         ),

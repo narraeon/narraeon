@@ -296,7 +296,7 @@ test("the template and both SillyTavern dialogs use the workspace dialog surface
   expect.soft(await dialogSurface(template)).toEqual(surface);
 
   await page.goto("/#/orchestrations");
-  await page.getByText("Manage orchestrations", { exact: true }).click();
+  await page.getByText("Manage playstyles", { exact: true }).click();
   await page.getByLabel("Choose SillyTavern JSON file").setInputFiles({
     name: "preset.json",
     mimeType: "application/json",

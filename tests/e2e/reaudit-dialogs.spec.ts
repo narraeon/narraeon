@@ -73,7 +73,7 @@ test("preset file errors are announced beside the picker and recover after resel
       return Blob.prototype.text.call(this);
     };
   });
-  await page.getByText("编排方案管理", { exact: true }).click();
+  await page.getByText("玩法管理", { exact: true }).click();
   const picker = page.getByLabel("选择 SillyTavern JSON 文件");
   await picker.setInputFiles({ ...presetFile(), name: "broken.json" });
   await expect(page.getByRole("alert")).toContainText(
@@ -103,7 +103,7 @@ test("preset modal contains keyboard focus and handles Escape and Android back i
     if (request.type === "play.sillytavern.inspect") await inspection.promise;
     await route.continue();
   });
-  const menu = page.getByText("Manage orchestrations", { exact: true });
+  const menu = page.getByText("Manage playstyles", { exact: true });
   await menu.click();
   const picker = page.getByLabel("Choose SillyTavern JSON file");
   const dialog = page.getByRole("dialog", {
@@ -177,7 +177,7 @@ for (const variables of [true, false]) {
     page,
   }) => {
     await open(page, "#/orchestrations", "en");
-    await page.getByText("Manage orchestrations", { exact: true }).click();
+    await page.getByText("Manage playstyles", { exact: true }).click();
     const picker = page.getByLabel("Choose SillyTavern JSON file");
     await picker.setInputFiles(presetFile({ count: 26, variables }));
     const dialog = page.getByRole("dialog", {
@@ -282,7 +282,7 @@ test("restores opener and moves focus to the new editor on success (#460)", asyn
   await open(page, "#/library", "zh-CN");
   const opener = page.getByRole("button", { name: "新建内容包" });
   const dialog = page.getByRole("dialog", { name: "新建内容包" });
-  const mode = dialog.getByRole("radio", { name: "互动式小说" });
+  const mode = dialog.getByRole("combobox", { name: "推荐玩法" });
   const submit = dialog.getByRole("button", { name: "创建", exact: true });
   await opener.click();
   await expect(mode).toBeFocused();

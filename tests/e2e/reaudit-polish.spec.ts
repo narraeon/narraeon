@@ -289,7 +289,9 @@ for (const locale of ["zh-CN", "en"] as const) {
     const playPrompt = page
       .locator(".ordered-play-editor li")
       .filter({
-        has: page.getByText(label("仅跑团", "Tabletop only"), { exact: true }),
+        has: page.getByText(label("需判定工具", "Requires resolution tools"), {
+          exact: true,
+        }),
       })
       .first();
     const promptEntry = playPrompt.getByRole("button");
