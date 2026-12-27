@@ -466,8 +466,8 @@ function futurePlayCapabilities(gameplay: Gameplay, locale: AppLocale) {
     history_read: zh ? "读历史原文" : "read original history",
     context_search: zh ? "搜状态正文" : "search state documents",
     context_read: zh
-      ? "({ref}) 读整份 @document 或已有节点 @document#/字段/键，不能传路径"
-      : "({ref}) read a whole @document or existing node @document#/field/key, never a file path",
+      ? "({documents:[ref]}) 读整份 @document 或已有节点 @document#/字段/键，不能传路径"
+      : "({documents:[ref]}) read whole @document or existing node @document#/field/key, never a file path",
     world_patch: zh ? "在授权范围内编辑状态" : "edit authorized state",
     world_create: zh ? "新建状态文档" : "create state documents",
     world_retire: zh ? "退役或恢复文档" : "retire or restore documents",
