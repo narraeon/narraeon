@@ -632,7 +632,7 @@ const toolDescriptionsZhCN = (
   patch: patchDescription["zh-CN"],
   move: "按顺序把已完整读取的世界文档移动到新的 world/ .yaml 或 .md 逻辑路径，保留身份与内容；每项提供 from 和 to，不覆盖已有路径。",
   delete:
-    "从内容包当前树永久删除一批已完整读取的 world 文档。同批内部引用不阻挡；若 currentSituation、frame、player-view selector 或批外存活文档仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
+    "从内容包当前树永久删除一批已完整读取的 world 文档。同批内部引用不阻挡；若 currentSituation、frame、player-view selector 或批外存活文档的 $ref 仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
 });
 
 const worldRevisionDescriptionsEn = (
@@ -648,7 +648,7 @@ const worldRevisionDescriptionsEn = (
   patch: patchDescription.en,
   move: "Move completely read world documents to new state/ .yaml or .md logical paths in order, preserving identities and contents. Each entry has from and to; no existing destination is overwritten.",
   delete:
-    "Permanently delete a batch of completely read state/ documents in the world revision worktree. Internal references among the deletion batch do not block deletion. Remaining currentSituation, frame, maintenance.clock, player-view or surviving document $ref references reject the entire batch with exact blockers.",
+    "Permanently delete a batch of completely read state/ documents in the world revision worktree. Internal references among the deletion batch do not block deletion. Remaining currentSituation, frame, maintenance.clock, player-view selector or surviving document $ref references reject the entire batch with exact blockers.",
 });
 
 const worldRevisionDescriptionsZhCN = (
@@ -664,7 +664,7 @@ const worldRevisionDescriptionsZhCN = (
   patch: patchDescription["zh-CN"],
   move: "按顺序把已完整读取的世界文档移动到新的 state/ .yaml 或 .md 逻辑路径，保留身份与内容；每项提供 from 和 to，不覆盖已有路径。",
   delete:
-    "从世界修订工作树的 state/ 目录下永久删除一批已完整读取的世界文档。同批内部引用不阻挡；若 currentSituation、frame、maintenance.clock、player-view selector 或批外存活文档仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
+    "从世界修订工作树的 state/ 目录下永久删除一批已完整读取的世界文档。同批内部引用不阻挡；若 currentSituation、frame、maintenance.clock、player-view selector 或批外存活文档的 $ref 仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
 });
 
 function worldRevisionUnavailablePath(

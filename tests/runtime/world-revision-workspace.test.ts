@@ -1037,11 +1037,17 @@ test("世界修订工具只暴露 state/control，共用读取授权并拒绝 op
     [
       ...toolDefinitions,
       ...worldRevisionToolDefinitions("en", fictionGameplay),
-    ].every(
-      ({ description }) =>
-        description.length > 0 && !/opening\.md/iu.test(description),
-    ),
+    ].every(({ description }) => description.length > 0),
   ).toBe(true);
+  expect(
+    toolDefinitions.find(({ name }) => name === "world_revision_read")
+      ?.description,
+  ).toContain("不提供 opening.md");
+  expect(
+    worldRevisionToolDefinitions("en", fictionGameplay).find(
+      ({ name }) => name === "world_revision_read",
+    )?.description,
+  ).toContain("opening.md is unavailable");
   expect(worldRevisionRuntimeContract("zh-CN", fictionGameplay)).toContain(
     "state/* 与 control/* 共同组成唯一的修订工作树",
   );
@@ -1921,14 +1927,14 @@ test.each([
   [
     "en",
     "Replacing the existing control/gameplay.json is allowed only if both the gameplay mode and resolution scheme stay unchanged.",
-    "delete a completely read document under state/ in the world revision worktree",
-    "reports every blocking location",
+    "delete a batch of completely read state/ documents in the world revision worktree",
+    "exact blockers",
   ],
   [
     "zh-CN",
     "替换既有 control/gameplay.json 时，玩法模式和判定方案必须保持不变。",
-    "从世界修订工作树的 state/ 目录下永久删除一份已完整读取的世界文档",
-    "返回全部精确阻挡位置",
+    "从世界修订工作树的 state/ 目录下永久删除一批已完整读取的世界文档",
+    "返回精确阻挡位置",
   ],
 ] as const)(
   "%s world revision sends the fixed gameplay rule and deletion scope to the model",
@@ -1967,7 +1973,7 @@ test.each([
     expect(deletion?.description).toContain(blockerLocations);
     for (const reference of [
       "currentSituation",
-      "frame slot",
+      "frame",
       "maintenance.clock",
       "player-view selector",
       "$ref",
@@ -4665,7 +4671,7 @@ test("world author rules refresh after restart without changing the active tool 
   expect(continuedMaterial).not.toContain(
     "Continued play semantics (read-only reference)",
   );
-  expect(continuedMaterial).toContain("context_read({ref})");
+  expect(continuedMaterial).toContain("context_read({documents:[ref]})");
   expect(JSON.stringify(script.requests[2]!.bootstrap)).toContain(
     epoch!.epochId,
   );
