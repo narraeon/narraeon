@@ -120,6 +120,8 @@ export interface StoredWorldRevisionSession {
   /** Discovery-only marker; never saved or sent to a provider. */
   damagedContinuation?: true;
   schemaVersion: 1 | 2 | 3 | 4;
+  /** Independent of disk schema versions; absent for old tool protocols. */
+  documentToolProtocolVersion?: number;
   editReceipts?: {
     requestId: string;
     messageId: string;
@@ -639,6 +641,7 @@ function validateSession(value: unknown): StoredWorldRevisionSession {
       ],
       [
         "requests",
+        "documentToolProtocolVersion",
         "googleOutcomeUnknown",
         "partialResponse",
         "settlementConflict",
@@ -715,6 +718,9 @@ function validateSession(value: unknown): StoredWorldRevisionSession {
     !finite(value.updatedAt) ||
     value.updatedAt < value.createdAt ||
     !nonEmptyString(value.creationRequestId) ||
+    (value.documentToolProtocolVersion !== undefined &&
+      (!Number.isSafeInteger(value.documentToolProtocolVersion) ||
+        Number(value.documentToolProtocolVersion) < 1)) ||
     !validPromptCompilation(value.bootstrap) ||
     !validModelBinding(value.modelBinding) ||
     !isPlayPresetBinding(value.playPreset) ||

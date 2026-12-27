@@ -2788,11 +2788,165 @@ test("a crash after settled receipts resumes the next frozen exchange exactly on
   expect((await workspace.active(worldId))!.changes).toEqual(changes);
 });
 
+test.each(["ready", "paused", "interrupted", "response_confirmed"] as const)(
+  "world revision seals %s old protocol without dispatching or executing old tools",
+  async (mode) => {
+    const { root, worldId, worlds, workspace } = await createdWorld();
+    const host = new ScriptedModelHost({
+      binding: modelBinding,
+      steps: [
+        { outcome: "response", text: "Saved." },
+        { outcome: "response", text: "Fresh." },
+      ],
+    });
+    const store = new FileNativeWorldRevisionStore(root);
+    const service = new WorldRevisionSession({
+      store,
+      workspace,
+      worlds,
+      compiler: new FileNativePromptCompiler({ locale: "en" }),
+      locale: () => "en",
+      bindModelHost: () => Promise.resolve(host),
+      bindExistingModelHost: () => Promise.resolve(host),
+      bindPlayPreset: () =>
+        Promise.resolve(builtinDefaultPlayPresetBinding("en")),
+      preview: () => preview,
+    });
+    const first = await service.send({
+      worldId,
+      requestId: "first",
+      message: "Old request.",
+      continuation: { kind: "fresh_context" },
+    });
+    const before = (await workspace.active(worldId))!;
+    const stored = await store.readSession(first.sessionId);
+    expect(stored.documentToolProtocolVersion).toBeDefined();
+    delete stored.documentToolProtocolVersion;
+    if (mode === "response_confirmed") {
+      const assistant = stored.modelItems.find(
+        (item) => item.kind === "assistant",
+      );
+      if (assistant?.kind !== "assistant" || !assistant.providerState)
+        throw new Error("Expected retained native assistant item");
+      stored.modelItems.push({ kind: "user", text: "Unfinished change." });
+      const assistantItemIndex = stored.modelItems.length;
+      stored.messages.push({
+        role: "user",
+        id: "unfinished",
+        text: "Unfinished change.",
+        createdAt: Date.now(),
+      });
+      stored.modelItems.push({
+        kind: "assistant",
+        text: "",
+        providerState: assistant.providerState,
+        toolCalls: [
+          {
+            id: "old-read",
+            name: "world_revision_read",
+            arguments: { path: "state/current-situation.yaml" },
+          },
+          {
+            id: "old-write",
+            name: "world_revision_write_file",
+            arguments: {
+              path: "state/current-situation.yaml",
+              contents: "地点: SHOULD NOT WRITE\n",
+            },
+          },
+        ],
+      });
+      stored.runStatus = "running";
+      stored.activeRequestId = "unfinished";
+      stored.requests!.push({
+        ...structuredClone(stored.requests![0]!),
+        requestId: "unfinished",
+        modelItemStart: assistantItemIndex - 1,
+        calls: [],
+      });
+      stored.pendingSettlement = {
+        phase: "response_confirmed",
+        assistantItemIndex,
+        epochId: before.epochId,
+        beforeRevision: before.revision,
+      };
+    } else stored.runStatus = mode;
+    await store.saveSession(stored);
+    const view = await service.readSession(worldId, first.sessionId);
+    expect(view).toMatchObject({
+      runStatus: mode === "response_confirmed" ? "interrupted" : mode,
+      freshContextReason: "authoring_tool_protocol_changed",
+      canRetry: false,
+      canContinuePartial: false,
+    });
+    if (mode === "response_confirmed") {
+      expect(
+        view.turns
+          .at(-1)
+          ?.exchanges[0]?.toolCalls.every(
+            ({ result }) => result?.isError && result.changes.length === 0,
+          ),
+      ).toBe(true);
+      expect(
+        (await store.readSession(first.sessionId)).pendingSettlement,
+      ).toBeNull();
+    }
+    await expect(
+      service.send({
+        worldId,
+        requestId: "continue",
+        message: "Continue.",
+        continuation: { kind: "continue_context", sessionId: first.sessionId },
+      }),
+    ).rejects.toThrow(/fresh context/iu);
+    for (const recovery of [undefined, "continue_partial"] as const) {
+      await expect(
+        service.resume({
+          worldId,
+          sessionId: first.sessionId,
+          requestId: "resume",
+          ...(recovery ? { recovery } : {}),
+        }),
+      ).rejects.toThrow(/fresh context/iu);
+    }
+    await expect(
+      service.editMessage({
+        worldId,
+        sessionId: first.sessionId,
+        requestId: "edit",
+        messageId: first.turns[0]!.user.id,
+        message: "Revised.",
+        filePolicy: "revert",
+      }),
+    ).rejects.toThrow(/fresh context/iu);
+    expect(host.requests).toHaveLength(1);
+    expect((await workspace.active(worldId))!.files).toEqual(before.files);
+    const fresh = await service.send({
+      worldId,
+      requestId: "fresh",
+      message: "New request.",
+      continuation: { kind: "fresh_context" },
+    });
+    expect(fresh.sessionId).not.toBe(first.sessionId);
+    expect(fresh.epochId).toBe(first.epochId);
+    expect(fresh.messages.map(({ text }) => text)).toEqual([
+      "New request.",
+      "Fresh.",
+    ]);
+    expect(host.requests).toHaveLength(2);
+    expect((await workspace.active(worldId))!.files).toEqual(before.files);
+    await service.discard({ worldId, epochId: before.epochId });
+    expect(await workspace.active(worldId)).toBeNull();
+  },
+);
+
 test.each([
   "current-before",
   "current-after",
   "legacy-before",
   "legacy-after",
+  "old-protocol-before",
+  "old-protocol-after",
 ] as const)(
   "recovery preserves a prepared settlement across %s failures",
   async (mode) => {
@@ -2868,6 +3022,12 @@ test.each([
       delete stored.editReceipts;
       await writeFile(sessionPath, JSON.stringify(stored));
     }
+    if (mode.startsWith("old-protocol")) {
+      const store = new FileNativeWorldRevisionStore(root);
+      const stored = await store.readSession(interrupted.sessionId);
+      delete stored.documentToolProtocolVersion;
+      await store.saveSession(stored);
+    }
     publish.mockImplementationOnce(async (input) => {
       if (mode.endsWith("after")) await originalPublish(input);
       throw new Error("recovery I/O failure");
@@ -2889,7 +3049,30 @@ test.each([
     expect(
       overview.latest?.turns[0]?.exchanges[0]?.toolCalls[1]?.result?.isError,
     ).toBe(false);
-    expect(overview.latest?.canRetry).toBe(true);
+    expect(overview.latest?.canRetry).toBe(!mode.startsWith("old-protocol"));
+    expect(overview.latest?.freshContextReason).toBe(
+      mode.startsWith("old-protocol")
+        ? "authoring_tool_protocol_changed"
+        : undefined,
+    );
+    if (mode.startsWith("old-protocol")) {
+      const changeSetId =
+        overview.latest?.turns[0]?.exchanges[0]?.toolCalls[1]?.result
+          ?.changeSetId;
+      expect(changeSetId).toBeTruthy();
+      const rollback = await service.rollback({
+        worldId,
+        epochId: overview.epoch!.epochId,
+        changeSetId: changeSetId!,
+        path,
+      });
+      expect(rollback.status).toBe("rolled_back");
+      expect(
+        (await workspace.active(worldId))!.files.find(
+          (file) => file.path === path,
+        )?.contents,
+      ).toBe(source);
+    }
   },
 );
 

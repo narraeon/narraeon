@@ -213,6 +213,53 @@ test.each([
 );
 
 test.each(["content-package", "world-revision"] as const)(
+  "%s sealed tool protocol disables model actions but preserves file rollback",
+  (target) => {
+    const onFreshContext = vi.fn();
+    const onEditMessage = vi.fn(() => Promise.resolve());
+    renderPanel(undefined, {
+      target,
+      freshContextReason: "authoring_tool_protocol_changed",
+      retryable: true,
+      currentFileContents: "New opening",
+      continuable: true,
+      onFreshContext,
+      onEditMessage,
+    });
+    expect(
+      screen.getByText(
+        "文档工具已升级，已保存的创作工作会保留。请开启全新上下文继续。",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "修改消息" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "重新发送" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "续写" })).toBeNull();
+    expect(
+      screen.getByLabelText<HTMLTextAreaElement>("此对话仅供查阅").disabled,
+    ).toBe(true);
+    if (target === "content-package") {
+      fireEvent.click(screen.getByText("本段调用详情"));
+      fireEvent.click(screen.getByText("工具调用 · 1 次"));
+      fireEvent.click(screen.getByText("调用 setting_write_file"));
+      fireEvent.click(
+        document
+          .querySelector<HTMLDetailsElement>(
+            ".setting-exchange-tool .setting-change-diff",
+          )!
+          .querySelector("summary")!,
+      );
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "回滚这个文件" })
+          .disabled,
+      ).toBe(false);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "用新上下文" }));
+    expect(onFreshContext).toHaveBeenCalledOnce();
+    expect(onEditMessage).not.toHaveBeenCalled();
+  },
+);
+
+test.each(["content-package", "world-revision"] as const)(
   "%s 损坏历史不可选择并说明原因",
   (target) => {
     const onSelectSession = vi.fn(() => Promise.resolve());
@@ -372,7 +419,8 @@ function renderPanel(
     history?: V1SettingImprovementHistoryItem[];
     onSelectSession?: (sessionId: string) => Promise<void>;
     retryable?: boolean;
-    freshContextReason?: "files_changed" | "revision_closed";
+    freshContextReason?:
+      "files_changed" | "revision_closed" | "authoring_tool_protocol_changed";
     onFreshContext?: () => void;
     continuable?: boolean;
     unsaved?: boolean;
@@ -453,7 +501,15 @@ function renderPanel(
                     {
                       callId: "write-opening",
                       name: "setting_write_file",
-                      arguments: { path: "opening.md" },
+                      arguments:
+                        options.freshContextReason ===
+                        "authoring_tool_protocol_changed"
+                          ? { path: "opening.md", contents: "New opening" }
+                          : {
+                              documents: [
+                                { path: "opening.md", contents: "New opening" },
+                              ],
+                            },
                       result: {
                         markdown: "Write accepted",
                         isError: false,

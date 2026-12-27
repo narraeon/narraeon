@@ -45,6 +45,7 @@ import {
 import { FileNativePromptCompiler } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
 import { FileNativeSettingImprovementStore } from "../../src/runtime/setting/FileNativeSettingImprovementStore.ts";
 import { SettingImprovementSession } from "../../src/runtime/setting/SettingImprovementSession.ts";
+import { SettingAuthoringTransaction } from "../../src/runtime/setting/SettingAuthoringTransaction.ts";
 import {
   googleAuthoringHost,
   googleInterruptedHost,
@@ -931,7 +932,7 @@ test("damaged Google continuation after editing the first message remains isolat
   expect(overview.history[0]?.unavailableReason).toMatch(/damaged/iu);
 });
 
-test("an applied draft migrated by v1.0.0 cannot be reverted without message provenance", async () => {
+test("an applied draft migrated by v1.0.0 is sealed; fresh edits retain its applied work", async () => {
   // v1.0.0 opened this applied draft and wrote the included audit record.
   const fixture = JSON.parse(
     gunzipSync(
@@ -986,7 +987,8 @@ test("an applied draft migrated by v1.0.0 cannot be reverted without message pro
       message: "Revised.",
       filePolicy: "revert",
     }),
-  ).rejects.toMatchObject({ reason: "unattributed", paths: ["opening.md"] });
+  ).rejects.toThrow(/fresh context/iu);
+  expect(host.requests).toHaveLength(0);
   expect(
     (await content.readCurrentTreeContentPackage(fixture.packageId)).files,
   ).toEqual(before.files);
@@ -994,11 +996,11 @@ test("an applied draft migrated by v1.0.0 cannot be reverted without message pro
     packageId: fixture.packageId,
     requestId: "later",
     message: "Later change.",
-    continuation: { kind: "continue_context", sessionId: fixture.sessionId },
+    continuation: { kind: "fresh_context" },
   });
   const revised = await service.editMessage({
     packageId: fixture.packageId,
-    sessionId: fixture.sessionId,
+    sessionId: later.sessionId,
     requestId: "later-edit",
     messageId: later.turns.at(-1)!.user.id,
     message: "Changed later request.",
@@ -1773,7 +1775,7 @@ test.each([false, true])(
   },
 );
 
-test("重整前真实 schema-v2 作者会话保留原生工具历史，下一次发送保存当前编排", async () => {
+test("真实旧 schema-v2 作者会话封存原生工具历史，新上下文保存当前编排", async () => {
   const fixture = JSON.parse(
     gunzipSync(
       await readFile(
@@ -1807,29 +1809,44 @@ test("重整前真实 schema-v2 作者会话保留原生工具历史，下一次
   const session = serviceFor(root, content, host);
   const candidate = await session.preview(fixture.packageId, fixture.sessionId);
   expect(host.requests).toHaveLength(0);
-  await session.send({
+  expect(
+    (await session.readSession(fixture.packageId, fixture.sessionId))
+      .freshContextReason,
+  ).toBe("authoring_tool_protocol_changed");
+  await expect(
+    session.send({
+      packageId: fixture.packageId,
+      requestId: "upgrade-next",
+      message: "Continue discussing.",
+      continuation: { kind: "continue_context", sessionId: fixture.sessionId },
+    }),
+  ).rejects.toThrow(/fresh context/iu);
+  expect(host.requests).toHaveLength(0);
+  expect(await store.read(fixture.sessionId)).toEqual(stored);
+  const fresh = await session.send({
     packageId: fixture.packageId,
-    requestId: "upgrade-next",
+    requestId: "upgrade-fresh",
     message: "Continue discussing.",
-    continuation: { kind: "continue_context", sessionId: fixture.sessionId },
+    continuation: { kind: "fresh_context" },
   });
-  expect(host.requests[0]!.appended.slice(0, stored.modelItems.length)).toEqual(
-    stored.modelItems,
-  );
+  expect(host.requests[0]!.appended).toEqual([
+    { kind: "user", text: "Continue discussing." },
+  ]);
   expect(host.requests[0]!.bootstrap).toEqual(candidate);
-  const upgraded = await store.read(fixture.sessionId);
+  const upgraded = await store.read(fresh.sessionId);
   expect(upgraded.schemaVersion).toBe(6);
-  expect(upgraded.bootstrap).toEqual(stored.bootstrap);
-  expect(upgraded.messages.slice(0, stored.messages.length)).toEqual(
-    stored.messages,
-  );
+  expect(upgraded.documentToolProtocolVersion).toBeDefined();
+  expect(upgraded.messages.map(({ text }) => text)).toEqual([
+    "Continue discussing.",
+    "Continued after upgrade.",
+  ]);
   expect(
     (await content.readCurrentTreeContentPackage(fixture.packageId)).files,
   ).toEqual(before.files);
   expect(upgraded.requests).toHaveLength(1);
 });
 
-test("a v1.0.0 schema 2 authoring conversation supports editing", async () => {
+test("a v1.0.0 schema 2 authoring conversation cannot execute a historical edit", async () => {
   const fixture = JSON.parse(
     gunzipSync(
       await readFile(
@@ -1857,19 +1874,110 @@ test("a v1.0.0 schema 2 authoring conversation supports editing", async () => {
     binding,
     steps: [{ outcome: "response", text: "Revised." }],
   });
-  const result = await serviceFor(root, content, host).editMessage({
-    packageId: fixture.packageId,
-    sessionId: fixture.sessionId,
-    requestId: "edit-old",
-    messageId: stored.messages[0]!.id,
-    message: "A new opening.",
-    filePolicy: "keep",
-  });
-  expect(result.messages.map(({ text }) => text)).toEqual([
-    "A new opening.",
-    "Revised.",
-  ]);
+  await expect(
+    serviceFor(root, content, host).editMessage({
+      packageId: fixture.packageId,
+      sessionId: fixture.sessionId,
+      requestId: "edit-old",
+      messageId: stored.messages[0]!.id,
+      message: "A new opening.",
+      filePolicy: "keep",
+    }),
+  ).rejects.toThrow(/fresh context/iu);
+  expect(host.requests).toHaveLength(0);
+  expect(
+    await new FileNativeSettingImprovementStore(root).read(fixture.sessionId),
+  ).toEqual(stored);
 });
+
+test.each(["ready", "paused", "interrupted"] as const)(
+  "setting authoring seals %s old tool contexts without mutating saved files",
+  async (runStatus) => {
+    const fixture = await createFixture([
+      { outcome: "response", text: "Saved." },
+      { outcome: "response", text: "Fresh." },
+    ]);
+    const first = await sendFresh(
+      fixture.session,
+      fixture.packageId,
+      "first",
+      "Old request.",
+    );
+    const store = new FileNativeSettingImprovementStore(fixture.root);
+    const stored = await store.read(first.sessionId);
+    expect(stored.documentToolProtocolVersion).toBeDefined();
+    delete stored.documentToolProtocolVersion;
+    stored.runStatus = runStatus;
+    stored.lastFailure = runStatus === "interrupted" ? "Interrupted" : null;
+    await store.save(stored);
+    const before = (
+      await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
+    ).files;
+    const view = await fixture.session.readSession(
+      fixture.packageId,
+      first.sessionId,
+    );
+    expect(view).toMatchObject({
+      runStatus,
+      freshContextReason: "authoring_tool_protocol_changed",
+      canRetry: false,
+      canContinuePartial: false,
+    });
+    expect(view.messages).toEqual(first.messages);
+    await expect(
+      fixture.session.send({
+        packageId: fixture.packageId,
+        requestId: "continue",
+        message: "Continue.",
+        continuation: { kind: "continue_context", sessionId: first.sessionId },
+      }),
+    ).rejects.toThrow(/fresh context/iu);
+    for (const recovery of [undefined, "continue_partial"] as const) {
+      await expect(
+        fixture.session.resume({
+          packageId: fixture.packageId,
+          sessionId: first.sessionId,
+          requestId: "resume",
+          ...(recovery ? { recovery } : {}),
+        }),
+      ).rejects.toThrow(/fresh context/iu);
+    }
+    await expect(
+      fixture.session.editMessage({
+        packageId: fixture.packageId,
+        sessionId: first.sessionId,
+        requestId: "edit",
+        messageId: first.turns[0]!.user.id,
+        message: "Revised.",
+        filePolicy: "revert",
+      }),
+    ).rejects.toThrow(/fresh context/iu);
+    expect(fixture.host.requests).toHaveLength(1);
+    expect(
+      (await fixture.content.readCurrentTreeContentPackage(fixture.packageId))
+        .files,
+    ).toEqual(before);
+    expect(
+      (await store.read(first.sessionId)).documentToolProtocolVersion,
+    ).toBeUndefined();
+    const fresh = await sendFresh(
+      fixture.session,
+      fixture.packageId,
+      "fresh",
+      "New request.",
+    );
+    expect(fresh.sessionId).not.toBe(first.sessionId);
+    expect(fresh.messages.map(({ text }) => text)).toEqual([
+      "New request.",
+      "Fresh.",
+    ]);
+    expect(fixture.host.requests).toHaveLength(2);
+    expect(
+      (await fixture.content.readCurrentTreeContentPackage(fixture.packageId))
+        .files,
+    ).toEqual(before);
+  },
+);
 
 test("全新上下文创建持久对话，普通回复不产生候选或快照", async () => {
   const fixture = await createFixture([
@@ -3537,95 +3645,119 @@ test("完整工具响应若缺少原树结算意图，恢复会失败关闭而�
   expect((await store.read(view.sessionId)).pendingSettlement).toBeNull();
 });
 
-test("完整工具响应和原树指纹落盘后，重启只在该 revision 上继续结算", async () => {
-  const fixture = await createFixture([
-    { outcome: "response", text: "Seed response.", toolCalls: [] },
-  ]);
-  const view = await sendFresh(
-    fixture.session,
-    fixture.packageId,
-    "request-confirmed-seed",
-    "Seed a conversation",
-  );
-  const store = new FileNativeSettingImprovementStore(fixture.root);
-  const confirmed = await store.read(view.sessionId);
-  const seedAssistant = confirmed.modelItems.find(
-    (item) => item.kind === "assistant",
-  );
-  if (
-    seedAssistant?.kind !== "assistant" ||
-    seedAssistant.providerState === undefined
-  )
-    throw new Error("Seed response did not retain Provider continuation state");
-  const files = (
-    await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
-  ).files;
-  const now = Date.now();
-  confirmed.messages.push({
-    id: "message-confirmed-tool-step",
-    role: "user",
-    text: "Replace the opening",
-    createdAt: now,
-  });
-  confirmed.modelItems.push({ kind: "user", text: "Replace the opening" });
-  const assistantItemIndex = confirmed.modelItems.length;
-  confirmed.modelItems.push({
-    kind: "assistant",
-    text: "",
-    providerState: seedAssistant.providerState,
-    toolCalls: [
-      {
-        id: "confirmed-read",
-        name: "setting_read",
-        arguments: { path: "opening.md" },
-      },
-      {
-        id: "confirmed-write",
-        name: "setting_write_file",
-        arguments: {
-          path: "opening.md",
-          contents: "Recovered from confirmed response.\n",
-        },
-      },
-    ],
-  });
-  confirmed.runStatus = "running";
-  confirmed.activeRequestId = "request-confirmed-tool-step";
-  confirmed.pendingSettlement = {
-    phase: "response_confirmed",
-    assistantItemIndex,
-    beforeFingerprint: contentTreeFingerprint(files),
-  };
-  confirmed.updatedAt = now;
-  confirmed.requests!.push({
-    ...structuredClone(confirmed.requests![0]!),
-    requestId: confirmed.activeRequestId,
-    modelItemStart: assistantItemIndex - 1,
-    calls: [],
-  });
-  await store.save(confirmed);
-
-  const recovered = await serviceFor(
-    fixture.root,
-    fixture.content,
-    new ScriptedModelHost({ binding, steps: [] }),
-  ).readSession(fixture.packageId, view.sessionId);
-  expect(
-    (
+test.each([false, true])(
+  "完整工具响应和原树指纹落盘后，旧协议未准备发布的原始调用不得执行 (sealed: %s)",
+  async (sealed) => {
+    const fixture = await createFixture([
+      { outcome: "response", text: "Seed response.", toolCalls: [] },
+    ]);
+    const view = await sendFresh(
+      fixture.session,
+      fixture.packageId,
+      "request-confirmed-seed",
+      "Seed a conversation",
+    );
+    const store = new FileNativeSettingImprovementStore(fixture.root);
+    const confirmed = await store.read(view.sessionId);
+    const seedAssistant = confirmed.modelItems.find(
+      (item) => item.kind === "assistant",
+    );
+    if (
+      seedAssistant?.kind !== "assistant" ||
+      seedAssistant.providerState === undefined
+    )
+      throw new Error(
+        "Seed response did not retain Provider continuation state",
+      );
+    const files = (
       await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
-    ).files.find(({ path }) => path === "opening.md")?.contents,
-  ).toBe("Recovered from confirmed response.\n");
-  expect(recovered.turns.at(-1)?.exchanges[0]?.toolCalls[1]).toMatchObject({
-    callId: "confirmed-write",
-    result: {
-      isError: false,
-      changes: [
-        { path: "opening.md", after: "Recovered from confirmed response.\n" },
+    ).files;
+    const now = Date.now();
+    confirmed.messages.push({
+      id: "message-confirmed-tool-step",
+      role: "user",
+      text: "Replace the opening",
+      createdAt: now,
+    });
+    confirmed.modelItems.push({ kind: "user", text: "Replace the opening" });
+    const assistantItemIndex = confirmed.modelItems.length;
+    confirmed.modelItems.push({
+      kind: "assistant",
+      text: "",
+      providerState: seedAssistant.providerState,
+      toolCalls: [
+        {
+          id: "confirmed-read",
+          name: "setting_read",
+          arguments: { path: "opening.md" },
+        },
+        {
+          id: "confirmed-write",
+          name: "setting_write_file",
+          arguments: {
+            path: "opening.md",
+            contents: "Recovered from confirmed response.\n",
+          },
+        },
       ],
-    },
-  });
-  expect((await store.read(view.sessionId)).pendingSettlement).toBeNull();
-});
+    });
+    confirmed.runStatus = "running";
+    confirmed.activeRequestId = "request-confirmed-tool-step";
+    confirmed.pendingSettlement = {
+      phase: "response_confirmed",
+      assistantItemIndex,
+      beforeFingerprint: contentTreeFingerprint(files),
+    };
+    confirmed.updatedAt = now;
+    confirmed.requests!.push({
+      ...structuredClone(confirmed.requests![0]!),
+      requestId: confirmed.activeRequestId,
+      modelItemStart: assistantItemIndex - 1,
+      calls: [],
+    });
+    if (sealed) delete confirmed.documentToolProtocolVersion;
+    await store.save(confirmed);
+
+    const recovered = await serviceFor(
+      fixture.root,
+      fixture.content,
+      new ScriptedModelHost({ binding, steps: [] }),
+    ).readSession(fixture.packageId, view.sessionId);
+    expect(
+      (
+        await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
+      ).files.find(({ path }) => path === "opening.md")?.contents,
+    ).toBe(
+      sealed
+        ? files.find(({ path }) => path === "opening.md")?.contents
+        : "Recovered from confirmed response.\n",
+    );
+    if (sealed) {
+      expect(recovered.freshContextReason).toBe(
+        "authoring_tool_protocol_changed",
+      );
+      expect(
+        recovered.turns
+          .at(-1)
+          ?.exchanges[0]?.toolCalls.every(
+            ({ result }) => result?.isError && result.changes.length === 0,
+          ),
+      ).toBe(true);
+      expect((await store.read(view.sessionId)).pendingSettlement).toBeNull();
+      return;
+    }
+    expect(recovered.turns.at(-1)?.exchanges[0]?.toolCalls[1]).toMatchObject({
+      callId: "confirmed-write",
+      result: {
+        isError: false,
+        changes: [
+          { path: "opening.md", after: "Recovered from confirmed response.\n" },
+        ],
+      },
+    });
+    expect((await store.read(view.sessionId)).pendingSettlement).toBeNull();
+  },
+);
 
 test("a fresh authoring request waits for a package projection read and dispatches once", async () => {
   const fixture = await createFixture([
@@ -3783,87 +3915,123 @@ test("tool settlement waits for an overlapping package operation and persists it
   );
 });
 
-test("发布前中断留下结算意图；重启只重放完整工具响应并补齐收据", async () => {
-  const root = await temporaryRoot("narraeon-setting-recovery-");
-  let failPublish = true;
-  const interruptedContent = new ContentWorkspace(root, {
-    locale: () => "en",
-    currentTree: {
-      beforeCurrentTreeReplace: () => {
-        if (!failPublish) return;
-        failPublish = false;
-        throw new Error("simulated crash before current-tree publish");
+test.each([false, true])(
+  "发布前中断留下结算意图；重启恢复既有准备结果而非重放工具 (sealed: %s)",
+  async (sealed) => {
+    const root = await temporaryRoot("narraeon-setting-recovery-");
+    let failPublish = true;
+    const interruptedContent = new ContentWorkspace(root, {
+      locale: () => "en",
+      currentTree: {
+        beforeCurrentTreeReplace: () => {
+          if (!failPublish) return;
+          failPublish = false;
+          throw new Error("simulated crash before current-tree publish");
+        },
       },
-    },
-  });
-  const created = await interruptedContent.createCurrentTreeContentPackage();
-  const host = new ScriptedModelHost({
-    binding,
-    steps: [
-      {
-        outcome: "response",
-        toolCalls: [
-          {
-            id: "read-before-crash",
-            name: "setting_read",
-            arguments: { path: "opening.md" },
-          },
-          {
-            id: "write-before-crash",
-            name: "setting_write_file",
-            arguments: { path: "opening.md", contents: "Recovered change.\n" },
-          },
-        ],
-      },
-    ],
-  });
-  const interrupted = serviceFor(root, interruptedContent, host);
-  const failed = await sendFresh(
-    interrupted,
-    created.localId,
-    "request-crash",
-    "Change the opening",
-  );
-  expect(failed.runStatus).toBe("interrupted");
-  const pending = await new FileNativeSettingImprovementStore(root).read(
-    failed.sessionId,
-  );
-  expect(pending.pendingSettlement).not.toBeNull();
+    });
+    const created = await interruptedContent.createCurrentTreeContentPackage();
+    const host = new ScriptedModelHost({
+      binding,
+      steps: [
+        {
+          outcome: "response",
+          toolCalls: [
+            {
+              id: "read-before-crash",
+              name: "setting_read",
+              arguments: { path: "opening.md" },
+            },
+            {
+              id: "write-before-crash",
+              name: "setting_write_file",
+              arguments: {
+                path: "opening.md",
+                contents: "Recovered change.\n",
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const interrupted = serviceFor(root, interruptedContent, host);
+    const failed = await sendFresh(
+      interrupted,
+      created.localId,
+      "request-crash",
+      "Change the opening",
+    );
+    expect(failed.runStatus).toBe("interrupted");
+    const store = new FileNativeSettingImprovementStore(root);
+    const pending = await store.read(failed.sessionId);
+    expect(pending.pendingSettlement).toMatchObject({
+      phase: "publication_prepared",
+    });
+    if (sealed) {
+      delete pending.documentToolProtocolVersion;
+      await store.save(pending);
+    }
 
-  const recoveredContent = new ContentWorkspace(root, { locale: () => "en" });
-  const restarted = serviceFor(
-    root,
-    recoveredContent,
-    new ScriptedModelHost({ binding, steps: [] }),
-  );
-  const recovered = await restarted.readSession(
-    created.localId,
-    failed.sessionId,
-  );
-  expect(recovered.runStatus).toBe("interrupted");
-  const recoveredCalls = recovered.turns[0]?.exchanges[0]?.toolCalls;
-  expect(recoveredCalls?.[0]).toMatchObject({
-    callId: "read-before-crash",
-    result: { isError: false },
-  });
-  expect(recoveredCalls?.[1]).toMatchObject({
-    callId: "write-before-crash",
-    result: {
-      isError: false,
-      changes: [{ path: "opening.md" }],
-    },
-  });
-  const package_ = await recoveredContent.readCurrentTreeContentPackage(
-    created.localId,
-  );
-  expect(
-    package_.files.find(({ path }) => path === "opening.md")?.contents,
-  ).toBe("Recovered change.\n");
-  expect(
-    (await new FileNativeSettingImprovementStore(root).read(failed.sessionId))
-      .pendingSettlement,
-  ).toBeNull();
-});
+    const recoveredContent = new ContentWorkspace(root, { locale: () => "en" });
+    const restarted = serviceFor(
+      root,
+      recoveredContent,
+      new ScriptedModelHost({ binding, steps: [] }),
+    );
+    const execute = vi.spyOn(SettingAuthoringTransaction.prototype, "execute");
+    let recovered: Awaited<
+      ReturnType<SettingImprovementSession["readSession"]>
+    >;
+    try {
+      recovered = await restarted.readSession(
+        created.localId,
+        failed.sessionId,
+      );
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      execute.mockRestore();
+    }
+    expect(recovered.runStatus).toBe("interrupted");
+    expect(recovered.freshContextReason).toBe(
+      sealed ? "authoring_tool_protocol_changed" : undefined,
+    );
+    const recoveredCalls = recovered.turns[0]?.exchanges[0]?.toolCalls;
+    expect(recoveredCalls?.[0]).toMatchObject({
+      callId: "read-before-crash",
+      result: { isError: false },
+    });
+    expect(recoveredCalls?.[1]).toMatchObject({
+      callId: "write-before-crash",
+      result: {
+        isError: false,
+        changes: [{ path: "opening.md" }],
+      },
+    });
+    const package_ = await recoveredContent.readCurrentTreeContentPackage(
+      created.localId,
+    );
+    expect(
+      package_.files.find(({ path }) => path === "opening.md")?.contents,
+    ).toBe("Recovered change.\n");
+    if (pending.pendingSettlement?.phase !== "publication_prepared")
+      throw new Error("Expected prepared publication");
+    expect(contentTreeFingerprint(package_.files)).toBe(
+      pending.pendingSettlement.afterFingerprint,
+    );
+    expect((await store.read(failed.sessionId)).pendingSettlement).toBeNull();
+    if (sealed) {
+      const changeSetId = recoveredCalls?.[1]?.result?.changeSetId;
+      expect(changeSetId).toBeTruthy();
+      const rollback = await restarted.rollback({
+        packageId: created.localId,
+        sessionId: failed.sessionId,
+        changeSetId: changeSetId!,
+        path: "opening.md",
+      });
+      expect(rollback.status).toBe("rolled_back");
+    }
+  },
+);
 
 test("当前树已发布但收据未落盘时，重启确认既有结算而不重复发布", async () => {
   const root = await temporaryRoot("narraeon-setting-after-publish-");

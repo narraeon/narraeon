@@ -3412,6 +3412,8 @@ const tabletopEnglishMessages: Record<string, string> = {
     "Roll one units die, with optional bonus or penalty tens dice; a result at or under the target succeeds.",
   "切换后下次设定完善使用新上下文。请按需整理世界规则；已有世界和历史不受影响。":
     "The next setting-improvement conversation uses a new context after switching. Update world rules as needed; existing worlds and history are unaffected.",
+  "文档工具已升级，已保存的创作工作会保留。请开启全新上下文继续。":
+    "The document tools have changed. Your saved authoring work is preserved. Start a fresh context to continue.",
   "判定工具已经更改。此对话仅供查阅，请用新上下文继续设定完善。":
     "Resolution tools have changed. This conversation is read-only; use a new context to continue setting improvement.",
   此对话仅供查阅: "Read-only conversation",
