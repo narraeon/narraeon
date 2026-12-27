@@ -35,6 +35,7 @@ const primaryLabels = {
 const currentActionCopy = {
   first: ["发送第一步行动", "从当前世界重新编译材料"],
   current: ["接着当前对话继续", "保留原生对话，重新编译当前提示和材料"],
+  continue: ["继续故事", "按通常的角色控制规则继续。"],
   retry: [
     "在当前对话重试本轮",
     "用本世界的有效连接重试，保留已保存的输入和对话。",
@@ -105,7 +106,8 @@ export function PlayComposer({
     defaultSubmitEnabled: boolean;
     submitting: boolean;
     onSubmitAlternate: (mode: "append" | "fresh") => Promise<void>;
-    onSubmitObserveStop?: () => Promise<void>;
+    canSubmitObserve?: boolean;
+    onSubmitObserve?: () => Promise<void>;
   };
   disabled: boolean;
   showTechnicalInfo: boolean;
@@ -132,7 +134,8 @@ export function PlayComposer({
     defaultSubmitEnabled,
     submitting,
     onSubmitAlternate,
-    onSubmitObserveStop,
+    canSubmitObserve,
+    onSubmitObserve,
   } = submission;
   const submissionModeId = useId();
   const statusId = submissionModeId + "-status";
@@ -410,26 +413,32 @@ export function PlayComposer({
               aria-labelledby={submissionModeId + "-send-group"}
             >
               <p id={submissionModeId + "-send-group"}>{uiText("立即发送")}</p>
-              {onSubmitObserveStop !== undefined && (
+              {onSubmitObserve !== undefined && (
                 <button
                   type="button"
                   aria-labelledby={submissionModeId + "-observe-stop"}
                   aria-describedby={
                     submissionModeId + "-observe-stop-description"
                   }
-                  disabled={!defaultSubmitEnabled}
+                  disabled={!canSubmitObserve}
                   onClick={(event) => {
                     event.currentTarget
                       .closest("details")
                       ?.removeAttribute("open");
-                    void onSubmitObserveStop();
+                    void onSubmitObserve();
                   }}
                 >
                   <strong id={submissionModeId + "-observe-stop"}>
-                    {uiText("按止点推演")}
+                    {uiText(
+                      playerText.trim() === "" ? "推演一拍" : "按止点推演",
+                    )}
                   </strong>
                   <span id={submissionModeId + "-observe-stop-description"}>
-                    {uiText("本次文字用作推演止点，不是角色行动。")}
+                    {uiText(
+                      playerText.trim() === ""
+                        ? "本轮交给主持推演，按停笔规则结束。"
+                        : "本轮交给主持推演，这些文字用作止点，不是角色行动。",
+                    )}
                   </span>
                 </button>
               )}

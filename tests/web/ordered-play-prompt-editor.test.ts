@@ -474,7 +474,8 @@ test("grouped clone inherits the effective behavior, replaces the enabled origin
       .checked,
   ).toBe(false);
   expect(
-    screen.getByLabelText<HTMLInputElement>("Offer observe shortcut").checked,
+    screen.getByLabelText<HTMLInputElement>("Observe by default on empty input")
+      .checked,
   ).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Clone prompt" }));
   const copy = changes.at(-1)!.find((item) => item.kind === "user")!;

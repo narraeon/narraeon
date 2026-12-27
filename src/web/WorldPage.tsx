@@ -1029,8 +1029,7 @@ export function WorldPage({
   }, [playIdle]);
   const actions = workspace?.core.actions;
   const isObserve = playerAction.intent === "observe";
-  const offerObserveShortcut =
-    playBehavior?.offerObserveShortcut === true &&
+  const canChooseObserve =
     defaultAction.intent === "roleplay" &&
     playerAction.intent === "roleplay" &&
     playerAction.actorRef === undefined &&
@@ -1039,6 +1038,8 @@ export function WorldPage({
     !activeCanContinuePartial &&
     !canAcceptPartial &&
     !pendingReplay;
+  const offerObserveShortcut =
+    canChooseObserve && playBehavior?.offerObserveShortcut === true;
   const emptyObserveShortcut = offerObserveShortcut && !hasPlayerText;
   const canStartFresh =
     (hasPlayerText || isObserve || emptyObserveShortcut) &&
@@ -1065,6 +1066,14 @@ export function WorldPage({
   const defaultSubmitFresh =
     preferFreshContext || activeChainId === null || activeChainStale;
   const defaultSubmitEnabled = defaultSubmitFresh ? canStartFresh : canAppend;
+  const canSubmitObserve =
+    playIdle &&
+    (defaultSubmitFresh ? actions?.start === true : actions?.append === true);
+  const offerPlainContinuation =
+    emptyObserveShortcut &&
+    !activeChainStale &&
+    activeStatus === "ready" &&
+    actions?.continueStory === true;
   const primaryAction =
     emptyObserveShortcut || (isObserve && (defaultSubmitFresh || hasNewAction))
       ? "observe"
@@ -1092,19 +1101,19 @@ export function WorldPage({
     context: "fresh" | "append",
     explicitText?: string,
     recovery?: "continue_partial",
-    observeStop = false,
+    explicitObserve = false,
   ): Promise<void> {
     let submittedText = explicitText ?? playerText;
     const fresh = context === "fresh" || activeChainId === null;
     const hasSubmittedText = submittedText.trim().length > 0;
-    const shortcut =
+    const temporaryObserve =
       explicitText === undefined &&
-      offerObserveShortcut &&
-      (observeStop || !hasSubmittedText);
-    if (observeStop && !shortcut) return;
-    // A blank shortcut sends an empty observation even if the draft only held whitespace.
-    if (shortcut && !hasSubmittedText) submittedText = "";
-    const submittedAction: V1PlayerActionInput = shortcut
+      canChooseObserve &&
+      (explicitObserve || (offerObserveShortcut && !hasSubmittedText));
+    if (explicitObserve && !temporaryObserve) return;
+    // A blank observation sends no text even if the draft only held whitespace.
+    if (temporaryObserve && !hasSubmittedText) submittedText = "";
+    const submittedAction: V1PlayerActionInput = temporaryObserve
       ? {
           intent: "observe",
           ...(playerAction.channel === undefined
@@ -2668,13 +2677,22 @@ export function WorldPage({
                 ? null
                 : activeChainId === null
                   ? "first"
-                  : (currentRecovery ?? "current"),
+                  : offerPlainContinuation
+                    ? "continue"
+                    : (currentRecovery ?? "current"),
               defaultSubmitEnabled,
               submitting: pending === "play-fresh" || pending === "play-append",
-              onSubmitAlternate: submitPlayChain,
-              ...(offerObserveShortcut && hasPlayerText
+              onSubmitAlternate: (context) =>
+                submitPlayChain(
+                  context,
+                  context === "append" && offerPlainContinuation
+                    ? ""
+                    : undefined,
+                ),
+              ...(canChooseObserve && !emptyObserveShortcut
                 ? {
-                    onSubmitObserveStop: () =>
+                    canSubmitObserve,
+                    onSubmitObserve: () =>
                       submitPlayChain(
                         defaultSubmitFresh ? "fresh" : "append",
                         undefined,

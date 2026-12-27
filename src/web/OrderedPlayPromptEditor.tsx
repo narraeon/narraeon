@@ -126,7 +126,7 @@ function PromptBehaviorEditor({
                 })
               }
             />
-            {uiText("显示推演快捷入口")}
+            {uiText("空输入优先推演")}
           </label>
         </>
       )}

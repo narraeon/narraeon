@@ -43,8 +43,12 @@ const englishMessages: Record<string, string> = {
     "Could not load character choices. You can still enter a temporary name.",
   推演一拍: "Advance one beat",
   按止点推演: "Observe to this point",
-  "本次文字用作推演止点，不是角色行动。":
-    "Use this text as a stopping point, not as your character's action.",
+  "本轮交给主持推演，按停笔规则结束。":
+    "Let the host take over this turn, ending according to the usual stopping rules.",
+  "本轮交给主持推演，这些文字用作止点，不是角色行动。":
+    "Let the host take over this turn. Use the text as a stopping point, not a character action.",
+  "按通常的角色控制规则继续。":
+    "Continue under the usual character-control rules.",
   "选择扮演角色、导演、旁观或场外":
     "Choose roleplay, director, observe or out of character",
   "可填写止点，也可直接推演": "Optional stopping point, or advance one beat",
@@ -92,7 +96,7 @@ const englishMessages: Record<string, string> = {
   已覆写: "Overridden",
   默认行动身份: "Default action identity",
   常驻行动身份栏: "Always show action identity",
-  显示推演快捷入口: "Offer observe shortcut",
+  空输入优先推演: "Observe by default on empty input",
   玩家输入呈现: "Player input presentation",
   先演出玩家行动: "Stage player action",
   直接呈现玩家原文: "Show player text directly",

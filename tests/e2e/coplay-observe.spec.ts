@@ -187,6 +187,32 @@ async function submitStop(composer: Locator) {
   await stop.click();
 }
 
+async function expectPlayRequest(
+  page: Page,
+  control: Locator,
+  type: "play.chain.start" | "play.chain.append",
+  text: string,
+  intent?: "observe" | "roleplay",
+) {
+  const requestPromise = page.waitForRequest((request) => {
+    if (
+      request.method() !== "POST" ||
+      !request.url().endsWith("/api/runtime/v1")
+    )
+      return false;
+    const envelope = request.postDataJSON() as { request: V1Request };
+    return envelope.request.type === type;
+  });
+  await control.click();
+  const request = (
+    (await requestPromise).postDataJSON() as {
+      request: Extract<V1Request, { type: typeof type }>;
+    }
+  ).request;
+  expect(request.playerText).toBe(text);
+  expect(request.action?.intent).toBe(intent);
+}
+
 function wireInput(index: number): string {
   const input = requests[index]?.messages.findLast(
     ({ role, content }) =>
@@ -239,6 +265,13 @@ test("托管默认扮演：首轮空推演、一次性止点（回执丢失）�
   });
   await expect(draft).toHaveValue("");
   await expect(composer.getByLabel("行动身份", { exact: true })).toHaveCount(0);
+  await composer.getByLabel("更多", { exact: true }).click();
+  await expect(
+    composer.getByRole("button", { name: "继续故事", exact: true }),
+  ).toHaveCount(0);
+  // No current dialog yet: the blank primary shortcut is still available,
+  // but there is no ordinary continuation to send.
+  await composer.getByLabel("更多", { exact: true }).click();
   replies.push({ text: "哈德森太太将茶杯放在你面前。" });
   await expect(observe).toBeEnabled();
   await observe.click();
@@ -353,6 +386,23 @@ test("托管默认扮演：首轮空推演、一次性止点（回执丢失）�
     action: { intent: "observe" },
   });
   await expect(identity).toHaveValue("roleplay");
+
+  // The existing alternate current-dialog action is a genuinely ordinary
+  // continuation, even when the primary blank shortcut is observe.
+  const beforeContinue = await playerEvents();
+  await composer.getByLabel("更多", { exact: true }).click();
+  const continueStory = composer.getByRole("button", {
+    name: "继续故事",
+    exact: true,
+  });
+  await expect(observe).toBeEnabled();
+  await expect(continueStory).toBeEnabled();
+  replies.push({ text: "雷斯垂德端详借书单。" });
+  await expectPlayRequest(page, continueStory, "play.chain.append", "");
+  await settle(page, inspector, "雷斯垂德端详借书单。");
+  expect(await playerEvents()).toEqual(beforeContinue);
+  expect(requests).toHaveLength(7);
+  await expect(identity).toHaveValue("roleplay");
 });
 
 test("自定义代理权属性决定快捷入口；显式角色选择不偷换默认托管角色，严格控制仍可手动旁观", async ({
@@ -413,6 +463,13 @@ test("自定义代理权属性决定快捷入口；显式角色选择不偷换�
   // temporarily take over this explicitly selected actor.
   await expect(observe).toHaveCount(0);
   await expect(identity).toHaveValue("roleplay");
+  await composer.getByLabel("更多", { exact: true }).click();
+  await expect(observe).toHaveCount(0);
+  await draft.fill("观察对方的回应。");
+  await expect(
+    composer.getByRole("button", { name: "按止点推演", exact: true }),
+  ).toHaveCount(0);
+  await draft.clear();
   expect(requests).toHaveLength(0);
   // Local choice of strict agency removes shortcuts without forbidding the
   // existing identity picker or observation protocol. Other settings remain.
@@ -493,3 +550,103 @@ test("托管玩法不决定判定工具：不同世界使用对方模板仍有�
     ),
   ).toHaveLength(0);
 });
+
+for (const agency of ["default", "strict"] as const) {
+  test(`${agency}：首轮显式旁观、普通空续写和一次性止点分别按真实身份派发`, async ({
+    page,
+  }) => {
+    const presetId = builtinOrchestrationId("interactive-fiction");
+    const { worldId, composer, inspector, playerEvents } = await openWorld(
+      page,
+      "baker-street-fog",
+      presetId,
+    );
+    if (agency === "strict") {
+      await command(page, {
+        type: "object-preferences.set",
+        target: { kind: "world", id: worldId },
+        change: {
+          kind: "prompt",
+          presetId,
+          surface: "play",
+          entry: "builtin:play.agency-strict",
+          enabled: true,
+        },
+      });
+      await page.reload();
+    }
+    const draft = composer.getByLabel("你的行动", { exact: true });
+    const observe = composer.getByRole("button", {
+      name: "推演一拍",
+      exact: true,
+    });
+    const continueStory = composer.getByRole("button", {
+      name: "继续故事",
+      exact: true,
+    });
+    await expect(draft).toHaveValue("");
+    await expect(
+      composer.getByRole("button", { name: "从全新上下文发送行动" }),
+    ).toBeDisabled();
+    await expect(observe).toHaveCount(0);
+    await composer.getByLabel("更多", { exact: true }).click();
+    await expect(continueStory).toHaveCount(0);
+    await expect(
+      composer.getByRole("button", { name: "发送第一步行动" }),
+    ).toBeDisabled();
+    await expect(observe).toBeEnabled();
+    replies.push({ text: "茶壶已经摆在桌上。" });
+    await expectPlayRequest(page, observe, "play.chain.start", "", "observe");
+    await settle(page, inspector, "茶壶已经摆在桌上。");
+    expect(await playerEvents()).toMatchObject([
+      { text: "", action: { intent: "observe" } },
+    ]);
+    expect(wireInput(0)).toContain("[行动身份：旁观推演]");
+    await expect(observe).toHaveCount(0);
+    const before = await playerEvents();
+    await expect(continueStory).toBeEnabled();
+    replies.push({ text: "哈德森太太添了茶。" });
+    await expectPlayRequest(page, continueStory, "play.chain.append", "");
+    await settle(page, inspector, "哈德森太太添了茶。");
+    expect(await playerEvents()).toEqual(before);
+
+    // Explicit nonempty observe uses the draft as a stopping point for this
+    // submission, without changing its underlying roleplay identity.
+    const identity = await revealIdentity(composer);
+    await expect(identity).toHaveValue("roleplay");
+    await draft.fill("推演到茶会自然结束为止。");
+    await composer.getByLabel("更多", { exact: true }).click();
+    const stop = composer.getByRole("button", {
+      name: "按止点推演",
+      exact: true,
+    });
+    replies.push({ text: "客人们把茶杯放回托盘。" });
+    await expectPlayRequest(
+      page,
+      stop,
+      "play.chain.append",
+      "推演到茶会自然结束为止。",
+      "observe",
+    );
+    await settle(page, inspector, "客人们把茶杯放回托盘。");
+    expect((await playerEvents()).at(-1)).toMatchObject({
+      text: "推演到茶会自然结束为止。",
+      action: { intent: "observe" },
+    });
+    expect(wireInput(2)).toContain("推演到茶会自然结束为止。");
+    await expect(draft).toHaveValue("");
+    await expect(identity).toHaveValue("roleplay");
+    await expect(continueStory).toBeEnabled();
+
+    await composer.getByLabel("更多", { exact: true }).click();
+    replies.push({ text: "雷斯垂德从椅子上站起来。" });
+    await expectPlayRequest(page, observe, "play.chain.append", "", "observe");
+    await settle(page, inspector, "雷斯垂德从椅子上站起来。");
+    expect((await playerEvents()).at(-1)).toMatchObject({
+      text: "",
+      action: { intent: "observe" },
+    });
+    expect(requests).toHaveLength(4);
+    await expect(identity).toHaveValue("roleplay");
+  });
+}
