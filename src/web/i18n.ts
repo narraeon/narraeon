@@ -62,11 +62,11 @@ const englishMessages: Record<string, string> = {
   导演事件: "Director event",
   其他玩法: "Other playstyle",
   "选择此方案的世界或内容包将在下次正常发送使用已应用修改。":
-    "Worlds and content packages using this orchestration will use its applied changes on their next normal send.",
+    "Worlds and content packages using this playstyle will use its applied changes on their next normal send.",
   "请应用已保存的草稿以使其在选择此方案的对象中生效。":
-    "Apply the saved draft to use it in objects that select this orchestration.",
+    "Apply the saved draft to use it in objects that select this playstyle.",
   "请修复草稿后再应用；已应用方案不变。":
-    "Repair the draft before applying it. The applied orchestration is unchanged.",
+    "Repair the draft before applying it. The applied playstyle is unchanged.",
 
   "内置玩法随应用更新。复制后可独立编辑，不影响内置模板。":
     "Built-in playstyle follows app updates. Copy it to customize independently.",
@@ -352,7 +352,7 @@ const englishMessages: Record<string, string> = {
   判定工具限定: "Resolution tools scope",
   已明确清空: "Explicitly cleared",
   新对话: "New conversation",
-  从已保存草稿复制: "Copy saved draft to a new orchestration",
+  从已保存草稿复制: "Copy saved draft to a new playstyle",
   导出已保存草稿: "Export saved draft",
   "已放弃尚未应用的玩法草稿。": "Discarded the unapplied playstyle draft.",
   "放弃这份尚未应用的玩法草稿？保存的手动与 AI 改动都会丢失。":
@@ -3523,13 +3523,13 @@ const orchestrationWorkbenchEnglishMessages: Record<string, string> = {
   从内置目录添加: "Add from built-in catalog",
   尚未加入的提示词: "Prompts not included",
   请选择提示词: "Choose a prompt",
-  添加到方案: "Add to orchestration",
+  添加到方案: "Add to playstyle",
   保存并应用: "Save and apply",
   仅保存草稿: "Save draft only",
   "应用会同时发布此草稿的手动及 AI 改动。":
     "Applying publishes this draft's manual and AI changes together.",
   "保存并应用后，修改在绑定该方案的对象下一次正常发送时生效。":
-    "Saving and applying makes changes effective on the next normal send for objects using this orchestration.",
+    "Saving and applying makes changes effective on the next normal send for objects using this playstyle.",
   "草稿需要修复，已应用版本不变。":
     "The draft needs repair. The applied version is unchanged.",
   "玩法已删除。": "Playstyle deleted.",

@@ -116,7 +116,7 @@ test("clean current orchestration leaves room for both prompt editors", async ({
       await summary.press("Enter");
       await expect(status).toHaveAttribute("open", "");
       await expect(status).toContainText(
-        "Worlds and content packages using this orchestration will use its applied changes on their next normal send.",
+        "Worlds and content packages using this playstyle will use its applied changes on their next normal send.",
       );
       await summary.press("Enter");
       await expect(status).not.toHaveAttribute("open", "");
@@ -231,10 +231,10 @@ for (const locale of ["en", "zh-CN"] as const) {
       });
       const activeHint = cn
         ? "选择此方案的世界或内容包将在下次正常发送使用已应用修改。"
-        : "Worlds and content packages using this orchestration will use its applied changes on their next normal send.";
+        : "Worlds and content packages using this playstyle will use its applied changes on their next normal send.";
       const savedDraftHint = cn
         ? "请应用已保存的草稿以使其在选择此方案的对象中生效。"
-        : "Apply the saved draft to use it in objects that select this orchestration.";
+        : "Apply the saved draft to use it in objects that select this playstyle.";
       const save = editor.getByRole("button", {
         name: cn ? "仅保存草稿" : "Save draft only",
         exact: true,
