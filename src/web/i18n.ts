@@ -43,6 +43,8 @@ const englishMessages: Record<string, string> = {
     "Could not load character choices. You can still enter a temporary name.",
   推演一拍: "Advance one beat",
   按止点推演: "Observe to this point",
+  "本次文字用作推演止点，不是角色行动。":
+    "Use this text as a stopping point, not as your character's action.",
   "选择扮演角色、导演、旁观或场外":
     "Choose roleplay, director, observe or out of character",
   "可填写止点，也可直接推演": "Optional stopping point, or advance one beat",
@@ -98,7 +100,8 @@ const englishMessages: Record<string, string> = {
   普通正文: "Plain narrative",
   对话剧: "Dialogue drama",
   恢复默认交互与呈现: "Restore default interaction and presentation",
-  "角色扮演 · 散文": "Roleplay · Prose",
+  "角色扮演 · 亲自扮演": "Roleplay · Direct play",
+  "角色扮演 · 托管推演": "Roleplay · Co-play",
   "导演沙盒 · 散文": "Director sandbox · Prose",
   "角色扮演 · 对话剧": "Roleplay · Dialogue",
   "导演沙盒 · 对话剧": "Director sandbox · Dialogue",

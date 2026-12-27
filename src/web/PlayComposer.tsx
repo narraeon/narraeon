@@ -105,6 +105,7 @@ export function PlayComposer({
     defaultSubmitEnabled: boolean;
     submitting: boolean;
     onSubmitAlternate: (mode: "append" | "fresh") => Promise<void>;
+    onSubmitObserveStop?: () => Promise<void>;
   };
   disabled: boolean;
   showTechnicalInfo: boolean;
@@ -131,6 +132,7 @@ export function PlayComposer({
     defaultSubmitEnabled,
     submitting,
     onSubmitAlternate,
+    onSubmitObserveStop,
   } = submission;
   const submissionModeId = useId();
   const statusId = submissionModeId + "-status";
@@ -408,6 +410,29 @@ export function PlayComposer({
               aria-labelledby={submissionModeId + "-send-group"}
             >
               <p id={submissionModeId + "-send-group"}>{uiText("立即发送")}</p>
+              {onSubmitObserveStop !== undefined && (
+                <button
+                  type="button"
+                  aria-labelledby={submissionModeId + "-observe-stop"}
+                  aria-describedby={
+                    submissionModeId + "-observe-stop-description"
+                  }
+                  disabled={!defaultSubmitEnabled}
+                  onClick={(event) => {
+                    event.currentTarget
+                      .closest("details")
+                      ?.removeAttribute("open");
+                    void onSubmitObserveStop();
+                  }}
+                >
+                  <strong id={submissionModeId + "-observe-stop"}>
+                    {uiText("按止点推演")}
+                  </strong>
+                  <span id={submissionModeId + "-observe-stop-description"}>
+                    {uiText("本次文字用作推演止点，不是角色行动。")}
+                  </span>
+                </button>
+              )}
               {currentAction !== null && (
                 <button
                   type="button"

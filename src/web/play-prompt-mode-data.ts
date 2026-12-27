@@ -17,7 +17,8 @@ import {
 } from "./play-prompt-projection.ts";
 
 const comboNames = {
-  "roleplay-prose": "角色扮演 · 散文",
+  "roleplay-prose": "角色扮演 · 亲自扮演",
+  "roleplay-coplay": "角色扮演 · 托管推演",
   "director-prose": "导演沙盒 · 散文",
   "roleplay-dialogue": "角色扮演 · 对话剧",
   "director-dialogue": "导演沙盒 · 对话剧",
