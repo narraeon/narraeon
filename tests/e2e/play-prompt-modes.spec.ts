@@ -441,6 +441,14 @@ test("cloned option behavior survives save and drives the actual composer and hi
     await expect(page.getByLabel("默认行动身份")).toHaveValue("observe");
     await expect(page.getByLabel("常驻行动身份栏")).toBeChecked();
     await page.getByLabel("常驻行动身份栏").uncheck();
+    await clone("play.agency-director", "跑团专用角色控制");
+    await expect(
+      list.getByRole("checkbox", {
+        name: "启用 跑团专用角色控制",
+        exact: true,
+      }),
+    ).not.toBeChecked();
+    await page.getByLabel("仅跑团世界生效").check();
     await clone("play.continue-director", "我的承接规则");
     const continuation = page.getByText("交互与呈现", { exact: true });
     if (!(await page.getByLabel("玩家输入呈现").isVisible()))
@@ -587,6 +595,45 @@ test("cloned option behavior survives save and drives the actual composer and hi
       .filter({ hasText: "编排与模型偏好" })
       .click();
     await preferencePanel.getByText("游玩提示词", { exact: true }).click();
+    const agencyGroup = preferencePanel.getByRole("combobox", {
+      name: "角色控制",
+      exact: true,
+    });
+    const scopedOption = agencyGroup.getByRole("option", {
+      name: "跑团专用角色控制 · 不适用于当前玩法",
+      exact: true,
+    });
+    await expect(scopedOption).toHaveCount(1);
+    await expect(scopedOption).not.toBeDisabled();
+    await agencyGroup.selectOption({
+      label: "跑团专用角色控制 · 不适用于当前玩法",
+    });
+    await expect
+      .poll(
+        async () =>
+          (
+            await command<ObjectPreferencesView>(page, {
+              type: "object-preferences.read",
+              target,
+            })
+          ).playBehavior?.defaultIntent,
+      )
+      .toBe("roleplay");
+    await expect(agencyGroup.locator("option:checked")).toHaveText(
+      "跑团专用角色控制 · 不适用于当前玩法",
+    );
+    await agencyGroup.selectOption("inherit");
+    await expect
+      .poll(
+        async () =>
+          (
+            await command<ObjectPreferencesView>(page, {
+              type: "object-preferences.read",
+              target,
+            })
+          ).playBehavior?.defaultIntent,
+      )
+      .toBe("observe");
     const continuationGroup = preferencePanel.getByRole("combobox", {
       name: "承接玩家输入",
       exact: true,
