@@ -648,6 +648,7 @@ export class WorldDocumentRevision {
         return this.#revisionFailure(commandIndex, {
           code: "document_short_ref_duplicate",
           logicalPath: command.logicalPath,
+          targetShortRef: command.refHint,
           message: `Create ref @${command.refHint} already exists`,
         });
       occupiedPaths.add(command.logicalPath);
@@ -992,7 +993,10 @@ export class WorldDocumentRevision {
                 diagnostic({
                   ...problem,
                   ...(problem.code === "document_not_found"
-                    ? { message: `${problem.message}: @${selector.shortRef}` }
+                    ? {
+                        targetShortRef: selector.shortRef,
+                        message: `${problem.message}: @${selector.shortRef}`,
+                      }
                     : {}),
                   locator: { yaml: [...locator] },
                 }),

@@ -1405,7 +1405,9 @@ function applyPlayCandidateCreate(
             diagnostic.commandIndex == null
               ? ""
               : `#${diagnostic.commandIndex + 1} @${refs[diagnostic.commandIndex]}: `;
-          return target + worldDocumentRevisionFailureMessage([diagnostic]);
+          return (
+            target + worldDocumentRevisionFailureMessage([diagnostic], locale)
+          );
         }),
         zh ? "整批创建零写入。" : "Entire create batch rejected; zero writes.",
       ].join("\n"),
@@ -1502,7 +1504,7 @@ function writeRevisionFailure(
 ): string {
   if (locale === "en") return worldDocumentRevisionFailureMessage(diagnostics);
   if (diagnostics.length === 0) return "文档修订无效。";
-  return `文档修订无效。详细原因：${worldDocumentRevisionFailureMessage(diagnostics)}`;
+  return `文档修订无效。详细原因：${worldDocumentRevisionFailureMessage(diagnostics, locale)}`;
 }
 
 function toolFailure(

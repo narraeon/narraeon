@@ -2392,3 +2392,112 @@ test("world revision batches keep opening immutable, authorize actual reads, and
   expect(tx.files().some((f) => f.path === "state/alpha.yaml")).toBe(false);
   expect(tx.files().some((f) => f.path === "state/gamma.yaml")).toBe(true);
 });
+
+test.each([
+  ["zh-CN", "setting"],
+  ["en", "setting"],
+  ["zh-CN", "world_revision"],
+  ["en", "world_revision"],
+] as const)(
+  "%s %s reference receipts are localized and all-failed patch diagnostics are not repeated",
+  (locale, prefix) => {
+    const files = minimalFileNativeContentScaffold(locale);
+    const base = files
+      .filter((f) => f.path !== "opening.md")
+      .map((f) => ({ ...f, path: f.path.replace(/^world\//u, "state/") }));
+    const tx =
+      prefix === "setting"
+        ? new SettingAuthoringTransaction({
+            baseFiles: files,
+            locale,
+            preview: () => preview,
+          })
+        : new WorldRevisionAuthoringTransaction({
+            baseFiles: base,
+            immutableBaseFiles: base,
+            locale,
+            preview: () => preview,
+            history: { scope: "world", entries: [] },
+          });
+    const root = prefix === "setting" ? "world" : "state";
+    const call = (operation: "create" | "patch", documents: unknown[]) =>
+      tx.execute([
+        {
+          id: operation,
+          name: `${prefix}_${operation}`,
+          arguments: { documents },
+        },
+      ])[0]!;
+    const doc = (ref: string, body: string, path = `${root}/${ref}.yaml`) =>
+      batchDocument(ref, body, path);
+    const missingMessage = (ref: string) =>
+      locale === "zh-CN"
+        ? `引用的世界文档 @${ref} 不存在`
+        : `Target world document does not exist in the snapshot: @${ref}`;
+
+    const seed = call("create", [
+      doc("alpha", "first: old\nsecond: old"),
+      doc("beta", "status: waiting"),
+    ]);
+    expect(seed.isError).toBe(false);
+    const before = tx.files();
+
+    const missing = call("create", [
+      doc("fresh", "status: waiting"),
+      doc("broken", 'peer: {$ref: "@missing-peer"}'),
+    ]);
+    expect(missing.isError).toBe(true);
+    expect(missing.markdown).toContain(`${root}/broken.yaml`);
+    expect(missing.markdown).toContain("peer");
+    expect(missing.markdown).toContain(missingMessage("missing-peer"));
+    expect(missing.changes).toEqual([]);
+
+    const duplicate = call("create", [
+      doc("fresh", "status: waiting"),
+      doc("alpha", "status: waiting", `${root}/other.yaml`),
+    ]);
+    expect(duplicate.isError).toBe(true);
+    expect(duplicate.markdown).toContain(
+      locale === "zh-CN"
+        ? "ref @alpha 已存在"
+        : "Create ref @alpha already exists",
+    );
+    expect(duplicate.changes).toEqual([]);
+    expect(tx.files()).toEqual(before);
+
+    const bad = {
+      target: "@alpha",
+      edits: [
+        { op: "replace", locator: ["first"], value: { $ref: "@missing-one" } },
+        { op: "replace", locator: ["second"], value: { $ref: "@missing-two" } },
+      ],
+    };
+    const rejected = call("patch", [bad]);
+    expect(rejected.isError).toBe(true);
+    expect(rejected.changes).toEqual([]);
+    expect(tx.files()).toEqual(before);
+    const label = locale === "zh-CN" ? "编辑" : "Edit";
+    const failed = locale === "zh-CN" ? "失败" : "failed";
+    for (const [index, path, ref] of [
+      [1, "first", "missing-one"],
+      [2, "second", "missing-two"],
+    ] as const) {
+      expect(rejected.markdown).toContain(
+        `${label} ${index}: ${failed}: document_not_found · ${root}/alpha.yaml · ${path} · ${missingMessage(ref)}`,
+      );
+      expect(rejected.markdown.split(missingMessage(ref))).toHaveLength(2);
+    }
+    const mixed = call("patch", [
+      bad,
+      {
+        target: "@beta",
+        edits: [{ op: "replace", locator: ["status"], value: "ready" }],
+      },
+    ]);
+    expect(mixed.isError).toBe(false);
+    expect(mixed.changes).toHaveLength(1);
+    expect(mixed.changes[0]?.path).toBe(`${root}/beta.yaml`);
+    expect(mixed.markdown.split(missingMessage("missing-one"))).toHaveLength(2);
+    expect(mixed.markdown.split(missingMessage("missing-two"))).toHaveLength(2);
+  },
+);

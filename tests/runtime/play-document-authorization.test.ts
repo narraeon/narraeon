@@ -1234,3 +1234,71 @@ test("malformed document-group edit arrays reject the entire patch before execut
   expect(documentCall(docs, "world_patch", [valid]).ok).toBe(true);
   expect(docs.stateChanges()).not.toEqual(before);
 });
+
+test.each(["zh-CN", "en"] as const)(
+  "%s batch reference failures keep the actual ref and locator",
+  (locale) => {
+    const docs = new FileNativePlayDocuments(files());
+    const call = (
+      name: "world_create" | "world_patch" | "context_read",
+      documents: unknown[],
+    ) =>
+      docs.execute({ id: "batch", name, arguments: { documents } }, [], {
+        locale,
+      });
+    const missing = "missing-peer";
+    const missingMessage =
+      locale === "zh-CN"
+        ? `引用的世界文档 @${missing} 不存在`
+        : `Target world document does not exist in the snapshot: @${missing}`;
+    const duplicateMessage =
+      locale === "zh-CN" ? "ref @qin 已存在" : "Create ref @qin already exists";
+
+    const create = call("world_create", [
+      createRequest("alpha", "status: waiting"),
+      createRequest("broken", 'peer: {$ref: "@missing-peer"}'),
+    ]);
+    expect(create.ok).toBe(false);
+    expect(create.markdown).toContain("@broken");
+    expect(create.markdown).toContain(missingMessage);
+    expect(create.markdown).toContain("(peer)");
+    expect(docs.stateChanges()).toEqual([]);
+
+    const duplicate = call("world_create", [
+      createRequest("alpha", "status: waiting"),
+      createRequest("qin", "status: waiting"),
+    ]);
+    expect(duplicate.ok).toBe(false);
+    expect(duplicate.markdown).toContain(duplicateMessage);
+    expect(docs.stateChanges()).toEqual([]);
+
+    expect(call("context_read", ["@qin"]).ok).toBe(true);
+    const bad = {
+      target: "@qin",
+      edits: [
+        { op: "set", path: ["relationship"], value: { $ref: "@missing-peer" } },
+      ],
+    };
+    const patch = call("world_patch", [bad]);
+    expect(patch.ok).toBe(false);
+    expect(patch.markdown).toContain("@qin");
+    expect(patch.markdown).toContain("(relationship)");
+    expect(patch.markdown).toContain(missingMessage);
+    expect(docs.stateChanges()).toEqual([]);
+
+    const mixed = call("world_patch", [
+      {
+        target: "@qin",
+        edits: [{ op: "set", path: ["location"], value: "Dock" }],
+      },
+      bad,
+    ]);
+    expect(mixed.ok).toBe(true);
+    expect(mixed.documentResults?.map(({ ok }) => ok)).toEqual([true, false]);
+    expect(mixed.documentResults?.[1]?.markdown).toContain(missingMessage);
+    expect(mixed.documentResults?.[1]?.markdown).toContain("(relationship)");
+    expect(docs.stateChanges()).toHaveLength(1);
+    expect(storedQin(docs).location).toBe("Dock");
+    expect(storedQin(docs).relationship).toBe("Just met");
+  },
+);

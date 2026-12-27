@@ -15,6 +15,7 @@ import {
   type WorldDocumentRevisionEdit,
   type WorldDocumentValue,
 } from "../world/WorldDocumentStore.ts";
+import { worldDocumentReferenceFailureMessage } from "../world/WorldStateRevision.ts";
 
 const yamlOps = ["set", "append", "remove"] as const;
 const markdownSectionOps = [
@@ -148,6 +149,7 @@ export function explainPlayPatchExecutionFailure(
     document_header_invalid: "无法应用文档元数据；核对字段的内容与长度。",
     document_reference_invalid:
       "无法解析本条编辑的文档引用；用已知的 @短引用，或改用普通文本。",
+    document_not_found: "目标世界文档不存在；请核对引用。",
     locator_ambiguous: "此路径对应多个候选标题，无法精确定位。",
     locator_not_found: "指定的节点或父节不存在；核对其精确路径。",
     locator_invalid:
@@ -162,7 +164,9 @@ export function explainPlayPatchExecutionFailure(
   };
   const reason =
     locale === "zh-CN"
-      ? (chinese[diagnostic.code] ?? "候选文档未通过写入校验，请检查本条编辑。")
+      ? (worldDocumentReferenceFailureMessage(diagnostic, locale) ??
+        chinese[diagnostic.code] ??
+        "候选文档未通过写入校验，请检查本条编辑。")
       : op === "set" && diagnostic.code === "locator_invalid"
         ? "YAML set requires an existing parent to be a map or sequence and the path segment to match its type."
         : diagnostic.message;

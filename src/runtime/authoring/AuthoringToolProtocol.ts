@@ -31,7 +31,7 @@ export function assertAuthoringToolProtocol(
   );
 }
 
-/** Applies only to content authoring and world revision, not the preset editor. */
+/** Applies only to content authoring and world revision, not the orchestration editor. */
 export function documentAuthoringRecovery(
   session: Parameters<typeof authoringRecovery>[0] &
     AuthoringToolProtocolRecord,

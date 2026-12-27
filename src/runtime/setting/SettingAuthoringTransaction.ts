@@ -50,6 +50,7 @@ import {
   type WorldDocumentSelector,
   type WorldDocumentWriteRevisionCommand,
 } from "../world/WorldDocumentStore.ts";
+import { worldDocumentReferenceFailureMessage } from "../world/WorldStateRevision.ts";
 
 const suggestTitleToolName = "setting_suggest_title";
 
@@ -1197,7 +1198,17 @@ ${result.markdown}`;
     const revised = snapshot.revise({
       commands: [{ kind: "patch", document, edits }],
     });
+    const editDiagnostics = new Set<string>();
     for (const outcome of revised.editOutcomes) {
+      const description =
+        outcome.diagnostic === undefined
+          ? undefined
+          : renderRevisionFailure(
+              [outcome.diagnostic],
+              this.#surface,
+              this.#locale,
+            );
+      if (description !== undefined) editDiagnostics.add(description);
       const note =
         !revised.ok || outcome.status === "failed"
           ? localized(this.#locale, "failed", "失败")
@@ -1206,26 +1217,18 @@ ${result.markdown}`;
             : localized(this.#locale, "applied", "已应用");
       notes.set(
         indices[outcome.editIndex]!,
-        note +
-          (outcome.diagnostic === undefined
-            ? ""
-            : ": " +
-              renderRevisionFailure(
-                [outcome.diagnostic],
-                this.#surface,
-                this.#locale,
-              )),
+        note + (description === undefined ? "" : ": " + description),
       );
     }
     if (!revised.ok)
       return failure(
         [
           this.#editNotes(notes),
-          renderRevisionFailure(
-            revised.diagnostics,
-            this.#surface,
-            this.#locale,
-          ),
+          ...revised.diagnostics
+            .map((diagnostic) =>
+              renderRevisionFailure([diagnostic], this.#surface, this.#locale),
+            )
+            .filter((description) => !editDiagnostics.has(description)),
         ]
           .filter(Boolean)
           .join("\n"),
@@ -2607,12 +2610,13 @@ function renderRevisionFailure(
     logicalPath?: string;
     locator?: WorldDocumentLocator;
     message: string;
+    targetShortRef?: string;
   }[],
   surface: SettingAuthoringSurface,
   locale: AppLocale,
 ): string {
   return diagnostics
-    .map(({ code, logicalPath, locator, message }) =>
+    .map(({ code, logicalPath, locator, message, targetShortRef }) =>
       [
         code,
         ...(logicalPath === undefined ? [] : [logicalPath]),
@@ -2625,7 +2629,13 @@ function renderRevisionFailure(
               "Markdown heading paths must be unique. Check the parent headings and remove or rename any duplicate",
               "Markdown 标题路径必须唯一。请核对父节路径，并删除或重命名重复标题",
             )
-          : publicSettingDiagnosticMessage(code, message, surface, locale),
+          : publicSettingDiagnosticMessage(
+              code,
+              message,
+              surface,
+              locale,
+              targetShortRef,
+            ),
       ].join(" · "),
     )
     .join("\n");
@@ -3019,7 +3029,17 @@ function publicSettingDiagnosticMessage(
   message: string,
   surface: SettingAuthoringSurface,
   locale: AppLocale,
+  targetShortRef?: string,
 ): string {
+  const referenceMessage = worldDocumentReferenceFailureMessage(
+    {
+      code,
+      message,
+      ...(targetShortRef === undefined ? {} : { targetShortRef }),
+    },
+    locale,
+  );
+  if (referenceMessage !== undefined) return referenceMessage;
   const writeFile = authoringToolName(surface, "write_file");
   if (
     code === "document_header_invalid" ||
