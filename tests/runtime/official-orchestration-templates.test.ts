@@ -283,7 +283,9 @@ test.each(["en", "zh-CN"] as const)(
             const agency = catalog.find((b) => b.id === "play.agency-open")!;
             expect(agency.offerObserveShortcut).toBe(true);
             expect(agency.body).toContain(
-              locale === "zh-CN" ? "默认玩家角色" : "default player character",
+              locale === "zh-CN"
+                ? "世界设定中由玩家扮演的角色"
+                : "the character played by the player in the world setting",
             );
             expect(agency.turnGuide).toContain(
               locale === "zh-CN" ? "交回玩家" : "hand back",

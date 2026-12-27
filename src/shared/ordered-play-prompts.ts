@@ -508,11 +508,11 @@ ${historyUseGuidance(locale)}`,
       group: "agency",
       offerObserveShortcut: true,
       authorSummary: zh
-        ? "可替玩家接贴合既有性格、认知、口吻与立场的日常往来；无新角色行动的推演也临时接手设定中默认玩家角色，承诺、给予／接受、关系转折与风险选择仍交回玩家。"
-        : "May carry routine interaction in line with established traits, knowledge, voice and stance, including the setting’s default player character during observation. Promises, giving/accepting, ties and risks remain the player’s choices.",
+        ? "可替玩家接贴合既有性格、认知、口吻与立场的日常往来；无新角色行动的推演也临时接手世界设定中由玩家扮演的角色，承诺、给予／接受、关系转折与风险选择仍交回玩家。"
+        : "May carry routine interaction in line with established traits, knowledge, voice and stance, including the character played by the player in the world setting during observation. Promises, giving/accepting, ties and risks remain the player’s choices.",
       turnGuide: zh
-        ? "推演也可替默认玩家角色接日常往来，贴合既有性格与立场；承诺、给予／接受、关系及风险选择交回玩家。"
-        : "In observation too, carry the default player’s routine interaction in character; hand back key choices/commitments.",
+        ? "推演也可替世界设定中由玩家扮演的角色接日常往来，贴合既有性格与立场；承诺、给予／接受、关系及风险选择交回玩家。"
+        : "In observation, carry routine acts in character for the player’s role in this world; hand back key choices/commitments.",
     }),
     block("agency-director", {
       category: "choice",

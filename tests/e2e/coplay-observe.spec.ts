@@ -247,7 +247,7 @@ test("托管默认扮演：首轮空推演、一次性止点（回执丢失）�
     { text: "", action: { intent: "observe" } },
   ]);
   expect(wireInput(0)).toContain("[行动身份：旁观推演]");
-  expect(wireInput(0)).toContain("推演一拍。");
+  expect(wireInput(0)).toContain("推进当前局面。");
 
   const identity = await revealIdentity(composer);
   await expect(identity).toHaveValue("roleplay");
@@ -347,7 +347,7 @@ test("托管默认扮演：首轮空推演、一次性止点（回执丢失）�
   await replay.getByRole("button", { name: "确认重推", exact: true }).click();
   await settle(page, inspector, "维金斯展开借书单。");
   expect(wireInput(5)).toContain("[行动身份：旁观推演");
-  expect(wireInput(5)).toContain("推演一拍。");
+  expect(wireInput(5)).toContain("推进当前局面。");
   expect((await playerEvents()).at(-1)).toMatchObject({
     text: "",
     action: { intent: "observe" },
