@@ -2021,10 +2021,10 @@ test("batch creation resolves forward, reciprocal, self and YAML-to-Markdown ref
   expect(read).toMatchObject({ isError: false, changes: [] });
   for (const ref of ["@alpha", "@beta", "@note"])
     expect(read?.markdown).toContain(ref);
-  expect(read?.markdown).toContain('partner: { $ref: "@beta" }');
-  expect(read?.markdown).toContain('partner: { $ref: "@alpha" }');
-  expect(read?.markdown).toContain('self: { $ref: "@alpha" }');
-  expect(read?.markdown).toContain('note: { $ref: "@note" }');
+  expect(read?.markdown).toContain('partner:\n  $ref: "@beta"');
+  expect(read?.markdown).toContain('partner:\n  $ref: "@alpha"');
+  expect(read?.markdown).toContain('self:\n  $ref: "@alpha"');
+  expect(read?.markdown).toContain('note:\n  $ref: "@note"');
   expect(tx.review().diagnostics).toEqual([]);
   const before = tx.files();
   const [missing, duplicate, samePath] = tx.execute([
