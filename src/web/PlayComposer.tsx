@@ -14,10 +14,7 @@ import { turnGuideLineSoftLimit } from "../shared/ordered-play-prompts.ts";
 import { ArtifactExtensionMount } from "./ArtifactExtensionHost.tsx";
 import { uiText } from "./i18n.ts";
 import type { V1PlayerActionInput } from "../protocol/v1.ts";
-import {
-  isDefaultPlayerAction,
-  type ReadActorChoices,
-} from "./player-action.ts";
+import { playerActionEqual, type ReadActorChoices } from "./player-action.ts";
 import { PlayerActionSelector } from "./PlayerActionSelector.tsx";
 import {
   PlayContextUsageSummary,
@@ -90,7 +87,7 @@ export function PlayComposer({
     onChange: (action: V1PlayerActionInput) => void;
     readChoices: ReadActorChoices;
     prominent: boolean;
-    note?: string | undefined;
+    defaultAction: V1PlayerActionInput;
   };
   note: {
     text: string;
@@ -139,10 +136,12 @@ export function PlayComposer({
   const statusId = submissionModeId + "-status";
   const [shortStatusOpen, setShortStatusOpen] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
+  const usingDefaultIdentity = playerActionEqual(
+    identity.action,
+    identity.defaultAction,
+  );
   const identityVisible =
-    identity.prominent ||
-    !isDefaultPlayerAction(identity.action) ||
-    identityOpen;
+    identity.prominent || !usingDefaultIdentity || identityOpen;
   const statusRef = useRef<HTMLDivElement>(null);
   const statusContentRef = useRef<HTMLDivElement>(null);
   const composerMoreRef = useRef<HTMLDetailsElement>(null);
@@ -315,7 +314,6 @@ export function PlayComposer({
           onChange={identity.onChange}
           readChoices={identity.readChoices}
           disabled={disabled}
-          note={identity.note}
         />
       ) : null}
       <div className={`world-composer-row ${styles.row}`}>
@@ -337,22 +335,21 @@ export function PlayComposer({
               aria-labelledby={submissionModeId + "-edit-group"}
             >
               <p id={submissionModeId + "-edit-group"}>{uiText("编辑本轮")}</p>
-              {!identity.prominent &&
-                isDefaultPlayerAction(identity.action) && (
-                  <button
-                    type="button"
-                    aria-pressed={identityOpen}
-                    disabled={disabled}
-                    onClick={() => {
-                      if (composerMoreRef.current)
-                        composerMoreRef.current.open = false;
-                      setIdentityOpen((open) => !open);
-                    }}
-                  >
-                    <strong>{uiText("行动身份")}</strong>
-                    <span>{uiText("选择扮演角色、导演、旁观或场外")}</span>
-                  </button>
-                )}
+              {!identity.prominent && usingDefaultIdentity && (
+                <button
+                  type="button"
+                  aria-pressed={identityOpen}
+                  disabled={disabled}
+                  onClick={() => {
+                    if (composerMoreRef.current)
+                      composerMoreRef.current.open = false;
+                    setIdentityOpen((open) => !open);
+                  }}
+                >
+                  <strong>{uiText("行动身份")}</strong>
+                  <span>{uiText("选择扮演角色、导演、旁观或场外")}</span>
+                </button>
+              )}
               <button
                 type="button"
                 aria-labelledby={submissionModeId + "-note"}

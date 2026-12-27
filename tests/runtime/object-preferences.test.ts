@@ -1816,3 +1816,206 @@ test("publishing skips damaged packages without applicable local switches", asyn
     await readFile(join(otherRoot, "local-preferences.json"), "utf8"),
   ).toBe(otherPrefs);
 });
+
+test("custom groups project scoped behavior into real requests and reconcile changed/removed selections", async () => {
+  const f = await setup();
+  const { p, target, choose, config, send } = f;
+  const save = async (
+    preset: FileNativePlayPresetView,
+    playPrompts: NonNullable<
+      NonNullable<FileNativePlayPresetView["structure"]>["playPrompts"]
+    >,
+  ) => {
+    await send({
+      type: "play.save",
+      presetId: p.id,
+      name: p.name,
+      files: preset.files,
+      structure: { ...preset.structure!, playPrompts },
+    });
+    return (
+      await send<{ preset: FileNativePlayPresetView }>({
+        type: "play.apply",
+        presetId: p.id,
+      })
+    ).preset;
+  };
+  const prepared = await save(
+    p,
+    p
+      .structure!.playPrompts!.map((entry) => {
+        if (entry.kind === "user" && entry.id === "monologue")
+          return {
+            ...entry,
+            enabled: false,
+            group: "agency" as const,
+            defaultIntent: "observe" as const,
+            showIdentitySelector: true,
+            offerObserveShortcut: true,
+          };
+        if (entry.kind === "user" && entry.id === "tabletop-only")
+          return {
+            ...entry,
+            group: "format" as const,
+            textFormat: "dialogue-v1" as const,
+          };
+        return entry;
+      })
+      .concat([
+        {
+          id: "custom-continue",
+          kind: "user",
+          name: "Continuation",
+          body: "Start with the direct result.",
+          enabled: false,
+          group: "continue",
+          playerPresentation: "direct",
+        },
+        {
+          id: "custom-format",
+          kind: "user",
+          name: "Dialogue",
+          body: "Write dialogue format.",
+          enabled: false,
+          group: "format",
+          textFormat: "dialogue-v1",
+        },
+      ]),
+  );
+  await choose(target, { kind: "preset", id: p.id });
+  const world = await f.createWorld("behavior-world");
+  const select = (
+    group: "agency" | "continue" | "format",
+    selection: string | false | null,
+  ) =>
+    choose(world, {
+      kind: "prompt-group",
+      presetId: p.id,
+      surface: "play",
+      group,
+      selection,
+    });
+  await select("agency", "entry:monologue");
+  await select("continue", "entry:custom-continue");
+  await select("format", "entry:tabletop-only");
+  const scoped = await config(world);
+  expect(scoped.playBehavior).toEqual({
+    defaultIntent: "observe",
+    showIdentitySelector: true,
+    offerObserveShortcut: true,
+    playerPresentation: "direct",
+    textFormat: "markdown",
+  });
+  expect(
+    scoped.prompts.play.find(({ entry }) => entry === "entry:tabletop-only"),
+  ).toMatchObject({
+    group: "format",
+    enabled: false,
+    applies: false,
+    local: true,
+  });
+  await f.connection("behavior");
+  const preview = await send<V1PlayContextReadingView>({
+    type: "world.play-context.read",
+    worldId: world.id,
+  });
+  expect(preview.nextFreshContext?.preview.compilation.playBehavior).toEqual(
+    scoped.playBehavior,
+  );
+  const plain = await f.start(world, "behavior-plain");
+  expect(plain.events.find((event) => event.kind === "player")).toMatchObject({
+    action: { presentation: "direct" },
+  });
+  expect(
+    plain.events.find((event) => event.kind === "assistant"),
+  ).not.toHaveProperty("textFormat");
+  expect(f.calls.at(-1)?.body).toContain("P INNER MONOLOGUE");
+  expect(f.calls.at(-1)?.body).not.toContain("TABLETOP FIXTURE ONLY");
+
+  await select("format", "entry:custom-format");
+  const formatted = await f.start(world, "behavior-formatted");
+  expect(
+    formatted.events.find((event) => event.kind === "player"),
+  ).toMatchObject({
+    action: { presentation: "direct" },
+    textFormat: "dialogue-v1",
+  });
+  expect(
+    formatted.events.find((event) => event.kind === "assistant"),
+  ).toMatchObject({
+    textFormat: "dialogue-v1",
+  });
+  // Both the old agency choice and new format choice are local. Moving one
+  // member across groups removes its old delta, not the unaffected local format choice.
+  const regrouped = await save(
+    prepared,
+    prepared.structure!.playPrompts!.map((entry) =>
+      entry.kind === "user" && entry.id === "monologue"
+        ? {
+            id: entry.id,
+            kind: entry.kind,
+            name: entry.name,
+            body: entry.body,
+            enabled: false,
+            group: "format" as const,
+            textFormat: "markdown" as const,
+          }
+        : entry,
+    ),
+  );
+  let view = await config(world);
+  expect(view.playBehavior).toEqual({
+    defaultIntent: "roleplay",
+    showIdentitySelector: false,
+    offerObserveShortcut: false,
+    playerPresentation: "direct",
+    textFormat: "dialogue-v1",
+  });
+  expect(
+    view.prompts.play.find(({ entry }) => entry === "entry:monologue"),
+  ).toMatchObject({
+    local: null,
+    group: "format",
+    enabled: false,
+  });
+  await save(
+    regrouped,
+    regrouped.structure!.playPrompts!.filter(
+      ({ id }) => id !== "custom-format",
+    ),
+  );
+  await f.reopen();
+  view = await config(world);
+  expect(view.playBehavior).toMatchObject({
+    playerPresentation: "direct",
+    textFormat: "markdown",
+  });
+  expect(
+    view.prompts.play.some(({ entry }) => entry === "entry:custom-format"),
+  ).toBe(false);
+  const historical = await send<V1PlayTimelinePage>({
+    type: "play.timeline.page",
+    worldId: world.id,
+    limit: 40,
+  });
+  const oldNarration = historical.items.find(
+    (item) =>
+      item.kind === "event" &&
+      item.chainId === formatted.chainId &&
+      item.event.kind === "assistant",
+  );
+  expect(oldNarration).toMatchObject({ event: { textFormat: "dialogue-v1" } });
+
+  expect(
+    await readObjectPreferences(
+      join(f.root, "data", "worlds-file-native", world.id),
+    ),
+  ).toMatchObject({
+    promptOverride: {
+      presetId: p.id,
+      switches: [
+        { surface: "play", entry: "entry:custom-continue", enabled: true },
+      ],
+    },
+  });
+});

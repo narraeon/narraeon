@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import { parseGameplay } from "../../protocol/gameplay.ts";
 import type { OrchestrationPreviewEntry } from "../../protocol/orchestrationPreview.ts";
@@ -5,7 +6,10 @@ import type {
   OrchestrationSurface,
   V1OrchestrationChangeSet,
 } from "../../protocol/orchestrationSession.ts";
-import { defaultEnabledBuiltin } from "../../shared/ordered-play-prompts.ts";
+import {
+  defaultEnabledBuiltin,
+  orderedPromptBehavior,
+} from "../../shared/ordered-play-prompts.ts";
 import type {
   ModelConnectionPrompt,
   ModelHostBinding,
@@ -251,8 +255,8 @@ export function orchestrationEditorTools(
     definition(
       "orchestration_edit",
       zh
-        ? "一次提交同一面的草稿操作。用 replace_builtin 替换允许改写的内置前缀。由作者应用草稿。"
-        : "Publish one validated draft batch on one surface. Use replace_builtin for changes to replaceable builtin prefix text. The author applies the draft.",
+        ? "一次提交同一面的草稿操作。用 replace_builtin 替换允许改写的内置前缀。游玩用户块可声明选项组及匹配的行为属性，null 清除用户组或属性覆写；内置组只读。由作者应用草稿。"
+        : "Publish one validated draft batch on one surface. Use replace_builtin for changes to replaceable builtin prefix text. Set a matching play group and behavior attributes; null clears a user group or behavior override. Builtin groups are read-only. The author applies the draft.",
       {
         surface,
         expectedRevision: revision,
@@ -567,6 +571,9 @@ function list(
             text,
             turnGuide,
             gameplay,
+            group,
+            behavior,
+            behaviorOverrides,
           } = editorEntry(entry, index, catalog, worldName(locale));
           const summary = {
             id,
@@ -576,6 +583,9 @@ function list(
             messageRole,
             bodyLength: text.length,
             gameplay: gameplay ?? undefined,
+            group,
+            behavior,
+            behaviorOverrides,
           };
           if (entry.kind !== "builtin")
             return { ...summary, turnGuide: turnGuide ?? undefined };
@@ -767,6 +777,9 @@ function preview(
         applies: entry.applies,
         messageRole: entry.messageRole,
         gameplay: entry.gameplay,
+        group: entry.group,
+        behavior: entry.behavior,
+        behaviorOverrides: entry.behaviorOverrides,
       };
       // Keep generated author target capabilities and semantics available
       // without exposing saved prompts or binding a real instance.
@@ -808,6 +821,9 @@ const previewChangeFields = [
   "messageRole",
   "gameplay",
   "configuredTurnGuide",
+  "group",
+  "behavior",
+  "behaviorOverrides",
 ] as const;
 
 function previewChangeSide(
@@ -820,7 +836,7 @@ function previewChangeSide(
     id: entry.id,
     ...Object.fromEntries(
       previewChangeFields
-        .filter((field) => entry[field] !== other?.[field])
+        .filter((field) => !isDeepStrictEqual(entry[field], other?.[field]))
         .map((field) => [field, entry[field] ?? null]),
     ),
     ...(bodyChanged
@@ -885,6 +901,20 @@ function reference(raw: unknown, locale: AppLocale) {
         authorTarget,
         builtinId: entry.id,
         gameplay: entry.gameplay,
+        group: entry.group,
+        ...(surface === "playPrompts" && entry.group !== undefined
+          ? {
+              behavior: orderedPromptBehavior(
+                {
+                  id: entry.id,
+                  kind: "builtin",
+                  builtin: entry.id,
+                  enabled: true,
+                },
+                catalog,
+              ),
+            }
+          : {}),
         bodySource: "builtin",
         ...slice(entry.body, args),
       };

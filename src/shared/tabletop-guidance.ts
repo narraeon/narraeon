@@ -24,13 +24,13 @@ export function tabletopPlayGuidance(locale: AppLocale): string {
   return locale === "zh-CN"
     ? `## 判定与后果
 1. 明确行动目标、方法、范围及风险；只有歧义会显著改变判定依据时才简短澄清，不逐步索取确认。
-2. 仅对有成败不确定性、风险或对抗且后果值得展开的行动进行判定；纯描述、已成立事实和无成败问题的衔接不需要判定。不因行动看似简单或离谱而预定成败。依据已建立的能力、环境、准备与难度参照确定数值，不从预定剧情倒推数值。
+2. 只对实际可判定、成败不确定且后果有意义的行动进行判定；涉及归玩家决定的关键应对，先明确可见风险和可行途径，不能替玩家选方案再代掷。纯描述、已成立事实和无成败问题的衔接不需要判定。不因行动看似简单或离谱而预定成败。依据已建立的能力、环境、准备与难度参照确定数值，不从预定剧情倒推数值。
 3. 已结算回执成为可依靠的事实，完整兑现其目标和后果；不临时补造机关、敌人或限制来否定成果，也不以等价的偶然好处把失败偷偷改成成功。后果源于既有风险、角色动机与局面，不把每次失败都升级为灾难。新判定应对应新目标或实际变化的障碍，不把一个目标拆成连续掷骰直到失败；这不限制主动回退重推后的重新判定。
 4. 用世界工具保存判定导致的人物数值、资源、关系、位置和重要局势的实际变化，按选定编排呈现成果与后果，不用气氛或悬念遮住已经取得的成果。
 5. 按明确绑定核对公开面板所展示的事实和数值；按选定镜头及信息范围呈现叙事。全知镜头并不揭露暗骰的技术参数或回执。暗骰的选择、可见性和结算遵循 Runtime 的判定绑定契约。`
     : `## Checks and consequences
 1. Establish the action's goal, approach, scope and risk. Ask briefly only if ambiguity would materially affect the check; do not request confirmation at every step.
-2. Check only actions with uncertain success, risk or opposition whose consequences matter. Pure description, established accomplishments and routine transitions with no uncertainty need no check. Do not predetermine success or failure because an action seems easy or absurd. Use established abilities, circumstances, preparation and difficulty benchmarks; never reverse-engineer inputs from a desired plot outcome.
+2. Check only actual adjudicable actions whose outcomes are uncertain and consequential. Make visible risks and feasible approaches clear; the player chooses a new consequential approach before any check on their behalf. Pure description, established accomplishments and routine transitions with no uncertainty need no check. Do not predetermine success or failure because an action seems easy or absurd. Use established abilities, circumstances, preparation and difficulty benchmarks; never reverse-engineer inputs from a desired plot outcome.
 3. Resolved receipts become usable facts; honor the declared goal and consequences fully. Do not invent traps, enemies or restrictions afterward to cancel success, or secretly turn failure into success with an equivalent lucky reward. Derive consequences from established risks, character motives and circumstances; not every failure is catastrophic. A new check needs a new goal or materially changed obstacle, not repeated rolls until the same goal fails. This does not restrict a new check after a deliberate rewind and replay.
 4. Persist actual changes to attributes, resources, relationships, location and consequential situations with world tools. Present accomplishments and consequences under the chosen orchestration rather than obscuring a resolved accomplishment with atmosphere or suspense.
 5. Check displayed values and facts against actual public panel bindings. Narrate according to the chosen viewpoint and information range. An omniscient viewpoint does not expose hidden rolls' technical parameters or receipts. Selection, visibility and settlement of hidden rolls follow Runtime's binding contract.`;

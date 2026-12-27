@@ -150,8 +150,8 @@ export class V1Runtime {
         }
       },
       usedMembers: () => this.#objectConfiguration.usedPromptMembers(),
-      reconcileMembers: (members) =>
-        this.#objectConfiguration.reconcilePromptMembers(members),
+      reconcileMembers: (members, previous) =>
+        this.#objectConfiguration.reconcilePromptMembers(members, previous),
     });
     this.#worlds = new FileNativeWorldStore(input.dataRoot);
     this.backgrounds = new BackgroundLibrary(

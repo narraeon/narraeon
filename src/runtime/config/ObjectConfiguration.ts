@@ -13,7 +13,12 @@ import type {
   ObjectTarget,
   PromptSwitch,
 } from "../../protocol/objectPreferences.ts";
-import { builtinPlayPrompts } from "../../shared/ordered-play-prompts.ts";
+import {
+  builtinPlayPrompts,
+  defaultPlayBehavior,
+  orderedPromptGroup,
+  type OrderedPlayPrompt,
+} from "../../shared/ordered-play-prompts.ts";
 import { builtinAuthorPrompts } from "../../shared/ordered-author-prompts.ts";
 import { promptArrangementKey } from "../../shared/prompt-arrangement.ts";
 import type { ContentWorkspace } from "../content/ContentWorkspace.ts";
@@ -27,6 +32,7 @@ import {
 import {
   effectiveAuthorPromptEntries,
   effectivePlayPromptEntries,
+  effectivePlayBehavior,
 } from "../prompt/FileNativePromptCompiler.ts";
 import { RuntimeRequestRejection } from "../RuntimeRequestRejection.ts";
 import type { FileNativeWorldStore } from "../world/FileNativeWorldStore.ts";
@@ -225,6 +231,10 @@ export class ObjectConfiguration {
             ? models.configured
             : (await this.#models.bindActiveIfPresent(connection.id)) !== null),
       },
+      playBehavior:
+        binding === undefined
+          ? { ...defaultPlayBehavior }
+          : effectivePlayBehavior(this.entries(binding, target, gameplay).play),
       prompts:
         binding === undefined
           ? { play: [], author: [] }
@@ -300,12 +310,16 @@ export class ObjectConfiguration {
               ({ entry }) => promptArrangementKey(entry) === change.entry,
             )
           : undefined;
+      const groupOf = ({ entry, builtin }: (typeof entries)[number]) =>
+        orderedPromptGroup(entry, builtin === undefined ? [] : [builtin]);
       const group =
         change.kind === "prompt-group"
           ? change.group
-          : selected?.builtin?.group;
+          : selected === undefined
+            ? undefined
+            : groupOf(selected);
       const members = entries.filter(
-        ({ builtin }) => group !== undefined && builtin?.group === group,
+        (member) => group !== undefined && groupOf(member) === group,
       );
       if (change.kind === "prompt-group") {
         if (
@@ -391,6 +405,7 @@ export class ObjectConfiguration {
   /** Publish and migrate existing local differences only; inspect no history. */
   async reconcilePromptMembers(
     definitions: Map<string, PlayPresetDefinition>,
+    previousDefinitions?: Map<string, PlayPresetDefinition>,
   ): Promise<void> {
     for (const target of await this.preferenceTargets()) {
       const raw = await this.rawPreferences(target, true);
@@ -401,7 +416,8 @@ export class ObjectConfiguration {
       if (definition === undefined) continue;
       const store = target.kind === "world" ? this.#worlds : this.#content;
       const previous = switchesFor(raw, choice.id).promptSwitches ?? [];
-      const next = normalizeMemberSwitches(previous, definition);
+      const oldDefinition = previousDefinitions?.get(choice.id);
+      const next = normalizeMemberSwitches(previous, definition, oldDefinition);
       if (
         raw.prompts === undefined &&
         JSON.stringify(next) === JSON.stringify(previous)
@@ -413,6 +429,7 @@ export class ObjectConfiguration {
         const switches = normalizeMemberSwitches(
           switchesFor(current, choice.id).promptSwitches ?? [],
           definition,
+          oldDefinition,
         );
         const updated = { ...current };
         delete updated.prompts;
@@ -453,6 +470,10 @@ export class ObjectConfiguration {
     const choices = (surface: "play" | "author") =>
       entries[surface].map(({ entry, builtin, applies }) => {
         const key = promptArrangementKey(entry);
+        const group = orderedPromptGroup(
+          entry,
+          builtin === undefined ? [] : [builtin],
+        );
         return {
           entry: key,
           name:
@@ -473,7 +494,7 @@ export class ObjectConfiguration {
               promptArrangementKey(item) === key &&
               (item.kind === "world" || item.enabled),
           ),
-          ...(builtin?.group === undefined ? {} : { group: builtin.group }),
+          ...(group === undefined ? {} : { group }),
           applies,
           required: entry.kind === "world" || builtin?.required === true,
           local:
@@ -501,38 +522,55 @@ function ignorePresetError(error: unknown): undefined {
 function normalizeMemberSwitches(
   switches: PromptSwitch[],
   definition: PlayPresetDefinition,
+  previousDefinition?: PlayPresetDefinition,
 ): PromptSwitch[] {
   return (["play", "author"] as const).flatMap((surface) => {
-    const entries =
-      definition[surface === "play" ? "playPrompts" : "authorPrompts"] ?? [];
+    const property = surface === "play" ? "playPrompts" : "authorPrompts";
+    const entryMapFor = (members: readonly OrderedPlayPrompt[] = []) =>
+      new Map(members.map((entry) => [promptArrangementKey(entry), entry]));
+    const entryMap = entryMapFor(definition[property]);
+    const oldMap =
+      previousDefinition === undefined
+        ? entryMap
+        : entryMapFor(previousDefinition[property]);
     const catalog =
       surface === "play"
         ? builtinPlayPrompts("en")
         : builtinAuthorPrompts("en");
-    const entryMap = new Map(
-      entries.map((entry) => [promptArrangementKey(entry), entry]),
-    );
-    const groupOf = (key: string) =>
-      catalog.find((item) => "builtin:" + item.id === key)?.group;
+    const groupOf = (key: string, entries: typeof entryMap) => {
+      const entry = entries.get(key);
+      // A removed builtin still has its known catalog group.
+      return entry === undefined
+        ? catalog.find((item) => "builtin:" + item.id === key)?.group
+        : orderedPromptGroup(entry, catalog);
+    };
+    const currentGroup = (key: string) => groupOf(key, entryMap);
+    const oldGroup = (key: string) => groupOf(key, oldMap);
     const matching = switches.filter(
-      (item) => item.surface === surface && entryMap.has(item.entry),
+      (item) =>
+        item.surface === surface &&
+        entryMap.has(item.entry) &&
+        oldGroup(item.entry) === currentGroup(item.entry),
     );
-    const chosen = new Map<string, string>();
-    // Recognize the original selection before membership filtering: when
-    // that selected alternative is removed, its passive off switches must
-    // not prevent the new default from taking effect.
+    const previousChosen = new Map<string, string>();
+    // A removed or regrouped local selection must not strand its old
+    // siblings' passive off switches and suppress the new default.
     for (const item of switches) {
-      if (item.surface !== surface) continue;
-      const group = groupOf(item.entry);
+      if (item.surface !== surface || !item.enabled) continue;
+      const group = oldGroup(item.entry);
+      if (group !== undefined) previousChosen.set(group, item.entry);
+    }
+    const chosen = new Map<string, string>();
+    for (const item of matching) {
+      const group = currentGroup(item.entry);
       if (group !== undefined && item.enabled) chosen.set(group, item.entry);
     }
     return matching.filter((item) => {
-      const group = groupOf(item.entry);
-      return (
-        group === undefined ||
-        !chosen.has(group) ||
-        (chosen.get(group) === item.entry && item.enabled)
-      );
+      const group = currentGroup(item.entry);
+      if (group === undefined) return true;
+      if (chosen.has(group))
+        return chosen.get(group) === item.entry && item.enabled;
+      return !previousChosen.has(group);
     });
   });
 }

@@ -1,5 +1,8 @@
 import { isAppLocale } from "../../protocol/appPreferences.ts";
-import { isPromptMessageRole } from "../../shared/ordered-play-prompts.ts";
+import {
+  isPlayBehavior,
+  isPromptMessageRole,
+} from "../../shared/ordered-play-prompts.ts";
 import { isWorldExtensionControl } from "../../protocol/worldExtensions.ts";
 import type { PromptCompilation } from "./FileNativePromptCompiler.ts";
 import { isWorldPromptMaintenance } from "../../protocol/worldMaintenance.ts";
@@ -230,9 +233,10 @@ export function validPromptCompilation(
         "budget",
         "cache",
       ],
-      ["locale", "maintenance", "turnGuide"],
+      ["locale", "maintenance", "turnGuide", "playBehavior"],
     ) &&
     (value.locale === undefined || isAppLocale(value.locale)) &&
+    (value.playBehavior === undefined || isPlayBehavior(value.playBehavior)) &&
     (value.maintenance === undefined ||
       isWorldPromptMaintenance(value.maintenance)) &&
     (value.turnGuide === undefined || validTurnGuide(value.turnGuide)) &&

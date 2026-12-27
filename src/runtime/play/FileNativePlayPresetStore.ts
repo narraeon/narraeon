@@ -48,6 +48,7 @@ import {
 } from "./OrderedPlayPrompts.ts";
 import {
   builtinPlayPrompts,
+  orderedPromptGroup,
   type OrderedPlayPrompt,
 } from "../../shared/ordered-play-prompts.ts";
 import {
@@ -722,7 +723,11 @@ export class FileNativePlayPresetStore {
   readonly #usedMembers:
     (() => Promise<Map<string, PromptSwitch[]>>) | undefined;
   readonly #reconcileMembers:
-    ((members: Map<string, PlayPresetDefinition>) => Promise<void>) | undefined;
+    | ((
+        members: Map<string, PlayPresetDefinition>,
+        previous?: Map<string, PlayPresetDefinition>,
+      ) => Promise<void>)
+    | undefined;
   readonly #migratePanels:
     | ((
         definitions: Map<string, PlayPresetDefinition>,
@@ -751,6 +756,7 @@ export class FileNativePlayPresetStore {
       ) => Promise<void>;
       reconcileMembers?: (
         members: Map<string, PlayPresetDefinition>,
+        previous?: Map<string, PlayPresetDefinition>,
       ) => Promise<void>;
     } = {},
   ) {
@@ -1146,6 +1152,7 @@ export class FileNativePlayPresetStore {
           "invalid_play_preset",
           `Draft cannot be applied: ${candidateValidation.message}`,
         );
+      const previous = this.#memberDefinitions([stored]);
       if (stored.draftRevision !== undefined) {
         await this.#archiveRevision(
           stored.id,
@@ -1163,7 +1170,10 @@ export class FileNativePlayPresetStore {
         delete stored.draftHead;
       }
       await this.#write(document);
-      await this.#reconcileMembers?.(this.#memberDefinitions([stored]));
+      await this.#reconcileMembers?.(
+        this.#memberDefinitions([stored]),
+        previous,
+      );
       return {
         preset: this.#view(stored),
       };
@@ -2608,8 +2618,8 @@ function parseExplicitPromptMembers(
   const entries = parseOrderedPlayPrompts(value, catalog, worldRequired);
   const groups = new Set<string>();
   for (const entry of entries) {
-    if (entry.kind !== "builtin" || !entry.enabled) continue;
-    const group = catalog.find((item) => item.id === entry.builtin)?.group;
+    if (entry.kind === "world" || !entry.enabled) continue;
+    const group = orderedPromptGroup(entry, catalog);
     if (group === undefined) continue;
     if (groups.has(group))
       throw new Error("Only one member of each prompt group may be enabled");

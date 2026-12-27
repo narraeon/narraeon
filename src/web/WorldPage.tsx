@@ -73,6 +73,10 @@ import {
   defaultPlayerAction,
 } from "./player-action.ts";
 import type { V1PlayerActionInput } from "../protocol/v1.ts";
+import {
+  defaultPlayBehavior,
+  type PlayBehavior,
+} from "../shared/ordered-play-prompts.ts";
 import { useAutosizeTextarea } from "./useAutosizeTextarea.ts";
 import {
   authoringConversationActions,
@@ -154,7 +158,15 @@ import {
   progressFromCallChain,
 } from "./PlayRunProgressState.ts";
 
-const observeAction: V1PlayerActionInput = { intent: "observe" };
+const defaultActions: Record<
+  V1PlayerActionInput["intent"],
+  V1PlayerActionInput
+> = {
+  roleplay: defaultPlayerAction,
+  observe: { intent: "observe" },
+  director_event: { intent: "director_event" },
+  ooc: { intent: "ooc" },
+};
 
 type WorldDialog = "revision" | "reading" | "manage" | null;
 type PendingAction =
@@ -206,7 +218,7 @@ export function WorldPage({
   modelConfigured: parentModelConfigured,
   objectSettings,
   revisionObjectSettings,
-  ensemblePlay = false,
+  playBehavior,
   objectConfigurationIssue,
   configurationKey,
   configurationPending = false,
@@ -232,7 +244,7 @@ export function WorldPage({
   modelConfigured: boolean;
   objectSettings?: React.ReactNode;
   revisionObjectSettings?: React.ReactNode;
-  ensemblePlay?: boolean;
+  playBehavior?: PlayBehavior | undefined;
   objectConfigurationIssue?: string | undefined;
   configurationKey?: string | undefined;
   configurationPending?: boolean | undefined;
@@ -345,6 +357,13 @@ export function WorldPage({
   );
   const [readingPreferencesSaving, setReadingPreferencesSaving] =
     useState(false);
+  const defaultAction =
+    defaultActions[
+      playBehavior?.defaultIntent ?? defaultPlayBehavior.defaultIntent
+    ];
+  const showIdentitySelector =
+    playBehavior?.showIdentitySelector ??
+    defaultPlayBehavior.showIdentitySelector;
   const {
     text: playerText,
     action: playerAction,
@@ -352,10 +371,7 @@ export function WorldPage({
     setAction: setPlayerAction,
     setDraft: setPlayerDraft,
     clearSubmitted: clearSubmittedPlayerText,
-  } = useLocalPlayDraft(
-    worldId,
-    ensemblePlay ? observeAction : defaultPlayerAction,
-  );
+  } = useLocalPlayDraft(worldId, defaultAction);
   // One-turn request: owned by the ordinary composer, kept on interrupt or cancel.
   const [turnNote, setTurnNote, clearSubmittedTurnNote] = useLocalInputDraft(
     "play",
@@ -394,7 +410,10 @@ export function WorldPage({
   } | null>(null);
   const cancelledExchangeRef = useRef<string | null>(null);
   const playSubmissionInFlight = useRef(false);
-  const unconfirmedSubmission = useRef<PlayCommand | null>(null);
+  const unconfirmedSubmission = useRef<{
+    request: PlayCommand;
+    clearDraft: () => boolean;
+  } | null>(null);
   const [worldNameDraft, setWorldNameDraft] = useState(worldTitle);
   const [lastWorldTitle, setLastWorldTitle] = useState(worldTitle);
   if (lastWorldTitle !== worldTitle) {
@@ -511,30 +530,27 @@ export function WorldPage({
     return () => onNavigationProtectionChange?.(idleWorkspaceNavigation);
   }, [onNavigationProtectionChange, navigationDirty, navigationBusy]);
 
-  const onWorldRead = useCallback(
-    (next: WorldReadView) => {
-      const submission = unconfirmedSubmission.current;
-      if (
-        submission?.worldId === next.worldId &&
-        recordedPlaySubmission(
-          submission,
-          next.playCallChain,
-          next.playTimeline,
-        )
-      ) {
-        unconfirmedSubmission.current = null;
-        clearSubmittedPlayerText(submission.playerText, submission.action);
-        setFeedback((current) =>
-          current?.submission === submission.exchangeId ? null : current,
-        );
-      }
-      if (next.state.length > 0)
-        setSelectedDocument((current) =>
-          selectedStateDocument(next.state, current),
-        );
-    },
-    [clearSubmittedPlayerText],
-  );
+  const onWorldRead = useCallback((next: WorldReadView) => {
+    const submission = unconfirmedSubmission.current;
+    if (
+      submission?.request.worldId === next.worldId &&
+      recordedPlaySubmission(
+        submission.request,
+        next.playCallChain,
+        next.playTimeline,
+      )
+    ) {
+      unconfirmedSubmission.current = null;
+      submission.clearDraft();
+      setFeedback((current) =>
+        current?.submission === submission.request.exchangeId ? null : current,
+      );
+    }
+    if (next.state.length > 0)
+      setSelectedDocument((current) =>
+        selectedStateDocument(next.state, current),
+      );
+  }, []);
   const onCancellationObserved = useCallback(() => {
     if (cancelledExchangeRef.current !== null)
       setFeedback({ kind: "status", text: uiText("模型生成已取消。") });
@@ -1141,7 +1157,11 @@ export function WorldPage({
             ...(newAction ? actionRequestField(playerAction) : {}),
             ...turnNoteField(submittedTurnNote ?? ""),
           } satisfies Extract<V1Request, { type: "play.chain.append" }>);
-      unconfirmedSubmission.current = request;
+      // Capture the draft owner at dispatch: a later configuration publication
+      // may change the default identity before the accepted input is observed.
+      const clearDraft = () =>
+        clearSubmittedPlayerText(submittedText, request.action);
+      unconfirmedSubmission.current = { request, clearDraft };
       const { chain, outcome, playerAccepted } = await submitPlay(
         client,
         request,
@@ -1201,7 +1221,7 @@ export function WorldPage({
       }
       if (newAction && playerAccepted) {
         unconfirmedSubmission.current = null;
-        clearSubmittedPlayerText(submittedText, request.action);
+        clearDraft();
       }
       if (
         outcome.kind === "ready" &&
@@ -2537,7 +2557,7 @@ export function WorldPage({
                   <h3>{uiText("故事还没有开始")}</h3>
                   <p>
                     {uiText(
-                      ensemblePlay
+                      defaultAction.intent === "observe"
                         ? "点击旁观推演，观察世界如何发展。"
                         : "写下你的第一个行动。",
                     )}
@@ -2587,15 +2607,8 @@ export function WorldPage({
               action: playerAction,
               onChange: setPlayerAction,
               readChoices: readActorChoices,
-              prominent: ensemblePlay,
-              note:
-                !ensemblePlay &&
-                (playerAction.intent === "observe" ||
-                  playerAction.intent === "director_event")
-                  ? uiText(
-                      "当前编排可能侧重角色扮演；可在世界编排中调整主持方式。",
-                    )
-                  : undefined,
+              defaultAction,
+              prominent: showIdentitySelector,
             }}
             note={{
               text: turnNote,
@@ -2874,7 +2887,7 @@ export function WorldPage({
                 generationReplay.expectedHead !== world?.head
               }
               readActorChoices={readActorChoices}
-              defaultAction={ensemblePlay ? observeAction : defaultPlayerAction}
+              defaultAction={defaultAction}
               readOriginalPlayerText={async () => {
                 const original = await requestRuntime<V1PlayCallChainEvent>(
                   client,

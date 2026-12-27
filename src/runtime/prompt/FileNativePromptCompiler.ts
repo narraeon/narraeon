@@ -28,6 +28,9 @@ import {
   type OrderedPlayPrompt,
   type PromptMessageRole,
   builtinPlayPrompts,
+  defaultPlayBehavior,
+  resolvePlayBehavior,
+  type PlayBehavior,
   orderedPromptScope,
   orderedPromptTurnGuide,
   promptScopeApplies,
@@ -167,6 +170,8 @@ export interface FileNativePromptInput {
 }
 
 export interface PromptCompilation {
+  /** Effective behavior frozen with this play compilation. Absent from old snapshots. */
+  playBehavior?: PlayBehavior;
   /** Locale of Runtime text in this compilation. Absent in older snapshots. */
   locale?: AppLocale;
   maintenance?: WorldPromptMaintenance;
@@ -1050,7 +1055,10 @@ export class FileNativePromptCompiler {
   ): PlayPresetCompilation {
     const bootstrap =
       binding.definition.playPrompts === undefined
-        ? this.compilePlayBootstrap(input)
+        ? {
+            ...this.compilePlayBootstrap(input),
+            playBehavior: { ...defaultPlayBehavior },
+          }
         : this.compileOrderedPlayBootstrap(input, binding);
     const compilation = compilePlayPresetCompilation(
       input,
@@ -1093,12 +1101,12 @@ export class FileNativePromptCompiler {
     };
     const gameplay = playGameplay(effective.world.documentSnapshot);
     const turnGuideLines: TurnGuideLine[] = [];
-    for (const {
-      entry,
-      builtin,
-      applies,
-      turnGuide,
-    } of effectivePlayPromptEntries(binding, this.#locale, gameplay)) {
+    const effectiveEntries = effectivePlayPromptEntries(
+      binding,
+      this.#locale,
+      gameplay,
+    );
+    for (const { entry, builtin, applies, turnGuide } of effectiveEntries) {
       if (!applies) continue;
       prompt = {
         messageRole: entry.messageRole ?? "system",
@@ -1190,6 +1198,7 @@ export class FileNativePromptCompiler {
     );
     return {
       locale: this.#locale,
+      playBehavior: effectivePlayBehavior(effectiveEntries),
       logicalMessages,
       provider,
       tools,
@@ -1589,6 +1598,16 @@ export function effectivePlayPromptEntries(
             },
     };
   });
+}
+
+/** Same scoped, switched member projection consumed by Preview, UI, and dispatch. */
+export function effectivePlayBehavior(
+  entries: ReturnType<typeof effectivePlayPromptEntries>,
+): PlayBehavior {
+  return resolvePlayBehavior(
+    entries.filter(({ applies }) => applies).map(({ entry }) => entry),
+    entries.flatMap(({ builtin }) => (builtin === undefined ? [] : [builtin])),
+  );
 }
 
 export function orderedPlayDistinctMessage(

@@ -211,16 +211,27 @@ function ObjectPromptGroup({
     !explicitlyOff &&
     !local &&
     members.some((member) => member.local === false);
-  const defaultName =
-    members.find(({ defaultEnabled }) => defaultEnabled)?.name ??
-    uiText("不启用");
+  const optionName = (member: ObjectPromptChoice) =>
+    member.applies
+      ? member.name
+      : member.name + " · " + uiText("不适用于当前玩法");
+  const defaultMember = members.find(({ defaultEnabled }) => defaultEnabled);
+  const defaultName = defaultMember
+    ? optionName(defaultMember)
+    : uiText("不启用");
   const effective =
     members.find(({ enabled, applies }) => enabled && applies)?.name ??
     uiText("不启用");
+  const inactiveSelection = members.find(
+    ({ enabled, applies }) => enabled && !applies,
+  );
   return (
     <li>
       <label htmlFor={id}>{uiText(groupNames[group])}</label>
-      <span id={id + "-status"}>{effective}</span>
+      <span id={id + "-status"}>
+        {effective}
+        {inactiveSelection && <> · {optionName(inactiveSelection)}</>}
+      </span>
       <select
         id={id}
         aria-describedby={id + "-status"}
@@ -243,9 +254,9 @@ function ObjectPromptGroup({
             {uiText("自定义/混合")}
           </option>
         )}
-        {members.map(({ entry, name }) => (
-          <option key={entry} value={entry}>
-            {name}
+        {members.map((member) => (
+          <option key={member.entry} value={member.entry}>
+            {optionName(member)}
           </option>
         ))}
         <option value="off">{uiText("不启用")}</option>

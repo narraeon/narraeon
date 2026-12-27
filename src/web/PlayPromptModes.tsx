@@ -1,5 +1,6 @@
 import {
   defaultEnabledBuiltin,
+  playBehaviorFields,
   type BuiltinPlayPrompt,
   type OrderedPlayPrompt,
 } from "../shared/ordered-play-prompts.ts";
@@ -7,7 +8,7 @@ import { uiText } from "./i18n.ts";
 import {
   applyPromptCombination,
   classifyPromptCombination,
-  effectiveBuiltinSwitches,
+  effectivePromptSwitches,
   promptSoftConflicts,
   type PromptCombinationFamily,
   type PromptSoftConflict,
@@ -40,7 +41,7 @@ export function PlayPromptModes({
   onChange: (entries: OrderedPlayPrompt[]) => void;
   readOnly?: boolean;
 }) {
-  const switches = effectiveBuiltinSwitches(entries);
+  const switches = effectivePromptSwitches(entries);
   const enabledOrder = entries.flatMap((entry) =>
     entry.kind === "world"
       ? ["world"]
@@ -67,7 +68,9 @@ export function PlayPromptModes({
         ((entry.messageRole !== undefined && entry.messageRole !== "system") ||
           entry.kind === "user" ||
           entry.kind === "tail" ||
-          (entry.kind === "builtin" && entry.turnGuide !== undefined))
+          (entry.kind === "builtin" &&
+            (entry.turnGuide !== undefined ||
+              playBehaviorFields.some((key) => entry[key] !== undefined))))
       );
     });
   const conflictIds = new Set(

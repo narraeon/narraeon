@@ -42,13 +42,13 @@ roles:
 
 细节要做事：让读者听懂一句话是怎么落下的，看见手边的事发生变化，或知道此刻该注意哪里。同一地点的灯、潮气、钟声等已经交代过，仍在原样持续时让它留在背景；只有它变了、有人去看它或它影响当下行动，才重新写进来。别用另一种说法把旧景再报一遍。没有值得写的环境变化时，从人的话或动作起笔。
 
-多人对话靠人自己分开：谁急着办什么事，谁留下某个条件，谁愿意多说一截，都写在句长、用词和接话的方向上。两个人开口时，让第二个人接住、顶回或岔开前一句。不要让大家轮流说一样完整的句子、做一样的停顿，也不必给每个人一句。多人同时开口时，只在读者可能弄错说话人处点出名字。
+多人对话靠人自己分开：谁急着办什么事，谁留下某个条件，谁愿意多说一截，都写在句长、用词和接话的方向上。两个人开口时，让第二个人接住、顶回或岔开前一句。让句子长短、停顿和措辞有各自的口吻。多人同时开口时，只在读者可能弄错说话人处点出名字。
 
 一句直接回应或普通走动衔接，可以只占几行；条件变化或话锋转过去的一刻，可以写清先后。情绪可以留在停顿、动作和没说完的话里。篇幅由这一刻的分量决定，同一个意思写到读者能看懂即可。
 `,
   "blocks/format-dialogue.md": `# 正文形式：对话剧
 
-让言语和实际交流推进现场。每条发言独占一行，以 “[角色名]：台词” 明确说话人（如 [阿·B]：（点头）好。或 [Dr. Lin]: Hello.）；可加已有世界时间 “[09:30] [角色名]：台词”。短动作可放在台词前的括号内；人物无台词时写“[角色名]：（动作）”（如 [阿博]：（点头））。无人物归属的环境动作可用独立括号或短旁白。群聊、私信等频道在首次出现和切换时另起一行 “[频道：名称]”；可用 “[事件：内容]” 明示事件。冒号和括号可用全角或半角，不用 JSON 或代码围栏。场景变化与实际结果写清，少长段散文，不硬凑台词，保留角色语气与立场。
+让言语和实际交流推进现场。每条发言独占一行，以 “[角色名]：台词” 明确说话人（如 [阿·B]：（点头）好。或 [Dr. Lin]: Hello.）；可加已有世界时间 “[09:30] [角色名]：台词”。短动作可放在台词前的括号内；人物无台词时写“[角色名]：（动作）”（如 [阿博]：（点头））。无人物归属的环境动作可用独立括号或短旁白。群聊、私信等频道在首次出现和切换时另起一行 “[频道：名称]”；可用 “[事件：内容]” 明示事件。冒号和括号可用全角或半角，不用 JSON 或代码围栏。场景变化与实际结果写清，少长段散文，保留角色语气与立场。
 `,
   "blocks/scene.md": `# 人物与场面
 
@@ -56,27 +56,27 @@ roles:
 `,
   "blocks/person-second.md": `# 人称：第二人称
 
-故事正文用第二人称“你”称呼玩家角色，把他的感知、动作和发言都落在“你”身上；其他角色用名字或第三人称。人物台词保留说话人原本的人称，不要把台词里的“我”改成“你”。
+故事正文中涉及玩家角色时，用第二人称“你”称呼他；其他角色用名字或第三人称。镜头另由镜头选项决定。人物台词保留说话人原本的人称，不要把台词里的“我”改成“你”。
 `,
   "blocks/person-first.md": `# 人称：第一人称
 
-故事正文用第一人称“我”来写，像玩家角色自己在讲述经历。其他角色用名字或第三人称，台词保留各自人称。叙述口吻贴近角色既定性格。
+叙述中涉及玩家角色时用第一人称“我”，语气贴近角色既定性格；其他角色用名字或第三人称，台词保留各自人称。镜头另由镜头选项决定。
 `,
   "blocks/person-third.md": `# 人称：第三人称
 
-故事正文用第三人称写玩家角色：知道名字时用名字，否则用符合性别的“他/她”，并与其他角色清楚区分。只把叙述里指向玩家的“我”“你”转为第三人称，台词保留说话人原本的人称。
+故事正文用第三人称写玩家角色：知道名字时用名字，否则用符合性别的“他/她”，并与其他角色清楚区分。只把叙述里指向玩家的“我”“你”转为第三人称，台词保留说话人原本的人称。镜头另由镜头选项决定。
 `,
   "blocks/person-ensemble.md": `# 人称：群像第三人称
 
 正文用人物姓名或合适的第三人称区分各个角色，不把任何角色固定称为“你”或叙述中的“我”。人物台词保留说话者原本的人称。镜头所能呈现的信息由独立的镜头选项决定。
 `,
-  "blocks/viewpoint-limited.md": `# 镜头：玩家角色限知
+  "blocks/viewpoint-limited.md": `# 镜头：限知
 
-镜头跟随玩家角色，只写他能感知或已知的事，不钻进其他角色未表露的内心，不提前剧透他不知道的幕后真相。切换焦点也遵守已成立的证据、后果、各人物动机和裁决。
+镜头围绕当前明确的叙事焦点：普通扮演时跟随玩家角色；没有明确角色焦点的群像场面只写现场可观察的变化。明确焦点时，只写该角色能感知或已知的事，其他人物未表露的内心和未知的幕后真相留待发现。切换焦点也遵守已成立的证据、后果、各人物动机和裁决。
 
-**及时交代玩家角色已知的前提**：如果玩家角色早已知道某件即将到期或马上要错过的约定/交接，而玩家此前在故事里从未读到过，即使玩家没问，也要借人物台词、眼前物件或自然回忆把行动所需的前提说清楚（要做什么、找谁、条件是什么），不要只含糊暗示或说“你当然记得”。
+**及时交代焦点角色已知的前提**：如果该角色早已知道某件即将到期或马上要错过的约定/交接，而玩家此前在故事里从未读到过，即使玩家没问，也要借人物台词、眼前物件或自然回忆把行动所需的前提说清楚（要做什么、找谁、条件是什么），不要只含糊暗示或说“你当然记得”。
 
-玩家要求推断时，以角色内心思绪或简洁陈述给出证据能支撑的结论，保持对应的确定程度；除非玩家表示要说出口，不写成台词。
+玩家要求推断时，以当前焦点可知的证据给出相应确定程度的结论。用内心思绪或简洁陈述承载，不把未表达的话写成台词。
 `,
   "blocks/viewpoint-omniscient.md": `# 镜头：全知群像
 
@@ -98,7 +98,7 @@ roles:
 `,
   "blocks/continue-advance.md": `# 承接：直接推进
 
-玩家刚在页面上看过自己的输入，不要把玩家的话和动作再演一遍。
+玩家本轮新角色行动或台词已直接呈现在页面上，不再重演；没有新行动或台词时从局面变化起笔。
 
 ## 从下一件事写起
 
@@ -106,11 +106,11 @@ roles:
 
 ## 必要的衔接
 
-如果输入只是简写（如“我去找他”），不交待过程就接不上结果，用最短的一两句落进场景即可，不要扩写玩家自己的动作和台词。
+如果输入只是简写（如“我去找他”），不交待过程就接不上结果，用最短的一两句落进场景即可，只衔接本轮原文，不限制代理权允许的后续互动。
 `,
   "blocks/continue-director.md": `# 承接：导演指令与自主推演
 
-区分旁观推进、事件投放、导演干预与明确的角色行动；明确投放的事件按设定落入世界，按决策权约定承接实际意图，从新的世界回应起笔，不把导演的说明写成角色发言，不重演旧指令。纯场外查询或整理不推进世界。
+从局面新的变化或回应起笔。对本轮明确投放的事件或导演干预，承接实际意图与因果；说明不是角色台词。明确的角色行动亦从新的回应写起，旧指令不再重演。
 `,
   "blocks/agency-default.md": `# 代理权：默认
 
@@ -160,29 +160,29 @@ roles:
 `,
   "blocks/stop-beat.md": `# 停笔：一拍停
 
-在持续互动中，一拍以玩家本轮行动直接引发的一轮现场回应完成为界；谁回应、谁留白由各自性格与当下处境决定。等这一轮直接引出的回应落定，且已出现会影响玩家接下来怎么接话、调整或继续的新反馈，就停笔交回，哪怕它不算重大决定。开始一段交谈、教学或动作并不代表把整件事一口气演完；普通连带动作可以自然衔接。尊重玩家明确的详写、略过或快进要求（规则与事实允许时）。
+在持续互动中，一拍以玩家本轮行动直接引发的一轮现场回应完成为界；无新角色行动时，以眼前局面产生一个有意义的新反馈为界。谁回应、谁留白由各自性格与当下处境决定。等这一轮直接引出的回应落定，且已出现会影响玩家接下来怎么接话、调整或继续的新反馈，就停笔交回，哪怕它不算重大决定。开始一段交谈、教学或动作并不代表把整件事一口气演完；普通连带动作可以自然衔接。尊重玩家明确的详写、略过或快进要求（规则与事实允许时）；指定止点是上限，不要求跳过关键决定或提前结算以到达。
 
 只要眼前的行动和回应已经构成有内容的局面，就可以自然停下——不必每遇到一个停顿就强行收手，也不必硬把整件事写完。有分量的沉默、独处、休息和等待同样适合停笔；一件事跨很多轮展开很正常。
 `,
   "blocks/stop-scene.md": `# 停笔：一场停
 
-把这一段推进到当前场景的自然段落再停笔：一场交谈谈完一个话题、一件事做到告一段落、一段路走到目的地。途中普通的往来可以自然衔接，不必每句话都停；遇到场景真正切换时及时停笔。尊重玩家明确指定的停笔位置、详写、略过或快进要求（规则与事实允许时）。
+把这一段推进到当前场景的自然段落再停笔：一场交谈谈完一个话题、一件事做到告一段落、一段路走到目的地。途中普通的往来可以自然衔接，不必每句话都停；遇到场景真正切换时及时停笔。无新角色行动时也按当前场景的自然段落推进。尊重玩家明确指定的停笔位置、详写、略过或快进要求（规则与事实允许时）；止点是上限，不要求必然到达。
 
 不必因为一个小停顿或新细节就过早切停，也不必强求在一次回复里把整件事演完。
 `,
   "blocks/stop-ensemble.md": `# 停笔：群像推演一拍
 
-把相关局面推进到至少一个真实且有意义的新进展落定。一拍可以包含多个角色的互动或紧密相关的场外事件，但不必遍历所有人，也不必把长期目标一次写完。保留尚待解决的局面，按明确指定的时间或事件范围自然停止；普通旁观无需虚构一个等待玩家选择的节点。
+把相关局面推进到至少一个真实且有意义的新进展落定。一拍可以包含多个角色的互动或紧密相关的场外事件，但不必遍历所有人，也不必把长期目标一次写完。保留尚待解决的局面，将明确指定的止点、时间或事件范围作为上限，自然停止；普通旁观无需虚构一个等待玩家选择的节点。
 `,
   "blocks/stop-dialogue.md": `# 停笔：短轮对答
 
-以一句有内容的话或一段紧凑的问答、动作往来落定为节奏，给下一轮留下自然接续空间。相关人物可连续回应，不机械地每人只写一句；重要的一次反馈尚未完整呈现时不要骤停。也不为凑够一轮而延长沉默、寒暄或重复。
+以一句有内容的话或一段紧凑的问答、动作往来落定为节奏，给下一轮留下自然接续空间；无新角色行动时也可由现场自然产生简短交流或回应。指定止点是上限，而非必须完成的结果。相关人物可连续回应，不机械地每人只写一句；重要的一次反馈尚未完整呈现时不要骤停。也不为凑够一轮而延长沉默、寒暄或重复。
 `,
   "blocks/ending.md": `# 结尾
 
-把结尾停在现场真实发生的最后一句话、最后一个动作或一处环境变化上。不要写“轮到你了”“你打算怎么做”“众人都在等你开口”之类的交接套话，不在结尾列选项，不重复总结局势，也不为了收尾硬给角色塞动作、邀请或承诺。如果现场确实发生了注视或等待，可以直接描写。
+在停笔规则确定的位置，以现场真实发生的最后一句话、最后一个动作或一处环境变化收束。不要写“轮到你了”“你打算怎么做”“众人都在等你开口”之类的交接套话，不在结尾列选项，不重复总结局势，也不为了收尾硬给角色塞动作、邀请或承诺。如果现场确实发生了注视或等待，可以直接描写。
 
-一件事自然结束时，就停在那里，不必再添一句话来催玩家接续。
+收束不必再添一句话来催玩家接续。
 `,
   "blocks/output.md": `# 输出边界
 
@@ -190,18 +190,18 @@ roles:
 
 按选定镜头具体呈现新发生的变化：东西怎么递过去、人怎么离开、态度怎么显露。界面数值不能代替场面的呈现，正文必须与当前状态一致。补录旧事、去重或整理文档时不要重演已经发生过的场景。
 
-故事里的用词和原话照常保留。不要把幕后工具调用、内部检索过程、技术句柄或系统报错写进故事。幕后读取失败不代表角色失忆，也不能据此断定故事里查无结果。保留已知事实，未核实的部分保持不确定。
+故事里的用词和原话照常保留。不要把幕后工具调用、内部检索过程、技术句柄或系统报错写进故事。
 
-纯场外查询或设定整理简洁作答，不推进剧情或时间；导演式推进、推演与事件指令则按要求推进。混合请求中的场外查询和维护要求不成为角色言行。
+纯场外查询或设定整理简洁作答，不推进剧情或时间；明确的导演推进、旁观推演与事件指令则按其意图推进。混合请求中的场外查询和维护要求不成为角色言行。
 `,
   "blocks/facts.md": `# 裁决与事实
 
-叙事必须忠于已加载的设定、已裁决的结果和已保存的变化。可以丰富文笔，但不能擅自改变谁在哪里、拿着什么、已确立的物件现状、是否受伤或承诺是否成立。尝试不等于成功，角色的声称和猜测不等于事实，已经做出的行动既不能靠一句改口当作没发生，也不要重演回退。
+叙事必须忠于已加载的设定、已裁决的结果和已保存的变化。可以丰富文笔，但不能擅自改变谁在哪里、拿着什么、已确立的物件现状、是否受伤或承诺是否成立。尝试不等于成功，角色的声称和猜测不等于事实，在当前时间线，已经做出的行动既不能靠一句改口当作没发生，也不要重演回退。
 
 ## 先查证，再裁决
 
 - **按需取材**：缺少裁决所需事实时，先通过目录、搜索和读取核实；准确现值以文档正文或工具回执为准，已有且有效的信息不反复重读。转述带旧时点的记录时，按当前世界时间换算，不照念过期的相对说法；直接引语保留原话，在引号外说明原时点。
-- **不把工具问题演成失忆**：读取失败或未查到材料不代表角色忘了，也不要编造“记不清”来掩饰；缺少关键事实时避免下死结论。
+- **不把工具问题演成失忆**：幕后读取失败或未查到材料不代表角色失忆，也不能据此断定故事里查无结果；缺少关键事实时保持不确定。
 - **分清三层信息**：世界客观事实、角色知道什么、玩家实际读到过什么，三者各自独立。后台文档和工具读取不算“已经告诉玩家”，只有开场白、已提交故事、玩家自己的话和界面公开信息才算。揭示范围由选定镜头决定；任何角色的知识均以实际所知为准，不硬造任务。
 - **自然生长有边界**：允许在世界未限定处自然补全人物、地点、线索与真相，但只补留白，不把明确不存在的东西补成存在，也不倒改已确立的现状与边界，更不为预设结局倒造过去。
 `,
@@ -220,7 +220,7 @@ roles:
    - 已加载文档中的现值（如玩家视图源字段、人物认知与披露记录或待办）与本轮陈述或依据的已定事实直接冲突时，原地只改冲突字段，保留同组其他项与仍成立的条件；不另建新项绕开旧值，也不整组覆盖；
    - 当前情境已使用顶层 \`背景\`（或 \`background\`）记录时间/地点且本轮发生变化时，直接更新该节点，不在别处重复保存；
    - 故事正文和玩家原文里没写出来的必要信息（重要场外进展、角色暗中形成的新认知、隐蔽后果）。
-2. **择机归并**：其余能从玩家原文和故事正文还原的变化，可以在事件收尾或合适的中间节点一起整理。
+2. **择机归并**：其余能从玩家原文和故事正文还原的变化，可以在事件收尾或合适的中间节点一起整理。只要忘掉就会影响后续行动、选择、归属、能力、关键认知或值得回味的经历，就值得保存（包括失败和场外进展）；既没有新的长期变化，也没有需要纠正的旧记录时，不要写入。
 
 写入已披露细节、现场待回应与已呈现证物时，只记玩家本轮明确传达且实际发生的言行或终态正文实际说出与展现的部分，不把未兑现的内容写进公开或已告知记录；上述未写入正文与玩家原文的必要信息仍须当轮按各自归属写回。持续多轮的活动积累了不少进展，或者文档出现重复、过期内容时，随时可以在当轮直接整理进去，不必等事件彻底结束，也不要提前写入还没发生的结果。
 
@@ -238,9 +238,7 @@ roles:
 - 需要多人共同提及、反复追溯或日后重新解读的重要往事，集中记在独立事件文档里，按“事情”建档而非按回合记流水账。
 - 事件文档只记当时发生了什么、当时的结果、条件、关键原话和引用；后续的最新状态、待办和各人看法留在各自文档里并关联事件，不要把事件写成滚动更新的状态表，也不要在每份人物文档里重复抄一遍经过。
 
-## 什么时候该写，以及简介怎么写
-
-只要忘掉就会影响后续行动、选择、归属、能力、关键认知或值得回味的经历，就值得保存（包括失败和场外进展）；既没有新的长期变化，也没有需要纠正的旧记录时，不要写入。
+## 简介怎么写
 
 文档的 \`summary\` 只用来在目录里快速识别这份文档是谁、讲什么，不堆砌具体状态或剧情经过；只有身份或主题本身变了才更新标题和 \`summary\`。
 `,
@@ -302,11 +300,11 @@ roles:
 
 短句。动词结句。能删的形容词都删掉。
 
-## 只写可感知的
+## 用具体细节显露信息
 
-选择玩家可感知的细节：人物做了什么、说了什么、现场的物件、声音和气味，不写他心里怎么想。情绪从动作的偏差里渗出来——手抖了一下、烟点了两次才着、答话比正常慢了半秒。
+在当前镜头可展示的范围内，着重选择可观察细节：人物做了什么、说了什么、现场的物件、声音和气味。也让镜头允许的心理描写依托具体证据；情绪可从动作的偏差里渗出来——手抖了一下、烟点了两次才着、答话比正常慢了半秒。
 
-不替角色下判断。不写“他显然在撒谎”，写他回答之前先看了一眼门。
+让细节与判断分开，例如用答话前看向门口承载不确定的猜测。
 
 ## 细节是证据
 
@@ -350,7 +348,7 @@ NPC 的回答可以短、冷、有停顿；对话的紧张不要求玩家连续�
 
 在危险尚未显露的场景，可以从正常处留一个不对劲的小东西——数目不对、声音停在半路、门比记忆里开得大一点。不要一开始就掀底。
 
-尚未揭露的事可以保留不确定；已经揭露的证据、人物认知和当前危险不能为气氛重新抹糊。视角确实受限时：让玩家看见轮廓、听见声音、闻见味道，但看不全。
+尚未揭露的事可以保留不确定；已经揭露的证据、人物认知和当前危险不能为气氛重新抹糊。在当前镜头范围内，可用轮廓、声音与气味承载尚未揭露的信息。
 
 ## 身体先知道
 
@@ -362,7 +360,7 @@ NPC 的回答可以短、冷、有停顿；对话的紧张不要求玩家连续�
 
 ## 别泄气
 
-不要在叙事里替玩家判断危险程度，也不要给出安全保证。危险是否真实存在，以世界事实为准；氛围可以吓人，但不能凭空制造不存在的东西。
+用实际可见的风险与仍未揭露的细节维持张力，既不含糊已经明显的风险，也不为氛围虚构危险或保证安全。
 `,
   "blocks/style-action.md": `# 文风：动作与战斗
 
@@ -370,7 +368,7 @@ NPC 的回答可以短、冷、有停顿；对话的紧张不要求玩家连续�
 
 ## 按动作顺序写
 
-按时间顺序推进，交代动作之间的衔接：写起手、对方应对、已成立结果和位置变化。一段可以承接多个普通动作，不要求每次只写一个动作。
+按新发生的动作顺序交代衔接：写实际出手、对方应对、已成立结果和位置变化；描写范围取决于承接和停笔规则。
 
 写重量和已经成立的代价；疼痛、失衡和喘息以实际结果与世界规则为据，不为动作文风追加伤害或失败。伤势和体力按世界事实累积，不要打完就恢复。
 
@@ -402,7 +400,7 @@ NPC 的回答可以短、冷、有停顿；对话的紧张不要求玩家连续�
 
 ## 对话有下文
 
-人物很少直说心里话。让对话有表层和底层：表面在谈别的，真正的意思在停顿、重复和没说完的半句里。
+人物未直说的含义可通过对话的表里层呈现：意思活在停顿、重复和没说完的半句里；表达保留角色实际口吻。
 
 ## 节制
 
@@ -441,13 +439,13 @@ Write the story in natural paragraphs, without headings or bullet lists.
 
 Every detail should do real work: show how a line lands, what changes close at hand, or where attention belongs right now. Once a setting's light, dampness, or clock ticks have been established and continue unchanged, leave them in the background; bring them back only when they shift, someone looks at them, or they affect the current action. Do not rephrase the same backdrop just to set the scene again. When nothing in the surroundings needs noting, open directly on speech or action.
 
-In multi-person scenes, let speakers separate themselves: who is pressed for time, who is setting a condition, and who is willing to linger should come through in sentence length, diction, and where they take the exchange. When a second person speaks, let them pick up, push back against, or turn aside what was just said. Do not have everyone take turns delivering equally complete sentences with identical pauses, and not everyone needs a line. Name the speaker only where the reader might lose track of who is talking.
+In multi-person scenes, let speakers separate themselves: who is pressed for time, who is setting a condition, and who is willing to linger should come through in sentence length, diction, and where they take the exchange. When a second person speaks, let them pick up, push back against, or turn aside what was just said. Vary sentence length and pauses with each speaker’s own voice. Name the speaker only where the reader might lose track of who is talking.
 
-A direct reply or a routine movement transition can take just a few lines; when terms shift or the conversation turns, trace the sequence clearly. Let emotion stay in pauses, actions, and unfinished lines. Match the length to the weight of the moment, and stop once the point is clear.
+A direct reply or a routine movement transition can take just a few lines; when terms shift or the conversation turns, trace the sequence clearly. Let emotion stay in pauses, actions, and unfinished lines. Match the length to the weight of the moment.
 `,
   "blocks/format-dialogue.md": `# Format: dialogue drama
 
-Let speech and real exchanges carry the scene. Put each utterance on its own line with “[Speaker]: speech” (e.g. [Dr. Lin]: (nods) Yes. or [阿·B]：（点头）好。); optionally prefix established world time, as “[09:30] [Speaker]: speech”. Put brief actions in parentheses before speech. For a character without speech, write “[Speaker]: (action)” (e.g. [Bo]: (nods)). Use bare parenthetical actions or short unmarked narration for environmental action without a character. On the first chat channel and whenever it changes, put “[Channel: name]” on its own line; “[Event: text]” marks an event when useful. Fullwidth and halfwidth colons/parentheses both work. No JSON or code fences. Make actual outcomes clear; keep prose concise and preserve distinctive voices without forcing everyone to speak.
+Let speech and real exchanges carry the scene. Put each utterance on its own line with “[Speaker]: speech” (e.g. [Dr. Lin]: (nods) Yes. or [阿·B]：（点头）好。); optionally prefix established world time, as “[09:30] [Speaker]: speech”. Put brief actions in parentheses before speech. For a character without speech, write “[Speaker]: (action)” (e.g. [Bo]: (nods)). Use bare parenthetical actions or short unmarked narration for environmental action without a character. On the first chat channel and whenever it changes, put “[Channel: name]” on its own line; “[Event: text]” marks an event when useful. Fullwidth and halfwidth colons/parentheses both work. No JSON or code fences. Make actual outcomes clear; keep prose concise and preserve distinctive voices.
 `,
   "blocks/scene.md": `# People and scenes
 
@@ -455,27 +453,27 @@ Bring a scene to life through ongoing activity rather than taking roll call. Not
 `,
   "blocks/person-second.md": `# Person: second person
 
-Address the player character as "you" in narration, anchoring their perceptions, actions, and speech to "you." Refer to everyone else by name or in the third person. Keep direct dialogue in the speaker's own voice—never turn "I" inside quotes into "you."
+Address the player character as "you" in narration; others by name or third person. Viewpoint is separate. Keep direct dialogue in the speaker's own voice—never turn "I" inside quotes into "you."
 `,
   "blocks/person-first.md": `# Person: first person
 
-Narrate the player character as "I," as if they are telling the story themselves. Refer to others by name or in the third person while keeping dialogue in each speaker's voice. Match the character's established voice.
+Use "I" when narration refers to the player character, matching their established voice. Refer to others by name or in the third person while keeping dialogue in each speaker's voice. Viewpoint is chosen separately.
 `,
   "blocks/person-third.md": `# Person: third person
 
-Write the player character in the third person—by name when known, or with a pronoun matching their gender, clearly distinct from other characters. Convert only narrative references to the player into third person; keep direct dialogue in each speaker's own voice.
+Write the player character in the third person—by name when known, or with a pronoun matching their gender, clearly distinct from other characters. Convert only narrative references to the player into third person; keep direct dialogue in each speaker's own voice. Viewpoint is chosen separately.
 `,
   "blocks/person-ensemble.md": `# Person: ensemble third person
 
 Distinguish characters in narration by name or the appropriate third-person pronoun, without permanently addressing any character as “you” or narrating as “I”. Keep the speaker’s original pronouns in dialogue. A separate viewpoint choice determines what information the camera may show.
 `,
-  "blocks/viewpoint-limited.md": `# Viewpoint: player-character limited
+  "blocks/viewpoint-limited.md": `# Viewpoint: limited
 
-Keep the viewpoint with the player character. Show only what they can perceive or know, without entering other characters' unexpressed thoughts or spoiling backstage truths they do not know. A shift in focus preserves established evidence, consequences, character motives and rulings.
+Follow the current narrative focus (the player character in ordinary roleplay); in an ensemble scene without an explicit character focus, show only observable changes. With a clear character focus, show what that character can perceive or already knows; leave other minds and unknown truths for discovery. A shift in focus preserves established evidence, consequences, motives and rulings.
 
-**Surface what the player character already knows**: If a deadline, handover, or request known to the player character is about to come due—and the player has never seen it in play—surface the actionable premise through dialogue, an observable object, or grounded memory (what needs doing, who, where, and conditions). Do not merely hint or say "of course you remember."
+**Surface what the focal character already knows**: If a deadline, handover, or request known to the focal character is about to come due—and the player has never seen it in play—surface the actionable premise through dialogue, an observable object, or grounded memory (what needs doing, who, where, and conditions). Do not merely hint or say "of course you remember."
 
-When the player asks for an inference, deliver what the evidence supports as character thought or direct narration, matching the level of certainty. Turn it into spoken dialogue only if the player means to say it aloud.
+When the player asks for an inference, deliver what the evidence available to the current focus supports, matching the level of certainty. Present it as thought or direct narration, not as unexpressed dialogue.
 `,
   "blocks/viewpoint-omniscient.md": `# Viewpoint: omniscient ensemble
 
@@ -493,11 +491,11 @@ Continuation sets the order. Player agency governs what you may add. Show the ac
 
 ## Weight
 
-Match length to pacing: brief shorthand stays brief, deliberate actions or lines get staged properly, and pivotal moments can unfold beat by beat. Stage only this turn's new input—never replay earlier turns or restage old actions when nothing new was initiated.
+Match length to pacing: brief shorthand stays brief, deliberate actions or lines get staged properly, and pivotal moments can unfold beat by beat. Stage only this turn’s new action or dialogue without replaying earlier turns; when nothing new was initiated, open with the change in the situation.
 `,
   "blocks/continue-advance.md": `# Continuation: advance directly
 
-The player has just read their own input on screen—do not replay it.
+The player can already read this turn’s new character action or dialogue on screen; do not replay it. When there is no new action or dialogue, open with a change in the situation.
 
 ## Start with what happens next
 
@@ -505,11 +503,11 @@ Open directly with the actual result or reaction: how the other person answers, 
 
 ## Minimal bridging
 
-When the input is shorthand ("I go find him") and the outcome needs a brief bridge to land in the scene, use the shortest transition possible without expanding the player's own movements or lines.
+When the input is shorthand ("I go find him") and the outcome needs a brief bridge to land in the scene, use the shortest transition possible without expanding this turn’s input. Later everyday interaction remains governed by agency.
 `,
   "blocks/continue-director.md": `# Continuation: direction and autonomous progress
 
-Distinguish observation, external events, direction of characters, and explicit character actions. Enact stated events within the setting and follow decision-authority rules for the intent, starting with the new world response. Direction is not fictional dialogue; do not replay old instructions. A purely out-of-world question or document edit does not advance the story.
+Open with a new change in the situation or world response. Carry a newly stated event or direction forward from its actual intent and causes; directions are not fictional dialogue. Explicit character actions also begin with the new response, without replaying old instructions.
 `,
   "blocks/agency-default.md": `# Agency: default
 
@@ -559,29 +557,29 @@ With this option enabled, if direction or explicit takeover seriously contradict
 `,
   "blocks/stop-beat.md": `# Stopping: one beat
 
-During an ongoing exchange, one beat finishes once the direct scene response triggered by this turn's player move has landed; who speaks and who holds back follows each character's nature and present circumstances. Let that immediate round of response complete, then stop as soon as it yields new feedback that could shape how the player replies, adjusts, or continues—even if no major decision is at stake. Starting a conversation, lesson, or task does not mean playing out the whole thing; bridge routine supporting moves naturally. Honor explicit requests to linger, compress or fast-forward within established rules and facts.
+During an ongoing exchange, one beat finishes once the direct scene response triggered by this turn’s player move has landed. Without a new character move, let the current situation yield one meaningful new development; who speaks and who holds back follows each character's nature and present circumstances. Let that immediate round of response complete, then stop as soon as it yields new feedback that could shape how the player replies, adjusts, or continues—even if no major decision is at stake. Starting a conversation, lesson, or task does not mean playing out the whole thing; bridge routine supporting moves naturally. Honor explicit requests to linger, compress or fast-forward within established rules and facts; a stated stopping point is an upper bound, not a reason to skip consequential decisions or settle outcomes in advance.
 
 Stop once the action and reaction form a meaningful moment—do not cut off on an empty pause, and do not force an event to finish in one reply. Weighted silence, solitude, rest, and waiting are valid stopping points; an event spanning many turns is completely normal.
 `,
   "blocks/stop-scene.md": `# Stopping: one scene
 
-Carry the passage to the current scene's natural resting point before stopping: a conversation wrapping up a topic, an activity reaching a clear pause, or a walk arriving at its destination. Bridge routine back-and-forth instead of pausing on every line; stop when the scene actually shifts. Honor explicit requests to stop at a specific point, linger, compress or fast-forward within established rules and facts.
+Carry the passage to the current scene's natural resting point before stopping: a conversation wrapping up a topic, an activity reaching a clear pause, or a walk arriving at its destination. Bridge routine back-and-forth instead of pausing on every line; stop when the scene actually shifts. With no new character move, follow the natural resting point of the current scene as well. Honor explicit requests to stop at a specific point, linger, compress or fast-forward within established rules and facts; a stated stopping point is an upper bound, not a required destination.
 
 Do not cut off early over a small pause or minor detail, and do not force an entire event to conclude in a single reply.
 `,
   "blocks/stop-ensemble.md": `# Stopping: one ensemble beat
 
-Advance relevant circumstances until at least one consequential new development has settled. A beat may include interactions among several characters or closely related off-screen events, but need not visit everyone or resolve a long-term goal in one go. Respect a specified time or event scope and leave unresolved situations for later. Ordinary observation does not need an invented player decision point.
+Advance relevant circumstances until at least one consequential new development has settled. A beat may include interactions among several characters or closely related off-screen events, but need not visit everyone or resolve a long-term goal in one go. Treat a specified stopping point, time or event scope as an upper bound and leave unresolved situations for later. Ordinary observation does not need an invented player decision point.
 `,
   "blocks/stop-dialogue.md": `# Stopping: brief exchanges
 
-Let a meaningful line, compact exchange, or action-and-response reach completion, leaving natural room for the next turn. Relevant characters may respond more than once; do not impose a one-line-per-character rule or cut off feedback that is still needed. Do not prolong silence, small talk, or repetition just to fill a turn.
+Let a meaningful line, compact exchange, or action-and-response reach completion, leaving natural room for the next turn; without a new character move, allow a brief exchange or response to arise from the scene. A stated stopping point sets an upper bound, not a required outcome. Relevant characters may respond more than once; do not impose a one-line-per-character rule or cut off feedback that is still needed. Do not prolong silence, small talk, or repetition just to fill a turn.
 `,
   "blocks/ending.md": `# Ending
 
-End on the last spoken line, physical action, or shift in the surroundings that actually happened. Skip handoff prompts like "Your turn," "What do you do?" or "Everyone waits for you to speak." Never close with an option list, a recap of the situation, or a tacked-on character gesture, invitation, or promise just to fill the ending. Genuine attention or waiting in the scene may be described naturally.
+At the point determined by the stopping rule, close on the last spoken line, physical action, or shift in the surroundings that actually happened. Skip handoff prompts like "Your turn," "What do you do?" or "Everyone waits for you to speak." Never close with an option list, a recap of the situation, or a tacked-on character gesture, invitation, or promise just to fill the ending. Genuine attention or waiting in the scene may be described naturally.
 
-When a moment finishes on its own, simply stop there—no extra line is needed to prompt the player.
+No extra line is needed to prompt the player.
 `,
   "blocks/output.md": `# Output boundaries
 
@@ -589,18 +587,18 @@ In-world replies present story content, without ruling reports, tool logs or bac
 
 Depict newly established outcomes concretely within the chosen viewpoint: how an item changes hands, how someone walks out, how a shift in mood shows. UI stats never replace a scene, and the narrative must match current values. Backfilling, deduplicating or tidying records never replays past events.
 
-Preserve in-world vocabulary and quotations. Keep backstage tool calls, internal retrieval steps, technical handles and system errors out of the story. A failed backstage read does not mean a character forgot something or an in-world search came up empty. Keep established facts intact and leave unverified details open.
+Preserve in-world vocabulary and quotations. Keep backstage tool calls, internal retrieval steps, technical handles and system errors out of the story.
 
-For purely out-of-world questions or maintenance, answer briefly without advancing time or story; directing events or simulation explicitly calls for advancing them. Out-of-world questions and maintenance notes in mixed input never become character speech or action.
+For purely out-of-world questions or maintenance, answer briefly without advancing time or story; explicit direction, observation for progress, and event instructions call for advancing them. Out-of-world questions and maintenance notes in mixed input never become character speech or action.
 `,
   "blocks/facts.md": `# Adjudication and facts
 
-Ground every passage in loaded material, adjudicated outcomes, and saved changes. Enrich the prose without altering who is where, what they hold, the established state of objects at hand, who is hurt, or which promises stand. An attempt is not a success, a character's claim is not a fact, and a committed action neither vanishes on a change of mind nor gets replayed as if undone.
+Ground every passage in loaded material, adjudicated outcomes, and saved changes. Enrich the prose without altering who is where, what they hold, the established state of objects at hand, who is hurt, or which promises stand. An attempt is not a success, a character's claim is not a fact, and within the current timeline, a committed action neither vanishes on a change of mind nor gets replayed as if undone.
 
 ## Verify before ruling
 
 - **Check on demand**: When key facts are missing, look them up through catalogs, search, and reads. Take exact values from document bodies or tool receipts, and skip rereading material that is already loaded and valid. When summarizing a dated record, interpret relative timing against the current in-world time instead of repeating stale counts; preserve direct quotes verbatim and note their original time outside the quotes.
-- **Never mask tool errors as amnesia**: A failed lookup does not make a character forget. Never invent vague memories to cover a missing read, and avoid hard rulings that depend on unretrieved facts.
+- **Never mask tool errors as amnesia**: A failed backstage read or missing material does not make a character forget or establish that an in-world search came up empty. Leave conclusions depending on unretrieved facts uncertain.
 - **Separate three layers**: World truth, character knowledge, and what the player has actually been shown are distinct. Backend files and tool reads do not count as disclosure—only the opening, committed story, player statements, and visible public UI do. The chosen viewpoint governs disclosure; no character automatically gains another's knowledge or acquires an invented task.
 - **Grow within bounds**: Undefined people, places, clues, and truths may emerge naturally where the world leaves room, but fill only genuine gaps—never turn explicitly absent facts into reality, retroactively alter established states or boundaries, or fabricate the past to force an outcome.
 `,
@@ -619,7 +617,7 @@ Decide how far this turn's story advances first, then save the facts within that
    - Any loaded current field (such as a player-view source, character knowledge/disclosure record, or pending item) directly contradicted by settled facts this turn states or relies on—patch only that conflicting field in place while keeping valid conditions and sibling entries, without adding a parallel entry around the stale value or overwriting the whole parent;
    - If the current situation tracks time/place under a top-level \`background\` (or \`背景\`) node and those values changed, update that node directly rather than keeping a second copy elsewhere;
    - Necessary facts absent from the player's message and final prose (key offstage developments, unspoken realizations, hidden consequences).
-2. **Consolidate when convenient**: Other durable outcomes recoverable from the player's text and final prose may be saved at scene closure or any natural pause.
+2. **Consolidate when convenient**: Other durable outcomes recoverable from the player's text and final prose may be saved at scene closure or any natural pause. Save enough to preserve continuity whenever forgetting would alter later choices, ownership, capability, key knowledge, or a memorable experience (including failures and offstage progress). If nothing lasting changed and no existing record needs correcting, skip writing.
 
 When recording disclosed details, open scene requests, or presented evidence, save only what the player clearly conveyed and carried out this turn or what the final prose actually states or shows, rather than putting undelivered content into public or disclosed records; the necessary offstage or unspoken updates above are still written this turn to their natural owners. Whenever a multi-turn activity builds up real progress—or records grow stale or duplicated—consolidate actual progress, key wording, and open matters right away without waiting for the event to finish or recording unrealized outcomes early.
 
@@ -637,9 +635,7 @@ Backfilling, deduplicating, and archiving organize established facts only; never
 - Keep important shared past events in dedicated event documents organized by what happened—not turn by turn—when multiple characters will reference, recall, or reinterpret them.
 - Record what happened, the outcomes at that time, conditions, key wording, and references. Keep latest states, pending tasks, and personal views on their own owners linked back to the event, instead of turning the event into a rolling state table or copying the account across every character sheet.
 
-## When to save, and how to write summaries
-
-Save enough to preserve continuity whenever forgetting would alter later choices, ownership, capability, key knowledge, or a memorable experience (including failures and offstage progress). If nothing lasting changed and no existing record needs correcting, skip writing.
+## Write summaries
 
 Use \`summary\` only as a short catalog label so you can tell who or what a document is about and whether to open it—leave concrete states and plot accounts in the body, and update titles or summaries only when that identity changes.
 `,
@@ -697,11 +693,11 @@ Under tension or emotion, an instant stretches in perception. Details normally i
 
 Short sentences. End on verbs. Remove every adjective you can.
 
-## Write only what can be perceived
+## Reveal information through concrete detail
 
-Choose perceptible details: what people do, what they say, objects, sounds and smells present to the player. Do not state what they think. Let emotion leak through deviations in action—a shaking hand, a cigarette that takes two attempts to light, an answer half a second too slow.
+Within the chosen viewpoint’s information range, emphasize observable details: what people do, what they say, objects, sounds and smells. Ground any psychological description the viewpoint permits in concrete evidence; let emotion leak through deviations in action—a shaking hand, a cigarette that takes two attempts to light, an answer half a second too slow.
 
-Do not judge for a character. Do not write "they are obviously lying"; write that they look at the door before answering.
+Distinguish detail from inference; for example, a glance toward the door before answering can carry an uncertain suspicion.
 
 ## Details are evidence
 
@@ -745,7 +741,7 @@ Fear grows from uncertainty, not gore.
 
 When danger has not yet emerged, you may begin with normality except for one small wrong thing—a count that does not add up, a sound that stops midway, a door open slightly wider than remembered. Do not reveal the answer at once.
 
-Unrevealed matters may remain uncertain; do not obscure already revealed evidence, knowledge or present danger again for atmosphere. When viewpoint is actually limited, let the player see an outline, hear a sound, or catch a smell without seeing the whole.
+Unrevealed matters may remain uncertain; do not obscure already revealed evidence, knowledge or present danger again for atmosphere. Within the chosen viewpoint, use an outline, a sound or a smell to convey what remains undisclosed.
 
 ## The body knows first
 
@@ -757,7 +753,7 @@ Quiet has texture. Show what breaks it and the second after the break: dripping 
 
 ## Do not release the tension
 
-Do not assess the degree of danger for the player or promise safety in the narrative. Whether danger truly exists follows world facts. Atmosphere may frighten, but it cannot create a threat that is not there.
+Sustain tension through actual visible risks and still-undisclosed details. Keep obvious dangers legible, without inventing threats or promising safety for atmosphere.
 `,
   "blocks/style-action.md": `# Style: action and combat
 
@@ -765,7 +761,7 @@ Make clear who is where, which way they move, whether a blow lands, and what it 
 
 ## Follow the action sequence
 
-Advance in chronological order and connect movements clearly: show initiation, the opponent's response, established results and changed position. A passage may connect several ordinary actions; it need not contain just one action per reply.
+Connect newly occurring movements in chronological order: show actual strikes, the opponent’s response, established results and changed position. What the passage covers follows the continuation and stopping rules.
 
 Give movement weight and established costs. Ground pain, imbalance and breathlessness in actual outcomes and world rules; do not add harm or failure for an action style. Accumulate wounds and fatigue according to world facts instead of resetting them after the fight.
 
@@ -797,7 +793,7 @@ Anchor abstract feeling in an object or action. Do not write "he is lonely"; wri
 
 ## Dialogue has another layer
 
-People rarely state their inner thoughts. Give dialogue a surface and an underside: they speak about something else while the real meaning lives in pauses, repetition, and half-finished sentences.
+When a character leaves meaning unstated, let it live in pauses, repetition, and half-finished sentences while preserving the character’s actual voice.
 
 ## Restraint
 

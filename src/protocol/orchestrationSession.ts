@@ -6,6 +6,8 @@ import type {
 } from "./v1.ts";
 import type {
   PromptGameplayScope,
+  PromptGroup,
+  PlayBehavior,
   PromptMessageRole,
 } from "../shared/ordered-play-prompts.ts";
 
@@ -71,6 +73,9 @@ export interface V1OrchestrationEntry {
   /** Distinguishes a builtin default from an explicit override, including an empty one. */
   turnGuideOverride: string | null;
   gameplay: PromptGameplayScope | null;
+  group?: PromptGroup;
+  behavior?: Partial<PlayBehavior>;
+  behaviorOverrides?: Partial<PlayBehavior>;
   index: number;
 }
 

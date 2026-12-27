@@ -693,8 +693,8 @@ test.each(["en", "zh-CN"] as const)(
     const output = find("play.output");
     expect(output.body).toContain(
       locale === "en"
-        ? "directing events or simulation explicitly calls for advancing them"
-        : "导演式推进、推演与事件指令则按要求推进",
+        ? "explicit direction, observation for progress, and event instructions call for advancing them"
+        : "明确的导演推进、旁观推演与事件指令则按其意图推进",
     );
     expect(find("play.prose").group).toBe("format");
     expect(find("play.viewpoint-limited").group).toBe("viewpoint");

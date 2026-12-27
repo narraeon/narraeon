@@ -20508,3 +20508,69 @@ test("editing an unmarked historical player input only freezes the new dialogue 
     textFormat: "dialogue-v1",
   });
 });
+
+test("a persisted play run predating behavior metadata retains its compiled presentation when edited after restart", async () => {
+  const { worlds, worldId, root } = await createWorld("old-frozen-behavior");
+  const { builtinOrchestrationTemplates } =
+    await import("../../src/shared/builtin-orchestration-templates.ts");
+  const preset = playPreset(
+    builtinOrchestrationTemplates["dialogue-roleplay"].files("en"),
+  );
+  class OldCompiler extends FileNativePromptCompiler {
+    override compilePlayCallChain(
+      ...args: Parameters<FileNativePromptCompiler["compilePlayCallChain"]>
+    ) {
+      const result = super.compilePlayCallChain(...args);
+      delete result.bootstrap.playBehavior;
+      return result;
+    }
+  }
+  const binding = modelBinding();
+  const host = new ScriptedModelHost({
+    binding,
+    steps: [{ outcome: "response", text: "[Alice]: Hello." }],
+  });
+  const initial = await new PlayCallChain(
+    worlds,
+    new OldCompiler({ locale: "en" }),
+  ).start({
+    worldId,
+    chainId: "old-frozen-behavior",
+    exchangeId: "old-send",
+    playerText: "Hi",
+    action: { intent: "roleplay", actorName: "Bob" },
+    hostBinding: hostBinding(),
+    playPreset: preset,
+    modelBinding: binding,
+    modelHost: host,
+  });
+  expect(host.requests[0]!.bootstrap).not.toHaveProperty("playBehavior");
+  expect(initial.events.find((event) => event.kind === "player")).toMatchObject(
+    {
+      action: { presentation: "direct" },
+      textFormat: "dialogue-v1",
+    },
+  );
+  const cold = new PlayCallChain(
+    new FileNativeWorldStore(root),
+    new FileNativePromptCompiler({ locale: "en" }),
+  );
+  const event = initial.events.find((item) => item.kind === "player")!;
+  const edited = await cold.revisePlayer({
+    worldId,
+    chainId: initial.chainId,
+    eventId: event.id,
+    operationId: "old-frozen-edit",
+    replacementExchangeId: "edited",
+    replacementText: "Hello again",
+    continuation: "continue_context",
+    action: { intent: "roleplay", actorName: "Bob" },
+  });
+  expect(
+    edited.playCallChain.events.find((item) => item.kind === "player"),
+  ).toMatchObject({
+    text: "Hello again",
+    action: { presentation: "direct" },
+    textFormat: "dialogue-v1",
+  });
+});

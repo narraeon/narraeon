@@ -421,3 +421,136 @@ test("ordinary and advanced views edit one list; switching and error navigation 
     screen.getByRole("button", { name: "My custom prompt" }),
   );
 });
+
+test("grouped clone inherits the effective behavior, replaces the enabled original, and can change or leave its group", () => {
+  setWebLocale("en");
+  const changes: OrderedPlayPrompt[][] = [];
+  function Editor() {
+    const [entries, setEntries] = useState<OrderedPlayPrompt[]>([
+      {
+        id: "director",
+        kind: "builtin",
+        builtin: "play.agency-director",
+        enabled: true,
+        showIdentitySelector: false,
+        offerObserveShortcut: true,
+      },
+      { id: "world", kind: "world" },
+      {
+        id: "first",
+        kind: "builtin",
+        builtin: "play.person-first",
+        enabled: true,
+      },
+    ]);
+    return createElement(OrderedPlayPromptEditor, {
+      entries,
+      onChange: (next: OrderedPlayPrompt[]) => {
+        changes.push(next);
+        setEntries(next);
+      },
+    });
+  }
+  render(createElement(Editor));
+  expect(
+    screen.getByLabelText<HTMLSelectElement>("Option group"),
+  ).toMatchObject({
+    value: "agency",
+    disabled: true,
+  });
+  fireEvent.click(screen.getByText("Interaction and presentation"));
+  expect(
+    screen.getByLabelText<HTMLSelectElement>("Default action identity").value,
+  ).toBe("observe");
+  expect(
+    screen.getByLabelText<HTMLInputElement>("Always show action identity")
+      .checked,
+  ).toBe(false);
+  expect(
+    screen.getByLabelText<HTMLInputElement>("Offer observe shortcut").checked,
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Clone prompt" }));
+  const copy = changes.at(-1)!.find((item) => item.kind === "user")!;
+  expect(copy).toMatchObject({
+    kind: "user",
+    group: "agency",
+    defaultIntent: "observe",
+    showIdentitySelector: false,
+    offerObserveShortcut: true,
+    enabled: true,
+  });
+  expect(changes.at(-1)!.find(({ id }) => id === "director")).toMatchObject({
+    enabled: false,
+  });
+  expect(
+    screen.getByLabelText<HTMLSelectElement>("Option group").disabled,
+  ).toBe(false);
+  fireEvent.change(screen.getByLabelText("Option group"), {
+    target: { value: "person" },
+  });
+  const changed = changes.at(-1)!.find(({ id }) => id === copy.id)!;
+  expect(changed).toMatchObject({ group: "person", enabled: true });
+  expect(changed).not.toHaveProperty("defaultIntent");
+  expect(changed).not.toHaveProperty("showIdentitySelector");
+  expect(changed).not.toHaveProperty("offerObserveShortcut");
+  expect(changes.at(-1)!.find(({ id }) => id === "first")).toMatchObject({
+    enabled: false,
+  });
+  fireEvent.change(screen.getByLabelText("Option group"), {
+    target: { value: "" },
+  });
+  expect(changes.at(-1)!.find(({ id }) => id === copy.id)).not.toHaveProperty(
+    "group",
+  );
+});
+
+test("builtin behavior can be overridden and restored without modifying the original body", () => {
+  const changes: OrderedPlayPrompt[][] = [];
+  function Editor() {
+    const [entries, setEntries] = useState<OrderedPlayPrompt[]>([
+      {
+        kind: "builtin",
+        id: "director",
+        builtin: "play.agency-director",
+        enabled: true,
+      },
+    ]);
+    return createElement(OrderedPlayPromptEditor, {
+      entries,
+      onChange: (next: OrderedPlayPrompt[]) => {
+        changes.push(next);
+        setEntries(next);
+      },
+    });
+  }
+  setWebLocale("en");
+  render(createElement(Editor));
+  fireEvent.click(screen.getByText("Interaction and presentation"));
+  const body = screen.getByLabelText<HTMLTextAreaElement>("Prompt text");
+  const original = body.value;
+  fireEvent.change(screen.getByLabelText("Default action identity"), {
+    target: { value: "roleplay" },
+  });
+  expect(changes.at(-1)![0]).toMatchObject({ defaultIntent: "roleplay" });
+  fireEvent.click(screen.getByLabelText("Always show action identity"));
+  expect(changes.at(-1)![0]).toMatchObject({ showIdentitySelector: false });
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Restore default interaction and presentation",
+    }),
+  );
+  expect(changes.at(-1)![0]).toEqual({
+    kind: "builtin",
+    id: "director",
+    builtin: "play.agency-director",
+    enabled: true,
+  });
+  expect(
+    screen.getByLabelText<HTMLSelectElement>("Default action identity").value,
+  ).toBe("observe");
+  expect(
+    screen.getByLabelText<HTMLInputElement>("Always show action identity")
+      .checked,
+  ).toBe(true);
+  expect(body.value).toBe(original);
+});

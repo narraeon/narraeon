@@ -11,6 +11,16 @@ import { builtinAuthorPrompts } from "../../shared/ordered-author-prompts.ts";
 import {
   builtinPlayPrompts,
   isPromptMessageRole,
+  isPromptGroup,
+  isPlayBehaviorField,
+  playBehaviorFields,
+  playBehaviorFieldsForGroup,
+  orderedPromptGroup,
+  orderedPromptBehavior,
+  playBehaviorOverrides,
+  promptGroups,
+  type PromptGroup,
+  type PlayBehavior,
   isTurnGuideLine,
   orderedPromptScope,
   orderedPromptTurnGuide,
@@ -69,6 +79,9 @@ export function editorEntry(
     entry.kind === "builtin"
       ? catalog.find(({ id }) => id === entry.builtin)
       : undefined;
+  const group = orderedPromptGroup(entry, catalog);
+  const behavior = orderedPromptBehavior(entry, catalog);
+  const behaviorOverrides = playBehaviorOverrides(entry);
   return {
     id: entry.id,
     kind: entry.kind,
@@ -88,6 +101,9 @@ export function editorEntry(
     turnGuide: orderedPromptTurnGuide(entry, catalog) ?? null,
     turnGuideOverride: "turnGuide" in entry ? (entry.turnGuide ?? null) : null,
     gameplay: orderedPromptScope(entry, catalog) ?? null,
+    ...(group === undefined ? {} : { group }),
+    ...(Object.keys(behavior).length ? { behavior } : {}),
+    ...(Object.keys(behaviorOverrides).length ? { behaviorOverrides } : {}),
     index,
   };
 }
@@ -204,7 +220,9 @@ export function writeEditorEntries(
 export type EditOperationKind =
   "create" | "update" | "move" | "delete" | "replace_builtin";
 
-export interface EditOperation {
+export interface EditOperation extends Partial<{
+  [K in keyof PlayBehavior]: PlayBehavior[K] | null;
+}> {
   operationId: string;
   op: EditOperationKind;
   entryId: string;
@@ -217,6 +235,7 @@ export interface EditOperation {
   turnGuide?: string;
   restoreTurnGuide?: boolean;
   gameplay?: "tabletop" | "all";
+  group?: PromptGroup | null;
   beforeId?: string;
   afterId?: string;
   provenance?: unknown;
@@ -264,6 +283,27 @@ function editFields(zh: boolean) {
         : "Set true to remove an override and restore the builtin default.",
     },
     gameplay: { type: "string", enum: ["tabletop", "all"] },
+    group: {
+      type: ["string", "null"],
+      enum: [...promptGroups, null],
+      description: zh
+        ? "仅游玩用户块可声明选项组；null 移出组。"
+        : "Only play user blocks can declare a choice group; null removes it.",
+    },
+    defaultIntent: {
+      type: ["string", "null"],
+      enum: ["roleplay", "director_event", "observe", "ooc", null],
+    },
+    showIdentitySelector: { type: ["boolean", "null"] },
+    offerObserveShortcut: { type: ["boolean", "null"] },
+    playerPresentation: {
+      type: ["string", "null"],
+      enum: ["direct", "staged", null],
+    },
+    textFormat: {
+      type: ["string", "null"],
+      enum: ["markdown", "dialogue-v1", null],
+    },
     beforeId: {
       type: "string",
       description: zh
@@ -312,6 +352,8 @@ const editableFields: Record<
     "messageRole",
     "turnGuide",
     "gameplay",
+    "group",
+    ...playBehaviorFields,
     "beforeId",
     "afterId",
     "provenance",
@@ -324,11 +366,20 @@ const editableFields: Record<
     "turnGuide",
     "restoreTurnGuide",
     "gameplay",
+    "group",
+    ...playBehaviorFields,
     "provenance",
   ],
   move: ["beforeId", "afterId"],
   delete: [],
-  replace_builtin: ["newEntryId", "name", "body", "provenance"],
+  replace_builtin: [
+    "newEntryId",
+    "name",
+    "body",
+    "provenance",
+    "group",
+    ...playBehaviorFields,
+  ],
 };
 
 export function parseEditOperation(value: unknown): EditOperation {
@@ -389,6 +440,15 @@ export function parseEditOperation(value: unknown): EditOperation {
     op.gameplay !== "all"
   )
     throw new Error("Invalid gameplay scope");
+  if (op.group !== undefined && op.group !== null && !isPromptGroup(op.group))
+    throw new Error("Invalid prompt group");
+  for (const key of playBehaviorFields)
+    if (
+      op[key] !== undefined &&
+      op[key] !== null &&
+      !isPlayBehaviorField(key, op[key])
+    )
+      throw new Error("Invalid behavior attribute " + key);
   if (op.kind !== undefined && op.kind !== "user" && op.kind !== "tail")
     throw new Error("Invalid new prompt kind");
   return op as unknown as EditOperation;
@@ -426,6 +486,10 @@ export function applyEditOperation(input: {
       op.restoreTurnGuide !== undefined)
   )
     throw new Error("Author prompts have no per-dispatch turn guide");
+  if (surface === "authorPrompts" && hasPlaySettings(op))
+    throw new Error(
+      "Only play prompt members have groups and behavior attributes",
+    );
 
   if (op.op === "create") {
     if (
@@ -449,7 +513,9 @@ export function applyEditOperation(input: {
         ? { kind: "tail", ...fields }
         : { kind: "user", ...fields, ...userSettings(op) };
     if (entry.kind === "tail") assertTailProperties(op, entry.body);
+    else applyUserBehavior(entry, op);
     insertEntry(entries, op, entry);
+    activateGroupMember(entries, entry, catalog);
     return;
   }
 
@@ -484,9 +550,13 @@ export function applyEditOperation(input: {
         crossedEntryIds: crossed.map(({ id }) => id),
       };
     }
-    case "update":
-      entries[index] = updateEntry(entries, existing, op, catalog);
+    case "update": {
+      const next = updateEntry(existing, op, catalog);
+      entries[index] = next;
+      if (op.enabled === true || op.group !== undefined)
+        activateGroupMember(entries, next, catalog);
       break;
+    }
     case "replace_builtin": {
       if (existing.kind !== "builtin")
         throw new Error("replace_builtin requires a live replaceable builtin");
@@ -511,25 +581,29 @@ export function applyEditOperation(input: {
       const line = existing.turnGuide ?? builtin.turnGuide;
       // The disabled builtin remains in the arrangement. The replacement
       // takes its former effective position without shifting other blocks.
-      entries.splice(
-        index,
-        1,
-        {
-          id: op.newEntryId,
-          kind: "user",
-          name: op.name,
-          body: op.body,
-          enabled: existing.enabled,
-          ...(existing.messageRole === undefined
-            ? {}
-            : { messageRole: existing.messageRole }),
-          ...(line === undefined ? {} : { turnGuide: line }),
-          ...(builtin.gameplay === undefined
-            ? {}
-            : { gameplay: builtin.gameplay }),
-        },
-        { ...existing, enabled: false },
-      );
+      const replacement: Extract<OrderedPlayPrompt, { kind: "user" }> = {
+        id: op.newEntryId,
+        kind: "user",
+        name: op.name,
+        body: op.body,
+        enabled: existing.enabled,
+        ...(existing.messageRole === undefined
+          ? {}
+          : { messageRole: existing.messageRole }),
+        ...(line === undefined ? {} : { turnGuide: line }),
+        ...(builtin.gameplay === undefined
+          ? {}
+          : { gameplay: builtin.gameplay }),
+        ...(surface === "playPrompts" && builtin.group !== undefined
+          ? {
+              group: builtin.group,
+              ...orderedPromptBehavior(existing, catalog),
+            }
+          : {}),
+      };
+      applyUserBehavior(replacement, op);
+      entries.splice(index, 1, replacement, { ...existing, enabled: false });
+      activateGroupMember(entries, replacement, catalog);
       break;
     }
   }
@@ -537,7 +611,6 @@ export function applyEditOperation(input: {
 }
 
 function updateEntry(
-  entries: OrderedPlayPrompt[],
   existing: OrderedPlayPrompt,
   op: EditOperation,
   catalog: readonly BuiltinPlayPrompt[],
@@ -553,14 +626,15 @@ function updateEntry(
         "restoreTurnGuide",
         "gameplay",
         "provenance",
-      ].some((field) => Object.hasOwn(op, field))
+      ].some((field) => Object.hasOwn(op, field)) ||
+      hasPlaySettings(op)
     )
       throw new Error("The world placeholder only supports a send-role update");
     return { ...existing, messageRole: op.messageRole };
   }
   if (existing.kind === "builtin") {
     if (
-      ["name", "body", "gameplay", "provenance"].some((field) =>
+      ["name", "body", "gameplay", "provenance", "group"].some((field) =>
         Object.hasOwn(op, field),
       )
     )
@@ -578,18 +652,6 @@ function updateEntry(
       );
     if (builtin.dynamic && (op.turnGuide !== undefined || op.restoreTurnGuide))
       throw new Error("The model prompt placeholder has no turn guide");
-    if (op.enabled === true && builtin.group !== undefined) {
-      for (const [index, entry] of entries.entries()) {
-        if (
-          entry.kind === "builtin" &&
-          entry.id !== existing.id &&
-          entry.enabled &&
-          catalog.find(({ id }) => id === entry.builtin)?.group ===
-            builtin.group
-        )
-          entries[index] = { ...entry, enabled: false };
-      }
-    }
     const next = {
       ...existing,
       ...(op.enabled === undefined ? {} : { enabled: op.enabled }),
@@ -597,6 +659,7 @@ function updateEntry(
       ...(op.turnGuide === undefined ? {} : { turnGuide: op.turnGuide }),
     };
     if (op.restoreTurnGuide) delete next.turnGuide;
+    applyBehaviorOverrides(next, builtin.group, op);
     return next;
   }
   const fields = {
@@ -612,7 +675,62 @@ function updateEntry(
     throw new Error("Only builtins have a default turn-guide line");
   const next = { ...existing, ...fields, ...userSettings(op) };
   if (op.gameplay === "all") delete next.gameplay;
+  applyUserBehavior(next, op);
   return next;
+}
+
+function hasPlaySettings(op: EditOperation): boolean {
+  return (
+    Object.hasOwn(op, "group") ||
+    playBehaviorFields.some((key) => Object.hasOwn(op, key))
+  );
+}
+
+function applyBehaviorOverrides(
+  entry: Partial<PlayBehavior>,
+  group: PromptGroup | undefined,
+  op: EditOperation,
+) {
+  const allowed = playBehaviorFieldsForGroup(group);
+  for (const key of playBehaviorFields) {
+    const value = op[key];
+    if (!allowed.includes(key)) {
+      if (value !== undefined && value !== null)
+        throw new Error(
+          "Behavior attribute " + key + " does not belong to the prompt group",
+        );
+      delete entry[key];
+    } else if (value === null) delete entry[key];
+    else if (value !== undefined) Object.assign(entry, { [key]: value });
+  }
+}
+
+function applyUserBehavior(
+  entry: Extract<OrderedPlayPrompt, { kind: "user" }>,
+  op: EditOperation,
+) {
+  if (op.group === null) delete entry.group;
+  else if (op.group !== undefined) entry.group = op.group;
+  applyBehaviorOverrides(entry, entry.group, op);
+}
+
+function activateGroupMember(
+  entries: OrderedPlayPrompt[],
+  selected: OrderedPlayPrompt,
+  catalog: readonly BuiltinPlayPrompt[],
+) {
+  const group = orderedPromptGroup(selected, catalog);
+  if (selected.kind === "world" || !selected.enabled || group === undefined)
+    return;
+  for (const [index, entry] of entries.entries()) {
+    if (
+      entry.id !== selected.id &&
+      entry.kind !== "world" &&
+      entry.enabled &&
+      orderedPromptGroup(entry, catalog) === group
+    )
+      entries[index] = { ...entry, enabled: false };
+  }
 }
 
 function userSettings(op: EditOperation) {
@@ -630,6 +748,7 @@ function assertTailProperties(op: EditOperation, body: string): void {
     op.restoreTurnGuide ||
     op.gameplay !== undefined ||
     op.provenance !== undefined ||
+    hasPlaySettings(op) ||
     !isTurnGuideLine(body)
   )
     throw new Error(

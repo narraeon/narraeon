@@ -1,6 +1,8 @@
-import type {
-  BuiltinPlayPrompt,
-  PromptGroup,
+import {
+  orderedPromptGroup,
+  type BuiltinPlayPrompt,
+  type OrderedPlayPrompt,
+  type PromptGroup,
 } from "../shared/ordered-play-prompts.ts";
 import type { ObjectPromptChoice } from "../protocol/objectPreferences.ts";
 import type {
@@ -10,7 +12,8 @@ import type {
 import { uiText } from "./i18n.ts";
 import {
   promptSoftConflicts,
-  type EffectiveBuiltinSwitch,
+  promptChoiceKey,
+  type EffectivePromptSwitch,
 } from "./play-prompt-projection.ts";
 
 const comboNames = {
@@ -29,18 +32,33 @@ export const groupNames: Record<PromptGroup, string> = {
 };
 
 /**
- * Reuse the same built-in combination data that seeds the presets. Optional
- * independent policies, custom entries and styles aren't part of this matrix.
+ * Reuse the built-in combinations that seed the presets. The local group
+ * selectors include custom group members; independent policies and styles
+ * remain outside the matrix.
  */
 export function promptModeFamilies(
   catalog: readonly BuiltinPlayPrompt[],
   combinations: Readonly<
     Record<string, { groups: Readonly<Record<string, string>> }>
   >,
+  entries?: readonly OrderedPlayPrompt[],
 ): PromptModeChoiceFamily[] {
   const groups = Object.entries(groupNames).flatMap(
     ([group, label]): PromptModeChoiceFamily[] => {
-      const choices = catalog.filter((item) => item.group === group);
+      const choices =
+        entries === undefined
+          ? catalog.filter((item) => item.group === group)
+          : entries.flatMap((entry) => {
+              if (orderedPromptGroup(entry, catalog) !== group) return [];
+              const id = promptChoiceKey(entry);
+              const name =
+                entry.kind === "user"
+                  ? entry.name
+                  : catalog.find((item) => item.id === id)?.name;
+              return id !== undefined && name !== undefined
+                ? [{ id, name }]
+                : [];
+            });
       if (choices.length === 0) return [];
       return [
         {
@@ -67,7 +85,9 @@ export function promptModeFamilies(
       choices: Object.entries(combinations).flatMap(
         ([id, { groups: choices }]) => {
           const enabled = Object.values(choices);
-          return enabled.every((id) => catalog.some((item) => item.id === id))
+          return enabled.every((id) =>
+            groups.some((group) => group.managed.includes(id)),
+          )
             ? [
                 {
                   id,
@@ -85,8 +105,8 @@ export function promptModeFamilies(
   ];
 }
 
-/** Mixed continuation choices can make input hard to interpret or replay it unnecessarily. */
-const mixedHostConflicts = [
+/** Concrete advisory: staged player input may be repeated in dialogue drama. */
+const knownPromptConflicts = [
   {
     id: "dialogue/stage",
     enabledTogether: ["play.format-dialogue", "play.continue-stage"],
@@ -94,27 +114,11 @@ const mixedHostConflicts = [
     repairChoice: "play.continue-advance",
     label: "对话剧先演玩家行动时，AI 可能重复呈现玩家台词；可改为直接推进。",
   },
-  ...["play.continue-stage", "play.continue-advance"].map((continuation) => ({
-    id: `director/${continuation}`,
-    enabledTogether: ["play.agency-director", continuation],
-    turnOff: continuation,
-    repairChoice: "play.continue-director",
-    label: "导演模式与角色行动承接混用时，纯场外事件可能被当作角色行动。",
-  })),
-  ...["play.agency-default", "play.agency-strict", "play.agency-open"].map(
-    (agency) => ({
-      id: `${agency}/director`,
-      enabledTogether: [agency, "play.continue-director"],
-      turnOff: "play.continue-director",
-      repairChoice: "play.continue-stage",
-      label: "角色控制与导演承接混用时，事件推进可能与玩家角色的选择边界混淆。",
-    }),
-  ),
 ];
 export function playPromptModeConflicts(
   families: readonly PromptModeChoiceFamily[],
 ): PromptModeConflict[] {
-  return mixedHostConflicts.flatMap(({ repairChoice, ...conflict }) => {
+  return knownPromptConflicts.flatMap(({ repairChoice, ...conflict }) => {
     // The family is a single choice axis, not a whole combination.
     const family = families
       .slice(1)
@@ -140,20 +144,20 @@ export function playPromptModeConflicts(
 export function objectPromptConflicts(
   prompts: readonly ObjectPromptChoice[],
 ): string[] {
-  const switches: EffectiveBuiltinSwitch[] = prompts.flatMap((prompt) =>
+  const switches: EffectivePromptSwitch[] = prompts.flatMap((prompt) =>
     prompt.entry.startsWith("builtin:")
       ? [
           {
-            builtin: prompt.entry.slice("builtin:".length),
+            key: prompt.entry.slice("builtin:".length),
             enabled: prompt.enabled && prompt.applies,
           },
         ]
       : [],
   );
-  const conflicts = promptSoftConflicts(switches, mixedHostConflicts);
+  const conflicts = promptSoftConflicts(switches, knownPromptConflicts);
   return [
     ...new Set(
-      mixedHostConflicts
+      knownPromptConflicts
         .filter(({ id }) => conflicts.some((match) => match.id === id))
         .map(({ label }) => uiText(label)),
     ),

@@ -5,6 +5,8 @@ import {
 import { useObjectPreferences } from "./useObjectPreferences.ts";
 import { gameplayLabel, type Gameplay } from "../protocol/gameplay.ts";
 import { turnGuideWarnings } from "../shared/turn-guide.ts";
+import type { PlayBehavior } from "../shared/ordered-play-prompts.ts";
+import { PlayBehaviorSummary } from "./PlayBehaviorSummary.tsx";
 import type { WorldPromptMaintenance } from "../protocol/worldMaintenance.ts";
 import { WorldMaintenancePanel } from "./WorldMaintenancePanel.tsx";
 import { getWebLocale, uiText } from "./i18n.ts";
@@ -54,6 +56,7 @@ export interface PromptPreviewData {
   };
   compilation: {
     maintenance?: WorldPromptMaintenance;
+    playBehavior?: PlayBehavior;
     turnGuide?: { text: string; lines: { source: string; text: string }[] };
     logicalMessages: {
       role: LogicalRole;
@@ -771,6 +774,12 @@ function PromptPreviewResult({
               append={preview.initialAppend}
               showGuide={responsesBody === undefined}
             />
+          )}
+          {compilation.playBehavior !== undefined && (
+            <details>
+              <summary>{uiText("交互与呈现")}</summary>
+              <PlayBehaviorSummary behavior={compilation.playBehavior} />
+            </details>
           )}
           <TurnGuidePanel turnGuide={compilation.turnGuide} />
         </>

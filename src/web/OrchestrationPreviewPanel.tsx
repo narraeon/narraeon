@@ -19,6 +19,8 @@ import type {
   OrchestrationSurface,
 } from "../protocol/orchestrationPreview.ts";
 import { getWebLocale, uiText } from "./i18n.ts";
+import { PlayBehaviorSummary } from "./PlayBehaviorSummary.tsx";
+import { groupNames } from "./play-prompt-mode-data.ts";
 import { SyncNotice } from "./SyncNotice.tsx";
 import { useReadTarget } from "./useReadTarget.ts";
 
@@ -324,6 +326,12 @@ function PreviewResult({ result }: { result: OrchestrationPreviewResult }) {
             <code>{selected.protocol.conflictingIds.join(", ")}</code>
           </p>
         )}
+      {selected.playBehavior !== undefined && (
+        <details>
+          <summary>{uiText("交互与呈现")}</summary>
+          <PlayBehaviorSummary behavior={selected.playBehavior} />
+        </details>
+      )}
       <details open>
         <summary>{uiText("发送角色与顺序")}</summary>
         {selected.messageOrder === "conditional" && (
@@ -447,6 +455,17 @@ function Entry({
       <p>
         <code>{row.id}</code> · <code>{row.source}</code>
       </p>
+      {row.group !== undefined && (
+        <p>
+          {uiText("选项组")} · {uiText(groupNames[row.group])}
+        </p>
+      )}
+      {row.behavior !== undefined && (
+        <PlayBehaviorSummary
+          behavior={row.behavior}
+          overrides={row.behaviorOverrides}
+        />
+      )}
       {row.markdown !== undefined && <pre>{row.markdown}</pre>}
       {row.configuredMarkdown !== undefined && (
         <>

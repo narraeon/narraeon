@@ -2,10 +2,11 @@ import type {
   ObjectPromptSurface,
   PromptSwitch,
 } from "../../protocol/objectPreferences.ts";
-import type {
-  BuiltinPlayPrompt,
-  OrderedPlayPrompt,
-  PromptGroup,
+import {
+  type BuiltinPlayPrompt,
+  type OrderedPlayPrompt,
+  type PromptGroup,
+  orderedPromptGroup,
 } from "../../shared/ordered-play-prompts.ts";
 import { promptArrangementKey } from "../../shared/prompt-arrangement.ts";
 
@@ -23,10 +24,9 @@ export function applyObjectPromptSwitches(
   );
   const selected = new Map<PromptGroup, string>();
   for (const entry of entries) {
-    if (entry.kind !== "builtin") continue;
-    const group = catalog.find(({ id }) => id === entry.builtin)?.group;
+    const group = orderedPromptGroup(entry, catalog);
     if (group !== undefined && local.get(promptArrangementKey(entry)) === true)
-      selected.set(group, entry.builtin);
+      selected.set(group, promptArrangementKey(entry));
   }
   return entries.map((entry) => {
     if (entry.kind === "world") return entry;
@@ -36,14 +36,14 @@ export function applyObjectPromptSwitches(
         ? catalog.find(({ id }) => id === entry.builtin)
         : undefined;
     if (builtin?.required) return entry;
-    const groupChoice =
-      builtin?.group === undefined ? undefined : selected.get(builtin.group);
+    const group = orderedPromptGroup(entry, catalog);
+    const groupChoice = group === undefined ? undefined : selected.get(group);
     return {
       ...entry,
       enabled:
         groupChoice === undefined
           ? (local.get(key) ?? entry.enabled)
-          : builtin?.id === groupChoice,
+          : key === groupChoice,
     };
   });
 }

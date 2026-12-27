@@ -16,6 +16,9 @@ import {
   turnGuideLineSoftLimit,
   turnGuideLinesSoftLimit,
   orderedPromptScope,
+  orderedPromptGroup,
+  orderedPromptBehavior,
+  playBehaviorOverrides,
   type PromptMessageRole,
 } from "../../shared/ordered-play-prompts.ts";
 import { promptArrangementKey } from "../../shared/prompt-arrangement.ts";
@@ -26,6 +29,7 @@ import {
   leadingSystemOrder,
   effectiveAuthorPromptEntries,
   effectivePlayPromptEntries,
+  effectivePlayBehavior,
   orderedAuthorPromptMessages,
   orderedPlayDistinctMessage,
   orderedPromptMessagesMerge,
@@ -222,6 +226,10 @@ export function compileOrchestrationPreview(
       entry,
       builtin === undefined ? [] : [builtin],
     );
+    const catalog = builtin === undefined ? [] : [builtin];
+    const group = orderedPromptGroup(entry, catalog);
+    const behavior = orderedPromptBehavior(entry, catalog);
+    const behaviorOverrides = playBehaviorOverrides(entry);
     return {
       identity: promptArrangementKey(entry),
       id: entry.id,
@@ -236,7 +244,11 @@ export function compileOrchestrationPreview(
       enabled,
       applies,
       ...(messageRole === undefined ? {} : { messageRole }),
-      ...(builtin?.group === undefined ? {} : { group: builtin.group }),
+      ...(group === undefined ? {} : { group }),
+      ...(play && Object.keys(behavior).length ? { behavior } : {}),
+      ...(play && Object.keys(behaviorOverrides).length
+        ? { behaviorOverrides }
+        : {}),
       ...(scope === undefined ? {} : { gameplay: scope }),
       ...(configuredMarkdown === undefined ? {} : { configuredMarkdown }),
       ...(resolved.configuredTurnGuide === undefined
@@ -286,7 +298,9 @@ export function compileOrchestrationPreview(
     revision: binding.revision,
     surface,
     gameplay,
-    ...(play ? {} : { authorTarget: target }),
+    ...(play
+      ? { playBehavior: effectivePlayBehavior(ordered) }
+      : { authorTarget: target }),
     entries,
     messages,
     mergeConsecutiveMessages,

@@ -11,6 +11,7 @@ import type { BackgroundRequest } from "./backgrounds.ts";
 import type { ModelRetryEvidence } from "./modelRetry.ts";
 import type { ContentSelection } from "./sillyTavernContent.ts";
 import type { OrchestrationPreviewInput } from "./orchestrationPreview.ts";
+import type { PlayBehavior } from "../shared/ordered-play-prompts.ts";
 import type { Gameplay, ResolutionScheme } from "./gameplay.ts";
 import type { ResolutionReceipt } from "./resolution.ts";
 import type { SaveProtagonistTemplateInput } from "./protagonistTemplates.ts";
@@ -647,6 +648,7 @@ export interface V1SettingPromptPreview {
     modelId: string;
   };
   compilation: {
+    playBehavior?: PlayBehavior;
     maintenance?: WorldPromptMaintenance;
     /** The per-send suffix: header applied, one line per contributing entry. */
     turnGuide?: { text: string; lines: { source: string; text: string }[] };

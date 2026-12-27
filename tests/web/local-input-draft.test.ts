@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { V1PlayerActionInput } from "../../src/protocol/v1.ts";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -181,4 +182,53 @@ test("channel typing preserves spaces; accepting a normalized submission still c
     draft.result.current.setAction({ intent: "roleplay", channel: " " }),
   );
   act(() => expect(draft.result.current.clearSubmitted("Reset")).toBe(true));
+});
+
+test("a cleared default draft follows the next projection but an explicit nondefault identity survives", () => {
+  const original = renderHook(
+    ({ fallback }: { fallback: V1PlayerActionInput }) =>
+      useLocalPlayDraft("world", fallback),
+    { initialProps: { fallback: { intent: "roleplay" } } },
+  );
+  act(() => original.result.current.setText("Walk in"));
+  act(() =>
+    expect(original.result.current.clearSubmitted("Walk in")).toBe(true),
+  );
+  original.rerender({ fallback: { intent: "observe" } });
+  expect(original.result.current.action).toEqual({ intent: "observe" });
+  act(() =>
+    original.result.current.setAction({ intent: "roleplay", actorName: "Aya" }),
+  );
+  act(() => original.result.current.setText("Hi"));
+  act(() =>
+    expect(
+      original.result.current.clearSubmitted("Hi", {
+        intent: "roleplay",
+        actorName: "Aya",
+      }),
+    ).toBe(true),
+  );
+  original.rerender({ fallback: { intent: "director_event" } });
+  expect(original.result.current.action).toEqual({
+    intent: "roleplay",
+    actorName: "Aya",
+  });
+});
+
+test("a delayed submission acknowledgement uses the default identity at dispatch", () => {
+  const draft = renderHook(
+    ({ fallback }: { fallback: V1PlayerActionInput }) =>
+      useLocalPlayDraft("delayed-identity", fallback),
+    { initialProps: { fallback: { intent: "observe" } } },
+  );
+  act(() => draft.result.current.setAction({ intent: "roleplay" }));
+  act(() => draft.result.current.setText("Walk in"));
+  const clearSubmittedAtDispatch = draft.result.current.clearSubmitted;
+  draft.rerender({ fallback: { intent: "roleplay" } });
+  act(() => expect(clearSubmittedAtDispatch("Walk in")).toBe(true));
+  draft.rerender({ fallback: { intent: "observe" } });
+  expect(draft.result.current).toMatchObject({
+    text: "",
+    action: { intent: "roleplay" },
+  });
 });

@@ -658,6 +658,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "上述未写入正文与玩家原文的必要信息仍须当轮按各自归属写回",
                   "随时可以在当轮直接整理进去",
                   "角色暂时离场不算退场",
+                  "既没有新的长期变化，也没有需要纠正的旧记录时，不要写入",
                 ],
               ],
               [
@@ -677,7 +678,6 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "界面数值不能代替场面的呈现",
                   "补录旧事、去重或整理文档时不要重演已经发生过的场景",
                   "故事里的用词和原话照常保留",
-                  "幕后读取失败不代表角色失忆",
                   "简洁作答，不推进剧情或时间",
                 ],
               ],
@@ -690,6 +690,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "转述带旧时点的记录时，按当前世界时间换算",
                   "直接引语保留原话，在引号外说明原时点",
                   "角色的声称和猜测不等于事实",
+                  "幕后读取失败或未查到材料不代表角色失忆",
                   "后台文档和工具读取不算“已经告诉玩家”",
                   "揭示范围由选定镜头决定",
                   "也不倒改已确立的现状与边界",
@@ -704,7 +705,6 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "按“事情”建档而非按回合记流水账",
                   "当时的结果",
                   "不要在每份人物文档里重复抄一遍经过",
-                  "既没有新的长期变化，也没有需要纠正的旧记录时，不要写入",
                   "`summary` 只用来在目录里快速识别",
                 ],
               ],
@@ -750,6 +750,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "the necessary offstage or unspoken updates above are still written this turn to their natural owners",
                   "without waiting for the event to finish or recording unrealized outcomes early",
                   "Temporary absence is not retirement",
+                  "If nothing lasting changed and no existing record needs correcting, skip writing",
                 ],
               ],
               [
@@ -769,7 +770,6 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "UI stats never replace a scene",
                   "Backfilling, deduplicating or tidying records never replays past events",
                   "Preserve in-world vocabulary and quotations",
-                  "A failed backstage read does not mean a character forgot",
                   "answer briefly without advancing time or story",
                 ],
               ],
@@ -782,6 +782,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "When summarizing a dated record, interpret relative timing against the current in-world time",
                   "preserve direct quotes verbatim and note their original time outside the quotes",
                   "a character's claim is not a fact",
+                  "A failed backstage read or missing material does not make a character forget",
                   "Backend files and tool reads do not count as disclosure",
                   "The chosen viewpoint governs disclosure",
                   "retroactively alter established states or boundaries",
@@ -796,7 +797,6 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "organized by what happened—not turn by turn",
                   "outcomes at that time",
                   "copying the account across every character sheet",
-                  "If nothing lasting changed and no existing record needs correcting, skip writing",
                   "Use `summary` only as a short catalog label",
                 ],
               ],
@@ -812,7 +812,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 stopBeat,
                 [
-                  "one beat finishes once the direct scene response triggered by this turn's player move has landed",
+                  "one beat finishes once the direct scene response triggered by this turn’s player move has landed",
                   "who speaks and who holds back follows each character's nature and present circumstances",
                   "Let that immediate round of response complete",
                 ],
@@ -889,7 +889,6 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 "play.ownership",
                 [
-                  /既没有新的长期变化.*不要写入|无长期变化.*无需调用写工具/u,
                   /未核实的声称.*待核状态|保持同等确定度/u,
                   /稳定的世界日期或天数/u,
                 ],
@@ -898,6 +897,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 "play.save-timing",
                 [
                   /原地只改冲突字段/u,
+                  /既没有新的长期变化.*不要写入|无长期变化.*无需调用写工具/u,
                   /已披露细节、现场待回应与已呈现证物/u,
                   /写入披露或待办时须与本轮实际言行一致/u,
                 ],
@@ -906,6 +906,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 "play.facts",
                 [
                   /转述带旧时点的记录时，按当前世界时间换算/u,
+                  /幕后读取失败或未查到材料不代表角色失忆/u,
                   /直接引语保留原话，在引号外说明原时点/u,
                   /不倒改已确立的现状与边界/u,
                 ],
@@ -922,7 +923,6 @@ describe("Default policy block independence with adjacent blocks disabled", () =
               [
                 "play.ownership",
                 [
-                  /nothing lasting changed.*skip (?:calling write tools|writing)/iu,
                   /unverified claims.*unconfirmed|same level of certainty/iu,
                   /stable in-world dates or day numbers/iu,
                 ],
@@ -931,6 +931,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 "play.save-timing",
                 [
                   /patch only that conflicting field in place/iu,
+                  /nothing lasting changed.*skip (?:calling write tools|writing)/iu,
                   /disclosed details, open scene requests, or presented evidence/iu,
                   /written open\/disclosed match this turn/iu,
                 ],
@@ -939,6 +940,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 "play.facts",
                 [
                   /When summarizing a dated record, interpret relative timing/iu,
+                  /A failed backstage read or missing material does not make a character forget/iu,
                   /preserve direct quotes verbatim and note their original time/iu,
                   /retroactively alter established states or boundaries/iu,
                 ],
