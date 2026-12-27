@@ -1263,7 +1263,7 @@
           },
           {
             "name": "setting_delete",
-            "description": "从内容包当前树永久删除一批已完整读取的 world 文档。同批内部引用不阻挡；若 currentSituation、frame、player-view selector 或批外存活文档仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
+            "description": "从内容包当前树永久删除一批已完整读取的 world 文档。同批内部引用不阻挡；若 currentSituation、frame、player-view selector 或批外存活文档的 $ref 仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
@@ -1640,7 +1640,7 @@
           },
           {
             "name": "setting_delete",
-            "description": "从内容包当前树永久删除一批已完整读取的 world 文档。同批内部引用不阻挡；若 currentSituation、frame、player-view selector 或批外存活文档仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
+            "description": "从内容包当前树永久删除一批已完整读取的 world 文档。同批内部引用不阻挡；若 currentSituation、frame、player-view selector 或批外存活文档的 $ref 仍引用其中成员，Runtime 拒绝整批并返回精确阻挡位置。",
             "inputSchema": {
               "type": "object",
               "additionalProperties": false,
