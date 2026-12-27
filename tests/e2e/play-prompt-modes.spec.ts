@@ -480,10 +480,37 @@ test("cloned option behavior survives save and drives the actual composer and hi
     await expect(
       page.getByText("编排方案检查通过", { exact: true }),
     ).toBeVisible();
-    const library = await command<FileNativePlayPresetLibrary>(page, {
-      type: "play.read",
-    });
-    const saved = library.presets.find(({ id }) => id === presetId)!;
+    const currentPreset = async () =>
+      (
+        await command<FileNativePlayPresetLibrary>(page, { type: "play.read" })
+      ).presets.find(({ id }) => id === presetId)!;
+    await expect
+      .poll(async () =>
+        (await currentPreset()).structure!.playPrompts!.filter(
+          (entry) => entry.kind === "user" && entry.enabled,
+        ),
+      )
+      .toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: "我的导演权限",
+            group: "agency",
+            defaultIntent: "observe",
+            showIdentitySelector: false,
+          }),
+          expect.objectContaining({
+            name: "我的承接规则",
+            group: "continue",
+            playerPresentation: "direct",
+          }),
+          expect.objectContaining({
+            name: "我的正文格式",
+            group: "format",
+            textFormat: "dialogue-v1",
+          }),
+        ]),
+      );
+    const saved = await currentPreset();
     const preview = await command<OrchestrationPreviewResult>(page, {
       type: "play.orchestration.preview",
       presetId,
