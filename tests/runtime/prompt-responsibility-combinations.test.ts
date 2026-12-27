@@ -114,7 +114,7 @@ test.each(["zh-CN", "en"] as const)(
             : "outcomes are uncertain and consequential",
         );
         expect(tabletop.turnGuide).toContain(
-          zh ? "成败不确定且后果有意义" : "uncertain, consequential actions",
+          zh ? "成败不确定且后果有意义" : "uncertain, consequential attempts",
         );
         expect(tabletop.authorSummary).toContain(
           zh ? "成败不确定且有意义后果" : "uncertain, consequential actions",
@@ -170,7 +170,7 @@ test.each(["zh-CN", "en"] as const)(
         presentation: "direct",
       });
       expect(source).toContain(
-        zh ? "没有新角色行动" : "no new character action",
+        zh ? "不是角色言行" : "not character speech or action",
       );
       expect(source).toContain(
         zh ? "输入中指定的停笔位置是上限" : "stopping point is an upper bound",

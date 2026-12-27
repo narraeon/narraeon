@@ -187,8 +187,8 @@ export function actionSourceGuide(action: V1PlayerActionIdentity): string {
   switch (action.intent) {
     case "observe":
       return zh
-        ? "输入来源为旁观推演，本次没有新角色行动。输入中指定的停笔位置是上限，不是保证达成的结果。"
-        : "The input requests observation, with no new character action. A stated stopping point is an upper bound, not a guaranteed outcome.";
+        ? "本轮输入为旁观推演请求，不是角色言行；玩家把本轮演出交给主持。各角色依据自身已知的事实、性格、目标与立场自然行动，通常由玩家扮演的角色（如有）的行动与决定，本轮也由主持演出。尊重玩家本轮明确的要求与保留的决定，输入中指定的停笔位置是上限，不是保证达成的结果。"
+        : "The input requests observation, not character speech or action. The player delegates this turn’s performance to the host. Let each character act on their own knowledge, personality, goals and stance, including the actions and decisions of the character normally played by the player, if there is one. Honor the player’s explicit requests and reserved decisions for this turn. A stated stopping point is an upper bound, not a guaranteed outcome.";
     case "director_event":
       return zh
         ? "输入来源为导演 / 世界事件，不是角色的发言或行动。"

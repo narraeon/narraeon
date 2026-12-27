@@ -2169,12 +2169,16 @@ async function expectObservation(page: Page) {
     .toBe(true);
   await settlePaint(page);
 }
-async function silenceObservation(page: Page) {
+async function silenceObservation(page: Page, includeFuture = false) {
   await expectObservation(page);
-  await page.evaluate(() =>
-    (
-      window as unknown as { silenceAuthoringObservation(): void }
-    ).silenceAuthoringObservation(),
+  await page.evaluate(
+    (future) =>
+      (
+        window as unknown as {
+          silenceAuthoringObservation(includeFuture?: boolean): void;
+        }
+      ).silenceAuthoringObservation(future),
+    includeFuture,
   );
 }
 async function interruptObservation(page: Page, terminal = false) {
@@ -2401,7 +2405,9 @@ for (const action of ["apply", "discard"] as const) {
       .getByRole("button", { name: "收起文件面板", exact: true })
       .click();
     const tools = page.getByRole("navigation", { name: "世界修订工具" });
-    await silenceObservation(page);
+    // Recovery is unavailable on every authoring stream, including a
+    // replacement subscription opened while the command response is lost.
+    await silenceObservation(page, true);
     let failed = false;
     let attempts = 0;
     await page.route(authoringReadPattern, (route) =>

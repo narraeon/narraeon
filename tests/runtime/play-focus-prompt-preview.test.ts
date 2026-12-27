@@ -274,7 +274,10 @@ test.each(["en", "zh-CN"] as const)(
               "“我去找他”可以顺带写过走廊、敲门",
               "我把信交给他",
             ],
-            "agency-strict": ["可替玩家写出的行为", "NPC 当轮可以接信并回应"],
+            "agency-strict": [
+              "可替玩家角色写出的行为",
+              "NPC 当轮可以接信并回应",
+            ],
             "agency-open": ["具体推进到哪里由停笔规则决定"],
             "stop-beat": ["尊重玩家明确的详写", "不必每遇到一个停顿就强行收手"],
             "stop-scene": [
@@ -475,7 +478,7 @@ test.each(["en", "zh-CN"] as const)(
         )!.text;
         expect(strictTail).toContain(
           locale === "zh-CN"
-            ? "是否重演本轮动作由承接规则决定"
+            ? "是否重演由承接规则决定"
             : "Continuation decides staging",
         );
         expect(strictTail).not.toMatch(

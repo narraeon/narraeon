@@ -466,8 +466,8 @@ ${historyUseGuidance(locale)}`,
       group: "continue",
       playerPresentation: "direct",
       authorSummary: zh
-        ? "不重演本轮动作与台词，从实际回应或局面变化起笔，仅补最短衔接并保留尝试条件。后续日常互动由代理权约定。"
-        : "Starts with the actual response or change in the situation without restaging new input; bridges minimally and preserves attempts. Agency governs later routine interaction.",
+        ? "不重演本轮动作与台词，从实际回应或局面变化起笔，仅补最短衔接并保留尝试条件。后续互动由代理权约定。"
+        : "Starts with the actual response or change in the situation without restaging new input; bridges minimally and preserves attempts. Agency governs later interaction.",
       turnGuide: zh
         ? "从新的实际结果、回应或局面变化起笔，不重演本轮原文；保留尝试和条件。"
         : "Start with the actual response or changed situation, without restaging input; preserve attempts and conditions.",
@@ -487,32 +487,32 @@ ${historyUseGuidance(locale)}`,
       category: "choice",
       group: "agency",
       authorSummary: zh
-        ? "可补普通连带动作与寒暄；无新行动时世界仍可推进，但不扩大代理权。目标、立场、承诺、给予／接受、关系及风险选择限玩家原文，遇新条件及保留判断则停；只记录玩家已表达感情。"
-        : "May fill routine steps and greetings. The world can advance without new action; goals, stance, promises, giving/accepting, ties and risks still require explicit input. Stop for new conditions or reserved judgments; record only expressed feelings.",
+        ? "亲自扮演或普通续写时，可补普通连带动作与寒暄；普通续写世界仍可推进。目标、立场、承诺、给予／接受、关系及风险选择限玩家原文，遇需决定的新条件及保留判断则停；只记录玩家已表达感情。"
+        : "During active roleplay or ordinary continuation, may fill routine steps and greetings. The world can advance without new player choices; goals, stance, promises, giving/accepting, ties and risks require explicit input. Hand back decisions and reserved judgments; record only expressed feelings.",
       turnGuide: zh
-        ? "可补连带动作与寒暄；无新行动时世界可推进，不扩大代理权；遇新条件、保留判断即停。"
-        : "Fill minor steps/greetings; world advances without new player decisions. Hand back new conditions or reserved judgments.",
+        ? "亲自扮演或普通续写：可补连带动作与寒暄；世界可推进，关键选择及保留判断交回玩家。"
+        : "Roleplay/ordinary continuation: bridge routine steps; the world advances, key choices stay with the player.",
     }),
     block("agency-strict", {
       category: "choice",
       group: "agency",
       authorSummary: zh
-        ? "只允许原文明示的动作与台词，连带动作不越过原文边界，不补寒暄、台词、选择或未表达感情；无新行动时世界仍可自主推进，是否重演由承接规则决定。"
-        : "Allows only stated actions and lines, with supporting moves confined to input and no added greetings, choices or unexpressed feelings. The world can still advance. Continuation decides staging.",
+        ? "亲自扮演或普通续写时，玩家角色只演原文明示的动作与台词，连带动作不越过原文边界，不补寒暄、台词、选择或未表达感情；世界仍可自主推进，是否重演由承接规则决定。"
+        : "During active roleplay or ordinary continuation, player acts and lines are limited to input, with no added greetings, choices or unexpressed feelings. The world can still advance. Continuation decides staging.",
       turnGuide: zh
-        ? "只允许原文明示的动作与台词、不补选择；世界仍可推进，是否重演本轮动作由承接规则决定。"
-        : "Limit actions/lines to input; the world may advance, not add player choices. Continuation decides staging.",
+        ? "亲自扮演或普通续写：玩家行动、台词限原文，不补选择；世界仍可推进，是否重演由承接规则决定。"
+        : "Roleplay or ordinary continuation: player acts/lines only from input; world advances. Continuation decides staging.",
     }),
     block("agency-open", {
       category: "choice",
       group: "agency",
       offerObserveShortcut: true,
       authorSummary: zh
-        ? "可替玩家接贴合既有性格、认知、口吻与立场的日常往来；无新角色行动的推演也临时接手世界设定中由玩家扮演的角色，承诺、给予／接受、关系转折与风险选择仍交回玩家。"
-        : "May carry routine interaction in line with established traits, knowledge, voice and stance, including the character played by the player in the world setting during observation. Promises, giving/accepting, ties and risks remain the player’s choices.",
+        ? "亲自扮演或普通续写时，可替玩家角色接贴合既有性格、认知、口吻与立场的日常往来；承诺、给予／接受、关系转折与风险选择交回玩家。"
+        : "During active roleplay or ordinary continuation, carry the player character’s routine interactions in line with established traits, knowledge, voice and stance. Promises, giving/accepting, ties and risks remain the player’s choices.",
       turnGuide: zh
-        ? "推演也可替世界设定中由玩家扮演的角色接日常往来，贴合既有性格与立场；承诺、给予／接受、关系及风险选择交回玩家。"
-        : "In observation, carry routine acts in character for the player’s role in this world; hand back key choices/commitments.",
+        ? "亲自扮演或普通续写：日常往来贴合角色；承诺、给予／接受、关系及风险选择交回玩家。"
+        : "In roleplay or ordinary continuation, carry routine acts in character; hand back key choices/commitments.",
     }),
     block("agency-director", {
       category: "choice",
@@ -693,14 +693,14 @@ ${historyUseGuidance(locale)}`,
       name: zh ? "跑团判定指导" : "Tabletop resolution guidance",
       body: tabletopPlayBody(locale),
       authorSummary: zh
-        ? "跑团判定边界：仅在成败不确定且有意义后果时先调当前方案判定工具并完整兑现回执，不重复已结算判定；已有材料足够时直接使用，缺少判定依据时再读取相关人物或状态，涉及归玩家决定的关键应对，不替他选方案代掷；不在世界指令中重复通用流程。"
-        : "Tabletop resolution boundary: invokes the active resolution tool only for uncertain, consequential actions and honors its resolved receipt without repeating the settled check; uses loaded materials when sufficient and reads relevant character or state documents when check inputs are missing; do not choose a consequential approach for the player and roll for it; avoid duplicating generic procedures in world instructions.",
+        ? "跑团判定边界：仅在成败不确定且有意义后果时先调当前方案判定工具并完整兑现回执，不重复已结算判定；已有材料足够时直接使用，缺少判定依据时再读取相关人物或状态，明确可见风险和可行途径，针对已选择且实际尝试的行动判定；不在世界指令中重复通用流程。"
+        : "Tabletop resolution boundary: invokes the active resolution tool only for uncertain, consequential actions and honors its resolved receipt without repeating the settled check; uses loaded materials when sufficient and reads relevant character or state documents when check inputs are missing; make visible risks and viable approaches clear and resolve actual chosen, attempted actions; avoid duplicating generic procedures in world instructions.",
       required: false,
       category: "policy",
       gameplay: "tabletop",
       turnGuide: zh
-        ? "仅对实际可判定、成败不确定且后果有意义的行动先调用判定工具并完整兑现回执；新关键选择交回玩家。"
-        : "For uncertain, consequential actions, call the resolution tool first and honor its receipt fully. Key choices: player.",
+        ? "仅对实际已选且尝试、成败不确定且后果有意义的行动先调用判定工具并完整兑现回执。"
+        : "For chosen, uncertain, consequential attempts, call the resolution tool first and honor its receipt fully.",
     },
   ];
 }

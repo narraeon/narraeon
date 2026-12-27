@@ -9,7 +9,7 @@ export { behaviorFields };
 export const behaviorFieldLabels: Record<keyof PlayBehavior, string> = {
   defaultIntent: "默认行动身份",
   showIdentitySelector: "常驻行动身份栏",
-  offerObserveShortcut: "显示推演快捷入口",
+  offerObserveShortcut: "空输入优先推演",
   playerPresentation: "玩家输入呈现",
   textFormat: "正文解析格式",
 };

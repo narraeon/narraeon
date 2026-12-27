@@ -14,6 +14,7 @@ export function installObservationProbe(options?: {
   const sources: Source[] = [];
   const tabletopSnapshots: string[] = [];
   let gapText: string | undefined;
+  let muteFutureAuthoringSources = false;
   const encoder = new TextEncoder();
   window.fetch = async (input, init) => {
     const url = new URL(
@@ -33,7 +34,8 @@ export function installObservationProbe(options?: {
     const source: Source = {
       url: url.href,
       open: true,
-      muted: false,
+      muted:
+        muteFutureAuthoringSources && /kind=(setting|revision)/u.test(url.href),
       interrupt: () => undefined,
     };
     sources.push(source);
@@ -149,7 +151,8 @@ export function installObservationProbe(options?: {
     },
     authoringObservationReady: () =>
       authoringSources().some(({ open }) => open),
-    silenceAuthoringObservation: () => {
+    silenceAuthoringObservation: (includeFuture = false) => {
+      if (includeFuture) muteFutureAuthoringSources = true;
       for (const source of authoringSources()) source.muted = true;
     },
     interruptAuthoringObservation: (terminal: boolean) => {

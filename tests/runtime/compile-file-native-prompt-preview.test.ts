@@ -627,7 +627,7 @@ test.each(["en", "zh-CN"] as const)(
 
 test("主持块分别约束玩家代理权、事实裁决与默认叙事视角", () => {
   expect(defaultPresetHostFiles["blocks/agency-default.md"]).toContain(
-    "must come from the player's own words",
+    "Only the player's words determine",
   );
   expect(defaultPresetHostFiles["blocks/facts.md"]).toContain(
     "An attempt is not a success, a character's claim is not a fact",
