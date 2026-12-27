@@ -2465,6 +2465,18 @@ describe("世界游玩页面", () => {
     fireEvent.click(within(dialog).getByText("查看按需读取返回的完整记录"));
     expect(within(dialog).getByText(/独立淋浴间: true/u)).toBeTruthy();
     expect(
+      within(dialog).getByRole("heading", { name: "@current-situation#/情况" }),
+    ).toBeTruthy();
+    const failedRead = within(dialog)
+      .getByRole("heading", {
+        name: "@missing",
+      })
+      .closest("section")!;
+    expect(within(failedRead).getByText("读取失败")).toBeTruthy();
+    expect(
+      within(failedRead).getByText("Target @missing does not exist."),
+    ).toBeTruthy();
+    expect(
       within(dialog).getAllByText("下次发送的世界内容预览").length,
     ).toBeGreaterThan(0);
   });
@@ -3776,7 +3788,14 @@ describe("世界游玩页面", () => {
         kind: "tool_call",
         callId: "patch-tool-step",
         name: "world_patch",
-        arguments: { target: "@current-situation", edits: [] },
+        arguments: {
+          documents: [
+            {
+              target: "@current-situation",
+              edits: [{ op: "set", path: ["door"], value: "closed" }],
+            },
+          ],
+        },
         replayed: false,
       },
       {
@@ -4222,6 +4241,7 @@ describe("世界游玩页面", () => {
           "old-tool-protocol",
           "first",
           "A prior player message",
+          true,
         ),
         requiresFreshContext: true,
         freshContextReason: "play_tool_protocol_changed",
@@ -4301,7 +4321,7 @@ describe("世界游玩页面", () => {
 
   test("co-play can advance from fresh context when the interrupted context no longer has a recovery", async () => {
     const chain: V1PlayCallChainView = {
-      ...playChainView("old-protocol", "first", "A prior player message"),
+      ...playChainView("old-protocol", "first", "A prior player message", true),
       requiresFreshContext: true,
       freshContextReason: "play_tool_protocol_changed",
       status: "interrupted",
@@ -4345,7 +4365,7 @@ describe("世界游玩页面", () => {
       const earlierText = "已收到回复的行动";
       const lateText = "没有回复的行动";
       const chain: V1PlayCallChainView = {
-        ...playChainView("sealed", "earlier", earlierText),
+        ...playChainView("sealed", "earlier", earlierText, true),
         status,
         parentHead: "commit:4",
         freshContextReason: "play_tool_protocol_changed",
@@ -6180,7 +6200,8 @@ function playReadingView(): V1PlayContextReadingView {
       reads: [
         {
           eventId: 3,
-          callId: "read-dorm-room",
+          callId: "read-materials",
+          documentIndex: 0,
           ref: "@dorm-404",
           ok: true,
           complete: true,
@@ -6189,14 +6210,25 @@ function playReadingView(): V1PlayContextReadingView {
             "Document: @dorm-404\nComplete: yes\n\n设施:\n  独立卫生间: true\n  独立淋浴间: true",
         },
         {
-          eventId: 4,
-          callId: "read-current-situation-node",
+          eventId: 3,
+          callId: "read-materials",
+          documentIndex: 1,
           ref: "@current-situation#/情况",
           ok: true,
           complete: true,
           locator: { yaml: ["情况"] },
           markdown:
             "Document: @current-situation#/情况\nComplete: yes\n\nAlex正在整理球衣",
+        },
+        {
+          eventId: 3,
+          callId: "read-materials",
+          documentIndex: 2,
+          ref: "@missing",
+          ok: false,
+          complete: false,
+          locator: null,
+          markdown: "Target @missing does not exist.",
         },
       ],
     },
@@ -6333,6 +6365,7 @@ function playChainView(
   chainId: string,
   exchangeId: string,
   playerText: string,
+  legacyToolProtocol = false,
 ): V1PlayCallChainView {
   return {
     chainId,
@@ -6361,7 +6394,19 @@ function playChainView(
         kind: "tool_call",
         callId: "patch-one",
         name: "world_patch",
-        arguments: { target: "@current-situation", edits: [] },
+        arguments: legacyToolProtocol
+          ? {
+              target: "@current-situation",
+              edits: [{ op: "set", path: ["door"], value: "opened" }],
+            }
+          : {
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: ["door"], value: "opened" }],
+                },
+              ],
+            },
         replayed: false,
       },
       {

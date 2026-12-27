@@ -15,6 +15,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { V1Request } from "../../src/protocol/v1.ts";
 import { RuntimeRequestError } from "../../src/web/RuntimeResponse.ts";
+import { runtimeToolsForNames } from "../../src/runtime/prompt/FileNativeToolRegistry.ts";
 import {
   PromptPreviewScreen,
   type PromptPreviewData,
@@ -593,28 +594,10 @@ function previewFixture(): PromptPreviewData {
           },
         ],
       },
-      tools: [
-        {
-          name: "state_list",
-          description: "List state handles known to Runtime.",
-          inputSchema: { type: "object" },
-        },
-        {
-          name: "history_list",
-          description: "List committed history handles known to Runtime.",
-          inputSchema: { type: "object" },
-        },
-        {
-          name: "context_read",
-          description: "Read a handle returned by Runtime precisely.",
-          inputSchema: { type: "object" },
-        },
-        {
-          name: "world_patch",
-          description: "Update world state.",
-          inputSchema: { type: "object" },
-        },
-      ],
+      tools: runtimeToolsForNames(
+        ["state_list", "history_list", "context_read", "world_patch"],
+        "en",
+      ),
       coverage: [
         {
           slot: "current_situation",
