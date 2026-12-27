@@ -706,6 +706,8 @@ test("cloned option behavior survives save and drives the actual composer and hi
     await page.reload();
     await expect(identity).toHaveValue("roleplay");
     await composer.getByLabel("你的行动", { exact: true }).fill("我关门。");
+    await composer.getByRole("button", { name: "频道", exact: true }).click();
+    await composer.getByLabel("频道名称").fill("客厅");
     await composer
       .getByRole("button", { name: "追加行动", exact: true })
       .click();
