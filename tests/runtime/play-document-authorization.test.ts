@@ -1208,3 +1208,29 @@ test("document batch limits and obsolete singleton inputs reject before modifyin
   }
   expect(docs.stateChanges()).toEqual(before);
 });
+
+test("malformed document-group edit arrays reject the entire patch before execution", () => {
+  const docs = new FileNativePlayDocuments(files());
+  expect(documentCall(docs, "context_read", ["@qin"]).ok).toBe(true);
+  const before = docs.stateChanges();
+  const valid = {
+    target: "@qin",
+    edits: [{ op: "set", path: ["location"], value: "wrong" }],
+  };
+  for (const invalid of [
+    { target: "@qin", edits: [] },
+    { target: "@qin", edits: "not an edits array" },
+    { target: "@qin" },
+  ]) {
+    // Even an authorized valid group before the malformed group cannot write.
+    const result = documentCall(docs, "world_patch", [valid, invalid]);
+    expect(result.ok).toBe(false);
+    expect(result.markdown).toContain(
+      "Document #2: world_patch.edits must be a JSON array",
+    );
+    expect(result.documentResults).toBeUndefined();
+    expect(docs.stateChanges()).toEqual(before);
+  }
+  expect(documentCall(docs, "world_patch", [valid]).ok).toBe(true);
+  expect(docs.stateChanges()).not.toEqual(before);
+});

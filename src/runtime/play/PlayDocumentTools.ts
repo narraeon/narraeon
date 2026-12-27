@@ -511,14 +511,22 @@ export class FileNativePlayDocuments {
       if (requests === null)
         return documentBatchArgumentError(call.name, locale);
       if (call.name === "world_patch") {
-        const editCount = requests.reduce<number>(
-          (count, group) =>
-            count +
-            (record(group) && Array.isArray(group.edits)
-              ? group.edits.length
-              : 0),
-          0,
-        );
+        let editCount = 0;
+        for (const [index, group] of requests.entries()) {
+          if (
+            !record(group) ||
+            !Array.isArray(group.edits) ||
+            group.edits.length === 0
+          )
+            return toolFailure(
+              locale === "zh-CN"
+                ? `文档 #${index + 1}：world_patch.edits 必须是包含 1 到 32 条编辑的 JSON 数组，不能传字符串。`
+                : `Document #${index + 1}: world_patch.edits must be a JSON array of 1 to 32 edits, not a string.`,
+              "protocol",
+              locale,
+            );
+          editCount += group.edits.length;
+        }
         if (editCount > 32)
           return toolFailure(
             locale === "zh-CN"
@@ -705,14 +713,6 @@ function applyPlayCandidatePatch(
   args: unknown,
   locale: AppLocale,
 ): PlayDocumentToolResult {
-  if (record(args) && typeof args.edits === "string")
-    return toolFailure(
-      locale === "zh-CN"
-        ? "world_patch.edits 必须是包含 1 到 32 条编辑的 JSON 数组，不能传字符串。"
-        : "world_patch.edits must be a JSON array of 1 to 32 edits, not a string.",
-      "protocol",
-      locale,
-    );
   if (
     !record(args) ||
     !hasOnlyToolKeys(args, ["target", "edits"]) ||
