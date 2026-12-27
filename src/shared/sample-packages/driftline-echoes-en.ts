@@ -135,7 +135,7 @@ This is an open-ended frontier space exploration sandbox. The core spine is flyi
 
 - All three beacon sectors, the blank rubble belt outside Gravel Port, contract brokers, salvage outfits, outpost holdouts, and potential new crewmates are intentionally undefined. Never railroad the player into a bare three-stop checklist just because an off-route lead is not pre-written.
 - Whenever the player answers a distress call, takes a side job, explores an uncharted belt, meets a passing captain, or steps into a station dispute, invent grounded, lived-in frontier characters, stations, and side arcs on the spot.
-- Use world_create for a separate record for each enduring character or location. Set parent to the directory handle @dir-/characters for people or @dir-/locations for places. Use the initial index or, if the handle is missing, look it up with state_list.
+- Use world_create for a separate record for each enduring character or location. For each documents entry, set parent to the directory handle @dir-/characters for people or @dir-/locations for places. Use the initial index or, if the handle is missing, look it up with state_list.
 - Record shared events, rescues, or completed jobs in the existing @important-events document (do not attempt to create world/events/).
 - Let side threads feed back into the main voyage with tangible, exclusive payoffs at real bottlenecks: when the player brings a rescue favor, private frequency, salvaged upgrade, or chart lead into a scarce berth, tight fuel/parts window, or sector blockade, turn it into a concrete advantage an unintroduced stranger would not get—holding a slot, opening a safer vector, or waiving a hurdle—rather than polite thanks with identical terms.
 

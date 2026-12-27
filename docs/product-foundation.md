@@ -101,8 +101,8 @@ content-package 的本地标题 -> 新世界的初始本地名称
 
 - **单调用链与两动作**（[ADR-0030](adr/0030-production-play-is-one-model-directed-call-chain.md)）：生产游玩只有一套模型／工具循环，「全新上下文」与「追加上下文」（含空输入重试／续写）均为单次动作。无整链事务——玩家原文、有实际变化的工具步骤、终态无工具非空叙事各自推进轮账本，后续失败不回滚已成立前序步骤；含工具调用响应的 text 只作工具中间步留轨迹与续传，绝不晋升故事。
 - **三种机械读取面**：`state_list`（含空 catalog 目录 `@dir-*` 句柄）、`context_search`（当前状态字面搜索）、`context_read`（精确全文／节点读取），以及当前时间线专用的 `history_list`／`history_search`／`history_read`（签名游标，[ADR-0040](adr/0040-history-navigation-shares-an-ordered-snapshot.md)）。
-- **工具协议变化不清世界**（[ADR-0051](adr/0051-incompatible-play-tools-require-a-fresh-context.md)）：只在游玩工具契约不兼容时封存旧模型对话；普通版本更新不强制切换。旧冻结请求仍供查阅，已提交世界、故事与检查点保留。从当前端点发一条新行动，Runtime 编译当前版本的工具与材料，不重发旧行动或工具。
-- **写前精读授权与写工具**：游玩写入授权仅存内存，续发保留既有精读与写后授权而不重绑初始 bootstrap。重启或回退时，从 bootstrap 按保留对话重放精读、已生效编辑对精读范围的变化与已提交的创建，并在当前快照上重新解析；提交时逐文件校验前像哈希（[ADR-0044](adr/0044-runtime-is-single-process-and-recovers-by-retry.md)）。顶层文档写工具为 `world_patch`（1–32 `edits`；逐项校验形态、整批检查引用、对合法编辑预检授权后逐条结算；游玩 YAML 用 `set`、`append`、`remove` 和顶层 `path`）、`world_create` 与可恢复退役 `world_retire`（不物理删文档；另有 `world_checkpoint`）。
+- **工具协议变化不清世界**（[ADR-0051](adr/0051-incompatible-play-tools-require-a-fresh-context.md)）：游玩、设定完善与世界修订均只在实际工具契约不兼容时封存旧模型对话；普通版本更新不强制切换。旧冻结请求仍供查阅，已提交世界、故事与检查点保留。从当前端点发一条新行动，Runtime 编译当前版本的工具与材料，不重发旧行动或工具。
+- **写前精读授权与写工具**：游玩写入授权仅存内存，续发保留既有精读与写后授权而不重绑初始 bootstrap。重启或回退时，从 bootstrap 按保留对话重放精读、已生效编辑对精读范围的变化与已提交的创建，并在当前快照上重新解析；提交时逐文件校验前像哈希（[ADR-0044](adr/0044-runtime-is-single-process-and-recovers-by-retry.md)）。顶层文档写工具为 `world_patch`（总计 1–32 `edits`；逐项校验形态、按文档组检查引用与预检授权后逐条结算；游玩 YAML 用 `set`、`append`、`remove` 和顶层 `path`）、`world_create` 与可恢复退役 `world_retire`（不物理删文档；另有 `world_checkpoint`）。
 - **检查点**（[ADR-0039](adr/0039-narrative-checkpoints-bound-complete-history-replay.md)）：`world_checkpoint {}` 仅在随后非空无工具正文提交后生效，作为新上下文完整补入边界后已提交原文与浏览器本地预选新上下文的依据，不自动切换或认证事件结束。
 
 ### 5.2 不透明续传、预算与容错边界
@@ -140,7 +140,7 @@ Runtime 是唯一提交者（[ADR-0001](adr/0001-runtime-is-the-sole-committer.m
 
 ### 6.3 设定完善单对话边界
 
-设定完善仅面向内容包当前树，不维护第二棵持久草稿树（[ADR-0037](adr/0037-setting-improvement-is-one-model-directed-conversation.md)）。AI 按需读取、每份完整工具响应在包租约内按序执行并一次原子发布全部成功变化，附带自动机械检查与确定性「游玩读取覆盖」报告；`setting_patch` 单次只接单个 `op`，支持单文件前像回滚与历史用户消息修改。详见 [`docs/specs/authoring-and-world-revision.md`](specs/authoring-and-world-revision.md)。
+设定完善仅面向内容包当前树，不维护第二棵持久草稿树（[ADR-0037](adr/0037-setting-improvement-is-one-model-directed-conversation.md)）。AI 按需读取、每份完整工具响应在包租约内按序执行并一次原子发布全部成功变化，附带自动机械检查与确定性「游玩读取覆盖」报告；文档工具统一接收批量 `documents`，创建／删除整批原子结算、其他操作按项结算；支持单文件前像回滚与历史用户消息修改。详见 [`docs/specs/authoring-and-world-revision.md`](specs/authoring-and-world-revision.md)。
 
 ---
 
@@ -171,9 +171,9 @@ Runtime 是唯一提交者（[ADR-0001](adr/0001-runtime-is-the-sole-committer.m
 | --- | --- | --- |
 | [模型 Provider 协议、容错与可观测性](specs/model-providers-and-resilience.md) | `runtime/model/`、`runtime/play/` | 四协议编码、不透明续传、三正交推理意图、参数／后缀修复、`allowed_tools`、缓存与 7 项 usage、64 步暂停、429 退避、续写矩阵、Prompt Preview 与「AI 读取」 |
 | [提示词编排、编排方案与世界控制框架](specs/prompt-orchestration-and-presets.md) | `runtime/prompt/`、`runtime/config/` | `narraeon.orchestration/v2` 显式成员与种子所有权、旧四块退役映射、旧库升级边界、`playPrompts`/`authorPrompts`、选项组与本轮提示、`frame.yaml` 与 `maintenance` schema、SillyTavern 导入 |
-| [游玩调用链、历史导航与世界生命周期](specs/play-history-and-world-lifecycle.md) | `runtime/play/`、`history/`、`world/`、`archive/` | 调用链时序、内存精读授权与重启重放、`world_patch`（1–32 `edits`）、`history_*` 与历史背景、检查点、跑团内存种子与重掷、四类去重、三种世界外修改对照、世界归档与故事导出 |
+| [游玩调用链、历史导航与世界生命周期](specs/play-history-and-world-lifecycle.md) | `runtime/play/`、`history/`、`world/`、`archive/` | 调用链时序、内存精读授权与重启重放、`world_patch`（分组编辑，总计 1–32 `edits`）、`history_*` 与历史背景、检查点、跑团内存种子与重掷、四类去重、三种世界外修改对照、世界归档与故事导出 |
 | [玩法扩展、后置请求、玩家视图与产物持久化](specs/extensions-and-player-views.md) | `runtime/artifact/`、`runtime/extension/` | 后置编排与 `followups.yaml`、`extension-controls.json`、来源脚本授权、世界目录产物与 `forkArtifactClosure` 分叉发布、资源闭包与正则／JSON 校验、玩家视图与预览 |
-| [内容包创作、主角模板、设定完善与世界修订](specs/authoring-and-world-revision.md) | `runtime/content/`、`setting/`、`world-revision/`、`authoring/`、`config/` | 内容包身份／ZIP／脚手架／示例、应用级主角模板（`protagonist-templates-v1.json`）定制契约、设定完善当前树事务与 `setting_patch`（单 `op`）、游玩读取覆盖、世界修订独占 epoch 与跨 epoch 会话 |
+| [内容包创作、主角模板、设定完善与世界修订](specs/authoring-and-world-revision.md) | `runtime/content/`、`setting/`、`world-revision/`、`authoring/`、`config/` | 内容包身份／ZIP／脚手架／示例、应用级主角模板（`protagonist-templates-v1.json`）定制契约、设定完善当前树事务与 `setting_patch`（分组编辑）、游玩读取覆盖、世界修订独占 epoch 与跨 epoch 会话 |
 | [Web 工作区、路由、对话观察与前端状态同步](specs/web-workspace-and-observation.md) | `src/web/`、`src/server/` | Hash 路由与草稿保护、双视图与首屏 40 项边界、`runtime/activity.json`、统一 SSE 观察与 90s 提示、「本段调用详情」与 85% 窗口提示、快捷键与命令／读取同步 |
 
 ### 8.2 维护中的作者指南与领域词表
