@@ -65,32 +65,50 @@ function markdownPath(op: (typeof markdownSectionOps)[number], path: unknown) {
   return validMarkdownLocator(locator, op === "add_section") ? locator : null;
 }
 
-/** Only a valid flat path takes this operation-specific pass below the generic depth limit. */
+/** Repair an operation-specific path only when it is a valid flat path. */
 export function repairPlayPatchPaths(repaired: CoercedToolArguments): void {
   const args = repaired.arguments;
-  if (!isRecord(args) || !Array.isArray(args.edits) || args.edits.length > 32)
+  if (
+    !isRecord(args) ||
+    !Array.isArray(args.documents) ||
+    args.documents.length > 32
+  )
     return;
-  const edits: unknown[] = args.edits;
-  let next = edits;
-  for (const [index, edit] of edits.entries()) {
+  const documents: unknown[] = args.documents;
+  let next = documents;
+  for (const [groupIndex, group] of documents.entries()) {
     if (
-      !isRecord(edit) ||
-      typeof edit.path !== "string" ||
-      Object.hasOwn(edit, "locator")
+      !isRecord(group) ||
+      !Array.isArray(group.edits) ||
+      group.edits.length > 32
     )
       continue;
-    const path = parseArguments(edit.path);
-    const valid = oneOf(yamlOps, edit.op)
-      ? yamlPath(edit.op, path)
-      : oneOf(markdownSectionOps, edit.op)
-        ? markdownPath(edit.op, path)
-        : null;
-    if (valid === null) continue;
-    if (next === edits) next = [...edits];
-    next[index] = { ...edit, path };
-    repaired.coerced.push(`edits[${index}].path`);
+    const edits: unknown[] = group.edits;
+    let nextEdits = edits;
+    for (const [index, edit] of edits.entries()) {
+      if (
+        !isRecord(edit) ||
+        typeof edit.path !== "string" ||
+        Object.hasOwn(edit, "locator")
+      )
+        continue;
+      const path = parseArguments(edit.path);
+      const valid = oneOf(yamlOps, edit.op)
+        ? yamlPath(edit.op, path)
+        : oneOf(markdownSectionOps, edit.op)
+          ? markdownPath(edit.op, path)
+          : null;
+      if (valid === null) continue;
+      if (nextEdits === edits) nextEdits = [...edits];
+      nextEdits[index] = { ...edit, path };
+      repaired.coerced.push(`documents[${groupIndex}].edits[${index}].path`);
+    }
+    if (nextEdits !== edits) {
+      if (next === documents) next = [...documents];
+      next[groupIndex] = { ...group, edits: nextEdits };
+    }
   }
-  if (next !== edits) repaired.arguments = { ...args, edits: next };
+  if (next !== documents) repaired.arguments = { ...args, documents: next };
 }
 
 function withExample(reason: string, op: PatchOp, locale: AppLocale): string {

@@ -237,7 +237,7 @@ test("关闭 Responses 子集能力后真实派发仍由 Runtime 拒绝越权工
               id: `id-${sent.length}`,
               call_id: `call-${sent.length}`,
               name: "context_read",
-              arguments: '{"ref":"@current-situation"}',
+              arguments: '{"documents":["@current-situation"]}',
             },
           ];
     return Promise.resolve(
@@ -310,7 +310,7 @@ test.each([
       call_id: "call-world",
       id: "fc-world",
       status: "completed",
-      arguments: '{"ref":"@current-situation"}',
+      arguments: '{"documents":["@current-situation"]}',
     };
     const reasoning = {
       type: "reasoning",
@@ -735,7 +735,7 @@ test("Google 后置请求使用冻结主链并恢复多个产物", async () => {
     {
       id: "forbidden",
       name: "context_read",
-      arguments: { ref: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
     },
   ]);
   Object.assign(
@@ -1068,8 +1068,12 @@ test("Google 多跳签名和工具在完整响应后结算并可冷读逐跳证�
         id: "write-once",
         name: "world_patch",
         arguments: {
-          target: "@current-situation",
-          edits: [{ op: "set", path: ["情况"], value: "续接后结算" }],
+          documents: [
+            {
+              target: "@current-situation",
+              edits: [{ op: "set", path: ["情况"], value: "续接后结算" }],
+            },
+          ],
         },
       },
     ]),
@@ -2509,7 +2513,7 @@ test("Google 合成传输完成游玩工具循环并冷重载原生上下文", a
                 index: 1,
                 delta: {
                   type: "arguments_delta",
-                  arguments: '{"ref":"@current-situation"}',
+                  arguments: '{"documents":["@current-situation"]}',
                 },
               },
               { event_type: "step.stop", index: 1 },
@@ -2528,7 +2532,7 @@ test("Google 合成传输完成游玩工具循环并冷重载原生上下文", a
                 index: 2,
                 delta: {
                   type: "arguments_delta",
-                  arguments: '{"ref":"@current-situation"}',
+                  arguments: '{"documents":["@current-situation"]}',
                 },
               },
               { event_type: "step.stop", index: 2 },
@@ -2670,14 +2674,14 @@ test("Google 合成传输完成游玩工具循环并冷重载原生上下文", a
       type: "function_call",
       id: "read-1",
       name: "context_read",
-      arguments: { ref: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
       extension: { marker: "first call" },
     },
     {
       type: "function_call",
       id: "read-2",
       name: "context_read",
-      arguments: { ref: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
     },
     { type: "model_output", content: [{ type: "text", text: "中间诊断文字" }] },
     expect.objectContaining({ type: "function_result", call_id: "read-1" }),
@@ -2722,12 +2726,16 @@ test.each([
             id: "bad-write",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "不得提交",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "不得提交",
+                    },
+                  ],
                 },
               ],
             },
@@ -3021,12 +3029,16 @@ test.each(["en", "zh-CN"] as const)(
                     id: "append-once",
                     name: "world_patch",
                     arguments: {
-                      target: "@current-situation",
-                      edits: [
+                      documents: [
                         {
-                          op: "append",
-                          path: ["markers"],
-                          value: "only-once",
+                          target: "@current-situation",
+                          edits: [
+                            {
+                              op: "append",
+                              path: ["markers"],
+                              value: "only-once",
+                            },
+                          ],
                         },
                       ],
                     },
@@ -3137,20 +3149,24 @@ test("Google 工具顺序结算后遇到未完成续接不重放或提交半响�
     {
       id: "read",
       name: "context_read",
-      arguments: { ref: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
     },
     {
       id: "write",
       name: "world_patch",
       arguments: {
-        target: "@current-situation",
-        edits: [{ op: "set", path: ["情况"], value: "已提交的变化" }],
+        documents: [
+          {
+            target: "@current-situation",
+            edits: [{ op: "set", path: ["情况"], value: "已提交的变化" }],
+          },
+        ],
       },
     },
     {
       id: "bad",
       name: "world_patch",
-      arguments: { target: "@missing", edits: [] },
+      arguments: { documents: [{ target: "@missing", edits: [] }] },
     },
   ];
   const requestBodies: unknown[] = [];
@@ -3471,7 +3487,7 @@ test.each(["player", "tool", "completed", "incomplete"])(
                   type: "function_call",
                   id: "read-once",
                   name: "context_read",
-                  arguments: { ref: "@current-situation" },
+                  arguments: { documents: ["@current-situation"] },
                 },
               },
               { event_type: "step.stop", index: 0 },
@@ -4155,12 +4171,16 @@ async function createTraceRetentionFixture() {
             id: "patch-prefix",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "Alex打开了门。",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "Alex打开了门。",
+                    },
+                  ],
                 },
               ],
             },
@@ -4186,12 +4206,16 @@ async function createTraceRetentionFixture() {
             id: "patch-after",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "Alex守在宿舍门边。",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "Alex守在宿舍门边。",
+                    },
+                  ],
                 },
               ],
             },
@@ -4543,12 +4567,16 @@ test("追加上下文冻结初始材料并保留写入授权，历史分叉恢�
             id: "patch-first",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "NEW MATERIAL VALUE",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "NEW MATERIAL VALUE",
+                    },
+                  ],
                 },
               ],
             },
@@ -4563,12 +4591,16 @@ test("追加上下文冻结初始材料并保留写入授权，历史分叉恢�
             id: "patch-next",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "LATEST MATERIAL VALUE",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "LATEST MATERIAL VALUE",
+                    },
+                  ],
                 },
               ],
             },
@@ -4712,7 +4744,7 @@ test("工具中编辑不替换快照，拒绝后的冷重试不读取新配置",
           {
             id: "read",
             name: "context_read",
-            arguments: { ref: "@current-situation" },
+            arguments: { documents: ["@current-situation"] },
           },
         ],
       },
@@ -4797,8 +4829,12 @@ test("精读授权在同一进程的发送间保留；重启后从保留的对�
     id,
     name: "world_patch",
     arguments: {
-      target: "@qin",
-      edits: [{ op: "set", path: [key], value }],
+      documents: [
+        {
+          target: "@qin",
+          edits: [{ op: "set", path: [key], value }],
+        },
+      ],
     },
   });
   const host = new ScriptedModelHost({
@@ -4810,12 +4846,12 @@ test("精读授权在同一进程的发送间保留；重启后从保留的对�
           {
             id: "read",
             name: "context_read",
-            arguments: { ref: "@qin#/relationship" },
+            arguments: { documents: ["@qin#/relationship"] },
           },
           {
             id: "read-pending",
             name: "context_read",
-            arguments: { ref: "@qin#/pending" },
+            arguments: { documents: ["@qin#/pending"] },
           },
         ],
       },
@@ -4834,8 +4870,12 @@ test("精读授权在同一进程的发送间保留；重启后从保留的对�
             id: "remove-completed",
             name: "world_patch",
             arguments: {
-              target: "@qin",
-              edits: [{ op: "remove", path: ["pending"] }],
+              documents: [
+                {
+                  target: "@qin",
+                  edits: [{ op: "remove", path: ["pending"] }],
+                },
+              ],
             },
           },
         ],
@@ -4946,7 +4986,7 @@ test.each(["live", "restart", "revision"] as const)(
     const read = (ref: string) => ({
       id: `read-${ref}`,
       name: "context_read",
-      arguments: { ref: `@qin#/${ref}` },
+      arguments: { documents: [`@qin#/${ref}`] },
     });
     const edit = (
       id: string,
@@ -4956,8 +4996,12 @@ test.each(["live", "restart", "revision"] as const)(
       id,
       name: "world_patch",
       arguments: {
-        target: "@qin",
-        edits: [{ op, path: yaml, ...(op === "set" ? { value: id } : {}) }],
+        documents: [
+          {
+            target: "@qin",
+            edits: [{ op, path: yaml, ...(op === "set" ? { value: id } : {}) }],
+          },
+        ],
       },
     });
     const model = (
@@ -5002,11 +5046,12 @@ test.each(["live", "restart", "revision"] as const)(
       const binding = await worlds.bindPlayCallChain(worldId);
       const { value } = (await worlds.playTimeline.readCurrent(worldId))!;
       for (const { result } of value.completedTools)
-        delete result.patchAuthorization;
+        for (const item of result.documentResults ?? [])
+          delete item.patchAuthorization;
       withoutEffects = restorePlayDocuments(binding.files, value, value.events);
     }
     const warmUp = edit("partial", "set", ["relationship"]);
-    warmUp.arguments.edits.unshift({
+    warmUp.arguments.documents[0]!.edits.unshift({
       op: "remove",
       path: ["notes", 0],
       value: "Remove rejects this extra argument",
@@ -5109,7 +5154,7 @@ test.each([
     const create = {
       parent: "@dir-/",
       codec: "yaml",
-      refHint: "lantern",
+      ref: "lantern-2",
       title: "Second lantern",
       summary: "A spare lantern",
       aliases: [],
@@ -5148,7 +5193,7 @@ test.each([
         {
           id: "invalid-lantern",
           name: "world_create",
-          arguments: { ...create, body: "owner: [\n" },
+          arguments: { documents: [{ ...create, body: "owner: [\n" }] },
         },
       ]),
     });
@@ -5160,7 +5205,11 @@ test.each([
       }),
     );
     const createHost = model([
-      { id: "create-lantern", name: "proxy_world_create", arguments: create },
+      {
+        id: "create-lantern",
+        name: "proxy_world_create",
+        arguments: { documents: [create] },
+      },
     ]);
     const created = await live.append({
       worldId,
@@ -5197,8 +5246,12 @@ test.each([
       id: `edit-${target}`,
       name: "world_patch",
       arguments: {
-        target: `@${target}`,
-        edits: [{ op: "set", path: ["owner"], value: "Alex" }],
+        documents: [
+          {
+            target: `@${target}`,
+            edits: [{ op: "set", path: ["owner"], value: "Alex" }],
+          },
+        ],
       },
     });
     const editHost = model([edit("lantern-2"), edit("lantern")]);
@@ -5250,8 +5303,19 @@ test.each([
       );
       const record = value.completedTools[creationIndex]!;
       const creation = record.result;
-      expect(creation.createdDocumentId).toEqual(expect.any(String));
-      delete creation.createdDocumentId;
+      expect(creation.documentResults![0]!.createdDocumentId).toEqual(
+        expect.any(String),
+      );
+      const savedItem = creation.documentResults![0]!;
+      delete savedItem.createdDocumentId;
+      const missingIdentity = restorePlayDocuments(
+        binding.files,
+        value,
+        value.events,
+      );
+      expect(missingIdentity.execute(edit("lantern-2"), []).ok).toBe(false);
+      // Simulate a readonly legacy singleton receipt predating structured identity.
+      delete creation.documentResults;
       const legacy = restorePlayDocuments(binding.files, value, value.events);
       expect(legacy.execute(edit("lantern-2"), []).ok).toBe(true);
       expect(legacy.execute(edit("lantern"), []).ok).toBe(false);
@@ -5292,8 +5356,12 @@ test.each([
             ...edit("lantern-2"),
             id: "legacy-edit",
             arguments: {
-              target: "@lantern-2",
-              edits: [{ op: "set", path: ["owner"], value: "Qin" }],
+              documents: [
+                {
+                  target: "@lantern-2",
+                  edits: [{ op: "set", path: ["owner"], value: "Qin" }],
+                },
+              ],
             },
           },
         ]),
@@ -5322,8 +5390,12 @@ test("重新生成或修改消息后，保留前缀中的精读授权被回放�
     id,
     name: "world_patch",
     arguments: {
-      target: "@qin",
-      edits: [{ op: "set", path: [key], value }],
+      documents: [
+        {
+          target: "@qin",
+          edits: [{ op: "set", path: [key], value }],
+        },
+      ],
     },
   });
   const host = new ScriptedModelHost({
@@ -5335,7 +5407,7 @@ test("重新生成或修改消息后，保留前缀中的精读授权被回放�
           {
             id: "read",
             name: "context_read",
-            arguments: { ref: "@qin#/relationship" },
+            arguments: { documents: ["@qin#/relationship"] },
           },
         ],
       },
@@ -5897,12 +5969,16 @@ test("游玩主链在 64 次请求后暂停，重启、继续和取消均保留�
             id: "write-once",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "门已经打开。",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "门已经打开。",
+                    },
+                  ],
                 },
               ],
             },
@@ -5915,7 +5991,7 @@ test("游玩主链在 64 次请求后暂停，重启、继续和取消均保留�
           {
             id: `read-${index + 1}`,
             name: "context_read",
-            arguments: { ref: "@current-situation" },
+            arguments: { documents: ["@current-situation"] },
           },
         ],
       })),
@@ -7162,7 +7238,11 @@ Original 档案正文。
       id: string,
       target: string,
       edits: Record<string, unknown>[],
-    ) => ({ id, name: "world_patch", arguments: { target, edits } });
+    ) => ({
+      id,
+      name: "world_patch",
+      arguments: { documents: [{ target, edits }] },
+    });
     const set = (yaml: string[], value: string) => ({
       op: "set",
       path: yaml,
@@ -7171,7 +7251,7 @@ Original 档案正文。
     const read = (id: string, ref: string) => ({
       id,
       name: "context_read",
-      arguments: { ref },
+      arguments: { documents: [ref] },
     });
     const host = new ScriptedModelHost({
       binding: modelBinding(),
@@ -7607,12 +7687,16 @@ test("工具中间步文本不进入叙事，状态与终态叙事分别推进�
             id: "patch-door",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "Alex已经把宿舍门打开。",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "Alex已经把宿舍门打开。",
+                    },
+                  ],
                 },
               ],
             },
@@ -7863,12 +7947,16 @@ test.each(["en", "zh-CN"] as const)(
               id: "door-progress",
               name: "world_patch",
               arguments: {
-                target: "@current-situation",
-                edits: [
+                documents: [
                   {
-                    op: "set",
-                    path: ["情况"],
-                    value: "阿芸扶起门闩，尚未封门。",
+                    target: "@current-situation",
+                    edits: [
+                      {
+                        op: "set",
+                        path: ["情况"],
+                        value: "阿芸扶起门闩，尚未封门。",
+                      },
+                    ],
                   },
                 ],
               },
@@ -8328,17 +8416,21 @@ test.each(
               id: "save-progress",
               name: "world_patch",
               arguments: {
-                target: "@current-situation",
-                edits: [
+                documents: [
                   {
-                    op: "set",
-                    path: ["lesson"],
-                    value: {
-                      status: "ongoing",
-                      progress:
-                        "First movement demonstrated; practice has not finished.",
-                      awaitingPlayerResponse: feedback,
-                    },
+                    target: "@current-situation",
+                    edits: [
+                      {
+                        op: "set",
+                        path: ["lesson"],
+                        value: {
+                          status: "ongoing",
+                          progress:
+                            "First movement demonstrated; practice has not finished.",
+                          awaitingPlayerResponse: feedback,
+                        },
+                      },
+                    ],
                   },
                 ],
               },
@@ -8474,8 +8566,12 @@ test("登记后补齐收尾承诺，再过一轮切换上下文时仍从状态�
             id: "save-closing",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "set", path: ["promise"], value: promise }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: ["promise"], value: promise }],
+                },
+              ],
             },
           },
         ],
@@ -8557,7 +8653,11 @@ test("已提交写入回执报告下次真实目录覆盖并回显更新后的�
       {
         outcome: "response",
         toolCalls: [
-          { id: "read", name: "context_read", arguments: { ref: "@ledger" } },
+          {
+            id: "read",
+            name: "context_read",
+            arguments: { documents: ["@ledger"] },
+          },
         ],
       },
       {
@@ -8567,10 +8667,14 @@ test("已提交写入回执报告下次真实目录覆盖并回显更新后的�
             id: "write",
             name: "world_patch",
             arguments: {
-              target: "@ledger",
-              edits: [
-                { op: "set", path: ["金币"], value: 8 },
-                { op: "set_metadata", summary: "当前金币与未结清借款" },
+              documents: [
+                {
+                  target: "@ledger",
+                  edits: [
+                    { op: "set", path: ["金币"], value: 8 },
+                    { op: "set_metadata", summary: "当前金币与未结清借款" },
+                  ],
+                },
               ],
             },
           },
@@ -8628,12 +8732,16 @@ test("部分成功的批量 patch 在下一次请求中保留失败原因、纠�
             id: "time",
             name: "proxy_world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: JSON.stringify([
-                { op: "set", path: ["时间"], value: "午夜" },
-                { op: "append", path: ["时间"], value: "黎明" },
-                { op: "remove", path: ["已缺失"] },
-              ]),
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: JSON.stringify([
+                    { op: "set", path: ["时间"], value: "午夜" },
+                    { op: "append", path: ["时间"], value: "黎明" },
+                    { op: "remove", path: ["已缺失"] },
+                  ]),
+                },
+              ],
             },
           },
         ],
@@ -8662,7 +8770,7 @@ test("部分成功的批量 patch 在下一次请求中保留失败原因、纠�
   );
   expect(receipt.markdown).toContain("edit #3 no-op: target absent");
   expect(receipt.markdown).toContain(
-    'these arguments arrived as JSON strings and were parsed for this call: "edits"',
+    'these arguments arrived as JSON strings and were parsed for this call: "documents[0].edits"',
   );
   expect(receipt.markdown).toContain(
     '"proxy_world_patch" is not a declared tool; it was executed as "world_patch"',
@@ -8714,17 +8822,21 @@ An old clue.
       },
     ]);
     const args = {
-      target: "@lore",
-      edits: [
+      documents: [
         {
-          op: "replace_section",
-          path: '["Clues"]',
-          markdown: '## Clues\n\n{"hint":"new"}',
-        },
-        {
-          op: "add_section",
-          path: "[]",
-          markdown: "## History\n\nA new entry.",
+          target: "@lore",
+          edits: [
+            {
+              op: "replace_section",
+              path: '["Clues"]',
+              markdown: '## Clues\n\n{"hint":"new"}',
+            },
+            {
+              op: "add_section",
+              path: "[]",
+              markdown: "## History\n\nA new entry.",
+            },
+          ],
         },
       ],
     };
@@ -8734,7 +8846,11 @@ An old clue.
         {
           outcome: "response",
           toolCalls: [
-            { id: "read", name: "context_read", arguments: { ref: "@lore" } },
+            {
+              id: "read",
+              name: "context_read",
+              arguments: { documents: ["@lore"] },
+            },
             { id: "patch", name: "world_patch", arguments: args },
           ],
         },
@@ -8763,7 +8879,7 @@ An old clue.
     const localizedNote =
       locale === "zh-CN" ? "本次已解析后执行：" : "parsed for this call: ";
     expect(receipt.markdown).toContain(
-      `${localizedNote}"edits[0].path", "edits[1].path"`,
+      `${localizedNote}"documents[0].edits[0].path", "documents[0].edits[1].path"`,
     );
     const call = view.events.find(
       (item) => item.kind === "tool_call" && item.callId === "patch",
@@ -8806,12 +8922,16 @@ test("维护诊断失败不阻断已提交写入、终态叙事或冷恢复", as
             id: "write",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "Alex 已打开门。",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "Alex 已打开门。",
+                    },
+                  ],
                 },
               ],
             },
@@ -8824,7 +8944,7 @@ test("维护诊断失败不阻断已提交写入、终态叙事或冷恢复", as
           {
             id: "read",
             name: "context_read",
-            arguments: { ref: "@current-situation" },
+            arguments: { documents: ["@current-situation"] },
           },
         ],
       },
@@ -8877,8 +8997,12 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
             id: "time",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "set", path: ["时间"], value: "午夜" }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: ["时间"], value: "午夜" }],
+                },
+              ],
             },
           },
         ],
@@ -8891,8 +9015,12 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
             id: "summary",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "set_metadata", summary: "午夜的门边" }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set_metadata", summary: "午夜的门边" }],
+                },
+              ],
             },
           },
         ],
@@ -8903,7 +9031,7 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
           {
             id: "read-position",
             name: "context_read",
-            arguments: { ref: "@current-situation" },
+            arguments: { documents: ["@current-situation"] },
           },
         ],
       },
@@ -8980,8 +9108,12 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
             id: "fork-time",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "set", path: ["时间"], value: "凌晨" }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: ["时间"], value: "凌晨" }],
+                },
+              ],
             },
           },
         ],
@@ -9027,8 +9159,12 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
             id: "revised-time",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "set", path: ["时间"], value: "清晨" }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: ["时间"], value: "清晨" }],
+                },
+              ],
             },
           },
         ],
@@ -9069,8 +9205,12 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
             id: "nested-time",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "set", path: ["时间"], value: "日出" }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: ["时间"], value: "日出" }],
+                },
+              ],
             },
           },
         ],
@@ -9104,8 +9244,12 @@ test("增长基准与正文写入位置跨重启和分叉保留，摘要修改�
             id: "same-time",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "set", path: ["时间"], value: "午夜" }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: ["时间"], value: "午夜" }],
+                },
+              ],
             },
           },
         ],
@@ -9244,7 +9388,7 @@ test("AI 读取证据返回冻结 bootstrap、已结算全文读取与下一次�
           {
             id: "read-dorm-room",
             name: "context_read",
-            arguments: { ref: "@dorm-404" },
+            arguments: { documents: ["@dorm-404"] },
           },
         ],
       },
@@ -9347,12 +9491,16 @@ test.each(["en", "zh-CN"] as const)(
               id: "patch-same-situation",
               name: "world_patch",
               arguments: {
-                target: "@current-situation",
-                edits: [
+                documents: [
                   {
-                    op: "set",
-                    path: ["情况"],
-                    value: "Alex守在宿舍门边。",
+                    target: "@current-situation",
+                    edits: [
+                      {
+                        op: "set",
+                        path: ["情况"],
+                        value: "Alex守在宿舍门边。",
+                      },
+                    ],
                   },
                 ],
               },
@@ -9455,7 +9603,7 @@ test("world_retire 的退役和恢复回执对应已提交状态", async () => {
           {
             id: "read-veteran-before-retire",
             name: "context_read",
-            arguments: { ref: "@veteran", maxBytes: 8192 },
+            arguments: { documents: ["@veteran"] },
           },
         ],
       },
@@ -9465,17 +9613,17 @@ test("world_retire 的退役和恢复回执对应已提交状态", async () => {
           {
             id: "initial-retirement",
             name: "world_retire",
-            arguments: { target: "@veteran", retired: true },
+            arguments: { documents: [{ target: "@veteran", retired: true }] },
           },
           {
             id: "superseded-restoration",
             name: "world_retire",
-            arguments: { target: "@veteran", retired: false },
+            arguments: { documents: [{ target: "@veteran", retired: false }] },
           },
           {
             id: "retire-veteran",
             name: "world_retire",
-            arguments: { target: "@veteran", retired: true },
+            arguments: { documents: [{ target: "@veteran", retired: true }] },
           },
         ],
       },
@@ -9536,7 +9684,11 @@ test("world_retire 的退役和恢复回执对应已提交状态", async () => {
       {
         outcome: "response",
         toolCalls: [
-          { id: "read", name: "context_read", arguments: { ref: "@veteran" } },
+          {
+            id: "read",
+            name: "context_read",
+            arguments: { documents: ["@veteran"] },
+          },
         ],
       },
       {
@@ -9545,7 +9697,7 @@ test("world_retire 的退役和恢复回执对应已提交状态", async () => {
           {
             id: "restore-veteran",
             name: "proxy_world_retire",
-            arguments: { target: "@veteran", retired: false },
+            arguments: { documents: [{ target: "@veteran", retired: false }] },
           },
         ],
       },
@@ -9635,13 +9787,17 @@ test("游玩调用链可在 frame 声明的空 catalog 中创建首份文档", a
             id: "create-first-item",
             name: "world_create",
             arguments: {
-              parent: "@dir-/items",
-              codec: "yaml",
-              refHint: "lantern",
-              title: "提灯",
-              summary: "一盏可持续追踪的提灯。",
-              aliases: [],
-              body: "状态: 完好\n",
+              documents: [
+                {
+                  parent: "@dir-/items",
+                  codec: "yaml",
+                  ref: "lantern",
+                  title: "提灯",
+                  summary: "一盏可持续追踪的提灯。",
+                  aliases: [],
+                  body: "状态: 完好\n",
+                },
+              ],
             },
           },
         ],
@@ -10019,12 +10175,16 @@ test("从调用链节点派生会保留截至该节点的调用轨迹，并可�
             id: "patch-derived-door",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "Alex已经把宿舍门打开。",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "Alex已经把宿舍门打开。",
+                    },
+                  ],
                 },
               ],
             },
@@ -11532,7 +11692,7 @@ test("冷恢复重试与下一次发送均采用当前模型配置", async () =>
           {
             id: "read-b",
             name: "context_read",
-            arguments: { ref: "@current-situation" },
+            arguments: { documents: ["@current-situation"] },
           },
         ],
       },
@@ -11808,7 +11968,7 @@ test("AI 工具被 Runtime 拒绝时保存产生该调用的原始交换与 reas
           {
             id: "invalid-world-patch",
             name: "world_patch",
-            arguments: { target: "@missing", edits: [] },
+            arguments: { documents: [{ target: "@missing", edits: [] }] },
           },
         ],
         diagnostics: {
@@ -12174,8 +12334,12 @@ test("主链和后置共享声明时仍分别拒绝越权且不改写世界", as
             id: "bad-write",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "replace_body", markdown: "changed" }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "replace_body", markdown: "changed" }],
+                },
+              ],
             },
           },
           { id: "bad-roll", name: "d20_check", arguments: {} },
@@ -12927,7 +13091,11 @@ test("浏览器观察保持40项尾部并恢复活动片段，旧历史仍只能
   }
 });
 
-test("冻结旧历史工具会话冷启动后继续，不添加新历史工具并保持原生前缀", async () => {
+test("冻结旧历史工具会话冷启动后保持只读前缀，要求全新上下文", async () => {
+  playToolProtocolFixture.version = 3;
+  onTestFinished(() => {
+    playToolProtocolFixture.version = undefined;
+  });
   const { worlds, worldId, root } = await createWorld("frozen-history-upgrade");
   const initial = new ScriptedModelHost({
     binding: modelBinding(),
@@ -12946,6 +13114,7 @@ test("冻结旧历史工具会话冷启动后继续，不添加新历史工具�
   const loaded = (await worlds.playTimeline.readCurrent(worldId))!.value;
   const frozen = structuredClone(loaded);
   frozen.chainId = "released-history-context";
+  frozen.playToolProtocolVersion = 2;
   frozen.previousChainId = null;
   frozen.promptRuns = [];
   frozen.lastRequest = null;
@@ -12969,6 +13138,11 @@ test("冻结旧历史工具会话冷启动后继续，不添加新历史工具�
       query: { type: "string" },
     },
   };
+  frozen.tools.find(({ name }) => name === "context_read")!.inputSchema = {
+    type: "object",
+    required: ["ref"],
+    properties: { ref: { type: "string" } },
+  };
   frozen.tools.push({
     ...structuredClone(frozen.tools[0]!),
     name: "context_list",
@@ -12979,73 +13153,57 @@ test("冻结旧历史工具会话冷启动后继续，不添加新历史工具�
   const prefix = structuredClone(frozen.transcript);
   const resumed = new ScriptedModelHost({
     binding: modelBinding(),
-    steps: [
-      {
-        outcome: "response",
-        toolCalls: [
-          {
-            id: "old-list",
-            name: "history_list",
-            arguments: { order: "oldest_first", limit: 2 },
-          },
-          {
-            id: "old-search",
-            name: "context_search",
-            arguments: { source: "history", query: "那封信" },
-          },
-          {
-            id: "old-read",
-            name: "context_read",
-            arguments: { ref: "@history-message-message.2.1.narrator" },
-          },
-        ],
-      },
-      { outcome: "response", text: "Alex仍收着那封信。" },
-      { outcome: "response", text: "Alex点头。" },
-    ],
+    steps: [{ outcome: "response", text: "Alex仍收着那封信。" }],
   });
   const coldWorlds = new FileNativeWorldStore(root);
-  const result = await new PlayCallChain(coldWorlds).append({
-    worldId,
-    chainId: frozen.chainId,
-    exchangeId: "after-upgrade",
-    playerText: "核对之前的交信。",
-    modelHost: resumed,
-    resolvePrompt: () =>
-      Promise.resolve({ hostBinding: hostBinding(), playPreset: playPreset() }),
+  const cold = new PlayCallChain(coldWorlds);
+  await expect(
+    cold.append({
+      worldId,
+      chainId: frozen.chainId,
+      exchangeId: "after-upgrade",
+      playerText: "核对之前的交信。",
+      modelHost: resumed,
+      resolvePrompt: () =>
+        Promise.resolve({
+          hostBinding: hostBinding(),
+          playPreset: playPreset(),
+        }),
+    }),
+  ).rejects.toMatchObject({
+    details: {
+      recovery: "fresh_context",
+      reason: "play_tool_protocol_changed",
+    },
   });
-  expect(result.status).toBe("ready");
-  expect(resumed.requests[0]!.tools).toEqual(frozen.tools);
-  expect(resumed.requests[0]!.appended.slice(0, prefix.length)).toEqual(prefix);
-  const receipts = resumed.requests[1]!.appended.filter(
-    (item) => item.kind === "tool",
-  );
-  expect(receipts).toHaveLength(3);
+  expect(resumed.requests).toHaveLength(0);
   expect(
-    receipts.every(
-      (item) => item.kind === "tool" && item.markdown.includes("position"),
-    ),
-  ).toBe(true);
-  expect(resumed.requests[0]!.tools.map(({ name }) => name)).not.toContain(
+    (await coldWorlds.playTimeline.readContext(worldId, frozen.chainId))!.value
+      .transcript,
+  ).toEqual(prefix);
+  await cold.start({
+    worldId,
+    chainId: "fresh-after-history-upgrade",
+    exchangeId: "fresh",
+    playerText: "核对之前的交信。",
+    hostBinding: hostBinding(),
+    playPreset: playPreset(),
+    modelBinding: modelBinding(),
+    modelHost: resumed,
+  });
+  expect(resumed.requests).toHaveLength(1);
+  expect(resumed.requests[0]!.tools.map(({ name }) => name)).toContain(
     "history_search",
   );
-  await new PlayCallChain(coldWorlds).append({
-    worldId,
-    chainId: frozen.chainId,
-    exchangeId: "second-after-upgrade",
-    playerText: "再看看。",
-    modelHost: resumed,
-    resolvePrompt: () =>
-      Promise.resolve({ hostBinding: hostBinding(), playPreset: playPreset() }),
-  });
-  expect(resumed.requests[2]!.tools.map(({ name }) => name)).toContain(
-    "context_list",
-  );
-  expect(resumed.requests[2]!.allowedTools).not.toContain("artifact_emit");
-  expect(resumed.requests[2]!.allowedTools).not.toContain("artifact_clear");
-  expect(resumed.requests[2]!.toolUniverse?.map(({ name }) => name)).toEqual(
-    expect.arrayContaining(["context_list", "artifact_emit", "artifact_clear"]),
-  );
+  expect(
+    resumed.requests[0]!.tools.find(({ name }) => name === "context_read")!
+      .inputSchema,
+  ).toMatchObject({ required: ["documents"] });
+  expect(
+    (await coldWorlds.recoverEndpoint(worldId)).history.map(
+      ({ exactText }) => exactText,
+    ),
+  ).toContain("那封信已交给 Alex。");
 });
 
 test("历史查询沿真实时间线修订与分叉恢复位置，状态修正不使历史 cursor 失效", async () => {
@@ -13098,7 +13256,7 @@ test("历史查询沿真实时间线修订与分叉恢复位置，状态修正�
     {
       id: "read",
       name: "context_read",
-      arguments: { ref: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
     },
     [],
   );
@@ -13108,12 +13266,16 @@ test("历史查询沿真实时间线修订与分叉恢复位置，状态修正�
         id: "patch",
         name: "world_patch",
         arguments: {
-          target: "@current-situation",
-          edits: [
+          documents: [
             {
-              op: "set",
-              path: ["情况"],
-              value: "Alex在桌边。",
+              target: "@current-situation",
+              edits: [
+                {
+                  op: "set",
+                  path: ["情况"],
+                  value: "Alex在桌边。",
+                },
+              ],
             },
           ],
         },
@@ -13288,12 +13450,16 @@ function backgroundPatch(
       id,
       name: "world_patch",
       arguments: {
-        target: "@current-situation",
-        edits: [
+        documents: [
           {
-            op: "set",
-            path: ["背景"],
-            value: { 时间: day, 地点: "山门" },
+            target: "@current-situation",
+            edits: [
+              {
+                op: "set",
+                path: ["背景"],
+                value: { 时间: day, 地点: "山门" },
+              },
+            ],
           },
         ],
       },
@@ -13447,7 +13613,7 @@ test("历史背景投影丢失时从 Authority 修复，不用修订后的当前
     {
       id: "read",
       name: "context_read",
-      arguments: { ref: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
     },
     [],
   );
@@ -13456,8 +13622,12 @@ test("历史背景投影丢失时从 Authority 修复，不用修订后的当前
       id: "patch",
       name: "world_patch",
       arguments: {
-        target: "@current-situation",
-        edits: [{ op: "set", path: ["背景"], value: "十年后" }],
+        documents: [
+          {
+            target: "@current-situation",
+            edits: [{ op: "set", path: ["背景"], value: "十年后" }],
+          },
+        ],
       },
     },
     [],
@@ -14527,12 +14697,16 @@ test("文档授权只在内存中：重启后回放对话记录里的精读，�
     id,
     name: "world_patch",
     arguments: {
-      target,
-      edits: [
+      documents: [
         {
-          op: "set",
-          path: ["relationship"],
-          value: "Trusted",
+          target,
+          edits: [
+            {
+              op: "set",
+              path: ["relationship"],
+              value: "Trusted",
+            },
+          ],
         },
       ],
     },
@@ -14546,7 +14720,7 @@ test("文档授权只在内存中：重启后回放对话记录里的精读，�
           {
             id: "first-read",
             name: "context_read",
-            arguments: { ref: "@qin#/relationship" },
+            arguments: { documents: ["@qin#/relationship"] },
           },
         ],
       },
@@ -14961,12 +15135,16 @@ views:
               id: "patch",
               name: "world_patch",
               arguments: {
-                target: "@current-situation",
-                edits: [
+                documents: [
                   {
-                    op: "set",
-                    path: ["情况"],
-                    value: "Alex打开了门。",
+                    target: "@current-situation",
+                    edits: [
+                      {
+                        op: "set",
+                        path: ["情况"],
+                        value: "Alex打开了门。",
+                      },
+                    ],
                   },
                 ],
               },
@@ -15934,12 +16112,16 @@ test("a replayed alias call is identified by its executed name, not the model's 
             id: "other",
             name: "margin_world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "门已打开。",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "门已打开。",
+                    },
+                  ],
                 },
               ],
             },
@@ -16166,18 +16348,22 @@ test("empty response after a settled tool step retries only its frozen continuat
           {
             id: "read-once",
             name: "context_read",
-            arguments: { ref: "@current-situation" },
+            arguments: { documents: ["@current-situation"] },
           },
           {
             id: "write-once",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "变化已保存",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "变化已保存",
+                    },
+                  ],
                 },
               ],
             },
@@ -16492,12 +16678,16 @@ test.each([false, true])(
               id: "patch",
               name: "world_patch",
               arguments: {
-                target: "@current-situation",
-                edits: [
+                documents: [
                   {
-                    op: "set",
-                    path: ["情况"],
-                    value: "门已经打开。",
+                    target: "@current-situation",
+                    edits: [
+                      {
+                        op: "set",
+                        path: ["情况"],
+                        value: "门已经打开。",
+                      },
+                    ],
                   },
                 ],
               },
@@ -16776,12 +16966,16 @@ test("只重新生成叙事时拒绝工具调用并能在重启后重试", async
             id: "again",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "不应执行。",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "不应执行。",
+                    },
+                  ],
                 },
               ],
             },
@@ -16826,20 +17020,24 @@ test("151 play cold resumes after settled Google tools", async () => {
     {
       id: "read",
       name: "context_read",
-      arguments: { ref: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
     },
     {
       id: "write",
       name: "world_patch",
       arguments: {
-        target: "@current-situation",
-        edits: [{ op: "set", path: ["情况"], value: "已提交的变化" }],
+        documents: [
+          {
+            target: "@current-situation",
+            edits: [{ op: "set", path: ["情况"], value: "已提交的变化" }],
+          },
+        ],
       },
     },
     {
       id: "bad",
       name: "world_patch",
-      arguments: { target: "@missing", edits: [] },
+      arguments: { documents: [{ target: "@missing", edits: [] }] },
     },
   ];
   const requestBodies: unknown[] = [];
@@ -17296,12 +17494,16 @@ test("automatic backoff keeps player, tool settlement and narrative unique acros
           function: {
             name: "world_patch",
             arguments: JSON.stringify({
-              target: "@current-situation",
-              edits: [
+              documents: [
                 {
-                  op: "set",
-                  path: ["情况"],
-                  value: "已安全结算",
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["情况"],
+                      value: "已安全结算",
+                    },
+                  ],
                 },
               ],
             }),
@@ -17810,9 +18012,17 @@ test.each(["content_filter", "refusal"] as const)(
               function: {
                 name: "world_patch",
                 arguments: JSON.stringify({
-                  target: "@current-situation",
-                  edits: [
-                    { op: "set", path: ["marker"], value: "already settled" },
+                  documents: [
+                    {
+                      target: "@current-situation",
+                      edits: [
+                        {
+                          op: "set",
+                          path: ["marker"],
+                          value: "already settled",
+                        },
+                      ],
+                    },
                   ],
                 }),
               },
@@ -18075,8 +18285,12 @@ test.each(["continue", "insert", "fresh"] as const)(
             id: "set-" + letter,
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "set", path: [letter], value: letter }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: [letter], value: letter }],
+                },
+              ],
             },
           },
         ],
@@ -18264,8 +18478,12 @@ test.each(
               id: "one-write",
               name: "world_patch",
               arguments: {
-                target: "@current-situation",
-                edits: [{ op: "set", path: ["after"], value: "one" }],
+                documents: [
+                  {
+                    target: "@current-situation",
+                    edits: [{ op: "set", path: ["after"], value: "one" }],
+                  },
+                ],
               },
             },
           ],
@@ -18422,8 +18640,12 @@ test.each(["original", "modified-clear", "modified-note"] as const)(
               id: "change",
               name: "world_patch",
               arguments: {
-                target: "@current-situation",
-                edits: [{ op: "set", path: ["resource"], value: 10 }],
+                documents: [
+                  {
+                    target: "@current-situation",
+                    edits: [{ op: "set", path: ["resource"], value: 10 }],
+                  },
+                ],
               },
             },
           ],
@@ -18537,8 +18759,12 @@ test("adopted prose retains a generation start before already settled tools", as
             id: "spend",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "set", path: ["spent"], value: 1 }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: ["spent"], value: 1 }],
+                },
+              ],
             },
           },
         ],
@@ -18981,8 +19207,12 @@ test.each(["player", "tool"] as const)(
               id: "spend",
               name: "world_patch",
               arguments: {
-                target: "@current-situation",
-                edits: [{ op: "set", path: ["spent"], value: 1 }],
+                documents: [
+                  {
+                    target: "@current-situation",
+                    edits: [{ op: "set", path: ["spent"], value: 1 }],
+                  },
+                ],
               },
             },
           ],
@@ -19087,8 +19317,14 @@ test.each(["continue", "continue-after-tool", "player"] as const)(
                     id: "retained-write",
                     name: "world_patch",
                     arguments: {
-                      target: "@current-situation",
-                      edits: [{ op: "set", path: ["retained"], value: true }],
+                      documents: [
+                        {
+                          target: "@current-situation",
+                          edits: [
+                            { op: "set", path: ["retained"], value: true },
+                          ],
+                        },
+                      ],
                     },
                   },
                 ],
@@ -19307,8 +19543,12 @@ test("a generation world cut must match its retained event prefix before any rev
             id: "write-B",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "set", path: ["valueB"], value: "B" }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: ["valueB"], value: "B" }],
+                },
+              ],
             },
           },
         ],
@@ -19534,8 +19774,12 @@ test("a replay whose first tool settlement already moved Authority is not a pend
             id: "settled",
             name: "world_patch",
             arguments: {
-              target: "@current-situation",
-              edits: [{ op: "set", path: ["already"], value: "settled" }],
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [{ op: "set", path: ["already"], value: "settled" }],
+                },
+              ],
             },
           },
         ],
@@ -20614,4 +20858,245 @@ test("a persisted play run predating behavior metadata retains its compiled pres
     action: { presentation: "direct" },
     textFormat: "dialogue-v1",
   });
+});
+
+test("batched document receipts match Authority, reading diagnostics and restored write scopes", async () => {
+  const label = "batched-world-document-settlement";
+  const { worlds, worldId, root } = await createWorld(label, [
+    ...worldFiles(),
+    {
+      path: "world/characters/qin.yaml",
+      contents:
+        "$document:\n  id: person.qin\n  ref: qin\n  title: Qin\n  summary: Courier\n  aliases: []\nrelationship: Just met\nprivate: Hidden\n",
+    },
+  ]);
+  const create = (
+    ref: string,
+    body: string,
+    codec: "yaml" | "markdown" = "yaml",
+  ) => ({
+    parent: "@dir-/",
+    codec,
+    ref,
+    title: ref,
+    summary: "A fixture document.",
+    aliases: [],
+    body,
+  });
+  const edit = (target: string, path: string[], value: unknown) => ({
+    target,
+    edits: [{ op: "set", path, value }],
+  });
+  const model = (
+    toolCalls: { id: string; name: string; arguments: unknown }[],
+  ) =>
+    new ScriptedModelHost({
+      binding: modelBinding(),
+      steps: [
+        { outcome: "response", toolCalls },
+        { outcome: "response", text: "The records are tended to." },
+      ],
+    });
+  const host = model([
+    {
+      id: "invalid-create",
+      name: "world_create",
+      arguments: {
+        documents: [
+          create("gamma", "status: waiting"),
+          create("delta", 'peer: {$ref: "@not-present"}'),
+        ],
+      },
+    },
+    {
+      id: "create",
+      name: "world_create",
+      arguments: {
+        documents: [
+          create(
+            "alpha",
+            'peer: {$ref: "@beta"}\nsource: {$ref: "@chronicle"}\nstatus: waiting',
+          ),
+          create("beta", 'peer: {$ref: "@alpha"}\nstatus: waiting'),
+          create("chronicle", "# chronicle\n\nOriginal entry.", "markdown"),
+        ],
+      },
+    },
+    {
+      id: "read",
+      name: "context_read",
+      arguments: {
+        documents: ["@qin#/relationship", "@chronicle", "@qin#/missing"],
+      },
+    },
+    {
+      id: "patch",
+      name: "proxy_world_patch",
+      arguments: {
+        documents: [
+          {
+            target: "@alpha",
+            edits: JSON.stringify([
+              { op: "set", path: '["status"]', value: "done" },
+            ]),
+          },
+          edit("@qin", ["private"], "Denied"),
+          edit("@qin", ["relationship"], "Friendly"),
+          edit("@beta", ["status"], "ready"),
+        ],
+      },
+    },
+    {
+      id: "retire",
+      name: "world_retire",
+      arguments: {
+        documents: [
+          { target: "@beta", retired: true },
+          { target: "@not-present", retired: true },
+        ],
+      },
+    },
+  ]);
+  const live = new PlayCallChain(worlds);
+  const view = await live.start({
+    worldId,
+    chainId: label,
+    exchangeId: "first",
+    playerText: "Make records.",
+    hostBinding: hostBinding(),
+    playPreset: playPreset(),
+    modelBinding: modelBinding(),
+    modelHost: host,
+  });
+  expect(view.status).toBe("ready");
+  const callbacks = sent(host.requests[1]!).filter(
+    (item) => item.kind === "tool",
+  );
+  const receipt = (id: string) =>
+    callbacks.find((item) => item.toolCallId === id)!;
+  expect(receipt("invalid-create").isError).toBe(true);
+  expect(receipt("invalid-create").markdown).toContain("@not-present");
+  expect(receipt("create").markdown).toContain("@alpha write succeeded");
+  expect(receipt("create").markdown).toContain("@beta write succeeded");
+  expect(receipt("create").markdown).toContain("@chronicle write succeeded");
+  expect(receipt("patch").markdown).toContain("Document #2 · @qin · failed");
+  expect(receipt("patch").markdown).toContain("@alpha write succeeded");
+  expect(receipt("patch").markdown).toContain('"documents[0].edits"');
+  expect(receipt("patch").markdown).toContain('"documents[0].edits[0].path"');
+  expect(receipt("patch").markdown).toContain('"proxy_world_patch"');
+  expect(receipt("retire").markdown).toContain("@beta retired");
+
+  const bound = await worlds.bindPlayCallChain(worldId);
+  expect(bound.files["state/gamma.yaml"]).toBeUndefined();
+  expect(bound.files["state/delta.yaml"]).toBeUndefined();
+  expect(bound.files["state/alpha.yaml"]).toContain("status: done");
+  expect(bound.files["state/beta.yaml"]).toContain("retired: true");
+  expect(bound.files["state/characters/qin.yaml"]).toContain(
+    "relationship: Friendly",
+  );
+  expect(bound.files["state/characters/qin.yaml"]).toContain("private: Hidden");
+
+  const { value } = (await worlds.playTimeline.readCurrent(worldId))!;
+  const results = (id: string) =>
+    value.completedTools.find(({ key }) => key.endsWith(`:${id}`))!.result;
+  expect(
+    results("create").documentResults?.map(({ createdDocumentId, target }) => [
+      target,
+      typeof createdDocumentId,
+    ]),
+  ).toEqual([
+    ["@alpha", "string"],
+    ["@beta", "string"],
+    ["@chronicle", "string"],
+  ]);
+  expect(results("patch").documentResults?.map(({ ok }) => ok)).toEqual([
+    true,
+    false,
+    true,
+    true,
+  ]);
+  expect(results("patch").documentResults?.[1]).not.toHaveProperty(
+    "patchAuthorization",
+  );
+  expect(
+    value.completedTools
+      .flatMap(({ result }) => result.documentResults ?? [])
+      .every((item) => item.candidateWrite === undefined),
+  ).toBe(true);
+
+  const coldWorlds = new FileNativeWorldStore(root);
+  const cold = new PlayCallChain(coldWorlds);
+  const reading = await cold.inspectReading(worldId, view.parentHead);
+  const rows = reading?.reads.filter(({ callId }) => callId === "read");
+  expect(
+    rows?.map(({ ref, ok, complete, documentIndex }) => ({
+      ref,
+      ok,
+      complete,
+      documentIndex,
+    })),
+  ).toEqual([
+    { ref: "@qin#/relationship", ok: true, complete: true, documentIndex: 0 },
+    { ref: "@chronicle", ok: true, complete: true, documentIndex: 1 },
+    { ref: "@qin#/missing", ok: false, complete: false, documentIndex: 2 },
+  ]);
+  expect(new Set(rows?.map(({ eventId }) => eventId)).size).toBe(1);
+
+  const revisit = model([
+    {
+      id: "patch-again",
+      name: "world_patch",
+      arguments: {
+        documents: [
+          edit("@alpha", ["status"], "again"),
+          edit("@beta", ["status"], "again"),
+          edit("@qin", ["relationship"], "Old friends"),
+          edit("@qin", ["private"], "Still denied"),
+        ],
+      },
+    },
+    {
+      id: "unretire",
+      name: "world_retire",
+      arguments: { documents: [{ target: "@beta", retired: false }] },
+    },
+    {
+      id: "rewrite",
+      name: "world_patch",
+      arguments: {
+        documents: [
+          {
+            target: "@chronicle",
+            edits: [
+              { op: "replace_body", markdown: "# chronicle\n\nUpdated." },
+            ],
+          },
+        ],
+      },
+    },
+  ]);
+  const appended = await cold.append({
+    worldId,
+    chainId: label,
+    exchangeId: "second",
+    playerText: "Continue.",
+    modelHost: revisit,
+  });
+  expect(appended.status).toBe("ready");
+  const after = (await coldWorlds.playTimeline.readCurrent(worldId))!.value
+    .completedTools;
+  expect(
+    after
+      .find(({ key }) => key.endsWith(":patch-again"))!
+      .result.documentResults?.map(({ ok }) => ok),
+  ).toEqual([true, true, true, false]);
+  const state = (await coldWorlds.bindPlayCallChain(worldId)).files;
+  expect(state["state/alpha.yaml"]).toContain("status: again");
+  expect(state["state/beta.yaml"]).toContain("status: again");
+  expect(state["state/beta.yaml"]).not.toContain("retired: true");
+  expect(state["state/chronicle.md"]).toContain("Updated.");
+  expect(state["state/characters/qin.yaml"]).toContain(
+    "relationship: Old friends",
+  );
+  expect(state["state/characters/qin.yaml"]).toContain("private: Hidden");
 });

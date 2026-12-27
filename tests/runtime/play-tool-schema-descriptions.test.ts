@@ -148,7 +148,23 @@ test.each(
     const zh = locale === "zh-CN";
     // Assert the actual provider request offers one flat patch protocol.
     expect(sent.filter(({ name }) => name === "world_patch")).toHaveLength(1);
-    const branches = patch.inputSchema.properties!.edits!.items!.oneOf!;
+    for (const name of [
+      "world_patch",
+      "world_create",
+      "world_retire",
+      "context_read",
+    ]) {
+      const schema = sent.find((tool) => tool.name === name)!.inputSchema;
+      expect(Object.keys(schema.properties!)).toEqual(["documents"]);
+      expect(schema.required).toEqual(["documents"]);
+      expect(schema.properties!.documents).toMatchObject({
+        minItems: 1,
+        maxItems: 32,
+      });
+    }
+    const branches =
+      patch.inputSchema.properties!.documents!.items!.properties!.edits!.items!
+        .oneOf!;
     const ops = branches.flatMap(({ properties }) => {
       const op = properties!.op!;
       return op.const === undefined ? op.enum! : [op.const];
@@ -202,7 +218,9 @@ test.each(
         ? "零命中不证明事实不存在"
         : "Zero matches do not prove that a fact is absent",
     );
-    expect(read.inputSchema.properties?.ref?.description).toContain(
+    expect(
+      read.inputSchema.properties?.documents?.items?.description,
+    ).toContain(
       zh
         ? "已有材料只在需要补齐正文"
         : "Re-read available material only for missing content",
@@ -231,9 +249,9 @@ test.each(
     const shapeHash = createHash("sha256")
       .update(JSON.stringify(shapes))
       .digest("hex");
-    // Actual v2 wire schemas, with descriptions omitted at every depth.
+    // Actual batched wire schemas, with descriptions omitted at every depth.
     expect(shapeHash).toBe(
-      "50e299f2f668bc685721a3fa472f18af0101e5422a96176b457244ab28bbbdc4",
+      "00bd423394a0ea4253afa180d2583c427b46f9d69e0847878308b5be4c2c1f51",
     );
 
     const missing = tools.flatMap(({ name, inputSchema }) =>

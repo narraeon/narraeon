@@ -696,11 +696,11 @@ function AiReadingAudit({
         <details className="ai-reading-raw">
           <summary>{uiText("查看按需读取返回的完整记录")}</summary>
           {reading.currentContext.reads.map((read) => (
-            <section key={read.eventId}>
+            <section key={`${read.eventId}:${read.documentIndex ?? 0}`}>
               <h3>{read.ref}</h3>
               <p>
                 {read.ok
-                  ? read.complete
+                  ? read.complete && read.locator === null
                     ? uiText("读取成功 · 完整文档")
                     : uiText("读取成功 · 文档片段")
                   : uiText("读取失败")}

@@ -316,13 +316,24 @@ function replayAuthorizationEvents(
       const tool = completed.get(`${assistant.exchange}:${event.callId}`);
       if (!tool?.result.ok || tool.name !== (event.executedName ?? event.name))
         continue;
-      if (tool.name === "world_patch") documents.replayPatch(tool.result);
-      if (tool.name === "world_create" && assistant.committedHead !== undefined)
-        documents.replayCreation(tool.result);
-      if (tool.name === "context_read") {
-        const authorization: unknown = tool.result.readAuthorization;
-        if (isReplayableReadAuthorization(authorization))
-          documents.replayRead(authorization.shortRef, authorization.locator);
+      // New document results contain one ordered receipt per input group.
+      // Old persisted singleton results are read-only historical evidence.
+      for (const item of tool.result.documentResults ?? [tool.result]) {
+        if (!item.ok) continue;
+        if (tool.name === "world_patch") documents.replayPatch(item);
+        if (
+          tool.name === "world_create" &&
+          assistant.committedHead !== undefined
+        )
+          documents.replayCreation(
+            item,
+            tool.result.documentResults === undefined,
+          );
+        if (tool.name === "context_read") {
+          const authorization: unknown = item.readAuthorization;
+          if (isReplayableReadAuthorization(authorization))
+            documents.replayRead(authorization.shortRef, authorization.locator);
+        }
       }
     }
   }
