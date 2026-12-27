@@ -370,7 +370,7 @@ views:
     {
       id: "read",
       name: "context_read",
-      arguments: { ref: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
     },
     [],
   );
@@ -612,7 +612,7 @@ test.each(["en", "zh-CN"] as const)(
         {
           id: "read",
           name: "context_read",
-          arguments: { ref: "@current-situation" },
+          arguments: { documents: ["@current-situation"] },
         },
         [],
       );
@@ -1465,9 +1465,14 @@ context:
     expect(contextRead?.inputSchema).toMatchObject({
       type: "object",
       additionalProperties: false,
-      required: ["ref"],
+      required: ["documents"],
       properties: {
-        ref: { type: "string", minLength: 1 },
+        documents: {
+          type: "array",
+          minItems: 1,
+          maxItems: 32,
+          items: { type: "string", minLength: 1 },
+        },
       },
     });
     expect(contextRead?.description).toContain(
@@ -1584,7 +1589,7 @@ context:
     ).toMatchObject({ ok: true });
   });
 
-  test("context_read 完整返回长文档、兼容旧分页参数并立即授权不限大小的写入", () => {
+  test("context_read 完整返回长文档、拒绝旧形态并立即授权不限大小的写入", () => {
     const source = input();
     const files = snapshotRecord(source);
     const originalTail = "ORIGINAL-TAIL-MUST-BE-READ";
@@ -1610,19 +1615,21 @@ ${"original material\n".repeat(1_000)}${originalTail}
 
     const read = documents.execute(
       {
-        id: "legacy-shaped-read",
+        id: "full-read",
         name: "context_read",
-        arguments: {
-          ref: "@long-record",
-          cursor: "obsolete-cursor-is-ignored",
-          maxBytes: 4,
-        },
+        arguments: { documents: ["@long-record"] },
       },
       [],
     );
     expect(read).toMatchObject({
       ok: true,
-      readAuthorization: { shortRef: "long-record", locator: null },
+      documentResults: [
+        {
+          target: "@long-record",
+          ok: true,
+          readAuthorization: { shortRef: "long-record", locator: null },
+        },
+      ],
     });
     expect(read.markdown).toContain(originalTail);
     expect(read.markdown).toContain("Complete: yes");
@@ -1630,32 +1637,38 @@ ${"original material\n".repeat(1_000)}${originalTail}
     expect(
       documents.execute(
         {
-          id: "current-shaped-read",
+          id: "legacy-shaped-read",
           name: "context_read",
-          arguments: { ref: "@long-record" },
+          arguments: {
+            ref: "@long-record",
+            cursor: "obsolete-cursor",
+            maxBytes: 4,
+          },
         },
         [],
-      ).markdown,
-    ).toBe(read.markdown);
+      ),
+    ).toMatchObject({ ok: false, failureKind: "protocol" });
 
     const nodeRead = documents.execute(
       {
-        id: "legacy-shaped-node-read",
+        id: "node-read",
         name: "context_read",
-        arguments: {
-          ref: "@long-record#/Archive",
-          cursor: "obsolete-cursor-is-ignored",
-          maxBytes: 4,
-        },
+        arguments: { documents: ["@long-record#/Archive"] },
       },
       [],
     );
     expect(nodeRead).toMatchObject({
       ok: true,
-      readAuthorization: {
-        shortRef: "long-record",
-        locator: { markdown: ["Archive"] },
-      },
+      documentResults: [
+        {
+          target: "@long-record#/Archive",
+          ok: true,
+          readAuthorization: {
+            shortRef: "long-record",
+            locator: { markdown: ["Archive"] },
+          },
+        },
+      ],
     });
     expect(nodeRead.markdown).toContain(originalTail);
     expect(nodeRead.markdown).not.toMatch(/This page|Next-page cursor/u);
@@ -1663,13 +1676,9 @@ ${"original material\n".repeat(1_000)}${originalTail}
     const historyTail = "HISTORY-TAIL-MUST-BE-READ";
     const historyRead = documents.execute(
       {
-        id: "legacy-shaped-history-read",
-        name: "context_read",
-        arguments: {
-          ref: "@history-message-00000001-01-narrator-aaa",
-          cursor: "obsolete-cursor-is-ignored",
-          maxBytes: 4,
-        },
+        id: "history-read",
+        name: "history_read",
+        arguments: { ref: "@history-message-00000001-01-narrator-aaa" },
       },
       [
         {
@@ -1691,8 +1700,12 @@ ${"original material\n".repeat(1_000)}${originalTail}
           id: "large-patch",
           name: "world_patch",
           arguments: {
-            target: "@long-record",
-            edits: [{ op: "replace_body", markdown: replacement }],
+            documents: [
+              {
+                target: "@long-record",
+                edits: [{ op: "replace_body", markdown: replacement }],
+              },
+            ],
           },
         },
         [],
@@ -1714,13 +1727,17 @@ ${"original material\n".repeat(1_000)}${originalTail}
           id: "large-create",
           name: "world_create",
           arguments: {
-            parent: "@dir-/",
-            codec: "markdown",
-            refHint: "created-large-record",
-            title: "Created large record",
-            summary: "A write larger than the former operation cap.",
-            aliases: [],
-            body: createdBody,
+            documents: [
+              {
+                parent: "@dir-/",
+                codec: "markdown",
+                ref: "created-large-record",
+                title: "Created large record",
+                summary: "A write larger than the former operation cap.",
+                aliases: [],
+                body: createdBody,
+              },
+            ],
           },
         },
         [],
@@ -1755,13 +1772,17 @@ ${"original material\n".repeat(1_000)}${originalTail}
           id: "first-event",
           name: "world_create",
           arguments: {
-            parent: "@dir-/events",
-            codec: "yaml",
-            refHint: "flood-rescue",
-            title: "Flood rescue",
-            summary: "The rescue at the old bridge.",
-            aliases: [],
-            body: "account: A borrowed boat brought the stranded workers ashore.",
+            documents: [
+              {
+                parent: "@dir-/events",
+                codec: "yaml",
+                ref: "flood-rescue",
+                title: "Flood rescue",
+                summary: "The rescue at the old bridge.",
+                aliases: [],
+                body: "account: A borrowed boat brought the stranded workers ashore.",
+              },
+            ],
           },
         },
         [],
@@ -1795,13 +1816,17 @@ ${"original material\n".repeat(1_000)}${originalTail}
             id: `create-${index}`,
             name: "world_create",
             arguments: {
-              parent: "@dir-/",
-              codec: "yaml",
-              refHint: `bulk-record-${index}`,
-              title: `Bulk record ${index}`,
-              summary: `Bulk directory entry ${index}.`,
-              aliases: [],
-              body: `index: ${index}`,
+              documents: [
+                {
+                  parent: "@dir-/",
+                  codec: "yaml",
+                  ref: `bulk-record-${index}`,
+                  title: `Bulk record ${index}`,
+                  summary: `Bulk directory entry ${index}.`,
+                  aliases: [],
+                  body: `index: ${index}`,
+                },
+              ],
             },
           },
           [],
@@ -1853,25 +1878,33 @@ ${"original material\n".repeat(1_000)}${originalTail}
     });
     expect(
       call("world_create", {
-        parent: "@dir-/invented",
-        codec: "yaml",
-        refHint: "forged",
-        title: "伪造文档",
-        summary: "不应当被创建。",
-        aliases: [],
-        body: "状态: 不存在",
+        documents: [
+          {
+            parent: "@dir-/invented",
+            codec: "yaml",
+            ref: "forged",
+            title: "伪造文档",
+            summary: "不应当被创建。",
+            aliases: [],
+            body: "状态: 不存在",
+          },
+        ],
       }),
     ).toMatchObject({ ok: false });
 
     expect(
       call("world_create", {
-        parent: "@dir-/items",
-        codec: "yaml",
-        refHint: "lantern",
-        title: "提灯",
-        summary: "一盏可持续追踪的提灯。",
-        aliases: [],
-        body: "状态: 完好",
+        documents: [
+          {
+            parent: "@dir-/items",
+            codec: "yaml",
+            ref: "lantern",
+            title: "提灯",
+            summary: "一盏可持续追踪的提灯。",
+            aliases: [],
+            body: "状态: 完好",
+          },
+        ],
       }),
     ).toMatchObject({ ok: true });
     expect(call("state_list", { parent: "@dir-/items" }).markdown).toContain(
@@ -1914,7 +1947,7 @@ ${"original material\n".repeat(1_000)}${originalTail}
         {
           id: "read-veteran",
           name: "context_read",
-          arguments: { ref: "@veteran", maxBytes: 8192 },
+          arguments: { documents: ["@veteran"] },
         },
         [],
       ),
@@ -1925,13 +1958,17 @@ ${"original material\n".repeat(1_000)}${originalTail}
           id: "patch-veteran",
           name: "world_patch",
           arguments: {
-            target: "@veteran",
-            edits: [
-              { op: "remove", path: ["临时标记"] },
+            documents: [
               {
-                op: "set",
-                path: ["经历", 0],
-                value: "曾守卫北门",
+                target: "@veteran",
+                edits: [
+                  { op: "remove", path: ["临时标记"] },
+                  {
+                    op: "set",
+                    path: ["经历", 0],
+                    value: "曾守卫北门",
+                  },
+                ],
               },
             ],
           },
@@ -1944,7 +1981,7 @@ ${"original material\n".repeat(1_000)}${originalTail}
         {
           id: "retire-veteran",
           name: "world_retire",
-          arguments: { target: "@veteran", retired: true },
+          arguments: { documents: [{ target: "@veteran", retired: true }] },
         },
         [],
       ),
@@ -1972,7 +2009,7 @@ ${"original material\n".repeat(1_000)}${originalTail}
         {
           id: "read-retired",
           name: "context_read",
-          arguments: { ref: "@veteran", maxBytes: 8192 },
+          arguments: { documents: ["@veteran"] },
         },
         [],
       ),
@@ -1996,11 +2033,15 @@ ${"original material\n".repeat(1_000)}${originalTail}
           id: "partial-summary",
           name: "world_patch",
           arguments: {
-            target: "@current-situation",
-            edits: [
+            documents: [
               {
-                op: "set_metadata",
-                summary: "夜里的宿舍局面。",
+                target: "@current-situation",
+                edits: [
+                  {
+                    op: "set_metadata",
+                    summary: "夜里的宿舍局面。",
+                  },
+                ],
               },
             ],
           },
@@ -2027,7 +2068,7 @@ ${"original material\n".repeat(1_000)}${originalTail}
       {
         id: "read-after-partial-summary",
         name: "context_read",
-        arguments: { ref: "@current-situation" },
+        arguments: { documents: ["@current-situation"] },
       },
       [],
     );
@@ -2045,20 +2086,27 @@ ${"original material\n".repeat(1_000)}${originalTail}
       .tools.find(({ name }) => name === "world_patch");
     const schema = patch?.inputSchema as {
       properties?: {
-        edits?: {
+        documents?: {
           items?: {
-            oneOf?: {
-              minProperties?: number;
-              required?: string[];
-              properties?: { op?: { const?: string } };
-            }[];
+            properties?: {
+              edits?: {
+                items?: {
+                  oneOf?: {
+                    minProperties?: number;
+                    required?: string[];
+                    properties?: { op?: { const?: string } };
+                  }[];
+                };
+              };
+            };
           };
         };
       };
     };
-    const metadataEdit = schema.properties?.edits?.items?.oneOf?.find(
-      ({ properties }) => properties?.op?.const === "set_metadata",
-    );
+    const metadataEdit =
+      schema.properties?.documents?.items?.properties?.edits?.items?.oneOf?.find(
+        ({ properties }) => properties?.op?.const === "set_metadata",
+      );
 
     expect(metadataEdit).toMatchObject({
       minProperties: 2,
@@ -2852,7 +2900,7 @@ describe("Batch 2B mechanics, history and shared tool description contracts (#24
   );
 
   test.each(["zh-CN", "en"] as const)(
-    "%s tool definitions own batch settlement and preserve refHint and add_section",
+    "%s tool definitions own batch settlement and specify exact ref and add_section",
     (locale) => {
       const [patch, create] = fileNativeToolsForNames(
         ["world_patch", "world_create"],
@@ -2869,7 +2917,7 @@ describe("Batch 2B mechanics, history and shared tool description contracts (#24
         .map(({ markdown }) => markdown)
         .join("\n");
       expect(patch?.inputSchema).toHaveProperty(
-        "properties.edits.items.oneOf.4.properties.path.description",
+        "properties.documents.items.properties.edits.items.oneOf.4.properties.path.description",
         expect.stringContaining(
           locale === "zh-CN"
             ? "[] 用于添加顶层节"
@@ -2877,27 +2925,27 @@ describe("Batch 2B mechanics, history and shared tool description contracts (#24
         ),
       );
       expect(patch?.inputSchema).toHaveProperty(
-        "properties.edits.items.oneOf.0.properties.value.description",
+        "properties.documents.items.properties.edits.items.oneOf.0.properties.value.description",
         expect.stringContaining(
           locale === "zh-CN" ? '{$ref:"@短引用"}' : '{$ref:"@short-ref"}',
         ),
       );
       expect(create?.inputSchema).toHaveProperty(
-        "properties.body.type",
+        "properties.documents.items.properties.body.type",
         "string",
       );
       expect(create?.inputSchema).toHaveProperty(
-        "properties.body.description",
+        "properties.documents.items.properties.body.description",
         expect.stringContaining(
           locale === "zh-CN" ? '{$ref:"@短引用"}' : '{$ref:"@short-ref"}',
         ),
       );
       expect(create?.inputSchema).toHaveProperty(
-        "properties.parent.description",
+        "properties.documents.items.properties.parent.description",
         expect.stringContaining("state_list"),
       );
       expect(patch?.inputSchema).toHaveProperty(
-        "properties.edits.description",
+        "properties.documents.items.properties.edits.description",
         expect.stringContaining(
           locale === "zh-CN"
             ? "仅补发回执列出的失败项"
@@ -2906,13 +2954,13 @@ describe("Batch 2B mechanics, history and shared tool description contracts (#24
       );
       if (locale === "zh-CN") {
         expect(patch?.description).toContain(
-          "校验整批写入资格与 $ref 对象形态",
+          "校验本组写入资格与 $ref 对象形态",
         );
         expect(patch?.description).toContain("零写入");
         expect(patch?.description).toContain("合法项按顺序独立结算");
         expect(create?.inputSchema).toHaveProperty(
-          "properties.refHint.description",
-          expect.stringMatching(/建议短引用.*ASCII.*回执中的 @短引用/u),
+          "properties.documents.items.properties.ref.description",
+          expect.stringMatching(/唯一短引用.*ASCII.*短引用冲突时整批拒绝/u),
         );
         expect(runtimeText).not.toContain(
           "单次 world_patch 先校验目标、edits 数组、写入授权与 $ref 形态",
@@ -2921,16 +2969,16 @@ describe("Batch 2B mechanics, history and shared tool description contracts (#24
         expect(runtimeText).toContain("以真实回执的结算状态为准");
       } else {
         expect(patch?.description).toContain(
-          "Runtime checks write scope and $ref object shape across the batch",
+          "Runtime checks write scope and $ref object shape before any writes",
         );
         expect(patch?.description).toContain(
-          "a preflight rejection writes nothing",
+          "rejection leaves that group unchanged",
         );
         expect(patch?.description).toContain("Valid edits settle in order");
         expect(create?.inputSchema).toHaveProperty(
-          "properties.refHint.description",
+          "properties.documents.items.properties.ref.description",
           expect.stringMatching(
-            /Suggested short reference.*ASCII.*returned @short-ref/u,
+            /Unique short reference.*ASCII.*entire batch is rejected on ref collision/u,
           ),
         );
         expect(runtimeText).not.toContain(

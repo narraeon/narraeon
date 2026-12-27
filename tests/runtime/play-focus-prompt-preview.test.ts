@@ -158,25 +158,33 @@ test.each(["en", "zh-CN"] as const)(
       {
         id: "read-frame",
         name: "setting_read",
-        arguments: { path: "control/frame.yaml" },
+        arguments: { documents: ["control/frame.yaml"] },
       },
       {
         id: "write-direction",
         name: "setting_write_file",
         arguments: {
-          path: "control/blocks/play-opportunities.md",
-          contents: worldDirection,
+          documents: [
+            {
+              path: "control/blocks/play-opportunities.md",
+              contents: worldDirection,
+            },
+          ],
         },
       },
       {
         id: "bind-direction",
         name: "setting_write_file",
         arguments: {
-          path: "control/frame.yaml",
-          contents: frame.replace(
-            "blocks/world.md",
-            "blocks/play-opportunities.md",
-          ),
+          documents: [
+            {
+              path: "control/frame.yaml",
+              contents: frame.replace(
+                "blocks/world.md",
+                "blocks/play-opportunities.md",
+              ),
+            },
+          ],
         },
       },
     ]);

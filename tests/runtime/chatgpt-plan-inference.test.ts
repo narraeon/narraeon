@@ -79,7 +79,7 @@ test("ChatGPT plan retains native custom tool calls and wraps the matching Runti
     namespace: "narraeon",
     name: "context_read",
     call_id: "call-custom",
-    input: '{"ref":"@current-situation"}',
+    input: '{"documents":["@current-situation"]}',
     encrypted_content: "opaque-continuation",
   };
   const bodies: Record<string, unknown>[] = [];
@@ -115,7 +115,7 @@ test("ChatGPT plan retains native custom tool calls and wraps the matching Runti
     {
       id: "call-custom",
       name: "context_read",
-      arguments: { ref: "@current-situation" },
+      arguments: { documents: ["@current-situation"] },
     },
   ]);
   const next: ModelHostExchange = {

@@ -144,11 +144,15 @@ describe("authoring preload", () => {
       {
         id: "read",
         name: "setting_read",
-        arguments: { path: "world/current-situation.yaml" },
+        arguments: { documents: ["world/current-situation.yaml"] },
       },
     ]);
     expect(read!.markdown).toBeDefined();
-    expect(injected.markdown.endsWith(read!.markdown)).toBe(true);
+    const header = "## 文档 1 · world/current-situation.yaml — 已接受\n\n";
+    expect(read!.markdown.startsWith(header)).toBe(true);
+    expect(
+      injected.markdown.endsWith(read!.markdown.slice(header.length)),
+    ).toBe(true);
   });
 
   test("preloaded bodies are writable without a read; listed-only files are not", () => {
@@ -165,14 +169,20 @@ describe("authoring preload", () => {
         id: "write-preloaded",
         name: "setting_write_file",
         arguments: {
-          path: "control/blocks/world.md",
-          contents: "# 本世界\n\n更新后的说明。",
+          documents: [
+            {
+              path: "control/blocks/world.md",
+              contents: "# 本世界\n\n更新后的说明。",
+            },
+          ],
         },
       },
       {
         id: "write-listed-only",
         name: "setting_write_file",
-        arguments: { path: "opening.md", contents: "新的开场。" },
+        arguments: {
+          documents: [{ path: "opening.md", contents: "新的开场。" }],
+        },
       },
     ]);
     expect(written!.isError).toBe(false);
@@ -193,8 +203,12 @@ describe("authoring preload", () => {
         id: "write-stale",
         name: "setting_write_file",
         arguments: {
-          path: "control/blocks/world.md",
-          contents: "不能写入。",
+          documents: [
+            {
+              path: "control/blocks/world.md",
+              contents: "不能写入。",
+            },
+          ],
         },
       },
     ]);
@@ -287,24 +301,32 @@ describe("authoring preload", () => {
         id: "write",
         name: "world_revision_write_file",
         arguments: {
-          path: "control/blocks/world.md",
-          contents: "# 世界\n\n修订。",
+          documents: [
+            {
+              path: "control/blocks/world.md",
+              contents: "# 世界\n\n修订。",
+            },
+          ],
         },
       },
       {
         id: "patch-preloaded-document",
         name: "world_revision_patch",
         arguments: {
-          document: "@current-situation",
-          op: "replace",
-          locator: ["地点"],
-          value: "新的地点",
+          documents: [
+            {
+              target: "@current-situation",
+              edits: [{ op: "replace", locator: ["地点"], value: "新的地点" }],
+            },
+          ],
         },
       },
       {
         id: "write-listed-document",
         name: "world_revision_write_file",
-        arguments: { path: "opening.md", contents: "不能写入。" },
+        arguments: {
+          documents: [{ path: "opening.md", contents: "不能写入。" }],
+        },
       },
     ]);
     expect(written!.isError).toBe(false);
@@ -381,7 +403,7 @@ describe("authoring preload in the compiled request", () => {
 
 for (const locale of ["en", "zh-CN"] as const)
   for (const prefix of ["setting", "world_revision"] as const) {
-    test(`${prefix} in ${locale} rejects play envelopes and settles authorized sibling patches in order`, () => {
+    test(`${prefix} in ${locale} rejects legacy envelopes and invalid locators while settling authorized sibling patches in order`, () => {
       const files = minimalFileNativeContentScaffold(locale);
       const state = files
         .filter((f) => f.path !== "opening.md")
@@ -400,20 +422,24 @@ for (const locale of ["en", "zh-CN"] as const)
       const patch = (id: string, args: Record<string, unknown>) => ({
         id,
         name: prefix + "_patch",
-        arguments: { document, ...args },
+        arguments: { documents: [{ target: document, edits: [args] }] },
       });
       const edit = { op: "add", locator: ["first"], value: false };
       expect(tx.execute([patch("unread", edit)])[0]?.isError).toBe(true);
       const read = {
         id: "read",
         name: prefix + "_read",
-        arguments: { path: document },
+        arguments: { documents: [document] },
       };
       expect(tx.execute([read])[0]?.isError).toBe(false);
       const results = tx.execute([
         patch("first", edit),
         patch("wrapped", { ...edit, locator: { yaml: ["bad"] } }),
-        patch("batch", { edits: [edit] }),
+        {
+          id: "old-envelope",
+          name: prefix + "_patch",
+          arguments: { document, ...edit },
+        },
         patch("second", { op: "add", locator: ["second"], value: 42 }),
         read,
       ]);
@@ -424,11 +450,13 @@ for (const locale of ["en", "zh-CN"] as const)
         false,
         false,
       ]);
-      for (const r of results.slice(1, 3)) {
-        expect(r.markdown).toContain(prefix + "_patch");
-        expect(r.markdown).toContain('"locator":["items",0]');
-        expect(r.markdown).toContain(locale === "en" ? "one op" : "一个 op");
-      }
+      expect(results[1]?.markdown).toContain(
+        locale === "en"
+          ? "Pass locator as an array directly, without a yaml wrapper."
+          : "locator 直接传数组，不用 yaml 包装。",
+      );
+      expect(results[2]?.markdown).toContain(prefix + "_patch");
+      expect(results[2]?.markdown).toContain("documents");
       expect(results[4]?.markdown).toContain("first: false");
       expect(results[4]?.markdown).toContain("second: 42");
       expect(results[4]?.markdown).not.toContain("bad:");

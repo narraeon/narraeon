@@ -133,12 +133,16 @@ test("a setting alias keeps the #111 argument repair and adds its own note", () 
       id: "alias-create",
       name: "x_setting_create",
       arguments: {
-        path: "world/characters/alex.yaml",
-        ref: "alex",
-        title: "Alex",
-        summary: "Alex is waiting at the gate.",
-        aliases: '["Al"]',
-        body: "role: gatekeeper",
+        documents: [
+          {
+            path: "world/characters/alex.yaml",
+            ref: "alex",
+            title: "Alex",
+            summary: "Alex is waiting at the gate.",
+            aliases: '["Al"]',
+            body: "role: gatekeeper",
+          },
+        ],
       },
     },
   ]);

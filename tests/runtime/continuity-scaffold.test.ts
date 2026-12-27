@@ -48,10 +48,10 @@ for (const locale of ["en", "zh-CN"] as const) {
           expect(worldBlock).toContain("移出已兑现、撤销或失效的条目");
           expect(worldBlock).toContain("`@pending-matters` 的“未了事项”");
           expect(worldBlock).toContain(
-            'context_read({ref: "@relationships#/人物/人物键"})',
+            'context_read({documents: ["@relationships#/人物/人物键"]})',
           );
           expect(worldBlock).toContain(
-            'context_read({ref: "@important-events#/事件/事件键"})',
+            'context_read({documents: ["@important-events#/事件/事件键"]})',
           );
           expect(worldBlock).toContain("新增键前须已读取父节点");
           expect(worldBlock).toContain(
@@ -75,10 +75,10 @@ for (const locale of ["en", "zh-CN"] as const) {
             "In @pending-matters, the pending mapping",
           );
           expect(worldBlock).toContain(
-            'context_read({ref: "@relationships#/people/person-key"})',
+            'context_read({documents: ["@relationships#/people/person-key"]})',
           );
           expect(worldBlock).toContain(
-            'context_read({ref: "@important-events#/events/event-key"})',
+            'context_read({documents: ["@important-events#/events/event-key"]})',
           );
           expect(worldBlock).toContain(
             "Before adding keys, ensure the parent node has been read",
@@ -196,14 +196,18 @@ for (const locale of ["en", "zh-CN"] as const) {
               },
             ],
           };
-          expect(execute("world_patch", replace).ok).toBe(false);
+          expect(execute("world_patch", { documents: [replace] }).ok).toBe(
+            false,
+          );
           const receipt = execute("context_read", {
-            ref: `@${ref}#/${key}/${entry}`,
+            documents: [`@${ref}#/${key}/${entry}`],
           });
           expect(receipt.ok).toBe(true);
           expect(receipt.markdown).toContain(value);
           expect(receipt.markdown).not.toContain(unrelated);
-          expect(execute("world_patch", replace).ok).toBe(true);
+          expect(execute("world_patch", { documents: [replace] }).ok).toBe(
+            true,
+          );
           const add = (name: string) => ({
             target: `@${ref}`,
             edits: [
@@ -214,17 +218,25 @@ for (const locale of ["en", "zh-CN"] as const) {
               },
             ],
           });
-          expect(execute("world_patch", add("new-entry")).ok).toBe(false);
-          expect(execute("context_read", { ref: `@${ref}#/${key}` }).ok).toBe(
-            true,
-          );
+          expect(
+            execute("world_patch", { documents: [add("new-entry")] }).ok,
+          ).toBe(false);
+          expect(
+            execute("context_read", { documents: [`@${ref}#/${key}`] }).ok,
+          ).toBe(true);
           for (const name of ["new-entry", "another-entry"])
-            expect(execute("world_patch", add(name)).ok).toBe(true);
+            expect(execute("world_patch", { documents: [add(name)] }).ok).toBe(
+              true,
+            );
         }
         expect(
           execute("world_patch", {
-            target: "@pending-matters",
-            edits: [{ op: "remove", path: [pending, "return-key"] }],
+            documents: [
+              {
+                target: "@pending-matters",
+                edits: [{ op: "remove", path: [pending, "return-key"] }],
+              },
+            ],
           }).ok,
         ).toBe(true);
       },

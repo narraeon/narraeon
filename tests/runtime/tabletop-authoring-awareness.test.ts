@@ -145,15 +145,19 @@ describe("setting_write_file respects the package resolution identity", () => {
         {
           id: "read-gameplay",
           name: "setting_read",
-          arguments: { path: gameplayPath },
+          arguments: { documents: [gameplayPath] },
         },
         {
           id: "write-gameplay",
           name: "setting_write_file",
           arguments: {
-            path: gameplayPath,
-            contents: gameplayFile({ mode: "tabletop", scheme: "bag" })
-              .contents,
+            documents: [
+              {
+                path: gameplayPath,
+                contents: gameplayFile({ mode: "tabletop", scheme: "bag" })
+                  .contents,
+              },
+            ],
           },
         },
       ]);
@@ -220,14 +224,22 @@ describe("chaos-bag guidance lives with the bag scheme", () => {
           }) as unknown as PromptPreview,
       });
       const [, write] = transaction.execute([
-        { id: "read", name: "setting_read", arguments: { path: gameplayPath } },
+        {
+          id: "read",
+          name: "setting_read",
+          arguments: { documents: [gameplayPath] },
+        },
         {
           id: "write",
           name: "setting_write_file",
           arguments: {
-            path: gameplayPath,
-            contents: gameplayFile({ mode: "tabletop", scheme: "bag" })
-              .contents,
+            documents: [
+              {
+                path: gameplayPath,
+                contents: gameplayFile({ mode: "tabletop", scheme: "bag" })
+                  .contents,
+              },
+            ],
           },
         },
       ]);
@@ -265,18 +277,46 @@ describe("chaos-bag guidance lives with the bag scheme", () => {
 });
 
 test.each(["en", "zh-CN"] as const)(
-  "compiled author patch fields explain single operations in %s",
+  "compiled author patch fields explain grouped document operations and edit locators in %s",
   (locale) => {
     for (const [compiled, name] of [
       [compileSetting(fiction, locale), "setting_patch"],
       [compileRevision(fiction, locale), "world_revision_patch"],
     ] as const) {
       const tool = compiled.tools.find((t) => t.name === name)!;
-      const { properties } = tool.inputSchema as {
-        properties: Record<string, { description: string }>;
+      const schema = tool.inputSchema as {
+        required: string[];
+        properties: {
+          documents: {
+            minItems: number;
+            maxItems: number;
+            items: {
+              required: string[];
+              properties: {
+                target: { description: string };
+                edits: {
+                  maxItems: number;
+                  items: {
+                    properties: Record<string, { description: string }>;
+                  };
+                };
+              };
+            };
+          };
+        };
       };
+      expect(schema.required).toEqual(["documents"]);
+      const documents = schema.properties.documents;
+      expect(documents.minItems).toBe(1);
+      expect(documents.maxItems).toBe(32);
+      expect(documents.items.required).toEqual(["target", "edits"]);
+      const { target, edits } = documents.items.properties;
+      expect(edits.maxItems).toBe(32);
+      expect(target.description).toMatch(
+        locale === "en" ? /[a-z]/u : /[一-龥]/u,
+      );
+      const properties = edits.items.properties;
       for (const field of [
-        "document",
         "locator",
         "op",
         "value",
@@ -284,15 +324,14 @@ test.each(["en", "zh-CN"] as const)(
         "title",
         "summary",
         "aliases",
-      ]) {
+      ])
         expect(properties[field]?.description).toMatch(
           locale === "en" ? /[a-z]/u : /[一-龥]/u,
         );
-      }
       expect(properties.locator?.description).toContain("[]");
       expect(properties.value?.description).toContain("append");
       expect(properties.op?.description).toContain(
-        locale === "en" ? "same response" : "同一响应",
+        locale === "en" ? "One operation for this edit." : "本条编辑的操作。",
       );
     }
   },

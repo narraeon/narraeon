@@ -222,8 +222,12 @@ test("historical authoring tool changes remain readable but cannot be rolled bac
                 function: {
                   name: "setting_write_file",
                   arguments: JSON.stringify({
-                    path: notePath,
-                    contents: "Test note.\n",
+                    documents: [
+                      {
+                        path: notePath,
+                        contents: "Test note.\n",
+                      },
+                    ],
                   }),
                 },
               },

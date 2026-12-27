@@ -423,7 +423,7 @@ test.each(["en", "zh-CN"] as const)(
           );
           for (const name of [
             "state_list",
-            "context_read({ref})",
+            "context_read({documents:[ref]})",
             "context_search",
             "history_list",
             "history_search",

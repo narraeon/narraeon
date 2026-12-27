@@ -127,10 +127,8 @@ test("旧历史工具保留排序与单词查询，旧 cursor 提示重新查询
     }).markdown,
   ).toContain("position 4");
   expect(
-    call("context_read", {
-      ref: "@history-message-message.10.1.narrator",
-      maxBytes: 1,
-    }).markdown,
+    call("history_read", { ref: "@history-message-message.10.1.narrator" })
+      .markdown,
   ).toContain(history[2]!.contents);
   expect(
     call("history_list", { order: "newest_first", cursor: "old-offset-only" }),
@@ -165,34 +163,32 @@ test("生产新会话拒绝旧历史参数，世界作用域与 locale 进入实
   ).toBe(false);
   expect(
     execute("world-a", "context_read", {
-      ref: "@history-message-message.10.1.narrator",
+      documents: ["@history-message-message.10.1.narrator"],
     }).ok,
   ).toBe(false);
 });
 
 test.each(["en", "zh-CN"] as const)(
-  "旧会话历史回执只引导已声明的读取和搜索参数：%s",
+  "旧历史搜索仍可读，旧 context_read 改由 history_read 导航：%s",
   (locale) => {
     const execute = (name: string, args: unknown) =>
       documents.execute({ id: name, name, arguments: args }, history, {
         locale,
         legacyHistoryTools: true,
       });
-    const read = execute("context_read", {
-      ref: "@history-message-message.10.1.narrator",
-    });
+    const ref = "@history-message-message.10.1.narrator";
+    expect(execute("context_read", { ref }).ok).toBe(false);
+    expect(execute("context_read", { documents: [ref] }).ok).toBe(false);
+    const read = execute("history_read", { ref });
     expect(read.ok).toBe(true);
-    expect(read.markdown).not.toContain("history_read");
-    const neighbors = Array.from(
-      read.markdown.matchAll(/context_read \{ref:"([^"]+)"\}/gu),
-      (match) => match[1]!,
-    );
-    expect(neighbors).toEqual([
+    expect(read.markdown).toContain(history[2]!.contents);
+    for (const neighbor of [
       "@history-message-message.2.1.player",
       "@history-message-message.10.2.narrator",
-    ]);
-    for (const ref of neighbors)
-      expect(execute("context_read", { ref }).ok).toBe(true);
+    ]) {
+      expect(read.markdown).toContain(neighbor);
+      expect(execute("history_read", { ref: neighbor }).ok).toBe(true);
+    }
     const search = execute("context_search", {
       source: "history",
       query: "没有这个词",

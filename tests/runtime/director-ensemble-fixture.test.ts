@@ -94,7 +94,7 @@ function set(id: string, target: string, path: string[], value: string) {
   return {
     id,
     name: "world_patch",
-    arguments: { target, edits: [{ op: "set", path, value }] },
+    arguments: { documents: [{ target, edits: [{ op: "set", path, value }] }] },
   };
 }
 

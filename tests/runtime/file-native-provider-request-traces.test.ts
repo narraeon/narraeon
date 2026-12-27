@@ -106,7 +106,7 @@ test("OpenAI Responses 使用扁平工具定义并逐次原样重放 output item
       id: "function-1",
       call_id: "call-1",
       name: "context_read",
-      arguments: '{"ref":"@current-situation"}',
+      arguments: '{"documents":["@current-situation"]}',
     },
   ];
   const fetch_ = vi
@@ -170,7 +170,7 @@ test("OpenAI Responses 使用扁平工具定义并逐次原样重放 output item
       {
         id: "call-1",
         name: "context_read",
-        arguments: { ref: "@current-situation" },
+        arguments: { documents: ["@current-situation"] },
       },
     ],
     providerState: { protocol: "openai_responses", output: firstOutput },
@@ -257,7 +257,7 @@ test("OpenAI Responses 冻结全集并用 native allowed subset，usage 与 encr
       id: "call-private",
       call_id: "call-private",
       name: "context_read",
-      arguments: '{"ref":"@current-situation"}',
+      arguments: '{"documents":["@current-situation"]}',
     },
   ];
   const fetch_ = vi
@@ -550,7 +550,7 @@ test("Chat Completions 保留 reasoning_content、usage 与原始 assistant mess
         type: "function",
         function: {
           name: "context_read",
-          arguments: '{"ref":"@current-situation"}',
+          arguments: '{"documents":["@current-situation"]}',
         },
       },
     ],
@@ -679,7 +679,7 @@ test("Anthropic Messages 保留 thinking/redacted/signature block、usage、原�
       type: "tool_use",
       id: "anthropic-read",
       name: "context_read",
-      input: { ref: "@current-situation" },
+      input: { documents: ["@current-situation"] },
     },
     {
       type: "tool_use",
@@ -1125,7 +1125,8 @@ test.each(["chat_completions", "anthropic_messages"] as const)(
                       id: "finish",
                       function: {
                         name: "world_patch",
-                        arguments: '{"nextMaterials":[]}',
+                        arguments:
+                          '{"documents":[{"target":"@current-situation","edits":[{"op":"set","path":["location"],"value":"Dock"}]}]}',
                       },
                     },
                   ],
@@ -1139,7 +1140,14 @@ test.each(["chat_completions", "anthropic_messages"] as const)(
                 type: "tool_use",
                 id: "finish",
                 name: "world_patch",
-                input: { nextMaterials: [] },
+                input: {
+                  documents: [
+                    {
+                      target: "@current-situation",
+                      edits: [{ op: "set", path: ["location"], value: "Dock" }],
+                    },
+                  ],
+                },
               },
             ],
           };
@@ -1194,7 +1202,14 @@ test.each(["chat_completions", "anthropic_messages"] as const)(
       {
         id: "finish",
         name: "world_patch",
-        arguments: { nextMaterials: [] },
+        arguments: {
+          documents: [
+            {
+              target: "@current-situation",
+              edits: [{ op: "set", path: ["location"], value: "Dock" }],
+            },
+          ],
+        },
       },
     ]);
     const init = fetch_.mock.calls[0]?.[1];
@@ -1225,7 +1240,7 @@ test.each(["chat_completions", "anthropic_messages"] as const)(
             {
               id: "read-1",
               name: "context_read",
-              arguments: { ref: "@current-situation" },
+              arguments: { documents: ["@current-situation"] },
             },
           ],
         },

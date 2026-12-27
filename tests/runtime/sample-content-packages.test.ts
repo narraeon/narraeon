@@ -325,10 +325,12 @@ test.each(appLocales)(
       .spyOn(globalThis, "fetch")
       .mockRejectedValue(new Error("Unexpected Provider request"))
       .mockResolvedValueOnce(
-        toolResponse("plan", "context_read", { ref: "@wreck-insurance-truth" }),
+        toolResponse("plan", "context_read", {
+          documents: ["@wreck-insurance-truth"],
+        }),
       )
       .mockResolvedValueOnce(
-        toolResponse("reef", "context_read", { ref: "@wreck-reef" }),
+        toolResponse("reef", "context_read", { documents: ["@wreck-reef"] }),
       )
       .mockResolvedValueOnce(
         narrativeResponse(zh ? "柯林把笔递给你。" : "Colin holds out the pen."),
@@ -497,12 +499,16 @@ describe.each(appLocales)("long-story ZIP and scene change (%s)", (locale) => {
         .mockRejectedValue(new Error("Unexpected provider request"))
         .mockResolvedValueOnce(
           toolResponse("move", "world_patch", {
-            target: "@current-situation",
-            edits,
+            documents: [
+              {
+                target: "@current-situation",
+                edits,
+              },
+            ],
           }),
         )
         .mockResolvedValueOnce(
-          toolResponse("lookup", "context_read", { ref: archiveRef }),
+          toolResponse("lookup", "context_read", { documents: [archiveRef] }),
         )
         .mockResolvedValueOnce(narrativeResponse(place));
       const played = await request<V1PlayCallChainView>(runtime, {
@@ -840,7 +846,7 @@ describe.each(appLocales)("ordinary sample content package (%s)", (locale) => {
       .mockRejectedValue(new Error("Unexpected Provider request"))
       .mockResolvedValueOnce(
         toolResponse("check-invitation", "context_read", {
-          ref: "@current-situation",
+          documents: ["@current-situation"],
         }),
       )
       .mockResolvedValueOnce(narrativeResponse(firstReply));
@@ -928,8 +934,12 @@ test("English background survives play, a later advancement, and a cold history 
   const noon = { Time: "Noon the next day", Place: "Brookbridge market" };
   const advance = (id: string, value: typeof evening) =>
     toolResponse(id, "world_patch", {
-      target: "@current-situation",
-      edits: [{ op: "set", path: ["background"], value }],
+      documents: [
+        {
+          target: "@current-situation",
+          edits: [{ op: "set", path: ["background"], value }],
+        },
+      ],
     });
   const provider = vi
     .spyOn(globalThis, "fetch")
@@ -1054,13 +1064,17 @@ describe.each(appLocales)(
         }
         function create(name: string, parent: string) {
           return toolResponse(name, "world_create", {
-            parent,
-            codec: "yaml",
-            refHint: name,
-            title: name,
-            summary: name,
-            aliases: [],
-            body: "marker: " + name + "\n",
+            documents: [
+              {
+                parent,
+                codec: "yaml",
+                ref: name,
+                title: name,
+                summary: name,
+                aliases: [],
+                body: "marker: " + name + "\n",
+              },
+            ],
           });
         }
         for (const [directory, name] of [
@@ -1077,7 +1091,7 @@ describe.each(appLocales)(
             .mockImplementationOnce((_, init) =>
               Promise.resolve(
                 toolResponse("read-" + name, "context_read", {
-                  ref: /^@[\w-]+/.exec(receipt(init, name))?.[0],
+                  documents: [/^@[\w-]+/.exec(receipt(init, name))?.[0]],
                 }),
               ),
             );

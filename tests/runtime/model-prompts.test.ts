@@ -231,7 +231,9 @@ test("play uses the selected connection in preset order, freezing the tool loop,
       sent.push(payload);
       if (sent.length === 1) {
         await request({ type: "model.select", connectionId: b });
-        return toolResponse("context_read", { ref: "@current-situation" });
+        return toolResponse("context_read", {
+          documents: ["@current-situation"],
+        });
       }
       if (sent.length === 4) return response("Unfinished.", "length");
       return response("The innkeeper nods.");
@@ -356,15 +358,23 @@ test("setting improvement and world revision use independent author placement wi
       if (sent.length === 1) {
         await request({ type: "model.select", connectionId: b });
         return toolResponse("setting_create", {
-          ...newNote,
-          path: "world/check.yaml",
+          documents: [
+            {
+              ...newNote,
+              path: "world/check.yaml",
+            },
+          ],
         });
       }
       if (sent.length === 3) {
         await request({ type: "model.select", connectionId: a });
         return toolResponse("world_revision_create", {
-          ...newNote,
-          path: "state/check.yaml",
+          documents: [
+            {
+              ...newNote,
+              path: "state/check.yaml",
+            },
+          ],
         });
       }
       return response("The proposed details are clear.");

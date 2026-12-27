@@ -33,14 +33,19 @@ test("设定完善可以读取判定工具，但完整读取也不能改变身�
     {
       id: "read-gameplay",
       name: "setting_read",
-      arguments: { path: gameplayPath },
+      arguments: { documents: [gameplayPath] },
     },
     {
       id: "write-gameplay",
       name: "setting_write_file",
       arguments: {
-        path: gameplayPath,
-        contents: gameplayFile({ mode: "tabletop", scheme: "bag" }).contents,
+        documents: [
+          {
+            path: gameplayPath,
+            contents: gameplayFile({ mode: "tabletop", scheme: "bag" })
+              .contents,
+          },
+        ],
       },
     },
   ]);
@@ -66,8 +71,13 @@ test("设定完善不直接写判定工具文件", () => {
       id: "write-gameplay",
       name: "setting_write_file",
       arguments: {
-        path: gameplayPath,
-        contents: gameplayFile({ mode: "tabletop", scheme: "d20" }).contents,
+        documents: [
+          {
+            path: gameplayPath,
+            contents: gameplayFile({ mode: "tabletop", scheme: "d20" })
+              .contents,
+          },
+        ],
       },
     },
   ]);
@@ -92,27 +102,35 @@ test("改变玩法模式是工具错误，不回滚同一响应中的成功调�
     {
       id: "read-gameplay",
       name: "setting_read",
-      arguments: { path: gameplayPath },
+      arguments: { documents: [gameplayPath] },
     },
     {
       id: "read-world-rules",
       name: "setting_read",
-      arguments: { path: "control/blocks/world.md" },
+      arguments: { documents: ["control/blocks/world.md"] },
     },
     {
       id: "switch-to-fiction",
       name: "setting_write_file",
       arguments: {
-        path: gameplayPath,
-        contents: gameplayFile({ mode: "interactive-fiction" }).contents,
+        documents: [
+          {
+            path: gameplayPath,
+            contents: gameplayFile({ mode: "interactive-fiction" }).contents,
+          },
+        ],
       },
     },
     {
       id: "edit-world-rules",
       name: "setting_write_file",
       arguments: {
-        path: "control/blocks/world.md",
-        contents: `${world.contents}\nA sibling edit still lands.\n`,
+        documents: [
+          {
+            path: "control/blocks/world.md",
+            contents: `${world.contents}\nA sibling edit still lands.\n`,
+          },
+        ],
       },
     },
   ]);
@@ -147,8 +165,13 @@ test("损坏的玩法文件和写入普通包的跑团文件都作为工具错�
       id: "add-tabletop",
       name: "setting_write_file",
       arguments: {
-        path: gameplayPath,
-        contents: gameplayFile({ mode: "tabletop", scheme: "d20" }).contents,
+        documents: [
+          {
+            path: gameplayPath,
+            contents: gameplayFile({ mode: "tabletop", scheme: "d20" })
+              .contents,
+          },
+        ],
       },
     },
   ]);
@@ -167,12 +190,12 @@ test("损坏的玩法文件和写入普通包的跑团文件都作为工具错�
     {
       id: "read-gameplay",
       name: "setting_read",
-      arguments: { path: gameplayPath },
+      arguments: { documents: [gameplayPath] },
     },
     {
       id: "write-broken",
       name: "setting_write_file",
-      arguments: { path: gameplayPath, contents: "{ broken" },
+      arguments: { documents: [{ path: gameplayPath, contents: "{ broken" }] },
     },
   ]);
   expect(read?.isError).toBe(false);
