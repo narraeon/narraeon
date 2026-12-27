@@ -215,7 +215,7 @@ export function WorkspaceHeader({
                   onClick={() => navigate(destination)}
                 >
                   {destination === "plays" && locale === "en"
-                    ? "Orchestrations"
+                    ? uiText("玩法工作台")
                     : uiText(label)}
                 </button>
               ))}
