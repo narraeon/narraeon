@@ -162,7 +162,7 @@ for (const locale of ["zh-CN", "en"] as const)
             cancel: "Cancel",
             import: "Import independent copy",
             status:
-              "Imported an independent orchestration from the SillyTavern preset",
+              "Imported an independent playstyle from the SillyTavern preset",
             unordered: "Unordered prompts",
           }
         : {

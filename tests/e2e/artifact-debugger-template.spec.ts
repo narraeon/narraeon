@@ -48,7 +48,7 @@ for (const locale of appLocales) {
     await manage.click();
     await expect(
       page.getByRole("button", {
-        name: new RegExp(label("^复制推荐", "^Copy recommended orchestration")),
+        name: new RegExp(label("^复制推荐", "^Copy recommended")),
       }),
     ).toHaveCount(0);
     await page
@@ -211,7 +211,7 @@ for (const locale of appLocales) {
         new RegExp(
           label(
             "玩法已导入为独立副本",
-            "Orchestration imported as an independent copy",
+            "Playstyle imported as an independent copy",
           ),
         ),
       ),

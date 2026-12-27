@@ -97,7 +97,7 @@ test("a localized orchestration refresh keeps the open prompt and saves its edit
     .filter({ hasText: /^玩法操作$/u })
     .click();
   const name = page.getByRole("textbox", {
-    name: /^(玩法名称|Orchestration name)$/u,
+    name: /^(玩法名称|Playstyle name)$/u,
   });
   await name.fill("Edited orchestration");
   await page.getByRole("button", { name: "新增提示词", exact: true }).click();

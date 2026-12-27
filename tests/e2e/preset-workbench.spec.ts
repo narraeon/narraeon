@@ -959,7 +959,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     const asset = files.getByRole("button", {
       name: cn
         ? `打开玩法文件 ${reviewResource}`
-        : `Open orchestration file ${reviewResource}`,
+        : `Open playstyle file ${reviewResource}`,
     });
     await asset.click();
     const deleteResource = button(
@@ -1192,7 +1192,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     const source = files.getByRole("textbox", {
       name: cn
         ? `编辑玩法文件 ${reviewResource}`
-        : `Edit orchestration file ${reviewResource}`,
+        : `Edit playstyle file ${reviewResource}`,
     });
     await jump.selectOption(reviewResource);
     await jump.press("Tab");
@@ -1206,13 +1206,13 @@ for (const locale of ["en", "zh-CN"] as const) {
       .toBeGreaterThan(0);
     const notes = "assets/review-notes.txt";
     const otherFile = list.getByRole("button", {
-      name: cn ? `打开玩法文件 ${notes}` : `Open orchestration file ${notes}`,
+      name: cn ? `打开玩法文件 ${notes}` : `Open playstyle file ${notes}`,
     });
     await otherFile.click();
     await expect(otherFile).toHaveAttribute("aria-pressed", "true");
     await expect(
       files.getByRole("textbox", {
-        name: cn ? `编辑玩法文件 ${notes}` : `Edit orchestration file ${notes}`,
+        name: cn ? `编辑玩法文件 ${notes}` : `Edit playstyle file ${notes}`,
       }),
     ).toHaveValue("Review notes");
   });

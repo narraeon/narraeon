@@ -544,7 +544,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       opener,
       cn
         ? /删除玩法“Orchestration to remove”.*草稿.*无法撤销/
-        : /Delete orchestration “Orchestration to remove”.*draft.*cannot be undone/,
+        : /Delete playstyle “Orchestration to remove”.*draft.*cannot be undone/,
       writes,
       { type: "play.delete", presetId: preset.id },
       async () => {
