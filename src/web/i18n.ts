@@ -89,6 +89,7 @@ const englishMessages: Record<string, string> = {
   选项组: "Option group",
   不分组: "Ungrouped",
   交互与呈现: "Interaction and presentation",
+  已覆写: "Overridden",
   默认行动身份: "Default action identity",
   常驻行动身份栏: "Always show action identity",
   显示推演快捷入口: "Offer observe shortcut",

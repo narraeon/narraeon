@@ -517,13 +517,38 @@ test("cloned option behavior survives save and drives the actual composer and hi
       page.getByText("Fixture behavior 598.", { exact: true }),
     ).toBeVisible();
     expect(calls.join("\n")).toContain("[行动身份：旁观推演]");
-    const chain = await command<
-      import("../../src/protocol/v1.ts").V1PlayCallChainView
-    >(page, { type: "play.chain.inspect", worldId: world.worldId });
+    const inspect = () =>
+      command<import("../../src/protocol/v1.ts").V1PlayCallChainView>(page, {
+        type: "play.chain.inspect",
+        worldId: world.worldId,
+      });
+    await expect.poll(async () => (await inspect()).status).toBe("ready");
     expect(
-      chain.events.filter((event) => event.kind === "player"),
+      (await inspect()).events.filter((event) => event.kind === "player"),
     ).toMatchObject([
-      { action: { intent: "observe", presentation: "direct" } },
+      { action: { intent: "observe" }, textFormat: "dialogue-v1" },
+    ]);
+    await identity.selectOption("roleplay");
+    await composer.getByLabel("你的行动", { exact: true }).fill("我打开门。");
+    await composer
+      .getByRole("button", { name: "追加行动", exact: true })
+      .click();
+    await expect
+      .poll(
+        async () =>
+          (await inspect()).events.filter((event) => event.kind === "player")
+            .length,
+      )
+      .toBe(2);
+    await expect.poll(async () => (await inspect()).status).toBe("ready");
+    expect(
+      (await inspect()).events.filter((event) => event.kind === "player"),
+    ).toMatchObject([
+      { action: { intent: "observe" }, textFormat: "dialogue-v1" },
+      {
+        action: { intent: "roleplay", presentation: "direct" },
+        textFormat: "dialogue-v1",
+      },
     ]);
   } finally {
     await new Promise<void>((resolve, reject) =>

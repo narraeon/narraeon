@@ -39,6 +39,12 @@ import {
   type ObserveConversation,
 } from "./ConversationObserver.ts";
 import { groupCallAttempts } from "./GroupModelCallAttempts.ts";
+import {
+  behaviorFields,
+  behaviorFieldLabels,
+  behaviorFieldValue,
+} from "./PlayBehaviorSummary.tsx";
+import { groupNames } from "./play-prompt-mode-data.ts";
 import { modelSendRecovery } from "./ModelSendRecovery.ts";
 import { ModelCallAttempts } from "./ModelCallAttempts.tsx";
 import {
@@ -874,6 +880,47 @@ export function OrchestrationConversationPanel({
                         </div>
                       ),
                     )}
+                    {before?.group !== after?.group && (
+                      <div>
+                        <dt>{uiText("选项组")}</dt>
+                        <dd>
+                          {before?.group === undefined
+                            ? "—"
+                            : uiText(groupNames[before.group])}{" "}
+                          →{" "}
+                          {after?.group === undefined
+                            ? "—"
+                            : uiText(groupNames[after.group])}
+                        </dd>
+                      </div>
+                    )}
+                    {behaviorFields.map((field) => {
+                      const earlier = before?.behavior?.[field];
+                      const later = after?.behavior?.[field];
+                      const earlierOverride =
+                        before?.behaviorOverrides?.[field];
+                      const laterOverride = after?.behaviorOverrides?.[field];
+                      if (
+                        earlier === later &&
+                        earlierOverride === laterOverride
+                      )
+                        return null;
+                      return (
+                        <div key={field}>
+                          <dt>{uiText(behaviorFieldLabels[field])}</dt>
+                          <dd>
+                            {behaviorFieldValue(field, earlier)}
+                            {earlierOverride !== undefined && (
+                              <> · {uiText("已覆写")}</>
+                            )}{" "}
+                            → {behaviorFieldValue(field, later)}
+                            {laterOverride !== undefined && (
+                              <> · {uiText("已覆写")}</>
+                            )}
+                          </dd>
+                        </div>
+                      );
+                    })}
                   </dl>
                   {receipt.provenance
                     ?.filter((item) => item.entryId === entryId)
