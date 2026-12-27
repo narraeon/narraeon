@@ -19,10 +19,10 @@ type Reply =
   | { text: string }
   | { reject: true }
   | { tool: string; args: Record<string, unknown> };
-type WireRequest = {
+interface WireRequest {
   messages: { role: string; content?: unknown }[];
   tools?: { function: { name: string } }[];
-};
+}
 let provider: Server;
 let baseUrl: string;
 const requests: WireRequest[] = [];
@@ -134,6 +134,13 @@ async function openWorld(
     operationId: crypto.randomUUID(),
   });
   await page.goto(`/#/world/${world.worldId}`);
+  // Hash navigation can resolve before the new world replaces the old composer.
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: sampleId === "baker-street-fog" ? /贝克街/u : /金银岛/u,
+    }),
+  ).toBeVisible();
   const inspector = () =>
     command<V1PlayCallChainView>(page, {
       type: "play.chain.inspect",
@@ -354,7 +361,7 @@ test("自定义代理权属性决定快捷入口；显式角色选择不偷换�
   const files = applicationPresetFilesForLocale("zh-CN");
   const manifest = parse(files[orchestrationManifest]!) as {
     name: string;
-    playPrompts: Array<Record<string, unknown>>;
+    playPrompts: Record<string, unknown>[];
   };
   const open = builtinPlayPrompts("zh-CN").find(
     ({ id }) => id === "play.agency-open",
