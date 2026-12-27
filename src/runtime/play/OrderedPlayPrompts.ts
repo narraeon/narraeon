@@ -10,6 +10,11 @@ import {
   builtinPlayPrompts,
   isPromptMessageRole,
   isTurnGuideLine,
+  isPromptGroup,
+  isPlayBehaviorField,
+  playBehaviorFields,
+  playBehaviorFieldsForGroup,
+  playBehaviorOverrides,
   promptGroups,
   type OrderedPlayPrompt,
   type BuiltinPlayPrompt,
@@ -62,6 +67,15 @@ export function parseOrderedPlayPrompts(
           key === "id" ||
           key === "kind",
       ) && keys.every((key) => Object.hasOwn(item, key));
+    const validBehavior = (group: unknown) =>
+      playBehaviorFields.every(
+        (key) =>
+          !Object.hasOwn(item, key) ||
+          (worldRequired &&
+            isPromptGroup(group) &&
+            playBehaviorFieldsForGroup(group).includes(key) &&
+            isPlayBehaviorField(key, item[key])),
+      );
     const validTurnGuide =
       item.turnGuide === undefined ||
       (typeof item.turnGuide === "string" && isTurnGuideLine(item.turnGuide));
@@ -95,8 +109,15 @@ export function parseOrderedPlayPrompts(
       item.kind === "user" &&
       exact(
         ["id", "kind", "name", "enabled", "body"],
-        ["gameplay", "turnGuide"],
+        [
+          "gameplay",
+          "turnGuide",
+          ...(worldRequired ? ["group", ...playBehaviorFields] : []),
+        ],
       ) &&
+      (item.group === undefined ||
+        (worldRequired && isPromptGroup(item.group))) &&
+      validBehavior(item.group) &&
       typeof item.name === "string" &&
       item.name.trim().length > 0 &&
       promptName.test(item.name) &&
@@ -117,6 +138,8 @@ export function parseOrderedPlayPrompts(
             ? { gameplay: "tabletop" as const }
             : {}),
           ...turnGuide,
+          ...(isPromptGroup(item.group) ? { group: item.group } : {}),
+          ...playBehaviorOverrides(item),
         },
       ];
     // A frozen list (an old preset revision, or the preset a stored author
@@ -148,8 +171,12 @@ export function parseOrderedPlayPrompts(
     const builtin = catalog.find((entry) => entry.id === item.builtin);
     if (
       item.kind !== "builtin" ||
-      !exact(["id", "kind", "builtin", "enabled"], ["turnGuide"]) ||
+      !exact(
+        ["id", "kind", "builtin", "enabled"],
+        ["turnGuide", ...(worldRequired ? playBehaviorFields : [])],
+      ) ||
       !builtin ||
+      !validBehavior(builtin.group) ||
       builtins.has(builtin.id) ||
       typeof item.enabled !== "boolean" ||
       !validTurnGuide ||
@@ -168,6 +195,7 @@ export function parseOrderedPlayPrompts(
         enabled: item.enabled,
         ...messageRole,
         ...turnGuide,
+        ...playBehaviorOverrides(item),
       },
     ];
   });

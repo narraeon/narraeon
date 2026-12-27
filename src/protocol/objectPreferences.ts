@@ -1,4 +1,7 @@
-import type { PromptGroup } from "../shared/ordered-play-prompts.ts";
+import type {
+  PlayBehavior,
+  PromptGroup,
+} from "../shared/ordered-play-prompts.ts";
 import type { WorkspaceStamp } from "./playWorkspace.ts";
 export interface ObjectTarget {
   kind: "package" | "world";
@@ -66,4 +69,6 @@ export interface ObjectPreferencesView {
   };
   connection: EffectiveObjectChoice & { available: boolean };
   prompts: Record<ObjectPromptSurface, ObjectPromptChoice[]>;
+  /** Effective behavior of the applicable play members. */
+  playBehavior?: PlayBehavior;
 }

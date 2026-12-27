@@ -2,6 +2,7 @@ import type { Gameplay } from "./gameplay.ts";
 import type { ModelProviderKind } from "./modelConnections.ts";
 import type {
   PromptGroup,
+  PlayBehavior,
   PromptMessageRole,
 } from "../shared/ordered-play-prompts.ts";
 import type { TurnGuideWarning } from "../shared/turn-guide.ts";
@@ -50,6 +51,8 @@ export interface OrchestrationPreviewEntry {
   applies: boolean;
   messageRole?: PromptMessageRole;
   group?: PromptGroup;
+  behavior?: Partial<PlayBehavior>;
+  behaviorOverrides?: Partial<PlayBehavior>;
   gameplay?: "tabletop";
   /** Saved prose even when disabled or out of scope. */
   configuredMarkdown?: string;
@@ -73,6 +76,7 @@ export interface CompiledOrchestrationPreview {
   gameplay: Gameplay;
   authorTarget?: OrchestrationAuthorTarget;
   entries: OrchestrationPreviewEntry[];
+  playBehavior?: PlayBehavior;
   messages: OrchestrationPreviewMessage[];
   mergeConsecutiveMessages: boolean;
   messageOrder: "determined" | "conditional";

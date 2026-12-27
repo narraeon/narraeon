@@ -97,7 +97,10 @@ import {
 import { comparePromptPrefixes } from "../prompt/WorldPromptDiagnostics.ts";
 import { createHash, randomBytes } from "node:crypto";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
-import { isTurnGuideLine } from "../../shared/ordered-play-prompts.ts";
+import {
+  isTurnGuideLine,
+  type PlayBehavior,
+} from "../../shared/ordered-play-prompts.ts";
 import { turnGuideWithTurnNote } from "../../shared/turn-guide.ts";
 import {
   acceptedPartialNotice,
@@ -149,6 +152,7 @@ import { validGoogleInteractionsContinuation } from "../model/ProviderExchangeSt
 import {
   FileNativePromptCompiler,
   effectivePlayPromptEntries,
+  effectivePlayBehavior,
   type FileNativePromptInput,
   type PlayPresetCompilation,
   type PromptCompilation,
@@ -2429,15 +2433,11 @@ export class PlayCallChain {
             contents,
           })),
         );
-        const enabled = new Set(
-          effectivePlayPromptEntries(preset, this.#compiler.locale, gameplay)
-            .filter(
-              ({ entry, applies }) =>
-                entry.kind === "builtin" && entry.enabled && applies,
-            )
-            .map(({ builtin }) => builtin?.id),
+        presentation = behaviorPresentation(
+          effectivePlayBehavior(
+            effectivePlayPromptEntries(preset, this.#compiler.locale, gameplay),
+          ),
         );
-        presentation = playPresentation((id) => enabled.has(id));
         locale = this.#compiler.locale;
       }
       ({ action, textFormat: playerTextFormat } = freezePlayerMetadata(
@@ -5663,7 +5663,19 @@ function playPresentation(enabled: (id: string) => boolean): PlayPresentation {
   };
 }
 
+function behaviorPresentation(behavior: PlayBehavior): PlayPresentation {
+  return {
+    direct: behavior.playerPresentation === "direct",
+    format:
+      behavior.textFormat === "dialogue-v1"
+        ? { textFormat: dialogueTextFormat }
+        : {},
+  };
+}
+
 function compiledPresentation(bootstrap: PromptCompilation): PlayPresentation {
+  if (bootstrap.playBehavior !== undefined)
+    return behaviorPresentation(bootstrap.playBehavior);
   return playPresentation((id) =>
     bootstrap.logicalMessages.some(({ blocks }) =>
       blocks.some(({ source }) => source === "runtime:ordered/" + id),

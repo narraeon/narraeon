@@ -1,6 +1,7 @@
 import { historyUseGuidance } from "./history-use-guidance.ts";
 import type { AppLocale } from "../protocol/appPreferences.ts";
 import type { Gameplay } from "../protocol/gameplay.ts";
+import type { V1PlayerActionInput } from "../protocol/v1.ts";
 import { defaultPresetHostFilesForLocale } from "./default-preset-host.ts";
 import { tabletopPlayBody } from "./tabletop-guidance.ts";
 
@@ -40,6 +41,93 @@ export function isPromptGroup(value: unknown): value is PromptGroup {
   return (promptGroups as readonly unknown[]).includes(value);
 }
 
+/** Only these five product behaviors may be declared by play prompt members. */
+export interface PlayBehavior {
+  defaultIntent: V1PlayerActionInput["intent"];
+  showIdentitySelector: boolean;
+  offerObserveShortcut: boolean;
+  playerPresentation: "direct" | "staged";
+  textFormat: "markdown" | "dialogue-v1";
+}
+
+export const defaultPlayBehavior: Readonly<PlayBehavior> = {
+  defaultIntent: "roleplay",
+  showIdentitySelector: false,
+  offerObserveShortcut: false,
+  playerPresentation: "staged",
+  textFormat: "markdown",
+};
+
+export const playBehaviorFields = [
+  "defaultIntent",
+  "showIdentitySelector",
+  "offerObserveShortcut",
+  "playerPresentation",
+  "textFormat",
+] as const;
+
+export function playBehaviorFieldsForGroup(
+  group: PromptGroup | undefined,
+): readonly (keyof PlayBehavior)[] {
+  switch (group) {
+    case "agency":
+      return ["defaultIntent", "showIdentitySelector", "offerObserveShortcut"];
+    case "continue":
+      return ["playerPresentation"];
+    case "format":
+      return ["textFormat"];
+    case "person":
+    case "viewpoint":
+    case "stop":
+    case undefined:
+      return [];
+  }
+}
+
+/** Read only the declared behavior fields, retaining explicit false/default overrides. */
+export function playBehaviorOverrides(value: object): Partial<PlayBehavior> {
+  return Object.fromEntries(
+    playBehaviorFields.flatMap((key) =>
+      Object.hasOwn(value, key) &&
+      (value as Partial<PlayBehavior>)[key] !== undefined
+        ? [[key, (value as Partial<PlayBehavior>)[key]]]
+        : [],
+    ),
+  );
+}
+
+export function isPlayBehaviorField(
+  key: keyof PlayBehavior,
+  value: unknown,
+): boolean {
+  switch (key) {
+    case "defaultIntent":
+      return ["roleplay", "director_event", "observe", "ooc"].includes(
+        value as string,
+      );
+    case "showIdentitySelector":
+    case "offerObserveShortcut":
+      return typeof value === "boolean";
+    case "playerPresentation":
+      return value === "direct" || value === "staged";
+    case "textFormat":
+      return value === "markdown" || value === "dialogue-v1";
+  }
+}
+
+export function isPlayBehavior(value: unknown): value is PlayBehavior {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Object.keys(value).length === playBehaviorFields.length &&
+    playBehaviorFields.every(
+      (key) =>
+        Object.hasOwn(value, key) &&
+        isPlayBehaviorField(key, (value as Partial<PlayBehavior>)[key]),
+    )
+  );
+}
+
 /**
  * An ordered play prompt. Builtin and user entries carry prose for the prefix
  * and may carry one turn-guide line for the per-send suffix; a tail entry
@@ -47,7 +135,7 @@ export function isPromptGroup(value: unknown): value is PromptGroup {
  * (`""` clears it, `undefined` keeps it).
  */
 export type OrderedPlayPrompt = { messageRole?: PromptMessageRole } & (
-  | {
+  | ({
       id: string;
       kind: "user";
       name: string;
@@ -55,19 +143,20 @@ export type OrderedPlayPrompt = { messageRole?: PromptMessageRole } & (
       body: string;
       gameplay?: PromptGameplayScope;
       turnGuide?: string;
-    }
-  | {
+      group?: PromptGroup;
+    } & Partial<PlayBehavior>)
+  | ({
       id: string;
       kind: "builtin";
       builtin: string;
       enabled: boolean;
       turnGuide?: string;
-    }
+    } & Partial<PlayBehavior>)
   | { id: string; kind: "tail"; name: string; enabled: boolean; body: string }
   | { id: string; kind: "world" }
 );
 
-export interface BuiltinPlayPrompt {
+export interface BuiltinPlayPrompt extends Partial<PlayBehavior> {
   id: string;
   name: string;
   body: string;
@@ -130,6 +219,50 @@ export function orderedPromptScope(
   if (entry.kind === "builtin")
     return catalog.find((item) => item.id === entry.builtin)?.gameplay;
   return undefined;
+}
+
+/** The catalog owns builtin groups; a custom member declares its own. */
+export function orderedPromptGroup(
+  entry: OrderedPlayPrompt,
+  catalog: readonly BuiltinPlayPrompt[],
+): PromptGroup | undefined {
+  return entry.kind === "user"
+    ? entry.group
+    : entry.kind === "builtin"
+      ? catalog.find((item) => item.id === entry.builtin)?.group
+      : undefined;
+}
+
+/** A group owns its effective behavior, independently of prompt text or ordering. */
+export function orderedPromptBehavior(
+  entry: OrderedPlayPrompt,
+  catalog: readonly BuiltinPlayPrompt[],
+): Partial<PlayBehavior> {
+  const group = orderedPromptGroup(entry, catalog);
+  const builtin =
+    entry.kind === "builtin"
+      ? catalog.find((item) => item.id === entry.builtin)
+      : undefined;
+  const overrides = {
+    ...defaultPlayBehavior,
+    ...builtin,
+    ...playBehaviorOverrides(entry),
+  };
+  return Object.fromEntries(
+    playBehaviorFieldsForGroup(group).map((key) => [key, overrides[key]]),
+  );
+}
+
+/** Input is the actual enabled, scope-applicable member list. */
+export function resolvePlayBehavior(
+  entries: readonly OrderedPlayPrompt[],
+  catalog: readonly BuiltinPlayPrompt[],
+): PlayBehavior {
+  const behavior = { ...defaultPlayBehavior };
+  for (const entry of entries)
+    if ((entry.kind === "user" || entry.kind === "builtin") && entry.enabled)
+      Object.assign(behavior, orderedPromptBehavior(entry, catalog));
+  return behavior;
 }
 
 /**
@@ -331,6 +464,7 @@ ${historyUseGuidance(locale)}`,
     block("continue-advance", {
       category: "choice",
       group: "continue",
+      playerPresentation: "direct",
       authorSummary: zh
         ? "不复述玩家动作与台词，直接从实际结果或回应起笔，仅在简写输入需要落场时补最短衔接并保留尝试条件。"
         : "Starts directly from the outcome or world response without restating player prose, adding only minimal transition when needed while keeping attempts unconfirmed.",
@@ -383,6 +517,8 @@ ${historyUseGuidance(locale)}`,
       category: "choice",
       defaultEnabled: false,
       group: "agency",
+      defaultIntent: "observe",
+      showIdentitySelector: true,
       authorSummary: zh
         ? "无永久主角。外部事件中角色自主反应；导演干预依人设与认知落实意图；临时接管尊重玩家决定，由世界自然反馈；切换身份不推进或共享认知。"
         : "Characters respond autonomously to external events; direction works through established traits and knowledge; takeover honors player decisions with natural world feedback. No permanent protagonist or knowledge transfer on switching.",
@@ -453,6 +589,7 @@ ${historyUseGuidance(locale)}`,
       category: "choice",
       defaultEnabled: false,
       group: "format",
+      textFormat: "dialogue-v1",
       authorSummary: zh
         ? "对白用 “[角色名]：台词”，人物纯动作写 “[角色名]：（动作）”；无归属的动作或短旁白不标人，实际结果写清；可加世界时间与独立频道／事件标记。"
         : "Use “[Speaker]: speech” or “[Speaker]: (action)” on separate lines; unowned actions or narration stay unmarked; clear outcomes and optional world time and channel/event markers.",
