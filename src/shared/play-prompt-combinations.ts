@@ -23,6 +23,14 @@ export const playPromptCombinations = {
   "roleplay-prose": {
     groups: { ...roleplay, stop: "play.stop-beat", format: "play.prose" },
   },
+  "roleplay-coplay": {
+    groups: {
+      ...roleplay,
+      agency: "play.agency-open",
+      stop: "play.stop-beat",
+      format: "play.prose",
+    },
+  },
   "director-prose": {
     groups: { ...director, stop: "play.stop-ensemble", format: "play.prose" },
   },

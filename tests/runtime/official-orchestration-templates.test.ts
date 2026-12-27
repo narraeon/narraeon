@@ -40,6 +40,22 @@ const expected = {
     "play.viewpoint-limited",
     "play.prose",
   ],
+  "interactive-fiction-coplay": [
+    "play.person-second",
+    "play.continue-stage",
+    "play.agency-open",
+    "play.stop-beat",
+    "play.viewpoint-limited",
+    "play.prose",
+  ],
+  "tabletop-coplay": [
+    "play.person-second",
+    "play.continue-stage",
+    "play.agency-open",
+    "play.stop-beat",
+    "play.viewpoint-limited",
+    "play.prose",
+  ],
   "tabletop-host": [
     "play.person-second",
     "play.continue-stage",
@@ -162,6 +178,29 @@ test.each(["en", "zh-CN"] as const)(
         });
         for (const key of builtinOrchestrationKeys) {
           const preset = await presets.bindApplied(builtinOrchestrationId(key));
+          const directAndCoplayLabels = {
+            "interactive-fiction":
+              locale === "zh-CN"
+                ? "互动式小说 · 亲自扮演"
+                : "Interactive fiction · Direct play",
+            "interactive-fiction-coplay":
+              locale === "zh-CN"
+                ? "互动式小说 · 托管推演"
+                : "Interactive fiction · Co-play",
+            "tabletop-host":
+              locale === "zh-CN"
+                ? "跑团主持 · 亲自扮演"
+                : "Tabletop host · Direct play",
+            "tabletop-coplay":
+              locale === "zh-CN"
+                ? "跑团主持 · 托管推演"
+                : "Tabletop host · Co-play",
+          } as const;
+          if (key in directAndCoplayLabels) {
+            expect(preset.name).toBe(
+              directAndCoplayLabels[key as keyof typeof directAndCoplayLabels],
+            );
+          }
           expect(
             preset.definition.playPrompts!.some(
               ({ id }) => id === "play.ooc-buffer",
@@ -225,10 +264,37 @@ test.each(["en", "zh-CN"] as const)(
               (b) => b.source === "runtime:ordered/play.host-tabletop",
             ),
             key,
-          ).toBe(key === "tabletop-host");
+          ).toBe(key === "tabletop-host" || key === "tabletop-coplay");
           expect(compilation.turnGuide!.lines.length, key).toBeLessThanOrEqual(
             10,
           );
+          const coplay =
+            key === "interactive-fiction-coplay" || key === "tabletop-coplay";
+          expect(compilation.playBehavior, key).toMatchObject({
+            defaultIntent: isDirector ? "observe" : "roleplay",
+            showIdentitySelector: isDirector,
+            offerObserveShortcut: coplay,
+          });
+          expect(
+            blocks.some((b) => b.source === "runtime:ordered/play.agency-open"),
+            key,
+          ).toBe(coplay);
+          if (coplay) {
+            const agency = catalog.find((b) => b.id === "play.agency-open")!;
+            expect(agency.offerObserveShortcut).toBe(true);
+            expect(agency.body).toContain(
+              locale === "zh-CN" ? "默认玩家角色" : "default player character",
+            );
+            expect(agency.turnGuide).toContain(
+              locale === "zh-CN" ? "交回玩家" : "hand back",
+            );
+            expect(compilation.turnGuide!.lines).toContainEqual(
+              expect.objectContaining({
+                source: "preset:builtin/play.agency-open",
+                text: agency.turnGuide,
+              }),
+            );
+          }
           expect(
             blocks.some((b) => b.source === "runtime:ordered/play.ending"),
             key,
