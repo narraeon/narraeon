@@ -123,7 +123,7 @@ test("身份随草稿与实际派发冻结，首次空旁观、角色选择、�
       (await inspect()).events.filter((e) => e.kind === "player"),
     ).toMatchObject([{ text: "", action: { intent: "observe" } }]);
     expect(calls[0]).toContain("[行动身份：旁观推演]");
-    expect(calls[0]).toContain("推演一拍。");
+    expect(calls[0]).toContain("推进当前局面。");
 
     await identity.selectOption("roleplay");
     await composer

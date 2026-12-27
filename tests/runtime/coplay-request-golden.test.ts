@@ -25,13 +25,13 @@ const cases = [
 // This is compiler evidence, not a claim that every model obeys the prose.
 const expected: Record<string, string> = {
   "en/interactive-fiction-coplay":
-    "14c55a1e3352f858a37407ae244a8510639292fd25e7a8949eb321f1f17e6d84",
+    "8c4bd1e78c462e23f05fe782dc0f31fbe21cbf5010ac98393d4169351260c500",
   "zh-CN/interactive-fiction-coplay":
-    "203f675fb95a740fa88ee3cf9c38447745c34c9fbc1f1967ee68bd665128140e",
+    "9f830a53a690cfc4e671764a3c9f68bf8f858729cac51a4d0818ba758bb3dd92",
   "en/tabletop-coplay":
-    "a0641da8d88dc2d0312bd3dfb3d6568f0367385ccb7c3eda9c47f8ed6ad15926",
+    "64b5305027baf19aae33f3216570505dc86605ddfbeff653b4d79b29aece8c6e",
   "zh-CN/tabletop-coplay":
-    "04e182e588cbf2f9eabcfa533c0555ab0d28cc7fec77d870dd71d68e9d998ebf",
+    "f73fcc9a1381527572769f70ef3fa4a4b3670a8d01a2fae30d85d45af45375bf",
 };
 
 test.each(cases)(
@@ -93,5 +93,89 @@ test.each(cases)(
       )
       .digest("hex");
     expect(digest).toBe(expected[locale + "/" + key]);
+  },
+);
+
+test.each(["en", "zh-CN"] as const)(
+  "%s empty observation does not override the selected stopping rule",
+  (locale) => {
+    const key = "interactive-fiction-coplay";
+    const files = builtinOrchestrationTemplates[key].files(locale);
+    const parsed = parsePlayPresetFiles(files);
+    if (parsed.kind !== "valid") throw parsed.error;
+    const input = previewInputWithGameplay(
+      { mode: "interactive-fiction" },
+      {
+        locale,
+        playerInputPlacement: "append",
+      },
+    );
+    input.playerInput = actionModelText("", {
+      version: 1,
+      locale,
+      intent: "observe",
+      presentation: "staged",
+    });
+    const compiler = new FileNativePromptCompiler({ locale });
+    const stops = [
+      "play.stop-beat",
+      "play.stop-scene",
+      "play.stop-dialogue",
+    ] as const;
+    for (const stop of stops) {
+      const binding = {
+        id: key,
+        name: builtinOrchestrationTemplates[key].labels[locale],
+        revision: "neutral-observation",
+        files,
+        definition: {
+          ...parsed.definition,
+          playPrompts: parsed.definition.playPrompts!.map((entry) =>
+            entry.kind === "builtin" && entry.builtin.startsWith("play.stop-")
+              ? { ...entry, enabled: entry.builtin === stop }
+              : entry,
+          ),
+        },
+        scriptsEnabled: true,
+      };
+      const preview = compiler.preview(input, binding);
+      const blocks = preview.compilation.logicalMessages.flatMap(
+        ({ blocks }) => blocks,
+      );
+      expect(
+        blocks
+          .filter(({ source }) =>
+            source.startsWith("runtime:ordered/play.stop-"),
+          )
+          .map(({ source }) => source),
+      ).toEqual(["runtime:ordered/" + stop]);
+      expect(
+        preview.compilation.turnGuide?.lines
+          .filter(({ source }) =>
+            source.startsWith("preset:builtin/play.stop-"),
+          )
+          .map(({ source }) => source),
+      ).toEqual(["preset:builtin/" + stop]);
+      expect(preview.initialAppend?.logical.text).toBe(
+        locale === "zh-CN"
+          ? "[行动身份：旁观推演]\n推进当前局面。"
+          : "[Action identity: Observe]\nAdvance the current situation.",
+      );
+      expect(preview.initialAppend?.provider.content).toContain(
+        input.playerInput,
+      );
+      expect(preview.initialAppend?.provider.content).not.toMatch(
+        /推演一拍。|Advance one beat\./u,
+      );
+      expect(
+        blocks.find(
+          ({ source }) => source === "runtime:ordered/play.agency-open",
+        )?.markdown,
+      ).toContain(
+        locale === "zh-CN"
+          ? "世界设定中由玩家扮演的角色"
+          : "the character played by the player in the world setting",
+      );
+    }
   },
 );

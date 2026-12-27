@@ -175,8 +175,8 @@ export function actionModelText(
     "\n" +
     (action?.intent === "observe" && text.trim() === ""
       ? action.locale === "zh-CN"
-        ? "推演一拍。"
-        : "Advance one beat."
+        ? "推进当前局面。"
+        : "Advance the current situation."
       : text)
   );
 }
@@ -187,7 +187,7 @@ export function actionSourceGuide(action: V1PlayerActionIdentity): string {
   switch (action.intent) {
     case "observe":
       return zh
-        ? "输入来源为旁观推演，本次没有新角色行动。附言中的止点是上限，不是保证达成的结果。"
+        ? "输入来源为旁观推演，本次没有新角色行动。输入中指定的停笔位置是上限，不是保证达成的结果。"
         : "The input requests observation, with no new character action. A stated stopping point is an upper bound, not a guaranteed outcome.";
     case "director_event":
       return zh

@@ -138,7 +138,7 @@ roles:
 `,
   "blocks/agency-open.md": `# 代理权：放开
 
-玩家把日常互动交给主持人：可以顺着局面替玩家接普通对话、完成日常往来，具体推进到哪里由停笔规则决定。旁观推演没有新角色行动时，也可临时接手设定中默认玩家角色的日常交流和行动。台词与行动贴合其既定性格、认知、此前口吻与已表立场。
+玩家把日常互动交给主持人：可以顺着局面替玩家接普通对话、完成日常往来，具体推进到哪里由停笔规则决定。旁观推演没有新角色行动时，也可临时接手世界设定中由玩家扮演的角色的日常交流和行动。台词与行动贴合其既定性格、认知、此前口吻与已表立场。
 
 关键决定依然归玩家：承诺、给予或接受、动手或收手，以及会改变关系、风险或归属的选择。没有新输入的续写或旁观推演也不代作这些决定；写到这些关口、新条件或玩家保留的观察、判断、回应时立刻交回，不替他答应条件、交出物品或表态。
 
@@ -535,7 +535,7 @@ You may write objective sensory details and involuntary physical reactions groun
 `,
   "blocks/agency-open.md": `# Agency: open
 
-The player trusts you with everyday interaction: you may carry ordinary conversation and routine exchanges for them, advancing as far as the stopping rule allows. When an observation request introduces no new character action, temporarily carry the setting’s default player character through routine speech and actions as well. Keep both consistent with their established personality, knowledge, voice and expressed stance.
+The player trusts you with everyday interaction: you may carry ordinary conversation and routine exchanges for them, advancing as far as the stopping rule allows. When an observation request introduces no new character action, temporarily carry the character played by the player in the world setting through routine speech and actions as well. Keep both consistent with their established personality, knowledge, voice and expressed stance.
 
 Consequential decisions still belong to the player: promises, giving or accepting, striking or holding back, and choices that change relationships, risk or ownership. Continuation or observation without new character action cannot add these decisions. Stop at these crossroads, new conditions or reserved observations, judgments and replies; never accept terms, hand over items or commit for them.
 
