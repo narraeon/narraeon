@@ -2730,13 +2730,11 @@ function resolveReferenceTargets(
     });
     return;
   }
+  const references = result.references.filter(
+    ({ target }) => !target.mediaAsset,
+  );
   const max = Number(slot.maxEntries ?? 0);
-  if (
-    !Number.isInteger(max) ||
-    max < 1 ||
-    max > 64 ||
-    result.references.length > max
-  )
+  if (!Number.isInteger(max) || max < 1 || max > 64 || references.length > max)
     throw new PromptCompilationError(
       "slot_limit_exceeded",
       "reference_targets exceeds its explicit limit",
@@ -2748,7 +2746,7 @@ function resolveReferenceTargets(
     complete: true,
     continuation: "context_read",
   });
-  for (const { target } of result.references)
+  for (const { target } of references)
     addDocumentSelection(
       descriptorQueryTarget(target),
       "reference_targets",

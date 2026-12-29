@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { isRecord } from "../../shared/world-documents/WorldDocumentSource.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import {
   imageSummary,
@@ -10,6 +12,8 @@ export interface MediaIndexEntry {
   ref: string;
   title: string;
   description: string;
+  /** Local comparison of complete editable text; not sent in index rows. */
+  version: string;
 }
 
 export interface MediaIndexUpdate {
@@ -28,6 +32,9 @@ export function mediaIndex(
       ref,
       title: title.replace(/\s+/gu, " ").trim(),
       description: imageSummary(description),
+      version: createHash("sha256")
+        .update(JSON.stringify([title, description]))
+        .digest("hex"),
     }))
     .sort((a, b) => a.ref.localeCompare(b.ref));
 }
@@ -96,9 +103,9 @@ export function changedMediaIndexNotice(
   const upsert = current.filter((entry) => {
     const old = previous.get(entry.ref);
     return (
-      old === undefined ||
-      old.title !== entry.title ||
-      old.description !== entry.description
+      old?.title !== entry.title ||
+      old.description !== entry.description ||
+      old.version !== entry.version
     );
   });
   const remove = [...previous.keys()].filter((ref) => !refs.has(ref)).sort();
@@ -127,14 +134,15 @@ export function validMediaIndex(value: unknown): value is MediaIndexEntry[] {
   return (
     Array.isArray(value) &&
     value.every(
-      (entry) =>
-        typeof entry === "object" &&
-        entry !== null &&
-        Object.keys(entry).length === 3 &&
+      (entry: unknown) =>
+        isRecord(entry) &&
+        Object.keys(entry).length === 4 &&
         typeof entry.ref === "string" &&
         /^[a-z][a-z0-9-]*$/u.test(entry.ref) &&
         typeof entry.title === "string" &&
-        typeof entry.description === "string",
+        typeof entry.description === "string" &&
+        typeof entry.version === "string" &&
+        /^[a-f0-9]{64}$/u.test(entry.version),
     )
   );
 }
