@@ -13,8 +13,8 @@ const englishMessages: Record<string, string> = {
   为此段配图: "Illustrate this passage",
   本段配图: "Passage illustration",
   "图片已生成，等待保存。": "Image generated; waiting for local save.",
-  "仅参考这段已提交的正文；可以补充当时已知的场景细节。":
-    "Only this committed passage is referenced. You can add scene details known at the time.",
+  "拟词参考这段正文和已记录的历史背景；也可补充当时的场景细节。":
+    "Drafting uses this passage and its recorded historical background. You can add details known at the time.",
   "为以下已提交的场面配图：": "Illustrate this committed scene:",
   恢复原生图任务: "Resume the original image task",
   重试本地保存: "Retry local save",

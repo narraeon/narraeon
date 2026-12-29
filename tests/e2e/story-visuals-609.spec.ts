@@ -2,7 +2,12 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { expect, type Page } from "@playwright/test";
 import { test } from "../support/isolatedRuntimeTest.ts";
-import type { V1Request, V1StoryExport } from "../../src/protocol/v1.ts";
+import type {
+  V1Request,
+  V1StoryExport,
+  ContentTreeFile,
+  V1WorldRevisionOverview,
+} from "../../src/protocol/v1.ts";
 import type { MediaAssetView } from "../../src/protocol/media.ts";
 import type { StoryImageView } from "../../src/protocol/storyImages.ts";
 
@@ -118,6 +123,23 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
     });
     const { localId: packageId } = await rpc<{ localId: string }>(page, {
       type: "content.create",
+    });
+    const pack = await rpc<{ files: ContentTreeFile[]; treeRevision: string }>(
+      page,
+      { type: "content.read", packageId },
+    );
+    await rpc(page, {
+      type: "content.replace",
+      packageId,
+      baseTreeRevision: pack.treeRevision,
+      files: pack.files.map((file) =>
+        file.path === "world/current-situation.yaml"
+          ? {
+              ...file,
+              contents: file.contents + "\n背景: 旧场景公开背景古城金色月亮\n",
+            }
+          : file,
+      ),
     });
     const {
       world: { worldId },
@@ -250,7 +272,36 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
       target,
       change: { kind: "preset", id: "builtin-template-dialogue-roleplay" },
     });
+    const opened = await rpc<V1WorldRevisionOverview>(page, {
+      type: "world.revision.open",
+      worldId,
+    });
+    const epoch = opened.epoch!;
+    const revised = await rpc<V1WorldRevisionOverview>(page, {
+      type: "world.revision.files.replace",
+      worldId,
+      epochId: epoch.epochId,
+      expectedRevision: epoch.revision,
+      files: epoch.files.map((file) =>
+        file.path.endsWith("/current-situation.yaml")
+          ? {
+              ...file,
+              contents: file.contents.replace(
+                "旧场景公开背景古城金色月亮",
+                "后来的公开背景码头白雪",
+              ),
+            }
+          : file,
+      ),
+    });
+    await rpc(page, {
+      type: "world.revision.apply",
+      worldId,
+      epochId: epoch.epochId,
+      expectedRevision: revised.epoch!.revision,
+    });
     await start("走到新处。");
+    expect(wire[1]).toContain("后来的公开背景码头白雪");
     const latest = page.locator(".call-chain-assistant").last();
     await expect(latest.locator('[data-dialogue-kind="speech"]')).toHaveCount(
       2,
@@ -264,6 +315,15 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
     const form = old.locator("[data-story-image-proposal] textarea");
     await expect(form).toHaveValue(/雨水落下/u);
     expect(await form.inputValue()).not.toContain("新的场面私语");
+    await old
+      .locator("[data-story-image-proposal]")
+      .getByRole("button", { name: "用文字模型拟写描述" })
+      .click();
+    await expect.poll(() => wire.length).toBe(3);
+    expect(wire[2]).toContain("旧场景公开背景古城金色月亮");
+    expect(wire[2]).toContain("雨水落下");
+    expect(wire[2]).not.toContain("后来的公开背景码头白雪");
+    expect(wire[2]).not.toContain("新的场面私语");
     expect(requests).toEqual([]);
     expect(await page.evaluate(() => "visualAttack" in window)).toBe(false);
     expect(imageRequests).toHaveLength(1);

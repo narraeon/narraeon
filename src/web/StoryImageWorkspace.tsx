@@ -451,12 +451,16 @@ function StoryImageForm({
     setBusy(true);
     setError(undefined);
     try {
-      // No documentRef: use only the old committed text / user's own additions
-      // and the visual style, never current world-state documents.
+      // Runtime resolves this exact committed message and its frozen public
+      // background; user edits are optional additional direction, not a read
+      // of the current world or a replacement for the historic source.
+      const originalPrompt =
+        uiText("为以下已提交的场面配图：") + "\n" + description;
       const result = await requestRuntime<{ prompt: string }>(client, {
         type: "media.suggest",
         owner: { kind: "world", id: worldId },
-        intent: prompt,
+        storyMessageId: target.messageId,
+        ...(prompt === originalPrompt ? {} : { intent: prompt }),
       });
       setPrompt(result.prompt);
     } catch (reason) {
@@ -488,7 +492,9 @@ function StoryImageForm({
     <div className={styles.proposalForm}>
       {manual && (
         <p className="field-note">
-          {uiText("仅参考这段已提交的正文；可以补充当时已知的场景细节。")}
+          {uiText(
+            "拟词参考这段正文和已记录的历史背景；也可补充当时的场景细节。",
+          )}
         </p>
       )}
       {canStart && (

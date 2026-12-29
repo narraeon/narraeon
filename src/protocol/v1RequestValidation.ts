@@ -1137,6 +1137,7 @@ const afterRequired: Partial<Record<Command, readonly Check[]>> = {
       exactFields({
         owner: preferenceTarget,
         documentRef: text,
+        storyMessageId: text,
         intent: string,
       }),
       "Invalid media prompt fields",
