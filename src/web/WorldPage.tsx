@@ -617,7 +617,8 @@ export function WorldPage({
     workspace?.stamp
       ? `${workspace.stamp.instance}:${workspace.stamp.coreRevision}`
       : undefined,
-    backgrounds.images.length > 0 ||
+    readingOpen ||
+      backgrounds.images.length > 0 ||
       (backgrounds.choice !== "__automatic__" && backgrounds.choice !== ""),
   );
   const lastMediaRevision = useRef(mediaWorkspace?.localRevision);

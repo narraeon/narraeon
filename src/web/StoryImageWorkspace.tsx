@@ -65,7 +65,17 @@ export function StoryImageProvider({
     [client, worldId],
   );
   const apply = useCallback((result: StoryImageView[]) => {
-    setRecords(result);
+    // An unchanged metadata refresh must not invalidate committed story readers.
+    setRecords((previous) =>
+      previous.length === result.length &&
+      previous.every(
+        (entry, index) =>
+          entry.messageId === result[index]?.messageId &&
+          entry.assetId === result[index]?.assetId,
+      )
+        ? previous
+        : result,
+    );
     setReady(true);
   }, []);
   const { target, syncFailed, syncError } = useReadTarget(load, apply);
@@ -140,17 +150,29 @@ export function StoryImageProvider({
     },
     [openGallery, attach],
   );
+  const recordMap = useMemo(
+    () => new Map(records.map((entry) => [entry.messageId, entry])),
+    [records],
+  );
+  const visuals = useMemo(
+    () => ({ resolveImage, onImage }),
+    [resolveImage, onImage],
+  );
+  const isReady = ready && !syncFailed;
+  const picker = openGallery ? openPicker : undefined;
+  const value = useMemo<StoryImageWorkspace>(
+    () => ({
+      ready: isReady,
+      records: recordMap,
+      assets: maps.ids,
+      visuals,
+      ...(picker ? { openPicker: picker } : {}),
+    }),
+    [isReady, recordMap, maps.ids, visuals, picker],
+  );
   if (client === undefined || worldId === undefined) return <>{children}</>;
   return (
-    <Workspace.Provider
-      value={{
-        ready: ready && !syncFailed,
-        records: new Map(records.map((entry) => [entry.messageId, entry])),
-        assets: maps.ids,
-        visuals: { resolveImage, onImage },
-        ...(openGallery ? { openPicker } : {}),
-      }}
-    >
+    <Workspace.Provider value={value}>
       {syncFailed && (
         <SyncNotice
           failed={syncFailed}

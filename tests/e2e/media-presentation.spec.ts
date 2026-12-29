@@ -622,3 +622,43 @@ images:
     page.getByRole("button", { name: "生成背景图", exact: true }),
   ).toHaveCount(0);
 });
+
+test("reading settings refresh an initially empty gallery when a new image is saved", async ({
+  page,
+}) => {
+  await rpc(page, { type: "preferences.save", locale: "zh-CN" });
+  const { localId } = await rpc<{ localId: string }>(page, {
+    type: "content.create",
+  });
+  const { world } = await rpc<{ world: { worldId: string } }>(page, {
+    type: "world.create",
+    packageId: localId,
+    operationId: crypto.randomUUID(),
+  });
+  await page.goto("/#/world/" + world.worldId);
+  const firstRead = page.waitForResponse((response) => {
+    const data = response.request().postDataJSON() as {
+      request?: { type?: string };
+    } | null;
+    return data?.request?.type === "media.list";
+  });
+  await page.getByRole("button", { name: "阅读设置", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "阅读设置" });
+  await expect(panel.getByRole("button", { name: "图片库" })).toBeVisible();
+  await firstRead;
+  await expect(panel.getByRole("combobox", { name: "游玩背景" })).toHaveCount(
+    0,
+  );
+  const added = await rpc<MediaAssetView>(page, {
+    type: "media.add",
+    owner: { kind: "world", id: world.worldId },
+    title: "新背景",
+    source: { kind: "upload", base64: png },
+  });
+  const select = panel.getByRole("combobox", { name: "游玩背景" });
+  await expect(select.getByRole("option", { name: "新背景" })).toBeAttached();
+  await select.selectOption(added.id);
+  await expect(
+    page.locator('img[aria-hidden="true"][src*="/media/world/"]'),
+  ).toHaveAttribute("src", added.state === "ready" ? added.assetUrl : "");
+});

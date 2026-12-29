@@ -99,7 +99,9 @@ function safeValue(value: string): boolean {
   // styles. Image functions can carry quoted URLs without a url() wrapper.
   if (
     /[\\@]/u.test(value) ||
-    /(?:url|image-set|image|cross-fade|element|paint|attr)\s*\(/iu.test(value)
+    /(?:url|src|image-set|image|cross-fade|element|paint|attr)\s*\(/iu.test(
+      value,
+    )
   )
     return false;
   for (const match of value.matchAll(/var\s*\(\s*([^,)]+)/giu))
@@ -146,21 +148,21 @@ function safeRules(rules: CSSRuleList): string {
           ? ""
           : rule.selectorText + "{" + declarations + "}";
       }
-      if (rule instanceof CSSMediaRule)
-        return (
-          "@media " + rule.conditionText + "{" + safeRules(rule.cssRules) + "}"
-        );
+      if (rule instanceof CSSMediaRule) {
+        const nested = safeRules(rule.cssRules);
+        return nested.trim() === ""
+          ? ""
+          : "@media " + rule.conditionText + "{" + nested + "}";
+      }
       if (
         typeof CSSSupportsRule !== "undefined" &&
         rule instanceof CSSSupportsRule
-      )
-        return (
-          "@supports " +
-          rule.conditionText +
-          "{" +
-          safeRules(rule.cssRules) +
-          "}"
-        );
+      ) {
+        const nested = safeRules(rule.cssRules);
+        return nested.trim() === ""
+          ? ""
+          : "@supports " + rule.conditionText + "{" + nested + "}";
+      }
       // No @import, @font-face, @keyframes, external definitions or unparsed rules.
       return "";
     })

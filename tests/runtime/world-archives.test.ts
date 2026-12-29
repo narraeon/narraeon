@@ -124,6 +124,29 @@ test.each(["mode", "stateChanges"])(
   },
 );
 
+test("a digest-valid archive with a missing story illustration asset is rejected before publication", async () => {
+  const source = await fixture();
+  const passage = (
+    await source.worlds.openHistoryQuery(source.worldId)
+  ).messages.findLast((message) => message.role === "narrator");
+  if (!passage) throw new Error("Fixture did not commit a passage");
+  const archive = await exported(source);
+  const files = await entries(archive.zip);
+  files.push({
+    path: "world/media/story-illustrations.json",
+    contents: JSON.stringify({
+      version: 1,
+      entries: [{ messageId: passage.id, assetId: "missing-image" }],
+    }),
+  });
+  updateManifest(files);
+  const target = await empty();
+  await expect(importBuffer(target, createZip(files))).rejects.toMatchObject({
+    code: "integrity_failed",
+  });
+  expect(await target.worlds.listWorlds()).toEqual([]);
+});
+
 test("便携归档排除分叉新建的本地活动缓存，导入忽略来源缓存", async () => {
   const source = await fixture();
   const derive = source.chains.deriveWorld.bind(source.chains);

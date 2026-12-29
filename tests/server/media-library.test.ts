@@ -935,6 +935,115 @@ test("unknown asset-bound order never starts another operation without explicit 
   ).toBe(400);
 });
 
+test("a cold unrecorded asset binding can change connection and prompt without an extra provider call", async () => {
+  const f = await setup();
+  const { localId } = await f.command<{ localId: string }>({
+    type: "content.create",
+  });
+  const owner = { kind: "package" as const, id: localId };
+  const planned = await f.command<MediaAssetView>({
+    type: "media.propose",
+    owner,
+    ref: "quiet-garden",
+    title: "Garden",
+    description: "Quiet garden",
+    prompt: "Paint the garden",
+  });
+  const saveConnection = async (name: string, baseUrl: string) =>
+    (
+      await f.command<ImageConnectionLibraryView>({
+        type: "image.connections.save",
+        connection: {
+          name,
+          provider: "openai_images",
+          model: name,
+          baseUrl,
+          apiKey: "fixture",
+        },
+      })
+    ).selectedConnectionId!;
+  const previous = {
+    operationId: "unrecorded-before-dispatch",
+    connectionId: await saveConnection("old", "https://old.example.test/v1"),
+    prompt: "Paint the garden",
+  };
+  const replacementConnection = await saveConnection(
+    "new",
+    "https://new.example.test/v1",
+  );
+  // Exact crash window: the owner association is durable, but no image
+  // operation was recorded and no image provider was called.
+  const store = new MediaStore(join(f.root, "content/packages", localId));
+  await store.bindGeneration(planned.id, previous);
+  await f.server.close();
+  const requests: { url: string; body: unknown }[] = [];
+  const cold = await setup(f.root, async (url, options) => {
+    const request = new Request(url, options);
+    requests.push({ url: request.url, body: await request.json() });
+    return Response.json({
+      data: [{ b64_json: png(2, 105).toString("base64") }],
+    });
+  });
+  expect(
+    (await cold.command<MediaLibraryView>({ type: "media.list", owner }))
+      .assets[0],
+  ).toMatchObject({
+    state: "planned",
+    id: planned.id,
+    generation: { ...previous, status: "not_recorded" },
+  });
+  expect(requests).toEqual([]);
+  const next = {
+    type: "media.generate.start" as const,
+    owner,
+    id: planned.id,
+    operationId: "unrecorded-replacement",
+    connectionId: replacementConnection,
+    prompt: "Paint the garden at dawn",
+  };
+  // The caller still must explicitly identify which binding to replace.
+  expect((await cold.submit(next)).statusCode).toBe(400);
+  expect(requests).toEqual([]);
+  const replacement = { ...next, replaceOperationId: previous.operationId };
+  await cold.command(replacement);
+  await cold.command(replacement);
+  await expect
+    .poll(async () => (await store.read()).assets[0]?.state, { timeout: 6000 })
+    .toBe("ready");
+  const ready = (
+    await cold.command<MediaLibraryView>({ type: "media.list", owner })
+  ).assets[0]!;
+  expect(ready).toMatchObject({
+    id: planned.id,
+    ref: planned.ref,
+    state: "ready",
+    generatedOperationId: replacement.operationId,
+  });
+  expect((await cold.get(ready.assetUrl!)).rawPayload).toEqual(png(2, 105));
+  expect(
+    await cold.command({
+      type: "image.operation.read",
+      operationId: previous.operationId,
+    }),
+  ).toBeNull();
+  expect(
+    (
+      await cold.submit({
+        type: "media.generate.resume",
+        owner,
+        id: planned.id,
+        operationId: previous.operationId,
+      })
+    ).statusCode,
+  ).toBe(400);
+  expect(requests).toMatchObject([
+    {
+      url: "https://new.example.test/v1/images/generations",
+      body: { model: "new", prompt: next.prompt },
+    },
+  ]);
+});
+
 test("cold gallery lazily fills a durable succeeded paid image without provider calls", async () => {
   let submissions = 0;
   const f = await setup(undefined, () => {

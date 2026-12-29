@@ -2,7 +2,7 @@
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
-  contain: inline-size layout paint;
+  contain: inline-size layout paint style;
   overflow: clip;
   margin-block: 0.6em;
   isolation: isolate;
