@@ -341,17 +341,15 @@ export async function createServer(input: {
           if (!request.raw.complete) void reply.header("Connection", "close");
           const code =
             error instanceof WorldArchiveError ? error.code : "invalid_request";
-          return reply
-            .status(code === "limit_exceeded" ? 413 : 400)
-            .send({
-              error: {
-                code,
-                message:
-                  error instanceof Error
-                    ? error.message
-                    : "Content package import failed",
-              },
-            });
+          return reply.status(code === "limit_exceeded" ? 413 : 400).send({
+            error: {
+              code,
+              message:
+                error instanceof Error
+                  ? error.message
+                  : "Content package import failed",
+            },
+          });
         } finally {
           body.unpipe(transfer).off("error", forwardError);
           transfer.destroy();
