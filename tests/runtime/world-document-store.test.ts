@@ -1103,7 +1103,7 @@ test("media metadata is part of unified references and search but never an edita
     ref: "photo-a",
     title: "Night street",
     description: "A wet street under moonlight",
-        state: "ready" as const,
+    state: "ready" as const,
     retired: false,
   };
   const files = [
@@ -1144,7 +1144,7 @@ test("media metadata is part of unified references and search but never an edita
     }),
   ).toMatchObject({
     ok: true,
-    body: "Night street\n\nA wet street under moonlight",
+    body: "Night street\n\nA wet street under moonlight\n\nImage status: ready",
     document: { mediaAsset: true },
   });
   expect(

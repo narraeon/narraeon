@@ -147,7 +147,12 @@ export interface CurrentTreeContentPackageOperationLease {
     files: readonly ContentTreeFile[],
     options?: CurrentTreeMutationOptions,
   ): Promise<EditableContentPackageDetail>;
-  mediaOperation<T>(operation: (store: MediaStore, files: readonly ContentTreeFile[]) => Promise<T>): Promise<T>;
+  mediaOperation<T>(
+    operation: (
+      store: MediaStore,
+      files: readonly ContentTreeFile[],
+    ) => Promise<T>,
+  ): Promise<T>;
   release(): void;
 }
 

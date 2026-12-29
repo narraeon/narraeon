@@ -87,6 +87,8 @@ export interface WorldDocumentCatalogQuery {
   readonly directory?: string;
   /** Defaults to true; frame catalog injection opts out explicitly. */
   readonly includeRetired?: boolean;
+  /** Explicit directory-tool request, not frame/maintenance document inventory. */
+  readonly includeMedia?: boolean;
   /**
    * Logical directories declared outside the persisted document tree. They
    * participate in the same deterministic listing and cursor as directories

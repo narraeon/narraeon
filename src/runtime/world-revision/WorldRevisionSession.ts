@@ -1004,26 +1004,58 @@ export class WorldRevisionSession {
       epochId: epoch.epochId,
     });
     const request = session.requests?.at(-1);
-    const bootstrap = request?.retryAttempts?.at(-1)?.compilation ?? request?.bootstrap ?? session.bootstrap;
-    const proposals = await settleMediaProposals(calls, bootstrap.tools.map(({name})=>name), session.locale,
-      ["revision", session.sessionId, epoch.epochId, request?.requestId ?? session.creationRequestId, assistantItemIndex],
-      (input, operation) => this.#worlds.mediaOperation(epoch.worldId, (store, files) =>
-        proposeMediaAsset(store,{kind:"world",id:epoch.worldId},files,input,operation,epoch.files)));
-    const binding = proposals.size === 0 ? bound : {...bound, mediaAssets: await this.#worlds.readMediaAssets(epoch.worldId)};
+    const bootstrap =
+      request?.retryAttempts?.at(-1)?.compilation ??
+      request?.bootstrap ??
+      session.bootstrap;
+    const proposals = await settleMediaProposals(
+      calls,
+      bootstrap.tools.map(({ name }) => name),
+      session.locale,
+      [
+        "revision",
+        session.sessionId,
+        epoch.epochId,
+        request?.requestId ?? session.creationRequestId,
+        assistantItemIndex,
+      ],
+      (input, operation) =>
+        this.#worlds.mediaOperation(epoch.worldId, (store, files) =>
+          proposeMediaAsset(
+            store,
+            { kind: "world", id: epoch.worldId },
+            files,
+            input,
+            operation,
+            epoch.files,
+          ),
+        ),
+    );
+    const binding =
+      proposals.size === 0
+        ? bound
+        : {
+            ...bound,
+            mediaAssets: await this.#worlds.readMediaAssets(epoch.worldId),
+          };
     const transaction =
       active?.revision === beforeRevision && !binding.mediaAssets?.length
         ? active.transaction
         : await this.#openTransaction(session, epoch, binding, modelBinding);
-    const rawResults = transaction.execute(calls, {
-      // Editing an earlier message can remove full reads from the transcript.
-      id: JSON.stringify([
-        "revision",
-        session.sessionId,
-        epoch.epochId,
-        session.editReceipts?.at(-1)?.requestId ?? null,
-      ]),
-      dispatchedItems,
-    }, proposals);
+    const rawResults = transaction.execute(
+      calls,
+      {
+        // Editing an earlier message can remove full reads from the transcript.
+        id: JSON.stringify([
+          "revision",
+          session.sessionId,
+          epoch.epochId,
+          session.editReceipts?.at(-1)?.requestId ?? null,
+        ]),
+        dispatchedItems,
+      },
+      proposals,
+    );
     const files = transaction.files();
     const afterRevision = contentTreeFingerprint(files);
     const toolResults = rawResults.map(

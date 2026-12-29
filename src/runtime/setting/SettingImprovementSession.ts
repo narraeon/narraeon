@@ -987,11 +987,31 @@ export class SettingImprovementSession {
     lease: import("../content/ContentWorkspace.ts").CurrentTreeContentPackageOperationLease,
   ) {
     const request = session.requests?.at(-1);
-    const bootstrap = request?.retryAttempts?.at(-1)?.compilation ?? request?.bootstrap ?? session.bootstrap;
-    return settleMediaProposals(calls, bootstrap.tools.map(({name})=>name), session.locale,
-      ["setting", session.sessionId, request?.requestId ?? session.creationRequestId, assistantItemIndex],
-      (input, operation) => lease.mediaOperation((store,files) =>
-        proposeMediaAsset(store,{kind:"package",id:session.packageId},files,input,operation)));
+    const bootstrap =
+      request?.retryAttempts?.at(-1)?.compilation ??
+      request?.bootstrap ??
+      session.bootstrap;
+    return settleMediaProposals(
+      calls,
+      bootstrap.tools.map(({ name }) => name),
+      session.locale,
+      [
+        "setting",
+        session.sessionId,
+        request?.requestId ?? session.creationRequestId,
+        assistantItemIndex,
+      ],
+      (input, operation) =>
+        lease.mediaOperation((store, files) =>
+          proposeMediaAsset(
+            store,
+            { kind: "package", id: session.packageId },
+            files,
+            input,
+            operation,
+          ),
+        ),
+    );
   }
 
   async #settleToolResponse(
@@ -1016,7 +1036,12 @@ export class SettingImprovementSession {
       // Persist the complete Provider-native assistant item together with the
       // exact tree revision it may settle against before executing any call.
       await this.#store.save(session);
-      const proposals = await this.#settleMediaProposals(session, assistantItemIndex, calls, lease);
+      const proposals = await this.#settleMediaProposals(
+        session,
+        assistantItemIndex,
+        calls,
+        lease,
+      );
       const transaction =
         active?.revision === beforeFingerprint &&
         !lease.package.mediaAssets?.length
@@ -1198,7 +1223,12 @@ export class SettingImprovementSession {
             !authoringToolProtocolIsIncompatible(session)
           ) {
             const assistant = assistantAt(session, pending.assistantItemIndex);
-            const proposals = await this.#settleMediaProposals(session, pending.assistantItemIndex, assistant.toolCalls, lease);
+            const proposals = await this.#settleMediaProposals(
+              session,
+              pending.assistantItemIndex,
+              assistant.toolCalls,
+              lease,
+            );
             const transaction = this.#openTransaction(
               session,
               lease.package.files,

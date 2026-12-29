@@ -12,18 +12,32 @@ export function mediaProposalToolDefinition(locale: AppLocale) {
   const zh = locale === "zh-CN";
   return {
     name: mediaProposalToolName,
-    description: (zh
-      ? "登记一张计划中的图片（不调用生图、不收费）。提供新语义 ref、标题、简短预期画面描述与绘图提示词。成功后可以立即引用；玩家可在任一引用处生成或上传实际图片。"
-      : "Register a planned image (no image generation or charge). Provide a new meaningful ref, title, concise intended visual description and drawing prompt. Reference it immediately upon success; the player may generate or upload its image at any reference.") + " " + mediaProposalGuidance(locale),
+    description: mediaProposalGuidance(locale),
     inputSchema: {
       type: "object",
       additionalProperties: false,
       properties: {
-        ref: { type: "string", pattern: "^[a-z][a-z0-9-]{1,31}$", description: zh ? "语义短引用，不带 @；冲突需另选，不自动改名。" : "Meaningful short ref without @; choose another on collision, never automatically renamed." },
+        ref: {
+          type: "string",
+          pattern: "^[a-z][a-z0-9-]{1,31}$",
+          description: zh
+            ? "语义短引用，不带 @；冲突需另选，不自动改名。"
+            : "Meaningful short ref without @; choose another on collision, never automatically renamed.",
+        },
         title: { type: "string", minLength: 1, maxLength: 120 },
-        description: { type: "string", minLength: 1, maxLength: 4000, description: zh ? "实际生成前的预期画面；写清素材用途，不将其当作世界事实。" : "Intended visual content before generation; clarify the resource's use, not an established world fact." },
+        description: {
+          type: "string",
+          minLength: 1,
+          maxLength: 4000,
+          description: zh
+            ? "实际生成前的预期画面；写清素材用途，不将其当作世界事实。"
+            : "Intended visual content before generation; clarify the resource's use, not an established world fact.",
+        },
         prompt: { type: "string", minLength: 1, maxLength: 16000 },
-        aspect: { type: "string", pattern: "^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$" },
+        aspect: {
+          type: "string",
+          pattern: "^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$",
+        },
       },
       required: ["ref", "title", "description", "prompt"],
     },
@@ -43,14 +57,40 @@ export interface MediaProposalResult {
 }
 
 function proposalArguments(args: unknown): MediaProposalInput | undefined {
-  if (!isRecord(args) || !Object.keys(args).every((key) => ["ref","title","description","prompt","aspect"].includes(key))) return undefined;
-  if (typeof args.ref !== "string" || !/^[a-z][a-z0-9-]{1,31}$/u.test(args.ref) ||
-      typeof args.title !== "string" || !args.title.trim() ||
-      typeof args.description !== "string" || !args.description.trim() ||
-      typeof args.prompt !== "string" || !args.prompt.trim() ||
-      (args.aspect !== undefined && (typeof args.aspect !== "string" || !/^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$/u.test(args.aspect)))) return undefined;
-  if ([args.title,args.description,args.prompt].some((value) => /\\u[0-9a-f]{4}/iu.test(value))) return undefined;
-  return { ref:args.ref,title:args.title,description:args.description,prompt:args.prompt,...(args.aspect === undefined ? {} : {aspect:args.aspect}) };
+  if (
+    !isRecord(args) ||
+    !Object.keys(args).every((key) =>
+      ["ref", "title", "description", "prompt", "aspect"].includes(key),
+    )
+  )
+    return undefined;
+  if (
+    typeof args.ref !== "string" ||
+    !/^[a-z][a-z0-9-]{1,31}$/u.test(args.ref) ||
+    typeof args.title !== "string" ||
+    !args.title.trim() ||
+    typeof args.description !== "string" ||
+    !args.description.trim() ||
+    typeof args.prompt !== "string" ||
+    !args.prompt.trim() ||
+    (args.aspect !== undefined &&
+      (typeof args.aspect !== "string" ||
+        !/^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$/u.test(args.aspect)))
+  )
+    return undefined;
+  if (
+    [args.title, args.description, args.prompt].some((value) =>
+      /\\u[0-9a-f]{4}/iu.test(value),
+    )
+  )
+    return undefined;
+  return {
+    ref: args.ref,
+    title: args.title,
+    description: args.description,
+    prompt: args.prompt,
+    ...(args.aspect === undefined ? {} : { aspect: args.aspect }),
+  };
 }
 
 /** Only complete, actually provided tool calls may publish independent media.
@@ -62,33 +102,60 @@ export async function settleMediaProposals(
   provided: readonly string[],
   locale: AppLocale,
   scope: readonly (string | number)[],
-  propose: (input: MediaProposalInput, operation: string) => Promise<MediaAsset>,
+  propose: (
+    input: MediaProposalInput,
+    operation: string,
+  ) => Promise<MediaAsset>,
 ): Promise<Map<string, MediaProposalResult>> {
   const results = new Map<string, MediaProposalResult>();
   const zh = locale === "zh-CN";
   for (const call of calls) {
-    const resolved = resolveToolName(call.name,provided);
-    if (resolved.kind === "rejected" || resolved.name !== mediaProposalToolName) continue;
+    const resolved = resolveToolName(call.name, provided);
+    if (resolved.kind === "rejected" || resolved.name !== mediaProposalToolName)
+      continue;
     const args = proposalArguments(call.arguments);
     if (!args) {
-      results.set(call.id,{ok:false,markdown: zh ? "图片登记参数无效。请提供合法的 ref、title、description、prompt 和可选 aspect。" : "Invalid image proposal. Provide valid ref, title, description, prompt and optional aspect."});
+      results.set(call.id, {
+        ok: false,
+        markdown: zh
+          ? "图片登记参数无效。请提供合法的 ref、title、description、prompt 和可选 aspect。"
+          : "Invalid image proposal. Provide valid ref, title, description, prompt and optional aspect.",
+      });
       continue;
     }
     try {
-      const asset = await propose(args, JSON.stringify([...scope,call.id]));
+      const asset = await propose(args, JSON.stringify([...scope, call.id]));
       const row = mediaIndex([asset])[0];
-      const status = asset.retired ? (zh ? "已退役" : "retired") : asset.state === "planned" ? (zh ? "待生成" : "planned") : (zh ? "已有图片" : "ready");
-      results.set(call.id,{
-        ok:true,
+      const status = asset.retired
+        ? zh
+          ? "已退役"
+          : "retired"
+        : asset.state === "planned"
+          ? zh
+            ? "待生成"
+            : "planned"
+          : zh
+            ? "已有图片"
+            : "ready";
+      results.set(call.id, {
+        ok: true,
         markdown: [
-          zh ? "已登记图片，不调用生图模型。" : "Image registered; no image provider called.",
+          zh
+            ? "已登记图片，不调用生图模型。"
+            : "Image registered; no image provider called.",
           `@${asset.ref} · ${asset.title} · ${status}`,
           asset.description,
         ].join("\n"),
-        mediaIndexUpdate: { upsert: row === undefined ? [] : [row], remove: asset.retired ? [asset.ref] : [] },
+        mediaIndexUpdate: {
+          upsert: row === undefined ? [] : [row],
+          remove: asset.retired ? [asset.ref] : [],
+        },
       });
     } catch (error) {
-      results.set(call.id,{ok:false,markdown: `${zh ? "图片登记失败：" : "Image proposal rejected: "}${error instanceof Error ? error.message : (zh ? "无法登记图片。" : "Unable to register image.")}`});
+      results.set(call.id, {
+        ok: false,
+        markdown: `${zh ? "图片登记失败：" : "Image proposal rejected: "}${error instanceof Error ? error.message : zh ? "无法登记图片。" : "Unable to register image."}`,
+      });
     }
   }
   return results;

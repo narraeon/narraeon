@@ -1029,6 +1029,7 @@ test("世界修订工具只暴露 state/control，共用读取授权并拒绝 op
     "world_revision_patch",
     "world_revision_move",
     "world_revision_delete",
+    "media_propose",
     "history_list",
     "history_search",
     "history_read",
@@ -5381,3 +5382,84 @@ test("retry after interrupted apply returns a Runtime rejection after recovering
   });
   expect(await worlds.currentHead(worldId)).toBe("commit:1");
 });
+
+test.each([false, true])(
+  "world revision binds a planned image in the same tool response (proposal first: %s)",
+  async (proposalFirst) => {
+    const { root, worlds, worldId, workspace } = await createdWorld();
+    const before = await worlds.currentHead(worldId);
+    const proposal = {
+      id: "propose",
+      name: "media_propose",
+      arguments: {
+        ref: "inn-night",
+        title: "Night inn",
+        description: "Warm window in rain",
+        prompt: "Paint this in watercolor",
+      },
+    };
+    const create = {
+      id: "create",
+      name: "world_revision_create",
+      arguments: {
+        documents: [
+          {
+            path: "state/inn.yaml",
+            ref: "inn",
+            title: "Inn",
+            summary: "A place",
+            aliases: [],
+            body: 'Picture: {$ref: "@inn-night"}',
+          },
+        ],
+      },
+    };
+    const host = new ScriptedModelHost({
+      binding: modelBinding,
+      steps: [
+        {
+          outcome: "response",
+          toolCalls: proposalFirst ? [proposal, create] : [create, proposal],
+        },
+        { outcome: "response", text: "Done." },
+      ],
+    });
+    const service = new WorldRevisionSession({
+      store: new FileNativeWorldRevisionStore(root),
+      workspace,
+      worlds,
+      compiler: new FileNativePromptCompiler({ locale: "zh-CN" }),
+      locale: () => "zh-CN",
+      bindModelHost: () => Promise.resolve(host),
+      bindExistingModelHost: () => Promise.resolve(host),
+      bindPlayPreset: () =>
+        Promise.resolve(builtinDefaultPlayPresetBinding("zh-CN")),
+      preview: () => preview,
+    });
+    const result = await service.send({
+      worldId,
+      requestId: "create-inn",
+      message: "Create an inn and an image.",
+      continuation: { kind: "fresh_context" },
+    });
+    expect(result.runStatus).toBe("ready");
+    expect(host.requests[0]?.tools.map(({ name }) => name)).toContain(
+      "media_propose",
+    );
+    const receipts = host.requests[1]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual(
+      proposalFirst ? ["propose", "create"] : ["create", "propose"],
+    );
+    expect(receipts.every(({ isError }) => isError !== true)).toBe(true);
+    const media = await worlds.readMediaAssets(worldId);
+    expect(media).toMatchObject([{ ref: "inn-night", state: "planned" }]);
+    expect(
+      (await workspace.active(worldId))?.files.find(
+        ({ path }) => path === "state/inn.yaml",
+      )?.contents,
+    ).toContain(media[0]!.id);
+    expect(await worlds.currentHead(worldId)).toEqual(before);
+  },
+);

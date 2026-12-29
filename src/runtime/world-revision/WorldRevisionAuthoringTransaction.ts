@@ -1,4 +1,7 @@
-import { mediaProposalGuidance, type MediaProposalResult } from "../image/MediaProposalTools.ts";
+import {
+  mediaProposalGuidance,
+  type MediaProposalResult,
+} from "../image/MediaProposalTools.ts";
 import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import { isPackageFollowupControlPath } from "../content/PackageFollowups.ts";
 import {
@@ -139,7 +142,8 @@ export class WorldRevisionAuthoringTransaction {
     proposals: ReadonlyMap<string, MediaProposalResult> = new Map(),
   ): WorldRevisionAuthoringToolResult[] {
     const settled = this.#inner.execute(
-      calls.filter(({ name }) => !isHistoryToolName(name)), proposals,
+      calls.filter(({ name }) => !isHistoryToolName(name)),
+      proposals,
     );
     let next = 0;
     let searchContext: HistorySearchContext | undefined;
@@ -210,7 +214,7 @@ export function worldRevisionRuntimeContract(
 - state/* and control/* form one revision worktree. Manual edits and AI tool writes share that tree and one rollback history. opening.md was already committed as genesis narrative and cannot be read or changed.
 - Tools change the unapplied worktree. Only the player can Apply the complete tree to world state/control and unlock it, or Discard the tree and unlock it. Never claim that you applied or discarded the revision yourself.
 - history_list, history_search and history_read only navigate the world's committed history originals (the opening included when present). History is evidence of what already happened for checking facts and causality; a revision cannot rewrite, delete or append to it. History calls produce no changes, never enter rollback history and do not alter read authorization. When editing state/* or control/*, the current worktree governs; an explicit current revision takes precedence over old narrative.
-- Calls in each complete tool response settle in order. Read, create, write, patch, move and delete use documents arrays (even for one entry). Create and delete settle atomically as a batch; other calls settle entries in order. New documents in one create batch can reference one another in any order, including themselves; references within a deletion batch do not block deletion. Group patch edits by target, with at most 32 edits in total. Resend only failed items after partial success. Every successful call retains per-file before-images for selective rollback; a failed sibling does not undo successful calls.
+- Image registration is independent of the revision worktree. ${mediaProposalGuidance("en")} The complete response registers its images before other calls, which settle in call order. Read, create, write, patch, move and delete use documents arrays (even for one entry). Create and delete settle atomically as a batch; other calls settle entries in order. New documents in one create batch can reference one another in any order, including themselves; references within a deletion batch do not block deletion. Group patch edits by target, with at most 32 edits in total. Resend only failed items after partial success. Every successful call retains per-file before-images for selective rollback; a failed sibling does not undo successful calls.
 - Completely read an existing file before changing it. Search cursors and read authorization belong only to the worktree revision that produced them. Re-read after any manual, AI, or rollback write. Runtime-preloaded complete documents in the bootstrap count as completely read at that revision and may be changed directly; the directory does not count as a read.
 - state/* accepts only YAML or Markdown world documents. control/* accepts frame.yaml, player-views.yaml, blocks/*.md, plus followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations. ${tabletop ? "control/gameplay.json records the world's gameplay mode and resolution scheme; a revision must leave both unchanged. " : ""}New state documents are allowed; existing state documents may be deleted or moved: deletion requires complete reads and no remaining currentSituation, frame slot, player-view selector, or surviving document $ref pointing to batch members, otherwise Runtime lists every blocking location; a move keeps the document identity and contents and never overwrites an existing path.
 - When a conversation continues after Apply or Discard, Runtime announces a new revision epoch and invalidates every prior read authorization. Re-read the new world before editing.`;

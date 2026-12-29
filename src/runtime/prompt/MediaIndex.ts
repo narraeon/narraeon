@@ -43,7 +43,7 @@ export function mediaIndex(
 
 function line(entry: MediaIndexEntry, locale: AppLocale): string {
   // Keep even user-authored delimiters within a single, distinguishable row.
-  return `@${entry.ref}｜${entry.title.replaceAll("｜", " | ")}｜${entry.description.replaceAll("｜", " | ")}｜${entry.state === "planned" ? (locale === "zh-CN" ? "待生成" : "planned") : (locale === "zh-CN" ? "已有图" : "ready")}`;
+  return `@${entry.ref}｜${entry.title.replaceAll("｜", " | ")}｜${entry.description.replaceAll("｜", " | ")}｜${entry.state === "planned" ? (locale === "zh-CN" ? "待生成" : "planned") : locale === "zh-CN" ? "已有图" : "ready"}`;
 }
 
 export function initialMediaIndexBlock(
@@ -91,7 +91,10 @@ export function changedMediaIndexNotice(
   );
   for (const item of transcript) {
     if (
-      !(item.kind === "tool" || (item.kind === "runtime_notice" && item.notice === "media_index")) ||
+      !(
+        item.kind === "tool" ||
+        (item.kind === "runtime_notice" && item.notice === "media_index")
+      ) ||
       item.mediaIndexUpdate === undefined
     )
       continue;
@@ -139,7 +142,9 @@ export function validMediaIndex(value: unknown): value is MediaIndexEntry[] {
       (entry: unknown) =>
         isRecord(entry) &&
         (Object.keys(entry).length === 4 || Object.keys(entry).length === 5) &&
-        (entry.state === undefined || entry.state === "planned" || entry.state === "ready") &&
+        (entry.state === undefined ||
+          entry.state === "planned" ||
+          entry.state === "ready") &&
         typeof entry.ref === "string" &&
         /^[a-z][a-z0-9-]*$/u.test(entry.ref) &&
         typeof entry.title === "string" &&

@@ -2,6 +2,10 @@ import type { MediaAsset } from "../../protocol/media.ts";
 import type { InternalDocumentEntry } from "./WorldDocumentCodec.ts";
 import { freeze, sourceRange } from "./WorldDocumentSource.ts";
 
+/** Virtual media directory lies outside the editable world/state root. */
+export const mediaDirectoryScope = "/media";
+export const mediaDirectoryHandle = "@dir-media";
+
 /** The compact, model-facing portion of the independently managed resource. */
 export type MediaReference = Pick<
   MediaAsset,
@@ -20,7 +24,11 @@ export function mediaReferenceEntry(
   asset: MediaReference,
 ): InternalDocumentEntry {
   const path = `media/${asset.ref}.md`;
-  const contents = [asset.title, asset.description, `Image status: ${asset.state}`]
+  const contents = [
+    asset.title,
+    asset.description,
+    `Image status: ${asset.state}`,
+  ]
     .filter(Boolean)
     .join("\n\n");
   const range = sourceRange(contents, 0, contents.length);
