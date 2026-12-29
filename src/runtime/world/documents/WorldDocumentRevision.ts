@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { markdownImageReferences } from "../../../shared/markdown-image-references.ts";
 import {
   Document,
   type Range,
@@ -54,13 +55,16 @@ import type {
 export class WorldDocumentRevision {
   readonly #source: WorldDocumentIndex;
   readonly #wrapSnapshot: (index: WorldDocumentIndex) => WorldDocumentStore;
+  readonly #proposalRefs: ReadonlyMap<string, string | null>;
 
   constructor(
     source: WorldDocumentIndex,
     wrapSnapshot: (index: WorldDocumentIndex) => WorldDocumentStore,
+    proposalRefs: ReadonlyMap<string, string | null> = new Map(),
   ) {
     this.#source = source;
     this.#wrapSnapshot = wrapSnapshot;
+    this.#proposalRefs = proposalRefs;
   }
 
   revise(request: WorldDocumentRevisionRequest): WorldDocumentRevisionResult {
@@ -331,8 +335,12 @@ export class WorldDocumentRevision {
               { ...header, ...body.value },
               { indent: 2, lineWidth: 0 },
             );
-          } else
-            contents = `---\n${stringify(header, { indent: 2, lineWidth: 0 }).trimEnd()}\n---\n${(source.body as string).trimEnd()}\n`;
+          } else {
+            const body = this.#resolveMarkdownMediaRefs(source.body as string);
+            if ("diagnostic" in body)
+              return this.#revisionFailure(commandIndex, body.diagnostic);
+            contents = `---\n${stringify(header, { indent: 2, lineWidth: 0 }).trimEnd()}\n---\n${body.value.trimEnd()}\n`;
+          }
           if (existing === undefined)
             working.push({
               file: { path: writePath, contents },
@@ -431,16 +439,28 @@ export class WorldDocumentRevision {
           };
           const outcomes: WorldDocumentEditOutcome[] = [];
           for (const [editIndex, edit] of command.edits.entries()) {
-            let settled: RevisionEditResult =
-              target.entry.codec === "markdown"
-                ? applyMarkdownRevisionEdit(contents, metadata, edit)
-                : applyYamlRevisionEdit(
-                    contents,
-                    metadata,
-                    edit,
-                    resolveValue,
-                    command.initializeMissingAppend === true,
-                  );
+            let settled: RevisionEditResult;
+            if (target.entry.codec === "markdown") {
+              if (isRecord(edit) && typeof edit.markdown === "string") {
+                const body = this.#resolveMarkdownMediaRefs(edit.markdown);
+                settled =
+                  "diagnostic" in body
+                    ? { kind: "failed", diagnostic: body.diagnostic }
+                    : applyMarkdownRevisionEdit(contents, metadata, {
+                        ...edit,
+                        markdown: body.value,
+                      });
+              } else
+                settled = applyMarkdownRevisionEdit(contents, metadata, edit);
+            } else {
+              settled = applyYamlRevisionEdit(
+                contents,
+                metadata,
+                edit,
+                resolveValue,
+                command.initializeMissingAppend === true,
+              );
+            }
             if (settled.kind === "applied") {
               const problems = probe(settled.contents);
               if (problems.length > 0)
@@ -568,6 +588,31 @@ export class WorldDocumentRevision {
         message: "Revise command cannot be interpreted as safe closed input",
       });
     }
+  }
+
+  #resolveMarkdownMediaRefs(
+    markdown: string,
+  ): { value: string } | { diagnostic: WorldDocumentDiagnostic } {
+    if (this.#proposalRefs.size === 0) return { value: markdown };
+    let value = markdown;
+    // Consume nodes right-to-left so offsets remain valid; never rewrite
+    // ordinary links, literal text or code that merely mentions a ref.
+    for (const image of markdownImageReferences(markdown).reverse()) {
+      const requested = image.ref.slice(1);
+      const ref = this.#proposalRefs.get(requested);
+      if (ref === null) return { diagnostic: failedMediaReference(requested) };
+      if (ref === undefined || ref === requested) continue;
+      const alt = image.alt.replace(/([\\[\]])/gu, "\\$1");
+      const title =
+        image.title === undefined
+          ? ""
+          : ' "' + image.title.replace(/([\\"])/gu, "\\$1") + '"';
+      value =
+        value.slice(0, image.start) +
+        `![${alt}](@${ref}${title})` +
+        value.slice(image.end);
+    }
+    return { value };
   }
 
   #createGroup(
@@ -712,8 +757,12 @@ export class WorldDocumentRevision {
           { ...header, ...body.value },
           { indent: 2, lineWidth: 0 },
         );
-      } else
-        contents = `---\n${stringify(header, { indent: 2, lineWidth: 0 }).trimEnd()}\n---\n${(command.body as string).trimEnd()}\n`;
+      } else {
+        const body = this.#resolveMarkdownMediaRefs(command.body as string);
+        if ("diagnostic" in body)
+          return this.#revisionFailure(commandIndex, body.diagnostic);
+        contents = `---\n${stringify(header, { indent: 2, lineWidth: 0 }).trimEnd()}\n---\n${body.value.trimEnd()}\n`;
+      }
       created.push({
         file: { path: command.logicalPath, contents },
         original: null,
@@ -980,7 +1029,18 @@ export class WorldDocumentRevision {
           seen.delete(value);
           return { value: { $ref: value.$ref } };
         }
-        const selector = { shortRef: value.$ref.slice(1) };
+        const requested = value.$ref.slice(1);
+        const mapped = this.#proposalRefs.get(requested);
+        if (mapped === null)
+          return {
+            diagnostics: freeze([
+              diagnostic({
+                ...failedMediaReference(requested),
+                locator: { yaml: [...locator] },
+              }),
+            ]),
+          };
+        const selector = { shortRef: mapped ?? requested };
         const allocated = allocatedCreationId(options.allocated, selector);
         if (allocated !== undefined) {
           seen.delete(value);
@@ -2238,4 +2298,12 @@ function validRevisionLogicalPath(
     validRelativePath(logicalPath.slice(prefix.length)) &&
     documentCodec(logicalPath) === codec
   );
+}
+
+function failedMediaReference(ref: string): WorldDocumentDiagnostic {
+  return {
+    code: "document_reference_invalid",
+    targetShortRef: ref,
+    message: `Image proposal @${ref} failed or was declared more than once in this response, so this reference does not identify one newly registered image. Use a unique actual ref from the receipts in a later response.`,
+  };
 }

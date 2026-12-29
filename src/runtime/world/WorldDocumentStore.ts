@@ -68,10 +68,16 @@ export class WorldDocumentStore {
     );
   }
 
-  revise(request: WorldDocumentRevisionRequest): WorldDocumentRevisionResult {
+  /** A tool response can exclude ambiguous new image refs without changing
+   * read resolution or the validity of previously persisted document refs. */
+  revise(
+    request: WorldDocumentRevisionRequest,
+    proposalRefs?: ReadonlyMap<string, string | null>,
+  ): WorldDocumentRevisionResult {
     return new WorldDocumentRevision(
       this.#index,
       (index) => new WorldDocumentStore(index),
+      proposalRefs,
     ).revise(request);
   }
 

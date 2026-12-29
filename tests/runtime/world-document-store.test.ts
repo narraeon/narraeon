@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { mediaProposalRefs } from "../../src/runtime/image/MediaProposalTools.ts";
 import { WorldDocumentStore } from "../../src/runtime/world/WorldDocumentStore.ts";
 
 describe("WorldDocumentStore open/query Interface", () => {
@@ -1230,4 +1231,140 @@ test("media metadata is part of unified references and search but never an edita
   expect(
     retired.query({ kind: "read_document", document: { shortRef: "photo-a" } }),
   ).toMatchObject({ ok: true, document: { retired: true } });
+});
+
+test("failed same-response media proposals reject only explicit new references, not code or prior uses", () => {
+  const snapshot = WorldDocumentStore.open({
+    layout: "world_state",
+    files: [
+      {
+        path: "state/lore.md",
+        contents: markdownDocument() + "\n![Previously registered](@photo-a)\n",
+      },
+      {
+        path: "state/hero.yaml",
+        contents: yamlDocument({ body: "肖像: { $ref: image-a }\n" }),
+      },
+    ],
+    mediaAssets: [
+      {
+        id: "image-a",
+        ref: "photo-a",
+        title: "Old image",
+        description: "Old description",
+        state: "planned",
+        retired: false,
+      },
+      {
+        id: "image-b",
+        ref: "photo-a-2",
+        title: "New image",
+        description: "New description",
+        state: "planned",
+        retired: false,
+      },
+    ],
+  });
+  const failed = new Map([["photo-a", null]]);
+  const create = {
+    kind: "create" as const,
+    temporaryName: "new-lore",
+    logicalPath: "state/new-lore.md",
+    codec: "markdown" as const,
+    refHint: "new-lore",
+    title: "New lore",
+    summary: "New lore",
+    aliases: [],
+    body: '# New lore\n\n![Title](<@photo-a> "New image")',
+  };
+  const rejected = snapshot.revise({ commands: [create] }, failed);
+  expect(rejected.ok).toBe(false);
+  expect(rejected.diagnostics[0]).toMatchObject({ targetShortRef: "photo-a" });
+  expect(snapshot.revise({ commands: [create] }).ok).toBe(true);
+  const renamed = snapshot.revise(
+    { commands: [create] },
+    new Map([["photo-a", "photo-a-2"]]),
+  );
+  expect(renamed.ok).toBe(true);
+  if (!renamed.ok) throw new Error("Expected suffixed alias resolution");
+  expect(
+    renamed.files.find(({ path }) => path === "state/new-lore.md")?.contents,
+  ).toContain('![Title](@photo-a-2 "New image")');
+  expect(
+    renamed.files.find(({ path }) => path === "state/lore.md")?.contents,
+  ).toContain("![Previously registered](@photo-a)");
+  const harmless =
+    "# New lore\n\nOrdinary @photo-a and [link](@photo-a).\n\n`![example](@photo-a)`\n\n\\![escaped](@photo-a)\n\n~~~md\n![fenced](@photo-a)\n~~~";
+  expect(
+    snapshot.revise({ commands: [{ ...create, body: harmless }] }, failed).ok,
+  ).toBe(true);
+  const untouched = snapshot.revise(
+    { commands: [{ ...create, body: harmless }] },
+    new Map([["photo-a", "photo-a-2"]]),
+  );
+  expect(untouched.ok).toBe(true);
+  if (!untouched.ok) throw new Error("Expected harmless mention");
+  expect(
+    untouched.files.find(({ path }) => path === "state/new-lore.md")?.contents,
+  ).toContain(harmless);
+  const edited = snapshot.revise(
+    {
+      commands: [
+        {
+          kind: "patch",
+          document: { shortRef: "lore" },
+          edits: [
+            {
+              op: "replace_section",
+              locator: { markdown: ["魔法"] },
+              markdown: '## 魔法\n\n![New](<@photo-a> "New image")',
+            },
+            {
+              op: "replace_section",
+              locator: { markdown: ["魔法"] },
+              markdown: "## 魔法\n\nIndependent rule.",
+            },
+          ],
+        },
+      ],
+    },
+    failed,
+  );
+  expect(edited.ok).toBe(true);
+  expect(edited.editOutcomes.map(({ status }) => status)).toEqual([
+    "failed",
+    "applied",
+  ]);
+  if (!edited.ok) throw new Error("Expected independent success");
+  expect(
+    edited.files.find(({ path }) => path === "state/lore.md")?.contents,
+  ).toContain("Independent rule.");
+  expect(
+    edited.files.find(({ path }) => path === "state/hero.yaml")?.contents,
+  ).toContain("$ref: image-a");
+});
+
+test("one requested image ref maps to its allocated asset only for this response", () => {
+  const aliases = mediaProposalRefs(
+    new Map([
+      [
+        "old-collision",
+        { ok: true, markdown: "", requestedRef: "inn", actualRef: "inn-2" },
+      ],
+      [
+        "twice-one",
+        { ok: true, markdown: "", requestedRef: "rain", actualRef: "rain" },
+      ],
+      [
+        "twice-two",
+        { ok: true, markdown: "", requestedRef: "rain", actualRef: "rain-2" },
+      ],
+      ["invalid", { ok: false, markdown: "", requestedRef: "tree" }],
+    ]),
+  );
+  expect(aliases.get("inn")).toBe("inn-2");
+  expect(aliases.get("rain")).toBeNull();
+  expect(aliases.get("rain-2")).toBeUndefined();
+  expect(aliases.get("tree")).toBeNull();
+  expect(mediaProposalRefs(new Map()).size).toBe(0);
 });
