@@ -1153,14 +1153,13 @@ test("media metadata is part of unified references and search but never an edita
     ok: true,
     matches: [{ document: { shortRef: "photo-a", mediaAsset: true } }],
   });
-  expect(snapshot.query({ kind: "catalog", includeMedia: true })).toMatchObject(
-    {
-      ok: true,
-      entries: expect.arrayContaining([
-        { kind: "directory", logicalPath: "media" },
-      ]),
-    },
-  );
+  const catalog = snapshot.query({ kind: "catalog", includeMedia: true });
+  if (!catalog.ok || !("entries" in catalog))
+    throw new Error("Expected media catalog");
+  expect(catalog.entries).toContainEqual({
+    kind: "directory",
+    logicalPath: "media",
+  });
   expect(
     snapshot.query({ kind: "catalog", directory: "/media" }),
   ).toMatchObject({
