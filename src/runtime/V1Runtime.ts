@@ -163,7 +163,18 @@ export class V1Runtime {
         this.#objectConfiguration.reconcilePromptMembers(members, previous),
     });
     this.#worlds = new FileNativeWorldStore(input.dataRoot);
-    this.media = new MediaLibrary(this.#content, this.#worlds, this.images);
+    const worldRevisionStore = new FileNativeWorldRevisionStore(input.dataRoot);
+    this.media = new MediaLibrary(
+      this.#content,
+      this.#worlds,
+      this.images,
+      async (worldId) => {
+        const lock = await this.#worlds.readWorldRevisionLock(worldId);
+        if (lock === null) return undefined;
+        const epoch = await worldRevisionStore.readEpochIfPresent(lock.epochId);
+        return epoch?.worldId === worldId ? epoch.files : undefined;
+      },
+    );
     this.backgrounds = new BackgroundLibrary(
       this.#content,
       this.#worlds,
@@ -275,7 +286,6 @@ export class V1Runtime {
           playPreset,
         ),
     });
-    const worldRevisionStore = new FileNativeWorldRevisionStore(input.dataRoot);
     const worldRevisionWorkspace = new WorldRevisionWorkspace({
       store: worldRevisionStore,
       worlds: this.#worlds,

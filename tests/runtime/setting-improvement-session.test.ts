@@ -2061,6 +2061,7 @@ test("全新上下文创建持久对话，普通回复不产生候选或快照",
     "setting_patch",
     "setting_move",
     "setting_delete",
+    "media_propose",
     "setting_suggest_title",
   ]);
   expect(
@@ -5900,3 +5901,68 @@ test("one response publishes both authorized patches once despite a rejected sib
   expect(body).toContain("last: last");
   expect(body).not.toContain("bad:");
 });
+
+test.each([false, true])(
+  "setting creates and references a planned media asset in the same tool response (proposal first: %s)",
+  async (proposalFirst) => {
+    const proposal = {
+      id: "propose",
+      name: "media_propose",
+      arguments: {
+        ref: "inn-night",
+        title: "Night inn",
+        description: "Warm window in rain",
+        prompt: "Paint this in watercolor",
+      },
+    };
+    const create = {
+      id: "create",
+      name: "setting_create",
+      arguments: {
+        documents: [
+          {
+            path: "world/inn.yaml",
+            ref: "inn",
+            title: "Inn",
+            summary: "A place",
+            aliases: [],
+            body: 'Picture: {$ref: "@inn-night"}',
+          },
+        ],
+      },
+    };
+    const fixture = await createFixture([
+      {
+        outcome: "response",
+        toolCalls: proposalFirst ? [proposal, create] : [create, proposal],
+      },
+      { outcome: "response", text: "Done." },
+    ]);
+    const result = await sendFresh(
+      fixture.session,
+      fixture.packageId,
+      "create-inn",
+      "Create an inn and an image.",
+    );
+    expect(result.runStatus).toBe("ready");
+    expect(fixture.host.requests[0]?.tools.map(({ name }) => name)).toContain(
+      "media_propose",
+    );
+    const receipts = fixture.host.requests[1]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual(
+      proposalFirst ? ["propose", "create"] : ["create", "propose"],
+    );
+    expect(receipts.every(({ isError }) => isError !== true)).toBe(true);
+    const snapshot = await fixture.content.readCurrentTreeContentPackage(
+      fixture.packageId,
+    );
+    expect(snapshot.mediaAssets).toMatchObject([
+      { ref: "inn-night", state: "planned" },
+    ]);
+    expect(
+      snapshot.files.find(({ path }) => path === "world/inn.yaml")?.contents,
+    ).toContain(snapshot.mediaAssets![0]!.id);
+  },
+);

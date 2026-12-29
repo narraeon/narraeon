@@ -1,3 +1,4 @@
+import { maxMediaIndexBytes } from "../../protocol/media.ts";
 import { defaultOrchestrationKey } from "../../shared/builtin-orchestration-templates.ts";
 import {
   packageOrchestrationPath,
@@ -146,6 +147,12 @@ export interface CurrentTreeContentPackageOperationLease {
     files: readonly ContentTreeFile[],
     options?: CurrentTreeMutationOptions,
   ): Promise<EditableContentPackageDetail>;
+  mediaOperation<T>(
+    operation: (
+      store: MediaStore,
+      files: readonly ContentTreeFile[],
+    ) => Promise<T>,
+  ): Promise<T>;
   release(): void;
 }
 
@@ -897,6 +904,13 @@ export class CurrentTreeContentLibrary {
           }
           return copyPackageDetail(package_, includeBackgrounds);
         },
+        mediaOperation: async (operation) => {
+          if (released) throw new CurrentTreeContentPackageBusyError();
+          const store = new MediaStore(packageRoot);
+          const result = await operation(store, package_.files);
+          package_ = { ...package_, mediaAssets: (await store.read()).assets };
+          return result;
+        },
         release,
       };
       await this.#beforeLease?.(localId, lease);
@@ -1224,7 +1238,7 @@ export function normalizeCurrentContentTreeFiles(
       );
     const limit =
       path === mediaIndexPath
-        ? 80 * 1024 * 1024
+        ? maxMediaIndexBytes
         : media
           ? maxImageBytes
           : portableFileLimit(path, limits);
