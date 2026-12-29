@@ -190,12 +190,9 @@ export function useWorldBackgrounds(
   }, [client, worldId, reload, mediaRevision, shouldRead, modern]);
 
   const images = current?.images ?? [];
-  // Empty is explicit no-background. Missing is automatic following with
-  // only the legacy default background as fallback (never an arbitrary portrait).
-  const fallback =
-    mediaRevision === undefined
-      ? images[0]
-      : images.find((image) => image.legacyBackgroundId && !image.retired);
+  // The server now projects the automatic legacy fallback as well. Never
+  // promote a stale gallery entry to an automatic image after retirement.
+  const fallback = modern ? undefined : images[0];
   const locked = images.find(
     (image) =>
       !image.retired &&
