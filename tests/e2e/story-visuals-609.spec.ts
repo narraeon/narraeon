@@ -30,10 +30,10 @@ const first = [
   "",
   fence + "richtext",
   '<style>@import url("/unapproved-remote.css"); .notice {color: rgb(100, 34, 44);background-image: image-set("/unapproved-css.png" 1x);position:fixed;inset:0;} .bad {border-image: url("/unapproved-border.png") 1;} </style>',
-  '<section class="notice" style="position:fixed; inset:0; width:9999px"><p>第二张卡片</p><img src="@img-known" alt="富文本中的桥" srcset="/unapproved-srcset.png 1x" onerror="window.visualAttack=true"><img src="@img-plan" alt="富文本待成图"><img src="/unapproved-img.png" alt="不可用图片"><script>window.visualAttack=true</script><iframe src="/unapproved-frame"></iframe><a href="/unapproved-link">文字链接</a></section>',
+  '<section class="notice" style="position:fixed; inset:0; width:9999px"><p>第二张卡片</p><img src="@img-known" alt="富文本中的桥" srcset="/unapproved-srcset.png 1x" onerror="window.visualAttack=true"><img src="@img-plan-2" alt="富文本待成图"><img src="/unapproved-img.png" alt="不可用图片"><script>window.visualAttack=true</script><iframe src="/unapproved-frame"></iframe><a href="/unapproved-link">文字链接</a></section>',
   fence,
   "",
-  '![雨后桥梁](@img-plan "雨后桥梁与石阶")',
+  '![雨后桥梁](@img-plan-2 "雨后桥梁与石阶")',
   "",
   "走进街巷。",
   "",
@@ -50,7 +50,7 @@ const second = [
   "",
   "[阿乙]：我知道了。",
   "",
-  "![再看雨后桥梁](@img-plan)",
+  "![再看雨后桥梁](@img-plan-2)",
 ].join("\n");
 async function rpc<T>(page: Page, request: V1Request): Promise<T> {
   const response = await page.request.post("/api/runtime/v1", {
@@ -199,6 +199,16 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
       source: { kind: "upload", base64: png },
     });
     if (asset.state !== "ready") throw new Error("Expected uploaded image");
+    // The requested semantic hint already belongs to another asset. The tool
+    // allocates a free ref; the model uses the actual returned ref, not the hint.
+    const occupied = await rpc<MediaAssetView>(page, {
+      type: "media.add",
+      owner: target,
+      title: "另一张同名素材",
+      description: "不要绑定这一张",
+      ref: "img-plan",
+      source: { kind: "upload", base64: png },
+    });
     await rpc(page, {
       type: "object-preferences.set",
       target,
@@ -230,16 +240,17 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
         owner: target,
       });
     const planned = (await readGallery()).assets.find(
-      (entry) => entry.ref === "img-plan",
+      (entry) => entry.ref === "img-plan-2",
     );
     expect(planned).toMatchObject({
       state: "planned",
-      ref: "img-plan",
+      ref: "img-plan-2",
       title: "雨后桥梁",
     });
     if (!planned) throw new Error("Model did not register its media asset");
     expect(wire[1]).toContain("media_propose");
-    expect(wire[2]).toContain("@img-plan");
+    expect(wire[2]).toContain("@img-plan-2");
+    expect(planned.id).not.toBe(occupied.id);
     const row = page.locator(".call-chain-assistant").last();
     const rich = row.locator("[data-story-richtext]");
     await expect(rich).toHaveCount(2);
@@ -335,6 +346,13 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
     );
     if (filled?.state !== "ready") throw new Error("Image was not filled");
     expect(filled.ref).toBe(planned.ref);
+    expect(
+      (await readGallery()).assets.find((entry) => entry.id === occupied.id),
+    ).toMatchObject({
+      ref: "img-plan",
+      title: "另一张同名素材",
+      state: "ready",
+    });
     await expect(plannedInline.locator("img")).toHaveAttribute(
       "src",
       filled.assetUrl,
