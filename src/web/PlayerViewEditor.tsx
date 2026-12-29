@@ -1,3 +1,4 @@
+import { readPlayerImageControl } from "../shared/PlayerImageRenderer.ts";
 import { LocalPlayerViewPresentationEditor } from "./LocalPlayerViewPresentationEditor.tsx";
 import {
   ArtifactExtensionHost,
@@ -184,6 +185,31 @@ export function PlayerViewEditor({
           }}
         />
       </header>
+      <details className={styles.notice}>
+        <summary>{uiText("图片自动绑定")}</summary>
+        <p>
+          {uiText(
+            "在源码中声明 images，仅展示明确选择的字段，路径从框架实际绑定的当前情境开始。",
+          )}
+        </p>
+        <pre>
+          {
+            "images:\n  background:\n    scene: { path: [场景图] }\n    location: { path: [地点], image: [场景图] }\n  portraits:\n    path: [在场人物]\n    image: [肖像]\n    label: [公开称呼]"
+          }
+        </pre>
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => setSourceRequested(true)}
+        >
+          {uiText("修改源码")}
+        </button>
+        {readPlayerImageControl(contents).problems.map((problem, index) => (
+          <p role="alert" key={index}>
+            {problem}
+          </p>
+        ))}
+      </details>
       {showSource ? (
         <>
           {control.error === undefined ? null : (

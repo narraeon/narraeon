@@ -93,6 +93,8 @@ import {
   type MaterialSelection,
   type PromptPreview,
 } from "../prompt/FileNativePromptCompiler.ts";
+import { mediaAssetView } from "../../protocol/media.ts";
+import { renderPlayerImages } from "../../shared/PlayerImageRenderer.ts";
 import { PlayerViewRenderer } from "../../shared/PlayerViewRenderer.ts";
 import { WorldDocumentStore } from "./WorldDocumentStore.ts";
 import {
@@ -1161,10 +1163,38 @@ export class FileNativeWorldStore {
       this.#recoverEndpointControl(worldId, head),
     ]);
     const source = control.find(({ path }) => path === "player-views.yaml");
-    return new PlayerViewRenderer().render({
-      snapshot: openWorldDocumentSnapshot(state),
+    const assets = await this.readMediaAssets(worldId);
+    const snapshot = openWorldDocumentSnapshot(state, assets);
+    const mediaByRef = new Map(assets.map((asset) => [asset.ref, asset]));
+    const playerViews = new PlayerViewRenderer().render({
+      snapshot,
       control: source?.contents ?? "",
+      image(ref) {
+        const asset = mediaByRef.get(ref);
+        if (!asset) return undefined;
+        const { id, assetUrl, focalPoint } = mediaAssetView(asset, {
+          kind: "world",
+          id: worldId,
+        });
+        return {
+          id,
+          assetUrl,
+          title: "",
+          ...(focalPoint ? { focalPoint } : {}),
+        };
+      },
     });
+    return {
+      ...playerViews,
+      images: renderPlayerImages({
+        snapshot,
+        assets,
+        owner: { kind: "world", id: worldId },
+        control: source?.contents ?? "",
+        frame:
+          control.find(({ path }) => path === "frame.yaml")?.contents ?? "",
+      }),
+    };
   }
 
   async currentHead(worldId: string): Promise<string> {

@@ -1,3 +1,7 @@
+import {
+  DocumentImageBinding,
+  DocumentImages,
+} from "./DocumentImageBinding.tsx";
 import { playerViewResourceKind } from "../shared/player-view-presentation.ts";
 import styles from "./DocumentWorkbench.module.css";
 import { useMemo, useRef, useState } from "react";
@@ -534,6 +538,17 @@ export function DocumentWorkbench({
                     onChange={replaceSelected}
                     onWriteBody={writeBody}
                   />
+                )}
+                {selectedCodec !== null && (
+                  <>
+                    <DocumentImageBinding
+                      key={selectedFile.path}
+                      file={selectedFile}
+                      onChange={replaceSelected}
+                      disabled={workspace.saving}
+                    />
+                    <DocumentImages file={selectedFile} />
+                  </>
                 )}
                 <FileSourceEditor
                   key={`source:${selectedFile.path}`}

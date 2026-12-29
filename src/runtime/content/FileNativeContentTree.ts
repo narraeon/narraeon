@@ -1,3 +1,4 @@
+import { readPlayerImageControl } from "../../shared/PlayerImageRenderer.ts";
 import {
   packageOrchestrationPath,
   readPackageOrchestrationRecommendation,
@@ -283,6 +284,7 @@ export function inspectContentPackageCurrentTree(
       isRecord(player) && player.format === "narraeon.player-views/v1"
         ? playerViewProblems(player.views, index)
         : ["The file must begin with format: narraeon.player-views/v1"];
+    formatProblems.push(...readPlayerImageControl(playerSource).problems);
     const { presentations, errors, resources } =
       readPlayerViewPresentations(snapshotFiles);
     for (const [id, message] of errors)

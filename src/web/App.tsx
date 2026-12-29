@@ -17,7 +17,10 @@ import {
   WorldBackupImportButton,
 } from "./WorldArchiveControls.tsx";
 import { PackageScriptPermissionControl } from "./PackageScriptPermissionControl.tsx";
-import { PackageBackgrounds } from "./PackageBackgrounds.tsx";
+import {
+  MediaWorkspaceProvider,
+  MediaGalleryButton,
+} from "./MediaWorkspace.tsx";
 import {
   useCallback,
   useEffect,
@@ -1591,172 +1594,179 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
   const modelVisit = modelSettingsVisit.current;
   const worldContent =
     screen === "world" ? (
-      <WorldPage
-        showWorkspaceBack={false}
-        onPlayReaderChange={setPlayReader}
-        backgroundHost={workspaceRoot}
-        {...(newProtagonist?.worldId === worldId
-          ? { initialProtagonistCustomization: newProtagonist.customization }
-          : {})}
+      <MediaWorkspaceProvider
         key={worldId}
+        owner={{ kind: "world", id: worldId }}
         client={client}
-        worldId={worldId}
-        worldTitle={selectedWorld?.title ?? uiText("未命名世界")}
         modelConfigured={objectModelConfigured}
-        objectSettings={objectSettings}
-        revisionObjectSettings={
-          <ObjectPreferencesPanel
-            key={worldId}
-            preferences={objectPreferences}
-            kind="world"
-            presets={workspace.playPresets}
-            model={workspace.model}
-            surfaces={["author"]}
-          />
-        }
-        playBehavior={objectChoice?.playBehavior}
-        objectConfigurationIssue={objectIssue}
-        configurationKey={objectConfigurationKey}
-        {...(configurationPublication === undefined
-          ? {}
-          : { configurationPublication })}
-        configurationPending={
-          objectPreferences.pending || pendingModelAction !== null
-        }
-        onBack={() => navigate("home")}
-        onConfigureModel={() => navigate("model")}
-        onViewPromptOrder={openPromptOrder}
-        onProtagonistCustomizationFinished={clearNewProtagonist}
-        onNavigationProtectionChange={setChildNavigation}
-        onRenameWorld={(name) => renameWorld(worldId, name)}
-        onRecoverWorkspace={() => recoverWorkspace()}
-        initialReadingPreferences={
-          workspace.preferences.reading ?? defaultAppReadingPreferences
-        }
-        onReadingPreferencesChange={(reading) =>
-          updateWorkspace((current) => ({
-            ...current,
-            preferences: { ...current.preferences, reading },
-          }))
-        }
-        onOpenWorld={async (nextWorldId) => {
-          workspaceTarget.accept({ complete: false });
-          openWorld(nextWorldId);
-          await readAfterCommit(refresh).catch(report);
-        }}
-      />
+        onConfigureImages={() => navigate("images")}
+      >
+        <WorldPage
+          showWorkspaceBack={false}
+          onPlayReaderChange={setPlayReader}
+          backgroundHost={workspaceRoot}
+          {...(newProtagonist?.worldId === worldId
+            ? { initialProtagonistCustomization: newProtagonist.customization }
+            : {})}
+          key={worldId}
+          client={client}
+          worldId={worldId}
+          worldTitle={selectedWorld?.title ?? uiText("未命名世界")}
+          modelConfigured={objectModelConfigured}
+          objectSettings={objectSettings}
+          revisionObjectSettings={
+            <ObjectPreferencesPanel
+              key={worldId}
+              preferences={objectPreferences}
+              kind="world"
+              presets={workspace.playPresets}
+              model={workspace.model}
+              surfaces={["author"]}
+            />
+          }
+          playBehavior={objectChoice?.playBehavior}
+          objectConfigurationIssue={objectIssue}
+          configurationKey={objectConfigurationKey}
+          {...(configurationPublication === undefined
+            ? {}
+            : { configurationPublication })}
+          configurationPending={
+            objectPreferences.pending || pendingModelAction !== null
+          }
+          onBack={() => navigate("home")}
+          onConfigureModel={() => navigate("model")}
+          onViewPromptOrder={openPromptOrder}
+          onProtagonistCustomizationFinished={clearNewProtagonist}
+          onNavigationProtectionChange={setChildNavigation}
+          onRenameWorld={(name) => renameWorld(worldId, name)}
+          onRecoverWorkspace={() => recoverWorkspace()}
+          initialReadingPreferences={
+            workspace.preferences.reading ?? defaultAppReadingPreferences
+          }
+          onReadingPreferencesChange={(reading) =>
+            updateWorkspace((current) => ({
+              ...current,
+              preferences: { ...current.preferences, reading },
+            }))
+          }
+          onOpenWorld={async (nextWorldId) => {
+            workspaceTarget.accept({ complete: false });
+            openWorld(nextWorldId);
+            await readAfterCommit(refresh).catch(report);
+          }}
+        />
+      </MediaWorkspaceProvider>
     ) : null;
 
   const authoringContent =
     screen === "content" ? (
-      <SettingImprovementPanel
-        showWorkspaceBack={false}
+      <MediaWorkspaceProvider
         key={selected}
-        draftOwnerId={selected}
-        packageName={selectedPackageName}
-        playBackgrounds={
-          <PackageBackgrounds
-            client={client}
-            packageId={selected}
-            modelConfigured={objectModelConfigured}
-            opening={
-              authoring.serverFiles.find(
-                (file) =>
-                  file.path === "opening.md" && file.encoding !== "base64",
-              )?.contents ?? ""
-            }
-          />
-        }
-        titleRef={focusCreatedPageTitle}
+        owner={{ kind: "package", id: selected }}
+        client={client}
         modelConfigured={objectModelConfigured}
-        objectSettings={objectSettings}
-        objectConfigurationIssue={objectIssue}
-        configurationKey={objectConfigurationKey}
-        {...(configurationPublication === undefined
-          ? {}
-          : { configurationPublication })}
-        configurationPending={
-          objectPreferences.pending || pendingModelAction !== null
-        }
-        onRecoverWorkspace={() => recoverWorkspace()}
-        {...(selectedGameplay === undefined
-          ? {}
-          : {
-              packageGameplay: {
-                gameplay: selectedGameplay,
-                onChangeScheme: setPackageScheme,
-              },
-            })}
-        hasUnsavedFileDraft={filesDirty}
-        draftsLocked={authoring.draftsLocked || deletingPackage}
-        loading={authoring.loading || creatingWorld}
-        onCreateWorld={() => void createWorld()}
-        titleSuggestion={{
-          packageId: selected,
-          onSave: (title, expectedTitle) =>
-            renamePackage(title, selected, expectedTitle),
-        }}
-        onNavigationProtectionChange={setChildNavigation}
-        conversation={conversation}
-        onViewPromptOrder={(target) => openPromptOrder("authorPrompts", target)}
-        conversationActions={authoringConversationActions(
-          authoringWorkspace,
-          () => setNotice(""),
-        )}
-        notice={notice?.text ?? authoring.notice}
-        noticeTone={notice?.tone ?? "success"}
-        savedFiles={authoring.serverFiles}
-        contentEditor={{
-          previewPlayerViews: (files) =>
-            client.request({
-              type: "player-view.preview",
-              target: { kind: "package", id: selected },
-              files,
-            }),
-          permissionRevision: playerViewPermissionRevision,
-          scriptPermission: (
-            <PackageScriptPermissionControl
-              key={selected}
-              client={client}
-              kind="content"
-              id={selected}
-              dirty={filesDirty}
-              onChange={() =>
-                setPlayerViewPermissionRevision((revision) => revision + 1)
-              }
-            />
-          ),
-          files,
-          status:
-            selectedPackageDetail?.status ??
-            selectedPackage?.status ??
-            "needs_repair",
-          issues: selectedPackageDetail?.issues ?? [],
-          dirty: filesDirty,
-          saving: authoring.savingFiles,
-          conflict: authoring.conflict,
-          onFilesChange: (nextFiles) => authoringWorkspace.editFiles(nextFiles),
-          onSave: () => {
-            setNotice("");
-            void authoringWorkspace.saveFiles();
-          },
-          onLoadLatest: () => {
-            setNotice("");
-            authoringWorkspace.loadLatest();
-          },
-          onReset: () => {
-            setNotice("");
-            authoringWorkspace.resetFiles();
-          },
-          onCopy: () => void contentCommand("content.copy"),
-          onExport: () => void exportPackage(),
-          onDelete: () => void contentCommand("content.delete", selected),
-          title: selectedPackageName,
-          onRename: (name) => void renamePackage(name),
-        }}
-        onConfigureModel={() => navigate("model")}
-        onBack={() => navigate("home")}
-      />
+        onConfigureImages={() => navigate("images")}
+      >
+        <SettingImprovementPanel
+          showWorkspaceBack={false}
+          key={selected}
+          draftOwnerId={selected}
+          packageName={selectedPackageName}
+          playBackgrounds={<MediaGalleryButton />}
+          titleRef={focusCreatedPageTitle}
+          modelConfigured={objectModelConfigured}
+          objectSettings={objectSettings}
+          objectConfigurationIssue={objectIssue}
+          configurationKey={objectConfigurationKey}
+          {...(configurationPublication === undefined
+            ? {}
+            : { configurationPublication })}
+          configurationPending={
+            objectPreferences.pending || pendingModelAction !== null
+          }
+          onRecoverWorkspace={() => recoverWorkspace()}
+          {...(selectedGameplay === undefined
+            ? {}
+            : {
+                packageGameplay: {
+                  gameplay: selectedGameplay,
+                  onChangeScheme: setPackageScheme,
+                },
+              })}
+          hasUnsavedFileDraft={filesDirty}
+          draftsLocked={authoring.draftsLocked || deletingPackage}
+          loading={authoring.loading || creatingWorld}
+          onCreateWorld={() => void createWorld()}
+          titleSuggestion={{
+            packageId: selected,
+            onSave: (title, expectedTitle) =>
+              renamePackage(title, selected, expectedTitle),
+          }}
+          onNavigationProtectionChange={setChildNavigation}
+          conversation={conversation}
+          onViewPromptOrder={(target) =>
+            openPromptOrder("authorPrompts", target)
+          }
+          conversationActions={authoringConversationActions(
+            authoringWorkspace,
+            () => setNotice(""),
+          )}
+          notice={notice?.text ?? authoring.notice}
+          noticeTone={notice?.tone ?? "success"}
+          savedFiles={authoring.serverFiles}
+          contentEditor={{
+            previewPlayerViews: (files) =>
+              client.request({
+                type: "player-view.preview",
+                target: { kind: "package", id: selected },
+                files,
+              }),
+            permissionRevision: playerViewPermissionRevision,
+            scriptPermission: (
+              <PackageScriptPermissionControl
+                key={selected}
+                client={client}
+                kind="content"
+                id={selected}
+                dirty={filesDirty}
+                onChange={() =>
+                  setPlayerViewPermissionRevision((revision) => revision + 1)
+                }
+              />
+            ),
+            files,
+            status:
+              selectedPackageDetail?.status ??
+              selectedPackage?.status ??
+              "needs_repair",
+            issues: selectedPackageDetail?.issues ?? [],
+            dirty: filesDirty,
+            saving: authoring.savingFiles,
+            conflict: authoring.conflict,
+            onFilesChange: (nextFiles) =>
+              authoringWorkspace.editFiles(nextFiles),
+            onSave: () => {
+              setNotice("");
+              void authoringWorkspace.saveFiles();
+            },
+            onLoadLatest: () => {
+              setNotice("");
+              authoringWorkspace.loadLatest();
+            },
+            onReset: () => {
+              setNotice("");
+              authoringWorkspace.resetFiles();
+            },
+            onCopy: () => void contentCommand("content.copy"),
+            onExport: () => void exportPackage(),
+            onDelete: () => void contentCommand("content.delete", selected),
+            title: selectedPackageName,
+            onRename: (name) => void renamePackage(name),
+          }}
+          onConfigureModel={() => navigate("model")}
+          onBack={() => navigate("home")}
+        />
+      </MediaWorkspaceProvider>
     ) : null;
 
   return (

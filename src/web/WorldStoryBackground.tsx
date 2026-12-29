@@ -4,6 +4,8 @@ import { ReadingRange } from "./ReadingRange.tsx";
 import { uiText } from "./i18n.ts";
 import type { WorldBackgrounds } from "./useWorldBackgrounds.ts";
 import styles from "./WorldStoryBackground.module.css";
+import { MediaGalleryButton } from "./MediaWorkspace.tsx";
+import { useMediaLightbox } from "./MediaLightbox.tsx";
 import { watchWorldSceneInk } from "./WorldSceneInk.ts";
 
 export function WorldPlaySurface({
@@ -54,6 +56,13 @@ export function WorldPlaySurface({
       ref={photo}
       className={styles.backdrop}
       src={image.assetUrl}
+      style={
+        image.focalPoint
+          ? {
+              objectPosition: `${image.focalPoint.x * 100}% ${image.focalPoint.y * 100}%`,
+            }
+          : undefined
+      }
       alt=""
       aria-hidden="true"
       draggable={false}
@@ -82,24 +91,55 @@ export function WorldBackgroundPicker({
   backgrounds: WorldBackgrounds;
 }) {
   const labelId = useId();
+  const openImage = useMediaLightbox();
   return (
     <>
-      {backgrounds.images.length > 0 && (
+      {(backgrounds.automatic || backgrounds.images.length > 0) && (
         <label className={styles.picker}>
           <span id={labelId}>{uiText("游玩背景")}</span>
           <select
             aria-labelledby={labelId}
-            value={backgrounds.selected?.id ?? ""}
-            onChange={(event) => backgrounds.choose(event.target.value)}
+            value={
+              backgrounds.automatic
+                ? backgrounds.choice
+                : (backgrounds.selected?.id ?? "")
+            }
+            onChange={(event) =>
+              backgrounds.choose(
+                event.target.value === "__automatic__"
+                  ? null
+                  : event.target.value,
+              )
+            }
           >
+            {backgrounds.automatic && (
+              <option value="__automatic__">{uiText("自动跟随")}</option>
+            )}
             <option value="">{uiText("无背景")}</option>
-            {backgrounds.images.map((image) => (
-              <option key={image.id} value={image.id}>
-                {image.title}
-              </option>
-            ))}
+            {backgrounds.images
+              .filter((image) => !image.retired)
+              .map((image) => (
+                <option key={image.id} value={image.id}>
+                  {image.title}
+                </option>
+              ))}
           </select>
         </label>
+      )}
+      {backgrounds.automatic && (
+        <div className="form-actions">
+          <MediaGalleryButton />
+          {backgrounds.selected && (
+            <button
+              type="button"
+              onClick={(event) =>
+                openImage(backgrounds.selected!, event.currentTarget)
+              }
+            >
+              {uiText("查看背景原图")}
+            </button>
+          )}
+        </div>
       )}
       {backgrounds.selected && !backgrounds.imageFailed && (
         <>

@@ -3756,6 +3756,54 @@ const orchestrationWorkbenchVariants: Readonly<
   "orchestration.display.regexRule": { "zh-CN": "规则", en: "Rule" },
 };
 
+Object.assign(englishMessages, {
+  查看图片: "View image",
+  "这张图片未能载入。": "This image could not be loaded.",
+  "查看图片：{title}": "View image: {title}",
+  "图片操作失败，请重试。": "Image operation failed. Please try again.",
+  "图片已加入图库。": "Image added to the gallery.",
+  "图片已更新。": "Image updated.",
+  选择图片: "Select image",
+  图片库: "Image gallery",
+  视觉画风: "Visual style",
+  "视觉画风已保存。": "Visual style saved.",
+  视觉画风说明: "Visual style description",
+  "用于图片拟词和生图，不改变世界事实。":
+    "Used for image prompts and generation, without changing world facts.",
+  "还未选择生图连接。": "No image connection selected.",
+  打开生图设置: "Open image settings",
+  搜索图片: "Search images",
+  含退役图片: "Include retired images",
+  "没有符合条件的图片。": "No matching images.",
+  已退役: "Retired",
+  选用: "Use image",
+  "正在读取图片库…": "Reading image gallery…",
+  图片名称: "Image name",
+  "画面说明（可选）": "Image description (optional)",
+  加入图片库: "Add to gallery",
+  "构图焦点：水平": "Focal point: horizontal",
+  "构图焦点：垂直": "Focal point: vertical",
+  "可选：高画质 WebP（保留分辨率和动图原格式）":
+    "Optional: high-quality WebP (preserve resolution and animation format)",
+  在场人物图片: "Present characters",
+  "请选择有效的 YAML 图片字段。": "Choose a valid YAML image field.",
+  绑定图片: "Bind image",
+  "图片字段（已有或新建）": "Image field (existing or new)",
+  "例如：场景图、肖像": "For example: scene image, portrait",
+  "将所选字段设置为图片引用，仍需按原流程保存文档。":
+    "Set the selected field to an image reference; save the document as usual.",
+  选择或添加图片: "Select or add image",
+  文档图片: "Document images",
+  自动跟随: "Follow scene",
+  查看背景原图: "View background",
+  图片自动绑定: "Automatic image bindings",
+  "在源码中声明 images，仅展示明确选择的字段，路径从框架实际绑定的当前情境开始。":
+    "Declare images in source. Only explicitly selected fields are displayed, starting from the current situation bound in the frame.",
+  图片绑定诊断: "Image binding diagnostics",
+  "请选择 PNG、JPEG、WebP 或 GIF 图片。":
+    "Choose a PNG, JPEG, WebP or GIF image.",
+});
+
 export function setWebLocale(locale: AppLocale): void {
   if (!isAppLocale(locale)) throw new Error("Unsupported web locale");
   activeLocale = locale;
