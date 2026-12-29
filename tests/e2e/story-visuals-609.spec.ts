@@ -29,13 +29,10 @@ const first = [
   "",
   fence + "richtext",
   '<style>@import url("/unapproved-remote.css"); .notice {color: rgb(100, 34, 44);background-image: image-set("/unapproved-css.png" 1x);position:fixed;inset:0;} .bad {border-image: url("/unapproved-border.png") 1;} </style>',
-  '<section class="notice" style="position:fixed; inset:0; width:9999px"><p>第二张卡片</p><img src="@img-known" alt="富文本中的桥" srcset="/unapproved-srcset.png 1x" onerror="window.visualAttack=true"><img src="/unapproved-img.png" alt="不可用图片"><script>window.visualAttack=true</script><iframe src="/unapproved-frame"></iframe><a href="/unapproved-link">文字链接</a></section>',
+  '<section class="notice" style="position:fixed; inset:0; width:9999px"><p>第二张卡片</p><img src="@img-known" alt="富文本中的桥" srcset="/unapproved-srcset.png 1x" onerror="window.visualAttack=true"><img src="@img-plan" alt="富文本待成图"><img src="/unapproved-img.png" alt="不可用图片"><script>window.visualAttack=true</script><iframe src="/unapproved-frame"></iframe><a href="/unapproved-link">文字链接</a></section>',
   fence,
   "",
-  fence + "image-proposal",
-  "aspect: 3:2",
-  "雨后桥梁与石阶",
-  fence,
+  '![雨后桥梁](@img-plan "雨后桥梁与石阶")',
   "",
   "走进街巷。",
   "",
@@ -51,6 +48,8 @@ const second = [
   fence,
   "",
   "[阿乙]：我知道了。",
+  "",
+  "![再看雨后桥梁](@img-plan)",
 ].join("\n");
 async function rpc<T>(page: Page, request: V1Request): Promise<T> {
   const response = await page.request.post("/api/runtime/v1", {
@@ -59,7 +58,7 @@ async function rpc<T>(page: Page, request: V1Request): Promise<T> {
   expect(response.ok(), await response.text()).toBe(true);
   return ((await response.json()) as { result: T }).result;
 }
-test("visual paragraphs render independently in prose and dialogue, and only an explicit click buys an illustration", async ({
+test("visual paragraphs render independently in prose and dialogue, and one shared planned asset fills all references after an explicit click", async ({
   page,
 }, info) => {
   test.setTimeout(90_000);
@@ -81,11 +80,50 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
         return;
       }
       wire.push(body);
-      const content = replies++ === 0 ? first : second;
+      const suggestion = body.includes("拟写绘图方案");
+      const index = suggestion ? -1 : replies++;
+      const delta =
+        index === 0
+          ? {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "plan-fixture",
+                  type: "function",
+                  function: {
+                    name: "media_propose",
+                    arguments: JSON.stringify({
+                      ref: "img-plan",
+                      title: "雨后桥梁",
+                      description: "雨后桥梁与石阶",
+                      prompt: "清晨雨后桥梁与石阶",
+                      aspect: "3:2",
+                    }),
+                  },
+                },
+              ],
+            }
+          : {
+              content: suggestion
+                ? JSON.stringify({
+                    title: "旧段配图",
+                    description: "当时的雨景",
+                    prompt: "古城金色月亮下的雨景",
+                  })
+                : index === 1
+                  ? first
+                  : second,
+            };
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(
         "data: " +
-          JSON.stringify({ choices: [{ delta: { content } }] }) +
+          JSON.stringify({ choices: [{ delta }] }) +
+          "\n\ndata: " +
+          JSON.stringify({
+            choices: [
+              { delta: {}, finish_reason: index === 0 ? "tool_calls" : "stop" },
+            ],
+          }) +
           "\n\ndata: [DONE]\n\n",
       );
     });
@@ -157,6 +195,7 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
       ref: "img-known",
       source: { kind: "upload", base64: png },
     });
+    if (asset.state !== "ready") throw new Error("Expected uploaded image");
     await rpc(page, {
       type: "object-preferences.set",
       target,
@@ -171,6 +210,22 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
         playerText,
       });
     await start("看桥。");
+    const readGallery = () =>
+      rpc<{ assets: MediaAssetView[] }>(page, {
+        type: "media.list",
+        owner: target,
+      });
+    const planned = (await readGallery()).assets.find(
+      (entry) => entry.ref === "img-plan",
+    );
+    expect(planned).toMatchObject({
+      state: "planned",
+      ref: "img-plan",
+      title: "雨后桥梁",
+    });
+    if (!planned) throw new Error("Model did not register its media asset");
+    expect(wire[0]).toContain("media_propose");
+    expect(wire[1]).toContain("@img-plan");
     const requests: string[] = [];
     page.on("request", (request) => {
       if (request.url().includes("unapproved-")) requests.push(request.url());
@@ -210,9 +265,16 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
       .getByRole("button", { name: "关闭" })
       .click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    const proposal = row.locator("[data-story-image-proposal]");
-    await expect(proposal.locator("summary")).toHaveText("配图建议");
-    await expect(proposal.locator("textarea")).toHaveCount(0);
+    const plannedInline = row.locator(
+      `[data-story-inline-image="${planned.id}"]`,
+    );
+    const plannedRich = rich
+      .last()
+      .locator(`[data-story-planned-image="${planned.id}"]`);
+    await expect(
+      plannedInline.getByRole("button", { name: /生成图片/ }),
+    ).toBeVisible();
+    await expect(plannedRich).toBeVisible();
     expect(imageRequests).toHaveLength(0);
     expect(requests).toEqual([]);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -220,12 +282,16 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(390);
+    await expect(rich.first().locator(".notice")).toHaveCSS(
+      "white-space",
+      "normal",
+    );
     await page.screenshot({ path: info.outputPath("mobile-richtext.png") });
-    await proposal.locator("summary").click();
-    await expect(proposal.getByLabel("图片描述")).toHaveValue(/雨后桥梁/u);
-    await proposal
-      .getByRole("button", { name: "确认生图（可能计费）" })
-      .click();
+    await plannedInline.getByRole("button").click();
+    const gallery = page.getByRole("dialog", { name: "图片库" });
+    await expect(gallery.getByLabel("图片描述")).toHaveValue(/雨后桥梁/u);
+    expect(imageRequests).toHaveLength(0);
+    await gallery.getByRole("button", { name: "生成一张图" }).click();
     await expect.poll(() => imageRequests.length).toBe(1);
     const before = (
       await rpc<{ head: string }>(page, { type: "world.read", worldId })
@@ -238,19 +304,31 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
       })
     ).content;
     await page.reload();
+    await plannedRich.click();
     await expect(
-      page.locator("[data-story-image-proposal] summary"),
-    ).toContainText("正在生成图片");
+      gallery.getByText("正在生成图片…", { exact: true }),
+    ).toBeVisible();
     release.resolve();
     await expect
-      .poll(async () => {
-        const result = await rpc<StoryImageView[]>(page, {
-          type: "story-image.list",
-          worldId,
-        });
-        return result.some((entry) => "assetId" in entry);
-      })
-      .toBe(true);
+      .poll(
+        async () =>
+          (await readGallery()).assets.find((entry) => entry.id === planned.id)
+            ?.state,
+      )
+      .toBe("ready");
+    await gallery.getByRole("button", { name: "关闭" }).click();
+    const filled = (await readGallery()).assets.find(
+      (entry) => entry.id === planned.id,
+    );
+    if (filled?.state !== "ready") throw new Error("Image was not filled");
+    expect(filled.ref).toBe(planned.ref);
+    await expect(plannedInline.locator("img")).toHaveAttribute(
+      "src",
+      filled.assetUrl,
+    );
+    await expect(
+      rich.last().locator('img[alt="富文本待成图"]'),
+    ).toHaveAttribute("src", filled.assetUrl);
     await expect(row.locator("[data-story-inline-image]")).toHaveCount(2);
     expect(imageRequests).toHaveLength(1);
     expect(
@@ -301,7 +379,7 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
       expectedRevision: revised.epoch!.revision,
     });
     await start("走到新处。");
-    expect(wire[1]).toContain("后来的公开背景码头白雪");
+    expect(wire[2]).toContain("后来的公开背景码头白雪");
     const latest = page.locator(".call-chain-assistant").last();
     await expect(latest.locator('[data-dialogue-kind="speech"]')).toHaveCount(
       2,
@@ -312,18 +390,54 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
     const old = page.locator(".call-chain-assistant").first();
     await old.getByRole("button", { name: "主持消息操作" }).click();
     await old.getByRole("button", { name: "为此段配图" }).click();
-    const form = old.locator("[data-story-image-proposal] textarea");
-    await expect(form).toHaveValue(/雨水落下/u);
-    expect(await form.inputValue()).not.toContain("新的场面私语");
-    await old
-      .locator("[data-story-image-proposal]")
-      .getByRole("button", { name: "用文字模型拟写描述" })
+    const picker = page.getByRole("dialog", { name: "选择图片" });
+    await picker.getByRole("button", { name: "生成图片", exact: true }).click();
+    await picker.getByRole("button", { name: "用文字模型拟写描述" }).click();
+    await expect(picker.getByLabel("图片名称")).toHaveValue("旧段配图");
+    const suggestionWire = wire.at(-1)!;
+    expect(suggestionWire).toContain("旧场景公开背景古城金色月亮");
+    expect(suggestionWire).toContain("雨水落下");
+    expect(suggestionWire).not.toContain("后来的公开背景码头白雪");
+    expect(suggestionWire).not.toContain("新的场面私语");
+    await picker.getByRole("button", { name: "创建占位并选用" }).click();
+    await expect(picker).toHaveCount(0);
+    const manualAsset = (await readGallery()).assets.find(
+      (entry) => entry.title === "旧段配图",
+    );
+    if (!manualAsset || manualAsset.state !== "planned")
+      throw new Error("Expected a manual planned association");
+    const manual = old.locator(`[data-story-inline-image="${manualAsset.id}"]`);
+    await expect(manual).toContainText("本段配图");
+    expect(
+      (
+        await rpc<StoryImageView[]>(page, { type: "story-image.list", worldId })
+      )[0]?.assetId,
+    ).toBe(manualAsset.id);
+    expect(imageRequests).toHaveLength(1);
+    // The exact same shared asset may be filled by upload instead of generation.
+    await manual.getByRole("button").click();
+    await gallery
+      .getByRole("button", { name: "从本机上传图片", exact: true })
+      .last()
       .click();
-    await expect.poll(() => wire.length).toBe(3);
-    expect(wire[2]).toContain("旧场景公开背景古城金色月亮");
-    expect(wire[2]).toContain("雨水落下");
-    expect(wire[2]).not.toContain("后来的公开背景码头白雪");
-    expect(wire[2]).not.toContain("新的场面私语");
+    await gallery
+      .locator('input[type="file"]')
+      .setInputFiles({
+        name: "story.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(png, "base64"),
+      });
+    await gallery.getByRole("button", { name: "补充图片" }).click();
+    await expect
+      .poll(
+        async () =>
+          (await readGallery()).assets.find(
+            (entry) => entry.id === manualAsset.id,
+          )?.state,
+      )
+      .toBe("ready");
+    await gallery.getByRole("button", { name: "关闭" }).click();
+    await expect(manual.locator("img")).toBeVisible();
     expect(requests).toEqual([]);
     expect(await page.evaluate(() => "visualAttack" in window)).toBe(false);
     expect(imageRequests).toHaveLength(1);
