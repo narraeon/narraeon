@@ -45,6 +45,22 @@ export function PlayerValue({
       typeof value.$ref === "string" &&
       isRecord(value.image) &&
       typeof value.image.id === "string" &&
+      typeof value.image.title === "string" &&
+      value.image.state === "planned"
+    )
+      return (
+        <MediaImage
+          image={{
+            state: "planned",
+            id: value.image.id,
+            title: value.image.title,
+          }}
+        />
+      );
+    if (
+      typeof value.$ref === "string" &&
+      isRecord(value.image) &&
+      typeof value.image.id === "string" &&
       typeof value.image.assetUrl === "string" &&
       value.image.assetUrl.startsWith("/api/runtime/v1/media/") &&
       typeof value.image.title === "string"

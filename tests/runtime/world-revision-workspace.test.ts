@@ -1029,6 +1029,7 @@ test("世界修订工具只暴露 state/control，共用读取授权并拒绝 op
     "world_revision_patch",
     "world_revision_move",
     "world_revision_delete",
+    "media_propose",
     "history_list",
     "history_search",
     "history_read",
@@ -5381,3 +5382,210 @@ test("retry after interrupted apply returns a Runtime rejection after recovering
   });
   expect(await worlds.currentHead(worldId)).toBe("commit:1");
 });
+
+test.each([false, true])(
+  "world revision binds a planned image in the same tool response (proposal first: %s)",
+  async (proposalFirst) => {
+    const { root, worlds, worldId, workspace } = await createdWorld();
+    const before = await worlds.currentHead(worldId);
+    const proposal = {
+      id: "propose",
+      name: "media_propose",
+      arguments: {
+        ref: "inn-night",
+        title: "Night inn",
+        description: "Warm window in rain",
+        prompt: "Paint this in watercolor",
+      },
+    };
+    const create = {
+      id: "create",
+      name: "world_revision_create",
+      arguments: {
+        documents: [
+          {
+            path: "state/inn.yaml",
+            ref: "inn",
+            title: "Inn",
+            summary: "A place",
+            aliases: [],
+            body: 'Picture: {$ref: "@inn-night"}',
+          },
+        ],
+      },
+    };
+    const collision = {
+      id: "duplicate",
+      name: "media_propose",
+      arguments: { ...proposal.arguments, title: "Different image" },
+    };
+    const host = new ScriptedModelHost({
+      binding: modelBinding,
+      steps: [
+        {
+          outcome: "response",
+          toolCalls: [
+            ...(proposalFirst ? [proposal, create] : [create, proposal]),
+            { id: "root-list", name: "world_revision_list", arguments: {} },
+            {
+              id: "media-list",
+              name: "world_revision_list",
+              arguments: { directory: "media" },
+            },
+            {
+              id: "media-search",
+              name: "world_revision_search",
+              arguments: { query: "rain", within: "media" },
+            },
+          ],
+        },
+        {
+          outcome: "response",
+          toolCalls: [
+            ...(proposalFirst ? [collision] : []),
+            {
+              id: "wrong-create",
+              name: "world_revision_create",
+              arguments: {
+                documents: [
+                  {
+                    ...create.arguments.documents[0]!,
+                    path: "state/wrong.yaml",
+                    ref: "wrong",
+                  },
+                ],
+              },
+            },
+            {
+              id: "independent-create",
+              name: "world_revision_create",
+              arguments: {
+                documents: [
+                  {
+                    ...create.arguments.documents[0]!,
+                    path: "state/unrelated.yaml",
+                    ref: "unrelated",
+                    body: "Independent: true",
+                  },
+                ],
+              },
+            },
+            {
+              id: "existing-read",
+              name: "world_revision_read",
+              arguments: { documents: ["@inn", "@inn-night"] },
+            },
+            {
+              id: "partly-valid-patch",
+              name: "world_revision_patch",
+              arguments: {
+                documents: [
+                  {
+                    target: "@inn",
+                    edits: [
+                      {
+                        op: "add",
+                        locator: ["Wrong"],
+                        value: { $ref: "@inn-night" },
+                      },
+                      { op: "add", locator: ["Independent"], value: true },
+                    ],
+                  },
+                ],
+              },
+            },
+            ...(!proposalFirst ? [collision] : []),
+          ],
+        },
+        { outcome: "response", text: "Done." },
+      ],
+    });
+    const service = new WorldRevisionSession({
+      store: new FileNativeWorldRevisionStore(root),
+      workspace,
+      worlds,
+      compiler: new FileNativePromptCompiler({ locale: "zh-CN" }),
+      locale: () => "zh-CN",
+      bindModelHost: () => Promise.resolve(host),
+      bindExistingModelHost: () => Promise.resolve(host),
+      bindPlayPreset: () =>
+        Promise.resolve(builtinDefaultPlayPresetBinding("zh-CN")),
+      preview: () => preview,
+    });
+    const result = await service.send({
+      worldId,
+      requestId: "create-inn",
+      message: "Create an inn and an image.",
+      continuation: { kind: "fresh_context" },
+    });
+    expect(result.runStatus).toBe("ready");
+    expect(host.requests[0]?.tools.map(({ name }) => name)).toContain(
+      "media_propose",
+    );
+    const receipts = host.requests[1]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual([
+      ...(proposalFirst ? ["propose", "create"] : ["create", "propose"]),
+      "root-list",
+      "media-list",
+      "media-search",
+    ]);
+    expect(receipts.every(({ isError }) => isError !== true)).toBe(true);
+    expect(receipts[2]?.markdown).toMatch(/\[dir\] media$/mu);
+    expect(receipts[3]?.markdown).toContain("@inn-night");
+    expect(receipts[4]?.markdown).toContain("@inn-night");
+    const nextReceipts = host.requests[2]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "wrong-create")
+        ?.isError,
+    ).not.toBe(true);
+    const duplicate = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "duplicate",
+    );
+    expect(duplicate?.isError).not.toBe(true);
+    expect(duplicate?.markdown).toContain("@inn-night-2");
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "independent-create")
+        ?.isError,
+    ).not.toBe(true);
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "existing-read")
+        ?.isError,
+    ).not.toBe(true);
+    const mixed = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "partly-valid-patch",
+    );
+    expect(mixed?.isError).not.toBe(true);
+    expect(mixed?.markdown).toContain("@inn");
+    const checkedFiles = (await workspace.active(worldId))!.files;
+    expect(
+      checkedFiles.find(({ path }) => path === "state/unrelated.yaml")
+        ?.contents,
+    ).toContain("Independent: true");
+    const inn = checkedFiles.find(
+      ({ path }) => path === "state/inn.yaml",
+    )?.contents;
+    expect(inn).toContain("Wrong");
+    expect(inn).toContain("Independent: true");
+    const media = await worlds.readMediaAssets(worldId);
+    expect(media).toHaveLength(2);
+    const original = media.find(({ ref }) => ref === "inn-night")!;
+    const allocated = media.find(({ ref }) => ref === "inn-night-2")!;
+    expect(allocated.title).toBe("Different image");
+    expect(allocated.id).not.toBe(original.id);
+    expect(
+      checkedFiles.find(({ path }) => path === "state/wrong.yaml")?.contents,
+    ).toContain(allocated.id);
+    expect(inn).toContain(allocated.id);
+    expect(inn).toContain(original.id);
+    expect(
+      (await workspace.active(worldId))?.files.find(
+        ({ path }) => path === "state/inn.yaml",
+      )?.contents,
+    ).toContain(original.id);
+    expect(await worlds.currentHead(worldId)).toEqual(before);
+  },
+);

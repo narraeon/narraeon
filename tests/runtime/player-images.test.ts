@@ -9,6 +9,7 @@ import { PlayerViewRenderer } from "../../src/shared/PlayerViewRenderer.ts";
 
 function asset(ref: string): MediaAsset {
   return {
+    state: "ready",
     id: "media." + ref,
     ref,
     title: "private asset title " + ref,
@@ -194,8 +195,59 @@ test("legacy default background is projected without revealing library metadata 
     assetUrl:
       "/api/runtime/v1/backgrounds/world/world-legacy/legacy-background",
     title: "",
+    legacyBackground: true,
     focalPoint: old.focalPoint,
   });
   expect(JSON.stringify(images)).not.toContain("unbound");
   expect(JSON.stringify(images)).not.toContain("private");
+});
+
+test("planned public image exposes only identity and selected title; background label cannot become dialogue avatar", () => {
+  const plan: MediaAsset = {
+    state: "planned",
+    id: "media.plan",
+    ref: "plan",
+    title: "PRIVATE TITLE",
+    description: "PRIVATE DESCRIPTION",
+    prompt: "PRIVATE PROMPT",
+    retired: false,
+  };
+  const selected = renderPlayerImages({
+    snapshot: WorldDocumentStore.open({
+      layout: "world_state",
+      mediaAssets: [plan],
+      files: [
+        doc("situation.plan", "plan-scene", "景色: { $ref: media.plan }"),
+      ],
+    }),
+    control: `format: narraeon.player-views/v1
+views: []
+images:
+  background:
+    scene: {path: [景色]}
+    location: {path: [地点], image: [景色], label: [称呼]}
+    fallback: "@"
+  portraits: {path: [景色]}
+`,
+    frame:
+      'format: narraeon.world-frame/v1\nbindings: {currentSituation: "@plan-scene"}\n',
+    owner: { kind: "world", id: "plan-world" },
+    assets: [plan],
+  });
+  expect(selected.background).toEqual({
+    id: plan.id,
+    title: "",
+    state: "planned",
+  });
+  expect(selected.portraits).toEqual([
+    { id: plan.id, title: "", state: "planned" },
+  ]);
+  expect(selected.avatars).toEqual([]);
+  expect(selected.diagnostics).toContain(
+    "Invalid images.background.location selector",
+  );
+  expect(selected.diagnostics).toContain(
+    "Invalid images.background.fallback reference",
+  );
+  expect(JSON.stringify(selected)).not.toContain("PRIVATE");
 });

@@ -1,15 +1,7 @@
-import type { ImageOperationView } from "./imageConnections.ts";
-
-/** A history identity, never a mutable timeline index. A blockStart is the
- * UTF-16 source offset of an original, committed image-proposal fence. Without
- * it the image is a player-added illustration of the entire passage. */
-export interface StoryImageTarget {
+/** Optional player-added visual association, not another image operation. */
+export interface StoryImageView {
   messageId: string;
-  blockStart?: number;
-}
-
-export function storyImageKey(target: StoryImageTarget): string {
-  return JSON.stringify([target.messageId, target.blockStart ?? null]);
+  assetId: string;
 }
 
 /** Play narrative commits contain one narrator message at the committed head. */
@@ -20,33 +12,6 @@ export function storyNarrativeMessageId(
   return matched ? "message." + matched[1] + ".1.narrator" : undefined;
 }
 
-export type StoryImageView =
-  | { target: StoryImageTarget; assetId: string }
-  | {
-      target: StoryImageTarget;
-      operationId: string;
-      connectionId: string;
-      prompt: string;
-      status: ImageOperationView["status"] | "not_recorded";
-      error?: string;
-      attachmentError?: string;
-    };
-
 export type StoryImageRequest =
   | { type: "story-image.list"; worldId: string }
-  | {
-      type: "story-image.start";
-      worldId: string;
-      target: StoryImageTarget;
-      operationId: string;
-      connectionId: string;
-      prompt: string;
-      /** Explicitly confirm a new paid attempt on an existing card. */
-      replaceOperationId?: string;
-    }
-  | {
-      type: "story-image.resume" | "story-image.finish";
-      worldId: string;
-      target: StoryImageTarget;
-      operationId: string;
-    };
+  | ({ type: "story-image.attach"; worldId: string } & StoryImageView);

@@ -1,8 +1,9 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { isMap, isScalar, visit } from "yaml";
 import type { MediaAssetView } from "../protocol/media.ts";
 import type { ContentTreeFile } from "../protocol/v1.ts";
 import { parseRestrictedYamlDocument } from "../shared/restricted-yaml.ts";
+import { markdownImageReferences } from "../shared/markdown-image-references.ts";
 import { documentCodec } from "../shared/world-document-format.ts";
 import { MediaImage } from "./MediaLightbox.tsx";
 import { useMediaLibrary, useMediaWorkspace } from "./MediaWorkspace.tsx";
@@ -23,15 +24,17 @@ export function DocumentImageBinding({
   const [field, setField] = useState("");
   const id = useId();
   const [error, setError] = useState("");
-  if (!workspace || file.encoding !== undefined) return null;
   const codec = documentCodec(file.path);
-  if (codec === null) return null;
-  const parsed =
-    codec === "yaml"
-      ? parseRestrictedYamlDocument(file.contents, {
-          rejectRawControlCharacters: true,
-        }).document
-      : undefined;
+  const parsed = useMemo(
+    () =>
+      codec === "yaml" && file.encoding === undefined
+        ? parseRestrictedYamlDocument(file.contents, {
+            rejectRawControlCharacters: true,
+          }).document
+        : undefined,
+    [codec, file.contents, file.encoding],
+  );
+  if (!workspace || file.encoding !== undefined || codec === null) return null;
   const fields = isMap(parsed?.contents)
     ? parsed.contents.items.flatMap((pair) =>
         isScalar(pair.key) &&
@@ -120,7 +123,7 @@ export function DocumentImageBinding({
 /** An explicitly opened document may display its own media references, including
  * retired assets and their descriptions. No other document is read or expanded. */
 export function DocumentImages({ file }: { file: ContentTreeFile }) {
-  const references = documentImageReferences(file);
+  const references = useMemo(() => documentImageReferences(file), [file]);
   const library = useMediaLibrary(references.length > 0);
   if (!library || references.length === 0) return null;
   const images = new Map(
@@ -158,27 +161,7 @@ function documentImageReferences(file: ContentTreeFile): string[] {
   if (file.encoding !== undefined) return [];
   const codec = documentCodec(file.path);
   if (codec === "markdown") {
-    // Standard Markdown image nodes (not naked @refs); do not scan fenced code.
-    const refs: string[] = [];
-    let fence = "";
-    for (const line of file.contents.split("\n")) {
-      const match = /^\s{0,3}(`{3,}|~{3,})/u.exec(line);
-      if (match) {
-        if (!fence) fence = match[1]!;
-        else if (
-          match[1]!.startsWith(fence[0]!) &&
-          match[1]!.length >= fence.length
-        )
-          fence = "";
-        continue;
-      }
-      if (fence) continue;
-      for (const match of line.matchAll(
-        /!\[[^\]\n]*\]\((@[a-z][a-z0-9-]*)\)/gu,
-      ))
-        refs.push(match[1]!);
-    }
-    return refs;
+    return markdownImageReferences(file.contents).map(({ ref }) => ref);
   }
   if (codec !== "yaml") return [];
   const { document } = parseRestrictedYamlDocument(file.contents, {

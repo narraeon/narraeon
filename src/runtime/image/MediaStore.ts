@@ -1,16 +1,21 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, readdir, mkdir } from "node:fs/promises";
-import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import { join } from "node:path";
 import {
   maxMediaBytes,
   maxMediaAssets,
   maxMediaIndexBytes,
   type MediaAsset,
+  type ReadyMediaAsset,
+  type MediaType,
+  type MediaProposalInput,
+  type MediaGenerationBinding,
   type MediaFocalPoint,
   type MediaUpdateInput,
 } from "../../protocol/media.ts";
 export { maxMediaBytes, maxMediaAssets } from "../../protocol/media.ts";
+import { nextAvailableShortRef } from "../../shared/world-document-format.ts";
 import type { ContentTreeFile } from "../content/ContentTreeFile.ts";
 import {
   documentIdPattern,
@@ -95,7 +100,7 @@ function validSize(w: unknown, h: unknown): w is number {
 }
 function imageDimensions(
   bytes: Buffer,
-  mediaType: MediaAsset["mediaType"],
+  mediaType: MediaType,
 ): { width: number; height: number } {
   let width = 0;
   let height = 0;
@@ -168,10 +173,11 @@ function newAsset(input: {
   legacyBackgroundId?: string;
   legacyAvatarName?: string;
   generatedOperationId?: string;
-}): MediaAsset {
+}): ReadyMediaAsset {
   const image = checkedImage(input.bytes);
-  const type = image.mediaType as MediaAsset["mediaType"];
-  return parseAsset({
+  const type = image.mediaType as MediaType;
+  return parseReadyAsset({
+    state: "ready",
     id: input.id,
     ref: input.ref,
     title: input.title,
@@ -192,10 +198,38 @@ function newAsset(input: {
       : {}),
   });
 }
+function operationId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,127}$/u.test(value)
+  );
+}
+function validGeneration(value: unknown): value is MediaGenerationBinding {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Partial<MediaGenerationBinding>;
+  return (
+    operationId(v.operationId) &&
+    cleanText(v.connectionId, 128) &&
+    cleanText(v.prompt, 65_536)
+  );
+}
+function validCreation(
+  value: unknown,
+): value is NonNullable<MediaAsset["creation"]> {
+  if (!value || typeof value !== "object") return false;
+  const v = value as NonNullable<MediaAsset["creation"]>;
+  return (
+    typeof v.operationId === "string" &&
+    hashPattern.test(v.operationId) &&
+    typeof v.fingerprint === "string" &&
+    hashPattern.test(v.fingerprint)
+  );
+}
+
 function parseAsset(value: unknown): MediaAsset {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid media asset metadata");
-  const v = value as Partial<MediaAsset>;
+  const v = value as Partial<MediaAsset> & { generationBinding?: unknown };
   if (
     !cleanText(v.id, 128) ||
     !documentIdPattern.test(v.id) ||
@@ -203,6 +237,56 @@ function parseAsset(value: unknown): MediaAsset {
     !shortRefPattern.test(v.ref) ||
     !cleanText(v.title, 512) ||
     !cleanText(v.description, 16 * 1024, true) ||
+    typeof v.retired !== "boolean" ||
+    (v.focalPoint !== undefined && !focalPoint(v.focalPoint)) ||
+    (v.prompt !== undefined && !cleanText(v.prompt, 65_536)) ||
+    (v.aspect !== undefined && !cleanText(v.aspect, 64)) ||
+    (v.creation !== undefined && !validCreation(v.creation))
+  )
+    throw new Error("Invalid media asset metadata");
+  const common = {
+    id: v.id,
+    ref: v.ref,
+    title: v.title,
+    description: v.description,
+    retired: v.retired,
+    ...(v.focalPoint
+      ? { focalPoint: { x: v.focalPoint.x, y: v.focalPoint.y } }
+      : {}),
+    ...(v.prompt === undefined ? {} : { prompt: v.prompt }),
+    ...(v.aspect === undefined ? {} : { aspect: v.aspect }),
+    ...(v.creation === undefined ? {} : { creation: { ...v.creation } }),
+  };
+  if (v.state === "planned") {
+    if (
+      !cleanText(v.prompt, 65_536) ||
+      [
+        v.mediaType,
+        v.width,
+        v.height,
+        v.byteLength,
+        v.blobId,
+        v.legacyBackgroundId,
+        v.legacyAvatarName,
+        v.generatedOperationId,
+      ].some((field) => field !== undefined) ||
+      (v.generationBinding !== undefined &&
+        !validGeneration(v.generationBinding))
+    )
+      throw new Error("Invalid planned image metadata");
+    return {
+      ...common,
+      state: "planned",
+      prompt: v.prompt,
+      ...(v.generationBinding === undefined
+        ? {}
+        : { generationBinding: { ...v.generationBinding } }),
+    };
+  }
+  // An index produced by the earlier image-only format omitted state.
+  if (
+    (v.state !== undefined && v.state !== "ready") ||
+    v.generationBinding !== undefined ||
     !validSize(v.width, v.height) ||
     typeof v.byteLength !== "number" ||
     !Number.isSafeInteger(v.byteLength) ||
@@ -210,33 +294,25 @@ function parseAsset(value: unknown): MediaAsset {
     v.byteLength > maxImageBytes ||
     typeof v.blobId !== "string" ||
     !hashPattern.test(v.blobId) ||
-    typeof v.retired !== "boolean" ||
     !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(
       v.mediaType ?? "",
     ) ||
-    (v.focalPoint !== undefined && !focalPoint(v.focalPoint)) ||
     (v.legacyBackgroundId !== undefined &&
       (!hashPattern.test(v.legacyBackgroundId) ||
         v.legacyBackgroundId !== v.blobId)) ||
     (v.legacyAvatarName !== undefined && !cleanText(v.legacyAvatarName, 512)) ||
     (v.generatedOperationId !== undefined &&
-      !cleanText(v.generatedOperationId, 128))
+      !operationId(v.generatedOperationId))
   )
-    throw new Error("Invalid media asset metadata");
+    throw new Error("Invalid ready image metadata");
   return {
-    id: v.id,
-    ref: v.ref,
-    title: v.title,
-    description: v.description,
+    ...common,
+    state: "ready",
     mediaType: v.mediaType!,
     width: v.width,
     height: v.height!,
     byteLength: v.byteLength,
     blobId: v.blobId,
-    retired: v.retired,
-    ...(v.focalPoint
-      ? { focalPoint: { x: v.focalPoint.x, y: v.focalPoint.y } }
-      : {}),
     ...(v.legacyBackgroundId
       ? { legacyBackgroundId: v.legacyBackgroundId }
       : {}),
@@ -245,6 +321,11 @@ function parseAsset(value: unknown): MediaAsset {
       ? { generatedOperationId: v.generatedOperationId }
       : {}),
   };
+}
+function parseReadyAsset(value: unknown): ReadyMediaAsset {
+  const asset = parseAsset(value);
+  if (asset.state !== "ready") throw new Error("Image is not ready");
+  return asset;
 }
 export function parseMediaIndex(raw: unknown): MediaIndex {
   if (raw === undefined)
@@ -262,20 +343,27 @@ export function parseMediaIndex(raw: unknown): MediaIndex {
   const assets = value.assets.map(parseAsset);
   const ids = new Set<string>(),
     refs = new Set<string>(),
+    creations = new Set<string>(),
     operations = new Set<string>(),
     blobs = new Map<string, number>();
   let total = 0;
   for (const a of assets) {
+    const operationId =
+      a.state === "planned"
+        ? a.generationBinding?.operationId
+        : a.generatedOperationId;
     if (
       ids.has(a.id) ||
       refs.has(a.ref) ||
-      (a.generatedOperationId !== undefined &&
-        operations.has(a.generatedOperationId))
+      (operationId !== undefined && operations.has(operationId)) ||
+      (a.creation !== undefined && creations.has(a.creation.operationId))
     )
       throw new Error("Duplicate media identity or reference");
     ids.add(a.id);
     refs.add(a.ref);
-    if (a.generatedOperationId) operations.add(a.generatedOperationId);
+    if (operationId) operations.add(operationId);
+    if (a.creation) creations.add(a.creation.operationId);
+    if (a.state === "planned") continue;
     const previous = blobs.get(a.blobId);
     if (previous === undefined) {
       blobs.set(a.blobId, a.byteLength);
@@ -287,7 +375,10 @@ export function parseMediaIndex(raw: unknown): MediaIndex {
     throw new Error("Media library exceeds capacity limit");
   return { schemaVersion: 1, visualStyle: value.visualStyle, assets };
 }
-export function validateMediaBytes(asset: MediaAsset, bytes: Buffer): void {
+export function validateMediaBytes(
+  asset: ReadyMediaAsset,
+  bytes: Buffer,
+): void {
   checkedImage(bytes, asset.mediaType);
   const size = imageDimensions(bytes, asset.mediaType);
   if (
@@ -297,6 +388,18 @@ export function validateMediaBytes(asset: MediaAsset, bytes: Buffer): void {
     asset.height !== size.height
   )
     throw new Error(`Image data does not match its metadata: ${asset.ref}`);
+}
+
+function detachedMediaIndex(index: MediaIndex): MediaIndex {
+  return {
+    ...index,
+    assets: index.assets.map((a) => {
+      if (a.state === "ready" || !a.generationBinding) return a;
+      const { generationBinding: _binding, ...asset } = a;
+      void _binding;
+      return asset;
+    }),
+  };
 }
 
 /** Media publication uses an atomic index, after its immutable blobs exist. No ledger writes. */
@@ -325,12 +428,12 @@ export class MediaStore {
     return parseMediaIndex(await readImageJson(index));
   }
   async #publish(index: MediaIndex) {
-    await publishImageFile(
-      join(this.#root, mediaIndexPath),
-      JSON.stringify(parseMediaIndex(index)) + "\n",
-    );
+    const json = JSON.stringify(parseMediaIndex(index)) + "\n";
+    if (Buffer.byteLength(json) > maxMediaIndexBytes)
+      throw new Error("Media index exceeds capacity");
+    await publishImageFile(join(this.#root, mediaIndexPath), json);
   }
-  async #writeBlob(asset: MediaAsset, bytes: Buffer) {
+  async #writeBlob(asset: ReadyMediaAsset, bytes: Buffer) {
     validateMediaBytes(asset, bytes);
     const root = join(this.#root, "media", "blobs");
     await mkdir(root, { recursive: true, mode: 0o700 });
@@ -344,7 +447,7 @@ export class MediaStore {
       await this.#bytes(asset);
     }
   }
-  async #bytes(asset: MediaAsset) {
+  async #bytes(asset: ReadyMediaAsset) {
     const root = join(this.#root, "media", "blobs");
     const path = join(root, asset.blobId);
     if (!(await lstat(root)).isDirectory())
@@ -358,16 +461,16 @@ export class MediaStore {
   }
   async validate(): Promise<MediaIndex> {
     const index = await this.read();
-    for (const a of index.assets) await this.#bytes(a);
+    for (const a of index.assets) if (a.state === "ready") await this.#bytes(a);
     return index;
   }
   async open(id: string) {
     const asset = (await this.read()).assets.find((a) => a.id === id);
-    if (!asset) return undefined;
-    // Verify immutable data on access, then expose a backpressured file stream.
-    await this.#bytes(asset);
+    if (!asset || asset.state === "planned") return undefined;
+    // Send the same verified bytes without reading the image twice.
+    const bytes = await this.#bytes(asset);
     return {
-      stream: createReadStream(join(this.#root, mediaBlobPrefix, asset.blobId)),
+      stream: Readable.from(bytes),
       size: asset.byteLength,
       mediaType: asset.mediaType,
     };
@@ -392,7 +495,10 @@ export class MediaStore {
           a.legacyBackgroundId === input.legacyBackgroundId),
     );
     if (previous) {
-      if (previous.blobId !== imageId(input.bytes))
+      if (
+        previous.state !== "ready" ||
+        previous.blobId !== imageId(input.bytes)
+      )
         throw new Error("Saved image operation does not match its asset");
       if (previous.retired && input.legacyBackgroundId)
         return this.update(previous.id, { retired: false });
@@ -400,9 +506,8 @@ export class MediaStore {
     }
     const id = `image-${randomUUID()}`;
     const ref =
-      input.ref === undefined
-        ? `img-${id.slice(-12)}`
-        : input.ref.replace(/^@/u, "");
+      input.ref?.replace(/^@/u, "") ??
+      nextAvailableShortRef("img", new Set(index.assets.map((a) => a.ref)));
     const a = newAsset({ ...input, id, ref });
     const next = parseMediaIndex({ ...index, assets: [...index.assets, a] });
     check(next.assets);
@@ -410,6 +515,128 @@ export class MediaStore {
     await this.#publish(next);
     return a;
   }
+  /** Metadata-only allocation. The settled tool identity makes retries exact, not another allocation. */
+  async propose(
+    input: MediaProposalInput,
+    check: (assets: readonly MediaAsset[]) => void,
+    creationOperationId?: string,
+    allocatedRef?: string,
+  ): Promise<MediaAsset> {
+    const index = await this.read();
+    const chosen = input.ref?.replace(/^@/u, "");
+    const fingerprint = imageId(
+      Buffer.from(
+        JSON.stringify([
+          chosen ?? null,
+          input.title.trim(),
+          input.description,
+          input.prompt.trim(),
+          input.aspect ?? null,
+        ]),
+      ),
+    );
+    const operationId =
+      creationOperationId === undefined
+        ? undefined
+        : imageId(Buffer.from(creationOperationId));
+    if (operationId !== undefined) {
+      const previous = index.assets.find(
+        (a) => a.creation?.operationId === operationId,
+      );
+      if (previous) {
+        if (previous.creation?.fingerprint !== fingerprint)
+          throw new Error(
+            "Media proposal identity belongs to different arguments",
+          );
+        return previous;
+      }
+    }
+    const asset = parseAsset({
+      state: "planned",
+      id: `image-${randomUUID()}`,
+      ref:
+        allocatedRef ??
+        chosen ??
+        nextAvailableShortRef("img", new Set(index.assets.map((a) => a.ref))),
+      title: input.title.trim(),
+      description: input.description,
+      retired: false,
+      prompt: input.prompt.trim(),
+      ...(input.aspect === undefined ? {} : { aspect: input.aspect }),
+      ...(operationId === undefined
+        ? {}
+        : { creation: { operationId, fingerprint } }),
+    });
+    const next = parseMediaIndex({
+      ...index,
+      assets: [...index.assets, asset],
+    });
+    check(next.assets);
+    await this.#publish(next);
+    return asset;
+  }
+
+  /** Persist the asset-local association before dispatching a paid request. */
+  async bindGeneration(
+    id: string,
+    binding: MediaGenerationBinding | undefined,
+  ): Promise<MediaAsset> {
+    const index = await this.read();
+    const asset = index.assets.find((a) => a.id === id);
+    if (asset?.state !== "planned")
+      throw new Error("Image is not awaiting its first binary");
+    const next = { ...asset };
+    if (binding === undefined) delete next.generationBinding;
+    else next.generationBinding = binding;
+    const parsed = parseAsset(next);
+    await this.#publish({
+      ...index,
+      assets: index.assets.map((a) => (a.id === id ? parsed : a)),
+    });
+    return parsed;
+  }
+
+  async fill(
+    id: string,
+    bytes: Buffer,
+    generatedOperationId?: string,
+  ): Promise<ReadyMediaAsset> {
+    const index = await this.read();
+    const asset = index.assets.find((a) => a.id === id);
+    if (!asset) throw new Error("Image asset does not exist");
+    if (asset.state === "ready") {
+      if (
+        asset.blobId === imageId(bytes) &&
+        asset.generatedOperationId === generatedOperationId
+      )
+        return asset;
+      throw new Error(
+        "A filled image cannot be replaced; create a new asset instead",
+      );
+    }
+    const { generationBinding: _binding, ...metadata } = asset;
+    void _binding;
+    const ready = parseReadyAsset({
+      ...metadata,
+      ...newAsset({
+        id: asset.id,
+        ref: asset.ref,
+        title: asset.title,
+        description: asset.description,
+        bytes,
+        ...(generatedOperationId === undefined ? {} : { generatedOperationId }),
+      }),
+      retired: asset.retired,
+    });
+    const next = parseMediaIndex({
+      ...index,
+      assets: index.assets.map((a) => (a.id === id ? ready : a)),
+    });
+    await this.#writeBlob(ready, bytes);
+    await this.#publish(next);
+    return ready;
+  }
+
   async update(id: string, changes: MediaUpdateInput) {
     const index = await this.read();
     const before = index.assets.find((a) => a.id === id);
@@ -422,6 +649,13 @@ export class MediaStore {
         : { description: changes.description }),
       ...(changes.retired === undefined ? {} : { retired: changes.retired }),
     };
+    if (changes.prompt !== undefined || changes.aspect !== undefined) {
+      if (next.state !== "planned")
+        throw new Error("A filled image cannot change its generation intent");
+      if (changes.prompt !== undefined) next.prompt = changes.prompt;
+      if (changes.aspect === null) delete next.aspect;
+      else if (changes.aspect !== undefined) next.aspect = changes.aspect;
+    }
     if (changes.focalPoint === null) delete next.focalPoint;
     else if (changes.focalPoint !== undefined)
       next.focalPoint = changes.focalPoint;
@@ -456,6 +690,7 @@ export class MediaStore {
     }
     const seen = new Set<string>();
     for (const a of index.assets) {
+      if (a.state === "planned") continue;
       const f = blobs.get(a.blobId);
       if (!f) throw new Error(`Missing imported media: ${a.ref}`);
       const bytes = Buffer.from(f.contents, "base64");
@@ -469,27 +704,34 @@ export class MediaStore {
     }
     if (seen.size !== blobs.size)
       throw new Error("Unreferenced imported media blob");
-    await this.#publish(index);
+    await this.#publish(detachedMediaIndex(index));
   }
   /** Build an independently owned library without accumulating binary blobs in JSON. */
   async copyTo(ownerRoot: string) {
-    const index = await this.read();
+    const index = detachedMediaIndex(await this.read());
     const destination = new MediaStore(ownerRoot);
     for (const a of index.assets)
-      await destination.#writeBlob(a, await this.#bytes(a));
+      if (a.state === "ready")
+        await destination.#writeBlob(a, await this.#bytes(a));
     if (index.assets.length || index.visualStyle)
       await destination.#publish(index);
     return index;
+  }
+  /** Independent copies never inherit a source world's in-flight paid task. */
+  async detachGenerationBindings(): Promise<void> {
+    const index = await this.validate();
+    if (index.assets.some((a) => a.state === "planned" && a.generationBinding))
+      await this.#publish(detachedMediaIndex(index));
   }
   async archiveEntries(): Promise<{
     index: MediaIndex;
     blobs: { path: string; absolutePath: string }[];
   }> {
-    const index = await this.validate();
+    const index = detachedMediaIndex(await this.validate());
     const used = new Set<string>();
     const blobs: { path: string; absolutePath: string }[] = [];
     for (const a of index.assets)
-      if (!used.has(a.blobId)) {
+      if (a.state === "ready" && !used.has(a.blobId)) {
         used.add(a.blobId);
         const path = mediaBlobPrefix + a.blobId;
         blobs.push({ path, absolutePath: join(this.#root, path) });
@@ -497,14 +739,14 @@ export class MediaStore {
     return { index, blobs };
   }
   async exportFiles(): Promise<ContentTreeFile[]> {
-    const index = await this.read();
+    const index = detachedMediaIndex(await this.read());
     if (!index.assets.length && !index.visualStyle) return [];
     const files: ContentTreeFile[] = [
       { path: mediaIndexPath, contents: JSON.stringify(index) + "\n" },
     ];
     const seen = new Set<string>();
     for (const a of index.assets)
-      if (!seen.has(a.blobId)) {
+      if (a.state === "ready" && !seen.has(a.blobId)) {
         files.push({
           path: mediaBlobPrefix + a.blobId,
           encoding: "base64",
@@ -521,7 +763,7 @@ export class MediaStore {
   ) {
     const current = await this.read();
     const assets = [...current.assets];
-    const writes: { asset: MediaAsset; bytes: Buffer }[] = [];
+    const writes: { asset: ReadyMediaAsset; bytes: Buffer }[] = [];
     for (const f of [...files].sort((a, b) =>
       a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
     )) {

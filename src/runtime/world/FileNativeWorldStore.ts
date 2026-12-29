@@ -1,4 +1,5 @@
 import { pruneStoryImageAttachments } from "../image/StoryImageAttachments.ts";
+import { publicDisplayImage } from "../../protocol/playerImages.ts";
 import type { MediaAsset } from "../../protocol/media.ts";
 import {
   MediaStore,
@@ -1200,7 +1201,7 @@ export class FileNativeWorldStore {
               assertWorldMediaIdentities(current.state, assets),
             );
           }
-          await pruneStoryImageAttachments(root, "local");
+          await pruneStoryImageAttachments(root);
           this.#mediaInitialized.add(worldId);
         },
       );
@@ -1272,16 +1273,12 @@ export class FileNativeWorldStore {
       image(ref) {
         const asset = mediaByRef.get(ref);
         if (!asset) return undefined;
-        const { id, assetUrl, focalPoint } = mediaAssetView(asset, {
-          kind: "world",
-          id: worldId,
-        });
-        return {
-          id,
-          assetUrl,
-          title: "",
-          ...(focalPoint ? { focalPoint } : {}),
-        };
+        return publicDisplayImage(
+          mediaAssetView(asset, {
+            kind: "world",
+            id: worldId,
+          }),
+        );
       },
     });
     return {
@@ -2042,6 +2039,7 @@ export class FileNativeWorldStore {
           headPosition(sourceHead),
         );
         await copyForkClosure(sourceRoot, staging, ledger.shouldCopy);
+        await new MediaStore(staging).detachGenerationBindings();
         await ledger.finish(staging);
         await forkArtifactClosure(staging, {
           sourceWorldId: input.sourceWorldId,
@@ -2050,7 +2048,7 @@ export class FileNativeWorldStore {
         });
         const stagedAuthority = new WorldLedgerAuthority(staging);
         const selected = await stagedAuthority.reconcileCurrentFiles();
-        await pruneStoryImageAttachments(staging, "portable");
+        await pruneStoryImageAttachments(staging);
         const selectedControl = await stagedAuthority.recoverControl(
           selected.head,
         );
@@ -2260,7 +2258,7 @@ export class FileNativeWorldStore {
         async () => {
           const root = join(this.#worldsRoot, worldId);
           await rewindTo(root, headPosition(restoresHead));
-          await pruneStoryImageAttachments(root, "local");
+          await pruneStoryImageAttachments(root);
         },
       );
     } catch (error: unknown) {
@@ -3773,8 +3771,10 @@ function assertWorldMediaIdentities(
   const snapshot = openWorldDocumentSnapshot(files, media);
   const conflict = snapshot.diagnostics.find(
     (d) =>
-      d.code === "document_identity_duplicate" ||
-      d.code === "document_short_ref_duplicate",
+      (d.code === "document_identity_duplicate" ||
+        d.code === "document_short_ref_duplicate") &&
+      ((d.logicalPath?.startsWith("media/") ?? false) ||
+        media.some((a) => a.id === d.documentId || a.ref === d.targetShortRef)),
   );
   if (conflict) throw new Error(conflict.message);
   if (media.some((a) => a.ref.startsWith("dir-")))

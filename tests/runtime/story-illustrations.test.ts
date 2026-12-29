@@ -2,12 +2,15 @@ import { createReadStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import type {
   ImageOperationView,
   ImageConnectionLibraryView,
 } from "../../src/protocol/imageConnections.ts";
-import type { MediaLibraryView } from "../../src/protocol/media.ts";
+import type {
+  MediaAssetView,
+  MediaLibraryView,
+} from "../../src/protocol/media.ts";
 import {
   storyNarrativeMessageId,
   type StoryImageView,
@@ -23,8 +26,7 @@ import { FileNativeWorldStore } from "../../src/runtime/world/FileNativeWorldSto
 
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNY52Bw63AzAAqyAz8aG6I4AAAAAElFTkSuQmCC";
-const fence = String.fromCharCode(96).repeat(3);
-const narrative = "旧场景\n\n" + fence + "image-proposal\n石桥\n" + fence;
+const narrative = "旧场景\n\n![石桥](@img-story)";
 const roots: string[] = [];
 const runtimes: V1Runtime[] = [];
 afterEach(async () => {
@@ -119,10 +121,7 @@ async function narrate(
     throw new Error("Fixture did not commit narrative");
   return {
     head: event.committedHead!,
-    target: {
-      messageId: storyNarrativeMessageId(event.committedHead)!,
-      blockStart: narrative.indexOf(fence),
-    },
+    messageId: storyNarrativeMessageId(event.committedHead)!,
   };
 }
 async function untilImage(
@@ -143,88 +142,63 @@ async function untilImage(
     )
     .toBe(status);
 }
-test("a paid proposal is recoverable after restart/local storage failure; fork and archive carry only committed attachments", async () => {
+test("manual illustration shares a planned media identity across history, fork and ZIP; rewinding removes the association only", async () => {
   let submissions = 0;
-  const secondGate = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
   const fetch: typeof globalThis.fetch = async (url) => {
     if (new Request(url).url.includes("text.invalid")) return textResponse();
     submissions++;
-    if (submissions === 2) await secondGate.promise;
+    await gate.promise;
     return Response.json({ data: [{ b64_json: png }] });
   };
   const first = await setup(fetch);
   const { worldId, connectionId } = await prepare(first.command);
-  const original = await narrate(first.command, worldId, "first");
-  const generate = {
-    type: "story-image.start",
-    worldId,
-    target: original.target,
-    operationId: "picture-first",
-    connectionId,
-    prompt: "石桥",
-  } as const;
-  const initial = await first.command<StoryImageView>(generate);
-  expect(initial).toMatchObject({ status: "running" });
-  await first.command(generate);
-  await untilImage(first.command, generate.operationId, "succeeded");
-  expect(submissions).toBe(1);
-  await first.runtime.images.close();
-
-  // Same data root, fresh Runtime: no provider resubmission.
-  const restarted = await setup(fetch, first.root);
-  const command = restarted.command;
-  expect(
-    await command<StoryImageView[]>({ type: "story-image.list", worldId }),
-  ).toEqual([
-    expect.objectContaining({
-      status: "succeeded",
-      operationId: generate.operationId,
-    }),
-  ]);
-  const finish = {
-    type: "story-image.finish",
-    worldId,
-    target: original.target,
-    operationId: generate.operationId,
-  } as const;
-  const failOnce = vi
-    .spyOn(restarted.runtime.media, "add")
-    .mockRejectedValueOnce(new Error("Simulated unavailable local storage"));
-  expect(await command(finish)).toMatchObject({
-    status: "succeeded",
-    attachmentError: "Simulated unavailable local storage",
+  const command = first.command;
+  const owner = { kind: "world", id: worldId } as const;
+  const asset = await command<MediaAssetView>({
+    type: "media.propose",
+    owner,
+    ref: "img-story",
+    title: "石桥",
+    description: "旧城石桥",
+    prompt: "清晨的石桥",
   });
-  failOnce.mockRestore();
-  const completed = await command<StoryImageView>(finish);
-  expect(completed).toHaveProperty("assetId");
-  expect(await command(finish)).toEqual(completed);
-  expect(await command(generate)).toEqual(completed);
-  expect(
-    (await command<{ head: string }>({ type: "world.read", worldId })).head,
-  ).toBe(original.head);
-  expect(submissions).toBe(1);
-  const assetId = "assetId" in completed ? completed.assetId : "";
-  expect(assetId).not.toBe("");
-  const before = await command<MediaLibraryView>({
-    type: "media.list",
-    owner: { kind: "world", id: worldId },
+  expect(asset.state).toBe("planned");
+  expect(submissions).toBe(0);
+  const original = await narrate(command, worldId, "first");
+  const attach = {
+    type: "story-image.attach",
+    worldId,
+    messageId: original.messageId,
+    assetId: asset.id,
+  } as const;
+  const firstRecord = await command<StoryImageView>(attach);
+  expect(firstRecord).toEqual({
+    messageId: original.messageId,
+    assetId: asset.id,
   });
-  expect(before.assets).toEqual([
-    expect.objectContaining({ id: assetId, retired: false }),
-  ]);
-
+  expect(await command(attach)).toEqual(firstRecord);
   const later = await narrate(command, worldId, "second");
-  const late = {
-    type: "story-image.start",
-    worldId,
-    target: later.target,
-    operationId: "picture-late",
+  const secondRecord = await command<StoryImageView>({
+    ...attach,
+    messageId: later.messageId,
+  });
+  expect(await command({ type: "story-image.list", worldId })).toEqual([
+    firstRecord,
+    secondRecord,
+  ]);
+  expect(submissions).toBe(0);
+  const generation = {
+    type: "media.generate.start",
+    owner,
+    id: asset.id,
+    operationId: "shared-picture",
     connectionId,
-    prompt: "稍后石桥",
+    prompt: "清晨的石桥",
   } as const;
   try {
-    await command(late);
-    await expect.poll(() => submissions).toBe(2);
+    await command(generation);
+    await expect.poll(() => submissions).toBe(1);
     const fork = await command<{ world: { worldId: string } }>({
       type: "world.derive",
       sourceWorldId: worldId,
@@ -232,17 +206,54 @@ test("a paid proposal is recoverable after restart/local storage failure; fork a
       operationId: "fork-with-images",
     });
     expect(
-      await command<StoryImageView[]>({
-        type: "story-image.list",
-        worldId: fork.world.worldId,
-      }),
-    ).toEqual([completed]);
-    const forkAsset = await command<MediaLibraryView>({
-      type: "media.list",
-      owner: { kind: "world", id: fork.world.worldId },
+      await command({ type: "story-image.list", worldId: fork.world.worldId }),
+    ).toEqual([firstRecord, secondRecord]);
+    const forkAsset = (
+      await command<MediaLibraryView>({
+        type: "media.list",
+        owner: { kind: "world", id: fork.world.worldId },
+      })
+    ).assets[0];
+    expect(forkAsset).toMatchObject({
+      id: asset.id,
+      ref: asset.ref,
+      state: "planned",
+      retired: false,
     });
-    expect(forkAsset.assets[0]?.id).toBe(assetId);
+    expect(forkAsset).not.toHaveProperty("generationBinding");
+    expect(forkAsset).not.toHaveProperty("generation");
 
+    const worlds = new FileNativeWorldStore(first.root);
+    await worlds.rewindPlayerRevision(worldId, original.head);
+    expect(await command({ type: "story-image.list", worldId })).toEqual([
+      firstRecord,
+    ]);
+    gate.resolve();
+    await untilImage(command, generation.operationId, "succeeded");
+    const completed = await command<MediaAssetView>({
+      type: "media.generate.finish",
+      owner,
+      id: asset.id,
+      operationId: generation.operationId,
+    });
+    expect(completed).toMatchObject({
+      id: asset.id,
+      ref: asset.ref,
+      state: "ready",
+      retired: false,
+    });
+    expect(await command({ type: "story-image.list", worldId })).toEqual([
+      firstRecord,
+    ]);
+    expect(
+      (await command<{ head: string }>({ type: "world.read", worldId })).head,
+    ).toBe(original.head);
+    await first.runtime.images.close();
+    const restarted = await setup(fetch, first.root);
+    expect(
+      await restarted.command({ type: "story-image.list", worldId }),
+    ).toEqual([firstRecord]);
+    expect(submissions).toBe(1);
     await restarted.runtime.worldArchives.exportWorld({
       worldId,
       operationId: "illustration-export",
@@ -266,120 +277,79 @@ test("a paid proposal is recoverable after restart/local storage failure; fork a
     });
     const importedId = imported.world.worldId;
     expect(
-      await targetRuntime.command<StoryImageView[]>({
+      await targetRuntime.command({
         type: "story-image.list",
         worldId: importedId,
       }),
-    ).toEqual([completed]);
-    const importAssets = await targetRuntime.command<MediaLibraryView>({
-      type: "media.list",
-      owner: { kind: "world", id: importedId },
+    ).toEqual([firstRecord]);
+    const copied = (
+      await targetRuntime.command<MediaLibraryView>({
+        type: "media.list",
+        owner: { kind: "world", id: importedId },
+      })
+    ).assets[0];
+    expect(copied).toMatchObject({
+      id: asset.id,
+      ref: asset.ref,
+      state: "ready",
     });
-    expect(importAssets.assets[0]?.id).toBe(assetId);
     const opened = await targetRuntime.runtime.media.open(
       "world",
       importedId,
-      assetId,
+      asset.id,
     );
-    expect(opened).toBeDefined();
     const parts: Buffer[] = [];
     for await (const bytes of opened!.stream as AsyncIterable<Uint8Array>)
       parts.push(Buffer.from(bytes));
     expect(Buffer.concat(parts).toString("base64")).toBe(png);
-
-    const worlds = new FileNativeWorldStore(first.root);
-    await worlds.rewindPlayerRevision(worldId, original.head);
-    secondGate.resolve();
-    await untilImage(command, late.operationId, "succeeded");
-    await expect(
-      command({
-        type: "story-image.finish",
-        worldId,
-        target: later.target,
-        operationId: late.operationId,
-      }),
-    ).rejects.toThrow(/committed passage/u);
-    expect(
-      await command<StoryImageView[]>({ type: "story-image.list", worldId }),
-    ).toEqual([completed]);
     await worlds.rewindPlayerRevision(worldId, "genesis");
     expect(
-      await command<StoryImageView[]>({ type: "story-image.list", worldId }),
+      await restarted.command({ type: "story-image.list", worldId }),
     ).toEqual([]);
-    expect(
-      (
-        await command<MediaLibraryView>({
-          type: "media.list",
-          owner: { kind: "world", id: worldId },
-        })
-      ).assets[0],
-    ).toMatchObject({ id: assetId, retired: true });
-    // Fork and imported world are independent, with retained image still active.
-    expect(
-      (
-        await command<MediaLibraryView>({
-          type: "media.list",
-          owner: { kind: "world", id: fork.world.worldId },
-        })
-      ).assets[0]?.retired,
-    ).toBe(false);
-    expect(submissions).toBe(2);
+    const retained = (
+      await restarted.command<MediaLibraryView>({ type: "media.list", owner })
+    ).assets[0];
+    expect(retained).toMatchObject({
+      id: asset.id,
+      state: "ready",
+      retired: false,
+    });
+    expect(submissions).toBe(1);
   } finally {
-    secondGate.resolve();
+    gate.resolve();
   }
 });
-test("an unknown provider outcome never dispatches again until explicit replacement; uncommitted proposal is rejected", async () => {
+
+test("manual association cannot bind an uncommitted passage or a missing asset, and never calls the image provider", async () => {
   let submissions = 0;
   const fetch: typeof globalThis.fetch = (url) => {
     if (new Request(url).url.includes("text.invalid"))
       return Promise.resolve(textResponse());
     submissions++;
-    return Promise.resolve(
-      submissions === 1
-        ? new Response(null, { status: 503 })
-        : Response.json({ data: [{ b64_json: png }] }),
-    );
+    return Promise.resolve(Response.json({ data: [{ b64_json: png }] }));
   };
   const { command } = await setup(fetch);
-  const { worldId, connectionId } = await prepare(command);
-  const original = await narrate(command, worldId, "first");
-  const generate = {
-    type: "story-image.start",
-    worldId,
-    target: original.target,
-    operationId: "unknown-picture",
-    connectionId,
+  const { worldId } = await prepare(command);
+  const owner = { kind: "world", id: worldId } as const;
+  const asset = await command<MediaAssetView>({
+    type: "media.propose",
+    owner,
+    ref: "img-story",
+    title: "桥",
+    description: "桥",
     prompt: "桥",
-  } as const;
-  await expect(
-    command({ ...generate, target: { ...generate.target, blockStart: 0 } }),
-  ).rejects.toThrow(/committed passage/u);
-  expect(submissions).toBe(0);
-  await command(generate);
-  await untilImage(command, generate.operationId, "unknown");
-  expect(
-    await command({
-      type: "story-image.resume",
-      worldId,
-      target: original.target,
-      operationId: generate.operationId,
-    }),
-  ).toMatchObject({ status: "unknown" });
-  await expect(
-    command({ ...generate, operationId: "new-picture" }),
-  ).rejects.toThrow(/original illustration/u);
-  expect(submissions).toBe(1);
-  await command({
-    ...generate,
-    operationId: "new-picture",
-    replaceOperationId: generate.operationId,
   });
-  await untilImage(command, "new-picture", "succeeded");
-  await command({
-    type: "story-image.finish",
+  const attach = {
+    type: "story-image.attach",
     worldId,
-    target: original.target,
-    operationId: "new-picture",
-  });
-  expect(submissions).toBe(2);
+    messageId: "message.999.1.narrator",
+    assetId: asset.id,
+  } as const;
+  await expect(command(attach)).rejects.toThrow(/story passage/u);
+  const original = await narrate(command, worldId, "first");
+  await expect(
+    command({ ...attach, messageId: original.messageId, assetId: "unknown" }),
+  ).rejects.toThrow(/selected image/u);
+  expect(await command({ type: "story-image.list", worldId })).toEqual([]);
+  expect(submissions).toBe(0);
 });

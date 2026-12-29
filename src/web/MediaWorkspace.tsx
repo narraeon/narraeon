@@ -21,12 +21,16 @@ import { uiText } from "./i18n.ts";
 
 interface PickerOptions {
   documentRef?: string;
+  storyMessageId?: string;
+  assetId?: string;
   onPick?: (asset: MediaAssetView) => void;
 }
 interface MediaWorkspaceState {
   owner: MediaOwner;
   client: RuntimeClient;
   revision: number;
+  localRevision: number;
+  invalidateLibrary: () => void;
   library?: MediaLibraryView;
   readLibrary: () => Promise<void>;
   notifyChanged: () => void;
@@ -42,12 +46,14 @@ export function MediaWorkspaceProvider({
   owner,
   client,
   modelConfigured,
+  observationStamp,
   onConfigureImages,
   children,
 }: {
   owner: MediaOwner;
   client: RuntimeClient;
   modelConfigured: boolean;
+  observationStamp?: string | undefined;
   onConfigureImages: () => void;
   children: ReactNode;
 }) {
@@ -56,7 +62,10 @@ export function MediaWorkspaceProvider({
     [owner.kind, owner.id],
   );
   const [options, setOptions] = useState<PickerOptions>();
-  const [revision, setRevision] = useState(0);
+  const [{ revision, localRevision }, setRevisions] = useState({
+    revision: 0,
+    localRevision: 0,
+  });
   const [library, setLibrary] = useState<MediaLibraryView>();
   const loadedRevision = useRef(-1);
   const inFlight = useRef<
@@ -80,9 +89,19 @@ export function MediaWorkspaceProvider({
     inFlight.current = { revision, request };
     return request;
   }, [client, stableOwner, revision]);
-  const notifyChanged = useCallback(() => {
-    setRevision((previous) => previous + 1);
+  const invalidateLibrary = useCallback(() => {
+    setRevisions((previous) => ({
+      ...previous,
+      revision: previous.revision + 1,
+    }));
   }, []);
+  const notifyChanged = useCallback(() => {
+    setRevisions((previous) => ({
+      revision: previous.revision + 1,
+      localRevision: previous.localRevision + 1,
+    }));
+  }, []);
+  useObservedChange(observationStamp, library !== undefined, invalidateLibrary);
 
   const opener = useRef<HTMLElement | null>(null);
   const open = useCallback(
@@ -102,6 +121,8 @@ export function MediaWorkspaceProvider({
         owner: stableOwner,
         client,
         revision,
+        localRevision,
+        invalidateLibrary,
         open,
         readLibrary,
         notifyChanged,
@@ -119,6 +140,8 @@ export function MediaWorkspaceProvider({
               modelConfigured={modelConfigured}
               opener={opener}
               documentRef={options.documentRef}
+              storyMessageId={options.storyMessageId}
+              assetId={options.assetId}
               onChanged={notifyChanged}
               onConfigureImages={() => {
                 setOptions(undefined);
@@ -169,5 +192,33 @@ export function MediaGalleryButton({
         {label ?? uiText("图片库")}
       </button>
     )
+  );
+}
+
+/** Durable world/authoring observations already report media mutations. Only
+ * invalidate a genuinely loaded gallery, not every automatic background or
+ * each story image separately. Local writes still refresh the world itself. */
+function useObservedChange(
+  stamp: string | undefined,
+  enabled: boolean,
+  invalidate: (() => void) | undefined,
+) {
+  const previous = useRef(stamp);
+  useEffect(() => {
+    if (stamp === undefined || previous.current === stamp) return;
+    const prior = previous.current;
+    previous.current = stamp;
+    if (prior !== undefined && enabled) invalidate?.();
+  }, [stamp, enabled, invalidate]);
+}
+export function useMediaObservation(
+  stamp: string | undefined,
+  hasLockedGallery = false,
+) {
+  const workspace = useMediaWorkspace();
+  useObservedChange(
+    stamp,
+    workspace?.library !== undefined || hasLockedGallery,
+    workspace?.invalidateLibrary,
   );
 }

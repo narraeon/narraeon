@@ -14,7 +14,7 @@ test.each([
   ["en", "dialogue-roleplay"],
   ["zh-CN", "dialogue-roleplay"],
 ] as const)(
-  "%s %s actual prompt explains the three visual blocks, without changing ordinary format",
+  "%s %s actual prompt explains the two visual block kinds and planned images, without changing ordinary format",
   (locale, key) => {
     const files = builtinOrchestrationTemplates[key].files(locale);
     const parsed = parsePlayPresetFiles(files);
@@ -41,13 +41,13 @@ test.each([
     const sections = storyVisualSections(guidance).filter(
       (section) => section.kind !== "text",
     );
-    expect(sections.map(({ kind }) => kind)).toEqual([
-      "image",
-      "richtext",
-      "image-proposal",
-    ]);
+    expect(sections.map(({ kind }) => kind)).toEqual(["image", "richtext"]);
     const wire = JSON.stringify(compiler.preview(input, binding));
-    expect(wire).toContain("image-proposal");
+    expect(wire).not.toContain("image-proposal");
+    expect(wire).toContain("media_propose");
+    expect(
+      bootstrap.tools.filter(({ name }) => name === "media_propose"),
+    ).toHaveLength(1);
     expect(wire).toContain("richtext");
     const format = relevant.find(
       ({ source }) =>

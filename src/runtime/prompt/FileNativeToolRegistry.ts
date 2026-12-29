@@ -1,3 +1,7 @@
+import {
+  mediaProposalToolDefinition,
+  mediaProposalToolName,
+} from "../image/MediaProposalTools.ts";
 import type { ModelProviderKind } from "../../protocol/modelConnections.ts";
 import {
   defaultAppLocale,
@@ -41,6 +45,7 @@ export const baseRuntimeToolNames = [
   "world_create",
   "world_retire",
   "world_checkpoint",
+  mediaProposalToolName,
   "artifact_emit",
   "artifact_clear",
 ] as const;
@@ -69,7 +74,7 @@ export function runtimeToolNamesForGameplay(
 }
 
 /** Changes only when the executable Runtime tool universe or schemas change. */
-export const runtimeToolRegistryRevision = "runtime-tools-v12";
+export const runtimeToolRegistryRevision = "runtime-tools-v13";
 
 export type RegisteredRuntimeToolName =
   (typeof registeredRuntimeToolNames)[number];
@@ -236,8 +241,8 @@ function createToolDefinitions(
   );
   const yamlPatchValue = describe(
     {},
-    'A YAML-compatible value. For a reference, use only {$ref:"@short-ref"} with a Runtime-returned handle; otherwise use plain text or world_create.',
-    'YAML 兼容值。引用文档时只用 {$ref:"@短引用"} 且句柄须来自 Runtime；否则用普通文字或先调用 world_create。',
+    'A YAML-compatible value. For a reference, use only {$ref:"@short-ref"} with a Runtime-returned handle (including an image successfully registered by media_propose in this same response); otherwise use plain text or world_create.',
+    'YAML 兼容值。引用文档时只用 {$ref:"@短引用"} 且句柄须来自 Runtime（或本响应通过 media_propose 成功登记的图片）；否则用普通文字或先调用 world_create。',
   );
   const definitions: Record<
     RegisteredRuntimeToolName,
@@ -433,8 +438,8 @@ function createToolDefinitions(
                           path: yamlPath,
                           value: describe(
                             yamlPatchValue,
-                            'A YAML-compatible value. For path: [], provide a map without $document. For a reference, use only {$ref:"@short-ref"} with a Runtime-returned handle.',
-                            'YAML 兼容值。path: [] 时传不含 $document 的映射。引用文档时只用 {$ref:"@短引用"}，且句柄须来自 Runtime。',
+                            'A YAML-compatible value. For path: [], provide a map without $document. For a reference, use only {$ref:"@short-ref"} with a Runtime-returned handle or an image successfully registered by media_propose in this response.',
+                            'YAML 兼容值。path: [] 时传不含 $document 的映射。引用文档时只用 {$ref:"@短引用"}，且句柄须来自 Runtime，或本响应通过 media_propose 成功登记的图片。',
                           ),
                         },
                         ["op", "path", "value"],
@@ -651,8 +656,8 @@ function createToolDefinitions(
             ),
             body: describe(
               { type: "string" },
-              'Complete source text without Runtime metadata. For yaml supply a map without $document. Reference an existing or same-batch document only with {$ref:"@short-ref"}; use a Runtime-returned handle for existing documents or the declared ref of a same-batch document. For markdown start with the # heading matching title and omit technical front matter.',
-              '传不含 Runtime 元数据的完整源文。YAML 须为不含 $document 的映射，引用已有或同批新建文档时只用 {$ref:"@短引用"}，已有文档用 Runtime 返回的句柄，同批文档用其声明的 ref。Markdown 须以和 title 相同的一级标题开头，不带技术头。',
+              'Complete source text without Runtime metadata. For yaml supply a map without $document. Reference an existing or same-batch document or successfully proposed image only with {$ref:"@short-ref"}; use a Runtime-returned handle for existing documents or the declared ref of a same-response resource. For markdown start with the # heading matching title and omit technical front matter.',
+              '传不含 Runtime 元数据的完整源文。YAML 须为不含 $document 的映射，引用已有、同批新建文档或本响应成功登记的图片时只用 {$ref:"@短引用"}，已有文档用 Runtime 返回的句柄，同批资源用其声明的 ref。Markdown 须以和 title 相同的一级标题开头，不带技术头。',
             ),
           },
           ["parent", "codec", "ref", "title", "summary", "aliases", "body"],
@@ -679,6 +684,7 @@ function createToolDefinitions(
         ),
       ),
     },
+    [mediaProposalToolName]: mediaProposalToolDefinition(locale),
     artifact_emit: {
       description: descriptions.artifact_emit,
       inputSchema: object(
@@ -725,8 +731,9 @@ const toolDescriptions: Record<
   en: {
     world_checkpoint:
       "Register an event gap and suggest starting a fresh context here (empty object {}). Settlement and replay scope follow tools-and-settlement rules; timing follows checkpoint policy. Consolidation does not need this tool; never advance the story just to register.",
+    [mediaProposalToolName]: mediaProposalToolDefinition("en").description,
     state_list:
-      "Discover unknown state directory or document handles. Use @dir-/ for the root or an @dir-* from the initial index or state_list. Use known handles directly. Empty catalog directories declared by the frozen frame stay usable. Returns the whole directory (Complete: yes). Directory entries do not grant write authorization. Never lists committed history.",
+      "Discover unknown state directory or document handles. Use @dir-/ for the root or an @dir-* from the initial index or state_list. The read-only media directory is @dir-media. Use known handles directly. Empty catalog directories declared by the frozen frame stay usable. Returns the whole directory (Complete: yes). Directory entries do not grant write authorization. Never lists committed history.",
     history_list:
       "Browse committed timeline history including the opening, with previews of up to 120 code points in Authority acceptance order from oldest to newest. Historical background reflects capture-time state only, not current world state, and neither certifies facts nor grants character knowledge. Use either before or after for an anchored page, neither for the latest page, or {cursor} alone to continue.",
     history_search:
@@ -734,7 +741,7 @@ const toolDescriptions: Record<
     history_read:
       "Read complete committed originals on the current timeline, oldest to newest, without summaries, truncation or body pagination. Pass latest alone or ref with optional before and after totaling at most 20 messages besides the anchor. The earlier and later refs mark the immediately adjacent messages outside the window.",
     context_search:
-      "Search literal text in current world state. Use history_search for committed narrative. Zero matches do not prove that a fact is absent.",
+      "Search literal text in current world state or read-only media metadata. Use history_search for committed narrative. Zero matches do not prove that a fact is absent.",
     context_read:
       "Read 1 to 32 Runtime-returned @document or @node handles in full without truncation or pagination. Each item settles independently. Receipt headings, boundaries, scope and completion markers are not source text; YAML bodies omit $document and Markdown bodies start at the # heading. Never pass file paths, natural-language names, or invented world/... values.",
     world_patch:
@@ -751,8 +758,9 @@ const toolDescriptions: Record<
   "zh-CN": {
     world_checkpoint:
       "登记事件间隙并向玩家建议从此开启全新上下文（参数为空对象 {}）。生效边界见“工具与响应结算”，登记时机见检查点政策。整理归并无需调用，勿为登记推进剧情。",
+    [mediaProposalToolName]: mediaProposalToolDefinition("zh-CN").description,
     state_list:
-      "发现未知的状态目录或文档句柄。根目录用 @dir-/，下级用初始目录索引或 state_list 返回的 @dir-*。已有句柄直接使用。冻结 frame 声明的空 catalog 目录仍可用。每次整份返回（完整返回：是），目录条目不授予写入资格。不列出已提交历史。",
+      "发现未知的状态目录或文档句柄。根目录用 @dir-/，下级用初始目录索引或 state_list 返回的 @dir-*；只读图片目录为 @dir-media。已有句柄直接使用。冻结 frame 声明的空 catalog 目录仍可用。每次整份返回（完整返回：是），目录条目不授予写入资格。不列出已提交历史。",
     history_list:
       "浏览当前时间线已提交历史（含开场白），页内按 Authority 接受顺序由旧到新，每条预览最多 120 个码点。历史背景仅说明采集时刻状态，不是当前世界状态，不认证事实或授予角色知识。按锚点查页时只传 before 或 after 之一，查最新页时均省略，续页只传 {cursor}。",
     history_search:
@@ -760,7 +768,7 @@ const toolDescriptions: Record<
     history_read:
       "完整读取当前时间线已提交原文，由旧到新，无摘要、无截断、无正文分页。只传 latest，或传 ref 并按需加 before 和 after，两项计数合计最多 20 条消息，另含锚点。earlier 和 later 指向紧邻窗口外的消息。",
     context_search:
-      "在当前世界的状态文档中做字面搜索。已提交叙事用 history_search。零命中不证明事实不存在。",
+      "在当前世界的状态文档或只读图片元数据中做字面搜索。已提交叙事用 history_search。零命中不证明事实不存在。",
     context_read:
       "完整读取 1 至 32 个 Runtime 返回的 @文档或 @节点句柄，无截断无分页，各项独立结算。回执中的读取标题、边界、范围与完成标记不是源文；YAML 正文不含 $document 头，Markdown 正文从 # 标题开始。勿传文件路径、自然语言名或编造的 world/...。",
     world_patch:

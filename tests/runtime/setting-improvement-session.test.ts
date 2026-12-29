@@ -2061,6 +2061,7 @@ test("全新上下文创建持久对话，普通回复不产生候选或快照",
     "setting_patch",
     "setting_move",
     "setting_delete",
+    "media_propose",
     "setting_suggest_title",
   ]);
   expect(
@@ -5899,4 +5900,327 @@ test("one response publishes both authorized patches once despite a rejected sib
   expect(body).toContain("first: first");
   expect(body).toContain("last: last");
   expect(body).not.toContain("bad:");
+});
+
+test.each([false, true])(
+  "setting creates and references a planned media asset in the same tool response (proposal first: %s)",
+  async (proposalFirst) => {
+    const proposal = {
+      id: "propose",
+      name: "media_propose",
+      arguments: {
+        ref: "inn-night",
+        title: "Night inn",
+        description: "Warm window in rain",
+        prompt: "Paint this in watercolor",
+      },
+    };
+    const create = {
+      id: "create",
+      name: "setting_create",
+      arguments: {
+        documents: [
+          {
+            path: "world/inn.yaml",
+            ref: "inn",
+            title: "Inn",
+            summary: "A place",
+            aliases: [],
+            body: 'Picture: {$ref: "@inn-night"}',
+          },
+        ],
+      },
+    };
+    const collision = {
+      id: "duplicate",
+      name: "media_propose",
+      arguments: { ...proposal.arguments, title: "Different image" },
+    };
+    const fixture = await createFixture([
+      {
+        outcome: "response",
+        toolCalls: [
+          ...(proposalFirst ? [proposal, create] : [create, proposal]),
+          { id: "root-list", name: "setting_list", arguments: {} },
+          {
+            id: "media-list",
+            name: "setting_list",
+            arguments: { directory: "media" },
+          },
+          {
+            id: "media-search",
+            name: "setting_search",
+            arguments: { query: "rain", within: "media" },
+          },
+        ],
+      },
+      {
+        outcome: "response",
+        toolCalls: [
+          ...(proposalFirst ? [collision] : []),
+          {
+            id: "wrong-create",
+            name: "setting_create",
+            arguments: {
+              documents: [
+                {
+                  ...create.arguments.documents[0]!,
+                  path: "world/wrong.yaml",
+                  ref: "wrong",
+                },
+              ],
+            },
+          },
+          {
+            id: "independent-create",
+            name: "setting_create",
+            arguments: {
+              documents: [
+                {
+                  ...create.arguments.documents[0]!,
+                  path: "world/unrelated.yaml",
+                  ref: "unrelated",
+                  body: "Independent: true",
+                },
+              ],
+            },
+          },
+          {
+            id: "existing-read",
+            name: "setting_read",
+            arguments: { documents: ["@inn", "@inn-night"] },
+          },
+          {
+            id: "partly-valid-patch",
+            name: "setting_patch",
+            arguments: {
+              documents: [
+                {
+                  target: "@inn",
+                  edits: [
+                    {
+                      op: "add",
+                      locator: ["Wrong"],
+                      value: { $ref: "@inn-night" },
+                    },
+                    { op: "add", locator: ["Independent"], value: true },
+                  ],
+                },
+              ],
+            },
+          },
+          ...(!proposalFirst ? [collision] : []),
+        ],
+      },
+      { outcome: "response", text: "Done." },
+    ]);
+    const result = await sendFresh(
+      fixture.session,
+      fixture.packageId,
+      "create-inn",
+      "Create an inn and an image.",
+    );
+    expect(result.runStatus).toBe("ready");
+    expect(fixture.host.requests[0]?.tools.map(({ name }) => name)).toContain(
+      "media_propose",
+    );
+    const receipts = fixture.host.requests[1]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual([
+      ...(proposalFirst ? ["propose", "create"] : ["create", "propose"]),
+      "root-list",
+      "media-list",
+      "media-search",
+    ]);
+    expect(receipts.every(({ isError }) => isError !== true)).toBe(true);
+    expect(receipts[2]?.markdown).toMatch(/\[dir\] media$/mu);
+    expect(receipts[3]?.markdown).toContain("@inn-night");
+    expect(receipts[4]?.markdown).toContain("@inn-night");
+    const nextReceipts = fixture.host.requests[2]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "wrong-create")
+        ?.isError,
+    ).not.toBe(true);
+    const duplicate = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "duplicate",
+    );
+    expect(duplicate?.isError).not.toBe(true);
+    expect(duplicate?.markdown).toContain("@inn-night-2");
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "independent-create")
+        ?.isError,
+    ).not.toBe(true);
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "existing-read")
+        ?.isError,
+    ).not.toBe(true);
+    const mixed = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "partly-valid-patch",
+    );
+    expect(mixed?.isError).not.toBe(true);
+    expect(mixed?.markdown).toContain("@inn");
+    const checkedFiles = (
+      await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
+    ).files;
+    expect(
+      checkedFiles.find(({ path }) => path === "world/unrelated.yaml")
+        ?.contents,
+    ).toContain("Independent: true");
+    const inn = checkedFiles.find(
+      ({ path }) => path === "world/inn.yaml",
+    )?.contents;
+    expect(inn).toContain("Wrong");
+    expect(inn).toContain("Independent: true");
+    const snapshot = await fixture.content.readCurrentTreeContentPackage(
+      fixture.packageId,
+    );
+    expect(snapshot.mediaAssets).toHaveLength(2);
+    const original = snapshot.mediaAssets!.find(
+      ({ ref }) => ref === "inn-night",
+    )!;
+    const allocated = snapshot.mediaAssets!.find(
+      ({ ref }) => ref === "inn-night-2",
+    )!;
+    expect(allocated.title).toBe("Different image");
+    expect(allocated.id).not.toBe(original.id);
+    expect(
+      checkedFiles.find(({ path }) => path === "world/wrong.yaml")?.contents,
+    ).toContain(allocated.id);
+    expect(inn).toContain(allocated.id);
+    expect(inn).toContain(original.id);
+    expect(
+      snapshot.files.find(({ path }) => path === "world/inn.yaml")?.contents,
+    ).toContain(original.id);
+  },
+);
+
+test("cold recovery reuses a media proposal committed before the setting publication receipt", async () => {
+  const fixture = await createFixture([
+    { outcome: "response", text: "Seed.", toolCalls: [] },
+  ]);
+  const view = await sendFresh(
+    fixture.session,
+    fixture.packageId,
+    "seed",
+    "Seed.",
+  );
+  const store = new FileNativeSettingImprovementStore(fixture.root);
+  const confirmed = await store.read(view.sessionId);
+  const seedAssistant = confirmed.modelItems.find(
+    (item) => item.kind === "assistant",
+  );
+  if (
+    seedAssistant?.kind !== "assistant" ||
+    seedAssistant.providerState === undefined
+  )
+    throw new Error("Missing seed continuation.");
+  const files = (
+    await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
+  ).files;
+  const requestId = "partial-media-registration";
+  const now = Date.now();
+  const proposal = {
+    id: "propose",
+    name: "media_propose",
+    arguments: {
+      ref: "recovery-image",
+      title: "Recovery image",
+      description: "A placeholder",
+      prompt: "Paint an image",
+    },
+  };
+  confirmed.messages.push({
+    id: "message-recovery-image",
+    role: "user",
+    text: "Create image resource.",
+    createdAt: now,
+  });
+  confirmed.modelItems.push({ kind: "user", text: "Create image resource." });
+  const assistantItemIndex = confirmed.modelItems.length;
+  confirmed.modelItems.push({
+    kind: "assistant",
+    text: "",
+    providerState: seedAssistant.providerState,
+    toolCalls: [
+      {
+        id: "create-ref",
+        name: "setting_create",
+        arguments: {
+          documents: [
+            {
+              path: "world/image-holder.yaml",
+              ref: "image-holder",
+              title: "Holder",
+              summary: "Holder",
+              aliases: [],
+              body: 'Picture: {$ref: "@recovery-image"}',
+            },
+          ],
+        },
+      },
+      proposal,
+    ],
+  });
+  confirmed.activeRequestId = requestId;
+  confirmed.runStatus = "running";
+  confirmed.pendingSettlement = {
+    phase: "response_confirmed",
+    assistantItemIndex,
+    beforeFingerprint: contentTreeFingerprint(files),
+  };
+  confirmed.updatedAt = now;
+  confirmed.requests!.push({
+    ...structuredClone(confirmed.requests![0]!),
+    requestId,
+    modelItemStart: assistantItemIndex - 1,
+    calls: [],
+  });
+  await store.save(confirmed);
+  // Simulate the real durability boundary: image metadata published, model result
+  // not yet published, while the ordinary tree still equals beforeFingerprint.
+  const asset = await fixture.content.mediaOperation(
+    fixture.packageId,
+    (media) =>
+      media.propose(
+        proposal.arguments,
+        () => undefined,
+        JSON.stringify([
+          "setting",
+          confirmed.sessionId,
+          requestId,
+          assistantItemIndex,
+          proposal.id,
+        ]),
+      ),
+  );
+  const restarted = serviceFor(
+    fixture.root,
+    fixture.content,
+    new ScriptedModelHost({ binding, steps: [] }),
+  );
+  await restarted.readSession(fixture.packageId, view.sessionId);
+  const saved = await fixture.content.readCurrentTreeContentPackage(
+    fixture.packageId,
+  );
+  expect(saved.mediaAssets).toMatchObject([
+    { id: asset.id, ref: "recovery-image", state: "planned" },
+  ]);
+  expect(
+    saved.files.find(({ path }) => path === "world/image-holder.yaml")
+      ?.contents,
+  ).toContain(asset.id);
+  const retained = await store.read(view.sessionId);
+  expect(retained.pendingSettlement).toBeNull();
+  expect(
+    retained.modelItems
+      .filter((item) => item.kind === "tool")
+      .slice(-2)
+      .map(({ toolCallId, isError }) => [toolCallId, isError]),
+  ).toEqual([
+    ["create-ref", undefined],
+    ["propose", undefined],
+  ]);
 });

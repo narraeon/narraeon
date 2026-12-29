@@ -8,20 +8,8 @@ let activeLocale: AppLocale = defaultAppLocale;
 
 const englishMessages: Record<string, string> = {
   富文本: "Rich text",
-  配置生图连接: "Configure image connection",
-  原生图连接不可用: "Original image connection unavailable",
   为此段配图: "Illustrate this passage",
   本段配图: "Passage illustration",
-  "图片已生成，等待保存。": "Image generated; waiting for local save.",
-  "拟词参考这段正文和已记录的历史背景；也可补充当时的场景细节。":
-    "Drafting uses this passage and its recorded historical background. You can add details known at the time.",
-  "为以下已提交的场面配图：": "Illustrate this committed scene:",
-  恢复原生图任务: "Resume the original image task",
-  重试本地保存: "Retry local save",
-  "重新生成（可能再次计费）": "Generate again (may charge again)",
-  "确认生图（可能计费）": "Confirm generation (may charge)",
-  配图建议: "Illustration suggestion",
-  建议画幅: "Suggested aspect ratio",
   玩家视图呈现: "Player view presentation",
   跟随通用显示: "Use shared presentation",
   普通卡片: "Ordinary card",
@@ -3784,7 +3772,6 @@ Object.assign(englishMessages, {
   "图片已更新。": "Image updated.",
   选择图片: "Select image",
   图片库: "Image gallery",
-  读取图片库: "Read image gallery",
   视觉画风: "Visual style",
   "视觉画风已保存。": "Visual style saved.",
   视觉画风说明: "Visual style description",
@@ -3823,8 +3810,18 @@ Object.assign(englishMessages, {
   兜底背景: "Fallback background",
   "生图时也会带入视觉画风说明。":
     "Image generation also includes the visual style description.",
-  "文字模型会参考选中的文档、当前画风和已填写的意图。":
-    "The text model uses the chosen document, visual style and written intent.",
+  "文字模型会参考选中的资料、当前画风和已填写的意图。":
+    "The text model uses the selected material, visual style and written intent.",
+  画幅: "Aspect ratio",
+  待生成: "Awaiting image",
+  全部图片: "All images",
+  创建图片占位: "Create image placeholder",
+  创建占位并选用: "Create and select placeholder",
+  生成并选用: "Generate and select",
+  "生成图片：{title}": "Generate image: {title}",
+  已锁定背景: "Locked background",
+  完成入库: "Finish adding image",
+  补充图片: "Fill image",
   "未配置文字模型，仍可手填提示词。":
     "No text model configured; you can still write the prompt yourself.",
   生成图片: "Generate image",

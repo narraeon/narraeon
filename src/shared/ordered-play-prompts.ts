@@ -622,8 +622,8 @@ ${storyVisualGuidance(locale)}`,
     block("output", {
       category: "policy",
       authorSummary: zh
-        ? "普通叙述和台词中，故事内容保留原话，不混入技术或幕后过程。独立视觉段可呈现图片与富文本，生图提议由玩家确认。纯场外查询或维护简答不推进；明确导演推进、旁观推演或事件指令按其意图推进。"
-        : "Preserve story wording and quotes in ordinary narration and dialogue without system internals. Independent visual paragraphs show images and rich text, and image proposals await player confirmation. Pure out-of-world queries or maintenance do not advance events; explicit direction, observation for progress or event instructions do.",
+        ? "普通叙述和台词中，故事内容保留原话，不混入技术或幕后过程。独立视觉段可呈现图片与富文本。纯场外查询或维护简答不推进；明确导演推进、旁观推演或事件指令按其意图推进。"
+        : "Preserve story wording and quotes in ordinary narration and dialogue without system internals. Independent visual paragraphs show images and rich text. Pure out-of-world queries or maintenance do not advance events; explicit direction, observation for progress or event instructions do.",
       turnGuide: zh
         ? "普通叙述和台词隐藏技术细节；纯场外查询或维护简答不推进，明确导演推进、旁观推演或事件指令按其意图推进。"
         : "Hide system internals in narration/dialogue. Pure OOC/maintenance does not advance; direction/observation/events do.",

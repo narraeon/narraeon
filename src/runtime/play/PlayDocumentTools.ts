@@ -1,3 +1,8 @@
+import type { MediaIndexUpdate } from "../prompt/MediaIndex.ts";
+import {
+  mediaDirectoryScope,
+  mediaDirectoryHandle,
+} from "../../shared/world-documents/MediaReference.ts";
 import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import { createHash } from "node:crypto";
@@ -92,6 +97,7 @@ export interface PlayDocumentToolItemResult extends DocumentToolResult {
 }
 
 export interface PlayDocumentToolResult extends DocumentToolResult {
+  mediaIndexUpdate?: MediaIndexUpdate;
   completeHistoryRefs?: string[];
   nextMaterials?: MaterialSelection[];
   resolution?: ResolutionReceipt;
@@ -214,6 +220,7 @@ interface PlayDocumentToolOptions {
   historySearchContext?: HistorySearchContext;
   locale?: AppLocale;
   legacyHistoryTools?: boolean;
+  proposalRefs?: ReadonlyMap<string, string | null>;
 }
 
 /**
@@ -243,12 +250,13 @@ export class FileNativePlayDocuments {
   refreshMediaAssets(mediaAssets: readonly MediaReference[]): void {
     const current = this.#candidate.snapshot.mediaAssets;
     const projected = mediaAssets.map(
-      ({ id, ref, title, description, retired }) => ({
+      ({ id, ref, title, description, retired, state }) => ({
         id,
         ref,
         title,
         description,
         retired,
+        state,
       }),
     );
     if (JSON.stringify(current) === JSON.stringify(projected)) return;
@@ -529,6 +537,7 @@ export class FileNativePlayDocuments {
         args,
         this.#declaredDirectories,
         locale,
+        options.proposalRefs,
       );
     if (call.name === "world_patch" || call.name === "world_retire") {
       const requests = batchDocuments(args);
@@ -560,14 +569,23 @@ export class FileNativePlayDocuments {
             locale,
           );
       }
-      const run =
-        call.name === "world_patch"
-          ? applyPlayCandidatePatch
-          : applyPlayCandidateRetirement;
       return combineDocumentResults(
         requests.map((item) => ({
           target: documentItemTarget(item),
-          ...run(this.#candidate, this.#reads, item, locale),
+          ...(call.name === "world_patch"
+            ? applyPlayCandidatePatch(
+                this.#candidate,
+                this.#reads,
+                item,
+                locale,
+                options.proposalRefs,
+              )
+            : applyPlayCandidateRetirement(
+                this.#candidate,
+                this.#reads,
+                item,
+                locale,
+              )),
         })),
         locale,
       );
@@ -749,6 +767,7 @@ function applyPlayCandidatePatch(
   reads: WriteAuthorizations,
   args: unknown,
   locale: AppLocale,
+  proposalRefs?: ReadonlyMap<string, string | null>,
 ): PlayDocumentToolResult {
   if (
     !record(args) ||
@@ -838,16 +857,19 @@ function applyPlayCandidatePatch(
     );
   }
   try {
-    const revised = candidate.snapshot.revise({
-      commands: [
-        {
-          kind: "patch",
-          document: { documentId: target.documentId },
-          edits,
-          initializeMissingAppend: true,
-        },
-      ],
-    });
+    const revised = candidate.snapshot.revise(
+      {
+        commands: [
+          {
+            kind: "patch",
+            document: { documentId: target.documentId },
+            edits,
+            initializeMissingAppend: true,
+          },
+        ],
+      },
+      proposalRefs,
+    );
     const allOutcomes = [
       ...rejected,
       ...revised.editOutcomes.map((outcome) => {
@@ -1351,6 +1373,7 @@ function applyPlayCandidateCreate(
   args: unknown,
   declaredDirectories: readonly string[],
   locale: AppLocale,
+  proposalRefs?: ReadonlyMap<string, string | null>,
 ): PlayDocumentToolResult {
   const requests = batchDocuments(args);
   if (requests === null)
@@ -1435,7 +1458,7 @@ function applyPlayCandidateCreate(
       body: item.body,
     });
   }
-  const revised = candidate.snapshot.revise({ commands });
+  const revised = candidate.snapshot.revise({ commands }, proposalRefs);
   if (!revised.ok || revised.snapshotStatus !== "usable")
     return toolFailure(
       [
@@ -1717,7 +1740,10 @@ function parseStateSearchScope(
   | undefined
   | typeof invalidStateHandle {
   if (handle === undefined) return undefined;
-  const directory = parseStateDirectoryHandle(handle);
+  const directory =
+    handle === mediaDirectoryHandle
+      ? mediaDirectoryScope
+      : parseStateDirectoryHandle(handle);
   if (directory !== null) return { directory };
   const document = /^@([a-z][a-z0-9-]*)$/u.exec(handle);
   return document === null
@@ -1766,7 +1792,8 @@ function executeStateList(
     !record(args) ||
     !hasOnlyToolKeys(args, ["parent", "cursor", "limit"]) ||
     typeof args.parent !== "string" ||
-    parseStateDirectoryHandle(args.parent) === null
+    (args.parent !== mediaDirectoryHandle &&
+      parseStateDirectoryHandle(args.parent) === null)
   )
     return stateReadArgumentError(
       locale === "zh-CN"
@@ -1794,7 +1821,8 @@ function executeContextList(
   const invalidStateShape =
     args.source === "state" &&
     (typeof args.parent !== "string" ||
-      parseStateDirectoryHandle(args.parent) === null ||
+      (args.parent !== mediaDirectoryHandle &&
+        parseStateDirectoryHandle(args.parent) === null) ||
       args.order !== undefined);
   const invalidHistoryShape =
     args.source === "history" &&
@@ -1835,9 +1863,15 @@ function listStateDirectory(
   locale: AppLocale,
 ): ContextToolResult {
   const zh = locale === "zh-CN";
-  const directory = parseStateDirectoryHandle(parent);
+  const directory =
+    parent === mediaDirectoryHandle
+      ? mediaDirectoryScope
+      : parseStateDirectoryHandle(parent);
   if (directory === null) return unexpectedStateQueryResult(locale);
-  if (!knownStateDirectory(snapshot, directory, declaredDirectories))
+  if (
+    directory !== mediaDirectoryScope &&
+    !knownStateDirectory(snapshot, directory, declaredDirectories)
+  )
     return stateReadArgumentError(
       zh
         ? "此 parent 不在 Runtime 已知的状态目录中。请调用 state_list，并只使用回执返回的目录句柄逐级查找。"
@@ -1852,6 +1886,7 @@ function listStateDirectory(
       kind: "catalog",
       directory,
       includeRetired: true,
+      includeMedia: true,
       declaredDirectories,
       limit: 100,
       ...(cursor === null ? {} : { cursor }),
@@ -1862,6 +1897,8 @@ function listStateDirectory(
     entries.push(
       ...result.entries.map((entry) => {
         if (entry.kind === "directory") {
+          if (entry.logicalPath === "media")
+            return `- ${zh ? "图片素材（只读）" : "Image resources (read-only)"} ${mediaDirectoryHandle}`;
           const relative = entry.logicalPath.slice(
             `${snapshot.logicalRoot}/`.length,
           );
@@ -1872,6 +1909,8 @@ function listStateDirectory(
           return zh
             ? "- 文档已损坏（当前无法定位）"
             : "- Damaged document (currently not addressable)";
+        if (document.mediaAsset)
+          return `- @${document.shortRef} · ${document.title} · ${document.mediaState === "planned" ? (zh ? "待生成" : "planned") : zh ? "已有图" : "ready"} · ${document.summary}${document.retired ? (zh ? " · 已退役" : " · retired") : ""}`;
         const retired = document.retired
           ? zh
             ? " · 已退役"

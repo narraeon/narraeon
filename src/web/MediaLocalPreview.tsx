@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { uiText } from "./i18n.ts";
 export function LocalImage({ file }: { file: File }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [unavailable, setUnavailable] = useState(false);
+  const [unavailable, setUnavailable] = useState<File>();
   useEffect(() => {
     if (typeof createImageBitmap !== "function") return;
     let current = true;
@@ -18,19 +18,19 @@ export function LocalImage({ file }: { file: File }) {
           const context = element.getContext("2d");
           if (context)
             context.drawImage(image, 0, 0, element.width, element.height);
-          else setUnavailable(true);
+          else setUnavailable(file);
         } finally {
           image.close();
         }
       })
       .catch(() => {
-        if (current) setUnavailable(true);
+        if (current) setUnavailable(file);
       });
     return () => {
       current = false;
     };
   }, [file]);
-  if (unavailable || typeof createImageBitmap !== "function")
+  if (unavailable === file || typeof createImageBitmap !== "function")
     return <p className={"field-note"}>{uiText("无法预览这张本机图片。")}</p>;
   return <canvas ref={canvas} role="img" aria-label={file.name} />;
 }

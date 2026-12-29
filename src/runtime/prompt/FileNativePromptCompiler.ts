@@ -1,3 +1,4 @@
+import { mediaProposalToolName } from "../image/MediaProposalTools.ts";
 import {
   compilationMediaIndex,
   initialMediaIndexBlock,
@@ -455,6 +456,7 @@ const mainPlayTools = [
   "world_create",
   "world_retire",
   "world_checkpoint",
+  mediaProposalToolName,
   ...resolutionToolNames,
 ] as const satisfies readonly RegisteredRuntimeToolName[];
 type MainPlayTool = (typeof mainPlayTools)[number];
@@ -481,6 +483,7 @@ function futurePlayCapabilities(gameplay: Gameplay, locale: AppLocale) {
     world_create: zh ? "新建状态文档" : "create state documents",
     world_retire: zh ? "退役或恢复文档" : "retire or restore documents",
     world_checkpoint: zh ? "登记检查点" : "register a checkpoint",
+    [mediaProposalToolName]: zh ? "登记待生成图片" : "register a planned image",
     roll_dice: zh ? "辅助掷骰" : "auxiliary dice",
     calculate: zh ? "算术" : "arithmetic",
   };

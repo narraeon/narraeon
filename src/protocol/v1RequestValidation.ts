@@ -77,18 +77,21 @@ const preferenceChange = {
   ],
 };
 
-const storyImageTarget = {
-  type: "object",
-  required: ["messageId"],
-  additionalProperties: false,
-  properties: {
-    messageId: text,
-    blockStart: {
-      type: "integer",
-      minimum: 0,
-      maximum: Number.MAX_SAFE_INTEGER,
+const mediaSource = {
+  oneOf: [
+    {
+      type: "object",
+      properties: { kind: { const: "upload" }, base64: text },
+      required: ["kind", "base64"],
+      additionalProperties: false,
     },
-  },
+    {
+      type: "object",
+      properties: { kind: { const: "generated" }, operationId: text },
+      required: ["kind", "operationId"],
+      additionalProperties: false,
+    },
+  ],
 };
 
 const requiredFields = {
@@ -102,45 +105,38 @@ const requiredFields = {
   "protagonist-templates.read": {},
   "model.read": {},
   "story-image.list": { worldId: text },
-  "story-image.start": {
-    worldId: text,
-    target: storyImageTarget,
-    operationId: text,
-    connectionId: text,
-    prompt: text,
-  },
-  "story-image.resume": {
-    worldId: text,
-    target: storyImageTarget,
-    operationId: text,
-  },
-  "story-image.finish": {
-    worldId: text,
-    target: storyImageTarget,
-    operationId: text,
-  },
+  "story-image.attach": { worldId: text, messageId: text, assetId: text },
   "media.list": { owner: preferenceTarget },
   "media.add": {
     owner: preferenceTarget,
     title: text,
-    source: {
-      oneOf: [
-        {
-          type: "object",
-          properties: { kind: { const: "upload" }, base64: text },
-          required: ["kind", "base64"],
-          additionalProperties: false,
-        },
-        {
-          type: "object",
-          properties: { kind: { const: "generated" }, operationId: text },
-          required: ["kind", "operationId"],
-          additionalProperties: false,
-        },
-      ],
-    },
+    source: mediaSource,
   },
   "media.update": { owner: preferenceTarget, id: text },
+  "media.propose": {
+    owner: preferenceTarget,
+    title: text,
+    description: string,
+    prompt: text,
+  },
+  "media.fill": { owner: preferenceTarget, id: text, source: mediaSource },
+  "media.generate.start": {
+    owner: preferenceTarget,
+    id: text,
+    operationId: text,
+    connectionId: text,
+    prompt: text,
+  },
+  "media.generate.resume": {
+    owner: preferenceTarget,
+    id: text,
+    operationId: text,
+  },
+  "media.generate.finish": {
+    owner: preferenceTarget,
+    id: text,
+    operationId: text,
+  },
   "media.visual-style.set": { owner: preferenceTarget, visualStyle: string },
   "media.suggest": { owner: preferenceTarget },
   "image.connections.read": {},
@@ -1064,37 +1060,10 @@ const afterTurnNote: Partial<Record<Command, readonly Check[]>> = {
 };
 
 const afterRequired: Partial<Record<Command, readonly Check[]>> = {
-  "story-image.start": [
+  "story-image.attach": [
     check(
-      exactFields({
-        worldId: text,
-        target: storyImageTarget,
-        operationId: text,
-        connectionId: text,
-        prompt: text,
-        replaceOperationId: text,
-      }),
-      "Invalid illustration generation fields",
-    ),
-  ],
-  "story-image.resume": [
-    check(
-      exactFields({
-        worldId: text,
-        target: storyImageTarget,
-        operationId: text,
-      }),
-      "Invalid illustration resume fields",
-    ),
-  ],
-  "story-image.finish": [
-    check(
-      exactFields({
-        worldId: text,
-        target: storyImageTarget,
-        operationId: text,
-      }),
-      "Invalid illustration finish fields",
+      exactFields({ worldId: text, messageId: text, assetId: text }),
+      "Invalid illustration association fields",
     ),
   ],
   "media.add": [
@@ -1109,6 +1078,50 @@ const afterRequired: Partial<Record<Command, readonly Check[]>> = {
       "Invalid media creation fields",
     ),
   ],
+  "media.propose": [
+    check(
+      exactFields({
+        owner: preferenceTarget,
+        title: text,
+        description: string,
+        prompt: text,
+        ref: text,
+        aspect: text,
+      }),
+      "Invalid media proposal fields",
+    ),
+  ],
+  "media.fill": [
+    check(
+      exactFields({ owner: preferenceTarget, id: text, source: object }),
+      "Invalid media fill fields",
+    ),
+  ],
+  "media.generate.start": [
+    check(
+      exactFields({
+        owner: preferenceTarget,
+        id: text,
+        operationId: text,
+        connectionId: text,
+        prompt: text,
+        replaceOperationId: text,
+      }),
+      "Invalid media generation fields",
+    ),
+  ],
+  "media.generate.resume": [
+    check(
+      exactFields({ owner: preferenceTarget, id: text, operationId: text }),
+      "Invalid media recovery fields",
+    ),
+  ],
+  "media.generate.finish": [
+    check(
+      exactFields({ owner: preferenceTarget, id: text, operationId: text }),
+      "Invalid media completion fields",
+    ),
+  ],
   "media.update": [
     check(
       exactFields({
@@ -1117,6 +1130,8 @@ const afterRequired: Partial<Record<Command, readonly Check[]>> = {
         title: text,
         description: string,
         retired: boolean,
+        prompt: text,
+        aspect: { anyOf: [{ type: "null" }, text] },
         focalPoint: {
           anyOf: [
             { type: "null" },

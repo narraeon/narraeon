@@ -37,6 +37,7 @@ test("设定完善契约描述显式上下文和直接当前树工具行为", ()
     "setting_patch",
     "setting_move",
     "setting_delete",
+    "media_propose",
     "setting_suggest_title",
   ]);
   const patch = settingImprovementToolDefinitions(
@@ -98,7 +99,7 @@ test("设定完善契约描述显式上下文和直接当前树工具行为", ()
   expect(contract).toContain("工具写入直接修改内容包当前树");
   expect(contract).toContain("发布后立即成为内容包权威");
   expect(contract).toContain("无需另一步确认");
-  expect(contract).toContain("每个写工具调用独立结算");
+  expect(contract).toContain("每个文档写工具调用独立结算");
   expect(contract).toContain("失败只在对应工具结果中返回");
   expect(contract).toContain("ref 由你提供");
   expect(contract).toContain('{ $ref: "@alex" }');
@@ -2511,6 +2512,7 @@ test("authoring reads media as a reference leaf without granting write authority
         ref: "night-photo",
         title: "Night photo",
         description: "Silvery moonlight",
+        state: "ready" as const,
         retired: false,
       },
     ],

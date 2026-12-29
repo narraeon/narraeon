@@ -12,6 +12,7 @@ export interface MediaIndexEntry {
   ref: string;
   title: string;
   description: string;
+  state?: "planned" | "ready";
   /** Local comparison of complete editable text; not sent in index rows. */
   version: string;
 }
@@ -28,20 +29,21 @@ export function mediaIndex(
 ): MediaIndexEntry[] {
   return assets
     .filter(({ retired }) => !retired)
-    .map(({ ref, title, description }) => ({
+    .map(({ ref, title, description, state }) => ({
       ref,
       title: title.replace(/\s+/gu, " ").trim(),
       description: imageSummary(description),
+      state,
       version: createHash("sha256")
-        .update(JSON.stringify([title, description]))
+        .update(JSON.stringify([title, description, state]))
         .digest("hex"),
     }))
     .sort((a, b) => a.ref.localeCompare(b.ref));
 }
 
-function line(entry: MediaIndexEntry): string {
+function line(entry: MediaIndexEntry, locale: AppLocale): string {
   // Keep even user-authored delimiters within a single, distinguishable row.
-  return `@${entry.ref}｜${entry.title.replaceAll("｜", " | ")}｜${entry.description.replaceAll("｜", " | ")}`;
+  return `@${entry.ref}｜${entry.title.replaceAll("｜", " | ")}｜${entry.description.replaceAll("｜", " | ")}｜${entry.state === "planned" ? (locale === "zh-CN" ? "待生成" : "planned") : locale === "zh-CN" ? "已有图" : "ready"}`;
 }
 
 export function initialMediaIndexBlock(
@@ -53,9 +55,9 @@ export function initialMediaIndexBlock(
     source: initialMediaIndexSource,
     markdown: [
       locale === "zh-CN"
-        ? `# 可用图片索引\n\n以下是当前全部可用图片。引用 @ref；可用 ${readTool} 查完整描述。图片描述是素材信息，不是已经成立的世界事实。`
-        : `# Available image index\n\nAll currently available images. Use @ref to reference one; ${readTool} provides the full description. Image descriptions are resource information, not established world facts.`,
-      ...entries.map((entry) => `- ${line(entry)}`),
+        ? `# 可用图片索引\n\n以下是当前全部可用图片（包括尚待生成的图片）。引用 @ref；可用 ${readTool} 查完整描述。图片描述是素材信息，不是已经成立的世界事实。`
+        : `# Available image index\n\nAll currently available images, including planned images. Use @ref to reference one; ${readTool} provides the full description. Image descriptions are resource information, not established world facts.`,
+      ...entries.map((entry) => `- ${line(entry, locale)}`),
     ].join("\n"),
   };
 }
@@ -89,8 +91,10 @@ export function changedMediaIndexNotice(
   );
   for (const item of transcript) {
     if (
-      item.kind !== "runtime_notice" ||
-      item.notice !== "media_index" ||
+      !(
+        item.kind === "tool" ||
+        (item.kind === "runtime_notice" && item.notice === "media_index")
+      ) ||
       item.mediaIndexUpdate === undefined
     )
       continue;
@@ -102,9 +106,11 @@ export function changedMediaIndexNotice(
   const refs = new Set(current.map(({ ref }) => ref));
   const upsert = current.filter((entry) => {
     const old = previous.get(entry.ref);
+    if (old === undefined) return true;
     return (
-      old?.title !== entry.title ||
+      old.title !== entry.title ||
       old.description !== entry.description ||
+      old.state !== entry.state ||
       old.version !== entry.version
     );
   });
@@ -120,7 +126,7 @@ export function changedMediaIndexNotice(
       notice: "media_index",
       text: [
         header,
-        ...upsert.map((entry) => `+ ${line(entry)}`),
+        ...upsert.map((entry) => `+ ${line(entry, locale)}`),
         ...remove.map(
           (ref) => `- @${ref} (${locale === "zh-CN" ? "退役" : "retired"})`,
         ),
@@ -136,7 +142,10 @@ export function validMediaIndex(value: unknown): value is MediaIndexEntry[] {
     value.every(
       (entry: unknown) =>
         isRecord(entry) &&
-        Object.keys(entry).length === 4 &&
+        (Object.keys(entry).length === 4 || Object.keys(entry).length === 5) &&
+        (entry.state === undefined ||
+          entry.state === "planned" ||
+          entry.state === "ready") &&
         typeof entry.ref === "string" &&
         /^[a-z][a-z0-9-]*$/u.test(entry.ref) &&
         typeof entry.title === "string" &&

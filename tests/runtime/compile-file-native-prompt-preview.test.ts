@@ -1394,6 +1394,7 @@ context:
       "world_create",
       "world_retire",
       "world_checkpoint",
+      "media_propose",
       "artifact_emit",
       "artifact_clear",
     ]);
@@ -3121,7 +3122,8 @@ describe("frame 显式展开一层直接引用", () => {
       directReferenceInput(`  - slot: { kind: current_situation, id: "actual-source", expandReferences: true }
   - slot: { kind: document, document: "@cultivation" }`);
     const files = snapshotRecord(request);
-    files["state/current-situation.yaml"] += "图片: { $ref: image-a }\n";
+    files["state/current-situation.yaml"] +=
+      "图片: { $ref: image-a }\n待生成插画: { $ref: image-b }\n";
     files["control/player-views.yaml"] = `format: narraeon.player-views/v1
 views:
   - id: status
@@ -3138,6 +3140,16 @@ views:
         title: "Photo A",
         description: "moonlight ".repeat(30) + "FULL-MEDIA-DESCRIPTION-TAIL",
         retired: false,
+        state: "ready",
+      },
+      {
+        id: "image-b",
+        ref: "photo-b",
+        title: "Planned B",
+        description:
+          "morning clouds ".repeat(30) + "PLANNED-MEDIA-DESCRIPTION-TAIL",
+        retired: false,
+        state: "planned",
       },
     ]);
     request.world.documentSnapshot = documents.snapshot;
@@ -3188,9 +3200,14 @@ views:
       builtinDefaultPlayPresetBinding(),
     );
     const preload = compilation.provider.preload?.markdown ?? "";
-    expect(preload.match(/@photo-a｜Photo A｜/gu)).toHaveLength(1);
+    expect(preload.match(/@photo-a｜Photo A｜[^\n]+｜ready/gu)).toHaveLength(1);
+    expect(
+      preload.match(/@photo-b｜Planned B｜[^\n]+｜planned/gu),
+    ).toHaveLength(1);
     expect(preload).not.toContain("FULL-MEDIA-DESCRIPTION-TAIL");
+    expect(preload).not.toContain("PLANNED-MEDIA-DESCRIPTION-TAIL");
     expect(preload).not.toContain("[ref: @photo-a · Markdown]");
+    expect(preload).not.toContain("[ref: @photo-b · Markdown]");
     expect(preload).not.toContain("CAFETERIA-BODY");
     expect(preload).not.toContain("OTHER-BODY");
     expect(preload.match(/past narrative/gu)).toHaveLength(1);
@@ -3204,6 +3221,10 @@ views:
             documents: [
               {
                 target: "@photo-a",
+                edits: [{ op: "set_metadata", summary: "Modified" }],
+              },
+              {
+                target: "@photo-b",
                 edits: [{ op: "set_metadata", summary: "Modified" }],
               },
             ],

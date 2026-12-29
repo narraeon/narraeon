@@ -13,6 +13,12 @@ import { crc32, deflateSync } from "node:zlib";
 import { afterEach, expect, test } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type {
+  ImageConnectionLibraryView,
+  ImageOperationView,
+} from "../../src/protocol/imageConnections.ts";
+import { MediaStore } from "../../src/runtime/image/MediaStore.ts";
+import { proposeMediaAsset } from "../../src/runtime/image/MediaLibrary.ts";
+import type {
   MediaAssetView,
   MediaLibraryView,
   MediaOwner,
@@ -56,7 +62,7 @@ function png(side: number, color: number) {
     chunk("IEND", Buffer.alloc(0)),
   ]);
 }
-async function setup(root?: string) {
+async function setup(root?: string, modelFetch?: typeof fetch) {
   if (!root) {
     root = await mkdtemp(join(tmpdir(), "narraeon-managed-media-"));
     roots.push(root);
@@ -67,9 +73,11 @@ async function setup(root?: string) {
   const runtime = new V1Runtime({
     dataRoot: root,
     configRoot: join(root, "config"),
-    modelFetch: () => {
-      throw new Error("Unexpected provider call");
-    },
+    modelFetch:
+      modelFetch ??
+      (() => {
+        throw new Error("Unexpected provider call");
+      }),
   });
   await runtime.initialize();
   const server = await createServer({
@@ -78,6 +86,7 @@ async function setup(root?: string) {
     port: 3000,
     logger: false,
   });
+  server.addHook("onClose", () => runtime.images.close());
   servers.push(server);
   const submit = (request: V1Request) =>
     server.inject({
@@ -93,7 +102,7 @@ async function setup(root?: string) {
   }
   const get = (path: string) => server.inject(`http://127.0.0.1:3000${path}`);
   const add = (owner: MediaOwner, bytes: Buffer, title: string, ref?: string) =>
-    command<MediaAssetView>({
+    command<Extract<MediaAssetView, { state: "ready" }>>({
       type: "media.add",
       owner,
       title,
@@ -101,7 +110,7 @@ async function setup(root?: string) {
       source: { kind: "upload", base64: bytes.toString("base64") },
       ...(ref === undefined ? {} : { ref }),
     });
-  return { root, server, submit, command, get, add };
+  return { root, runtime, server, submit, command, get, add };
 }
 test("managed pictures persist immutable identities outside package JSON and world head, with retired historical bytes", async () => {
   const f = await setup();
@@ -155,7 +164,7 @@ test("managed pictures persist immutable identities outside package JSON and wor
   });
   expect(inherited.visualStyle).toBe("Watercolor");
   expect(inherited.assets[0]?.id).toBe(a.id);
-  const changed = await f.command<MediaAssetView>({
+  const changed = await f.command<Extract<MediaAssetView, { state: "ready" }>>({
     type: "media.update",
     owner,
     id: a.id,
@@ -172,7 +181,7 @@ test("managed pictures persist immutable identities outside package JSON and wor
   });
   expect((await f.get(changed.assetUrl)).rawPayload).toEqual(bytes);
   const b = await f.add(owner, png(2, 80), "Next picture");
-  expect(b.ref).toMatch(/^img-[0-9a-f]{12}$/u);
+  expect(b.ref).toBe("img");
   expect(b.ref).not.toBe(b.id);
   const duplicate = await f.submit({
     type: "media.add",
@@ -255,7 +264,7 @@ test(
     });
     expect(list.assets.map((x) => x.id)).toContain(first.id);
     expect(list.assets.length).toBe(3);
-    expect((await f.get(list.assets[0]!.assetUrl)).rawPayload).toEqual(
+    expect((await f.get(list.assets[0]!.assetUrl!)).rawPayload).toEqual(
       png(2050, 12),
     );
     const persisted = await readFile(
@@ -307,7 +316,7 @@ test("cold legacy gallery migration preserves background identity, avatar alias 
     1,
   );
   const image = list.assets.find((a) => a.legacyBackgroundId === hash)!;
-  expect((await cold.get(image.assetUrl)).rawPayload).toEqual(bytes);
+  expect((await cold.get(image.assetUrl!)).rawPayload).toEqual(bytes);
   expect(await readFile(old, "utf8")).not.toContain(bytes.toString("base64"));
   const restarted = await setup(f.root);
   expect(
@@ -348,7 +357,7 @@ test("legacy world background migration does not advance the world head", async 
   });
   const migrated = assets.assets.find((a) => a.legacyBackgroundId === hash)!;
   expect(migrated).toBeDefined();
-  expect((await cold.get(migrated.assetUrl)).rawPayload).toEqual(bytes);
+  expect((await cold.get(migrated.assetUrl!)).rawPayload).toEqual(bytes);
   expect(await readFile(path)).toEqual(bytes);
   expect(
     (
@@ -401,4 +410,675 @@ test("stream package import retains legacy ./ path normalization but rejects dup
       "unsafe_path",
     );
   }
+});
+
+test("planned refs are valid document targets and survive independent package/world copies before one immutable fill", async () => {
+  const f = await setup();
+  const { localId } = await f.command<{ localId: string }>({
+    type: "content.create",
+  });
+  const owner = { kind: "package" as const, id: localId };
+  const proposal = {
+    type: "media.propose" as const,
+    owner,
+    ref: "night-market",
+    title: "Night market",
+    description: "Wet stalls under red lanterns",
+    prompt: "Paint a market in rain",
+    aspect: "3:2",
+  };
+  const planned = await f.command<MediaAssetView>(proposal);
+  expect(planned).toMatchObject({
+    state: "planned",
+    ref: proposal.ref,
+    title: proposal.title,
+    description: proposal.description,
+    prompt: proposal.prompt,
+    aspect: "3:2",
+  });
+  expect(planned.assetUrl).toBeUndefined();
+  expect(planned.blobId).toBeUndefined();
+  expect((await f.submit(proposal)).statusCode).toBe(400);
+  const p = await f.command<{
+    treeRevision: string;
+    files: { path: string; contents: string }[];
+  }>({ type: "content.read", packageId: localId });
+  const doc = {
+    path: "world/market.yaml",
+    contents: `$document:
+  id: place.market
+  ref: market
+  title: The market
+  summary: A market
+  aliases: []
+picture: { $ref: ${planned.id} }
+`,
+  };
+  const edited = await f.command<{ status: string }>({
+    type: "content.replace",
+    packageId: localId,
+    baseTreeRevision: p.treeRevision,
+    files: [...p.files, doc],
+  });
+  expect(edited.status).toBe("usable");
+  const { archiveId } = await f.command<{ archiveId: string }>({
+    type: "content.archive.export",
+    packageId: localId,
+  });
+  const download = await f.get("/api/runtime/v1/content-archives/" + archiveId);
+  expect(download.statusCode).toBe(200);
+  const uploaded = await f.server.inject({
+    authority: "127.0.0.1:3000",
+    method: "POST",
+    url: "/api/runtime/v1/content-archives?title=Planned",
+    headers: { "content-type": "application/zip" },
+    payload: download.rawPayload,
+  });
+  expect(uploaded.statusCode).toBe(200);
+  const copiedOwner = {
+    kind: "package" as const,
+    id: uploaded.json<{ localId: string }>().localId,
+  };
+  expect(
+    (
+      await f.command<MediaLibraryView>({
+        type: "media.list",
+        owner: copiedOwner,
+      })
+    ).assets,
+  ).toEqual([planned]);
+
+  const { world } = await f.command<{ world: { worldId: string } }>({
+    type: "world.create",
+    operationId: "planned-world",
+    packageId: localId,
+  });
+  const worldOwner = { kind: "world" as const, id: world.worldId };
+  expect(
+    (
+      await f.command<MediaLibraryView>({
+        type: "media.list",
+        owner: worldOwner,
+      })
+    ).assets,
+  ).toEqual([planned]);
+  const { head } = await f.command<{ head: string }>({
+    type: "world.read",
+    worldId: world.worldId,
+  });
+  const fork = await f.command<{ world: { worldId: string } }>({
+    type: "world.derive",
+    sourceWorldId: world.worldId,
+    sourceHead: head,
+    operationId: "fork-planned",
+  });
+  expect(
+    (
+      await f.command<MediaLibraryView>({
+        type: "media.list",
+        owner: { kind: "world", id: fork.world.worldId },
+      })
+    ).assets,
+  ).toEqual([planned]);
+  const source = {
+    kind: "upload" as const,
+    base64: png(5, 120).toString("base64"),
+  };
+  const ready = await f.command<MediaAssetView>({
+    type: "media.fill",
+    owner: worldOwner,
+    id: planned.id,
+    source,
+  });
+  expect(ready).toMatchObject({
+    state: "ready",
+    id: planned.id,
+    ref: planned.ref,
+    title: planned.title,
+    description: planned.description,
+    prompt: planned.prompt,
+    aspect: planned.aspect,
+  });
+  expect((await f.get(ready.assetUrl!)).rawPayload).toEqual(png(5, 120));
+  expect(
+    await f.command({
+      type: "media.fill",
+      owner: worldOwner,
+      id: planned.id,
+      source,
+    }),
+  ).toEqual(ready);
+  expect(
+    (
+      await f.submit({
+        type: "media.fill",
+        owner: worldOwner,
+        id: planned.id,
+        source: { kind: "upload", base64: png(1, 0).toString("base64") },
+      })
+    ).statusCode,
+  ).toBe(400);
+  expect(
+    (
+      await f.command<{ head: string }>({
+        type: "world.read",
+        worldId: world.worldId,
+      })
+    ).head,
+  ).toBe(head);
+  expect(
+    (await f.command<MediaLibraryView>({ type: "media.list", owner })).assets,
+  ).toEqual([planned]);
+  await rm(
+    join(
+      f.root,
+      "worlds-file-native",
+      world.worldId,
+      "media/blobs",
+      ready.blobId!,
+    ),
+  );
+  expect(
+    (
+      await f.submit({
+        type: "world.derive",
+        sourceWorldId: world.worldId,
+        sourceHead: head,
+        operationId: "bad-media-fork",
+      })
+    ).statusCode,
+  ).not.toBe(200);
+  expect(
+    (
+      await f.submit({
+        type: "world.archive.export",
+        worldId: world.worldId,
+        operationId: "bad-media-export",
+      })
+    ).statusCode,
+  ).not.toBe(200);
+});
+
+test("one paid asset-bound generation survives a restart and copies forget the pending operation", async () => {
+  const gate = Promise.withResolvers<void>();
+  let calls = 0;
+  const f = await setup(undefined, async (url, options) => {
+    const request = new Request(url, options);
+    expect(request.url).toContain("/images/generations");
+    expect(await request.json()).toMatchObject({
+      prompt: "Exact player-approved prompt",
+    });
+    calls++;
+    await gate.promise;
+    return Response.json({
+      data: [{ b64_json: png(4, 82).toString("base64") }],
+    });
+  });
+  try {
+    const { localId } = await f.command<{ localId: string }>({
+      type: "content.create",
+    });
+    const owner = { kind: "package" as const, id: localId };
+    const asset = await f.command<MediaAssetView>({
+      type: "media.propose",
+      owner,
+      title: "Copper tower",
+      description: "Tower",
+      prompt: "Paint a copper tower",
+      ref: "tower-picture",
+    });
+    expect(calls).toBe(0);
+    const start = {
+      type: "media.generate.start" as const,
+      owner,
+      id: asset.id,
+      operationId: "asset-order",
+      connectionId: "missing",
+      prompt: "Exact player-approved prompt",
+    };
+    expect((await f.submit(start)).statusCode).toBe(400);
+    const noOrder = (
+      await f.command<MediaLibraryView>({ type: "media.list", owner })
+    ).assets[0]!;
+    expect(noOrder.state).toBe("planned");
+    expect(noOrder).not.toHaveProperty("generationBinding");
+    expect(calls).toBe(0);
+    const { selectedConnectionId } =
+      await f.command<ImageConnectionLibraryView>({
+        type: "image.connections.save",
+        connection: {
+          name: "Mock",
+          provider: "openai_images",
+          model: "fixture",
+          baseUrl: "https://example.test/v1",
+          apiKey: "fixture",
+        },
+      });
+    const confirmed = { ...start, connectionId: selectedConnectionId! };
+    const first = await f.command<MediaAssetView>(confirmed);
+    expect(first).toMatchObject({
+      state: "planned",
+      generation: { operationId: confirmed.operationId, status: "running" },
+    });
+    expect(await f.command(confirmed)).toEqual(first);
+    expect(
+      (await f.submit({ ...confirmed, operationId: "other-attempt" }))
+        .statusCode,
+    ).toBe(400);
+    const { localId: copyId } = await f.command<{ localId: string }>({
+      type: "content.copy",
+      packageId: localId,
+    });
+    const copied = (
+      await f.command<MediaLibraryView>({
+        type: "media.list",
+        owner: { kind: "package", id: copyId },
+      })
+    ).assets[0]!;
+    expect(copied).toEqual(asset);
+    const changes: boolean[] = [];
+    const unsubscribe = f.runtime.subscribeConversation(
+      { kind: "setting", id: localId },
+      (durable) => changes.push(durable),
+    );
+    try {
+      // Simulate closing the dialog: never call media.list or finish. Only
+      // inspect persisted data, so the server's completion must fill itself.
+      gate.resolve();
+      const persisted = new MediaStore(
+        join(f.root, "content/packages", localId),
+      );
+      await expect
+        .poll(async () => (await persisted.read()).assets[0]?.state, {
+          timeout: 6000,
+        })
+        .toBe("ready");
+      await expect.poll(() => changes, { timeout: 6000 }).toEqual([true]);
+    } finally {
+      unsubscribe();
+    }
+    await f.server.close();
+    const cold = await setup(f.root);
+    const completed = await cold.command<MediaAssetView>({
+      type: "media.generate.finish",
+      owner,
+      id: asset.id,
+      operationId: "asset-order",
+    });
+    expect(completed).toMatchObject({
+      state: "ready",
+      id: asset.id,
+      ref: asset.ref,
+      generatedOperationId: "asset-order",
+    });
+    expect((await cold.get(completed.assetUrl!)).rawPayload).toEqual(
+      png(4, 82),
+    );
+    expect(
+      await cold.command({
+        type: "media.generate.finish",
+        owner,
+        id: asset.id,
+        operationId: "asset-order",
+      }),
+    ).toEqual(completed);
+    expect(calls).toBe(1);
+  } finally {
+    gate.resolve();
+  }
+});
+
+test("unrelated broken document refs do not prevent media proposals; retry of the same tool identity is exact", async () => {
+  const f = await setup();
+  const { localId } = await f.command<{ localId: string }>({
+    type: "content.create",
+  });
+  const owner = { kind: "package" as const, id: localId };
+  const pkg = await f.command<{
+    treeRevision: string;
+    files: { path: string; contents: string }[];
+  }>({ type: "content.read", packageId: localId });
+  const broken = (id: string) => ({
+    path: "world/" + id + ".yaml",
+    contents: `$document:
+  id: ${id}
+  ref: duplicate
+  title: Duplicate
+  summary: duplicate
+  aliases: []
+`,
+  });
+  await f.command({
+    type: "content.replace",
+    packageId: localId,
+    baseTreeRevision: pkg.treeRevision,
+    files: [...pkg.files, broken("doc-a"), broken("doc-b")],
+  });
+  const proposal = {
+    type: "media.propose" as const,
+    owner,
+    ref: "photo",
+    title: "Photo",
+    description: "A quiet lake",
+    prompt: "Draw a quiet lake",
+  };
+  await f.command(proposal);
+  expect((await f.submit({ ...proposal, ref: "duplicate" })).statusCode).toBe(
+    400,
+  );
+  // Simulate crash between metadata write and committed tool receipt using the
+  // same persistent operation identity.
+  const store = new MediaStore(join(f.root, "content/packages", localId));
+  const input = {
+    ref: "photo-b",
+    title: "Second",
+    description: "Dusk",
+    prompt: "Draw dusk",
+  };
+  const first = await store.propose(input, () => undefined, "stable-tool-key");
+  expect(
+    await store.propose(input, () => undefined, "stable-tool-key"),
+  ).toEqual(first);
+  await expect(
+    store.propose(
+      { ...input, prompt: "different" },
+      () => undefined,
+      "stable-tool-key",
+    ),
+  ).rejects.toThrow(/different arguments/u);
+});
+
+test("manual image allocation respects a saved revision draft without complex locking", async () => {
+  const f = await setup();
+  const { localId } = await f.command<{ localId: string }>({
+    type: "content.create",
+  });
+  const { world } = await f.command<{ world: { worldId: string } }>({
+    type: "world.create",
+    packageId: localId,
+    operationId: "draft-gallery",
+  });
+  const worldId = world.worldId;
+  const owner = { kind: "world" as const, id: worldId };
+  const { epoch } = await f.command<{
+    epoch: {
+      epochId: string;
+      revision: string;
+      files: { path: string; contents: string }[];
+    };
+  }>({ type: "world.revision.open", worldId });
+  await f.command({
+    type: "world.revision.files.replace",
+    worldId,
+    epochId: epoch.epochId,
+    expectedRevision: epoch.revision,
+    files: [
+      ...epoch.files,
+      {
+        path: "state/draft.yaml",
+        contents: `$document:
+  id: draft
+  ref: img
+  title: Draft
+  summary: Draft
+  aliases: []
+body: Draft
+`,
+      },
+    ],
+  });
+  const proposal = {
+    type: "media.propose" as const,
+    owner,
+    title: "Planned",
+    description: "Forest",
+    prompt: "Draw a forest",
+  };
+  expect((await f.submit({ ...proposal, ref: "img" })).statusCode).toBe(400);
+  const planned = await f.command<MediaAssetView>(proposal);
+  expect(planned.ref).toBe("img-2");
+  const ready = await f.add(owner, png(3, 3), "Another");
+  expect(ready.ref).toBe("img-3");
+});
+
+test("unknown asset-bound order never starts another operation without explicit confirmation", async () => {
+  let attempts = 0;
+  const f = await setup(undefined, () => {
+    attempts++;
+    return Promise.reject(new TypeError("synthetic disconnected provider"));
+  });
+  const { localId } = await f.command<{ localId: string }>({
+    type: "content.create",
+  });
+  const owner = { kind: "package" as const, id: localId };
+  const image = await f.command<MediaAssetView>({
+    type: "media.propose",
+    owner,
+    title: "Placeholder",
+    description: "Sea",
+    prompt: "Draw the sea",
+    ref: "sea",
+  });
+  const { selectedConnectionId } = await f.command<ImageConnectionLibraryView>({
+    type: "image.connections.save",
+    connection: {
+      name: "Mock",
+      provider: "openai_images",
+      model: "fixture",
+      baseUrl: "https://example.test/v1",
+      apiKey: "fixture",
+    },
+  });
+  const start = {
+    type: "media.generate.start" as const,
+    owner,
+    id: image.id,
+    operationId: "unknown-one",
+    connectionId: selectedConnectionId!,
+    prompt: "Draw the sea",
+  };
+  await f.command(start);
+  await expect
+    .poll(
+      async () => {
+        const list = await f.command<MediaLibraryView>({
+          type: "media.list",
+          owner,
+        });
+        return list.assets[0]?.state === "planned"
+          ? list.assets[0].generation?.status
+          : undefined;
+      },
+      { timeout: 6000 },
+    )
+    .toBe("unknown");
+  const cold = await setup(f.root, () => {
+    attempts++;
+    return Promise.reject(new TypeError("synthetic disconnected provider"));
+  });
+  await cold.command(start);
+  await cold.command({
+    type: "media.generate.resume",
+    owner,
+    id: image.id,
+    operationId: "unknown-one",
+  });
+  expect(
+    (await cold.submit({ ...start, operationId: "unknown-two" })).statusCode,
+  ).toBe(400);
+  expect(
+    (
+      await cold.submit({
+        type: "media.generate.finish",
+        owner,
+        id: image.id,
+        operationId: "unknown-one",
+      })
+    ).statusCode,
+  ).toBe(400);
+  expect(attempts).toBe(1);
+  await cold.command({
+    ...start,
+    operationId: "unknown-two",
+    replaceOperationId: "unknown-one",
+  });
+  await expect.poll(() => attempts, { timeout: 6000 }).toBe(2);
+  expect(
+    (
+      await cold.submit({
+        type: "media.generate.finish",
+        owner,
+        id: image.id,
+        operationId: "unknown-one",
+      })
+    ).statusCode,
+  ).toBe(400);
+});
+
+test("cold gallery lazily fills a durable succeeded paid image without provider calls", async () => {
+  let submissions = 0;
+  const f = await setup(undefined, () => {
+    submissions++;
+    return Promise.resolve(
+      Response.json({ data: [{ b64_json: png(2, 190).toString("base64") }] }),
+    );
+  });
+  const { localId } = await f.command<{ localId: string }>({
+    type: "content.create",
+  });
+  const owner = { kind: "package" as const, id: localId };
+  const planned = await f.command<MediaAssetView>({
+    type: "media.propose",
+    owner,
+    ref: "rain",
+    title: "Rain",
+    description: "Garden rain",
+    prompt: "Draw the rain",
+  });
+  const { selectedConnectionId } = await f.command<ImageConnectionLibraryView>({
+    type: "image.connections.save",
+    connection: {
+      name: "Mock",
+      provider: "openai_images",
+      model: "fixture",
+      baseUrl: "https://example.test/v1",
+      apiKey: "fixture",
+    },
+  });
+  const binding = {
+    operationId: "asset-cold-recovery",
+    connectionId: selectedConnectionId!,
+    prompt: "Draw the rain",
+  };
+  // Simulate a process stopping between a successfully paid provider result and
+  // Runtime's local first-fill callback. Persist exactly the same association.
+  const store = new MediaStore(join(f.root, "content/packages", localId));
+  await store.bindGeneration(planned.id, binding);
+  await f.command({ type: "image.generate", ...binding });
+  await expect
+    .poll(
+      async () =>
+        (
+          await f.command<ImageOperationView>({
+            type: "image.operation.read",
+            operationId: binding.operationId,
+          })
+        ).status,
+      { timeout: 6000 },
+    )
+    .toBe("succeeded");
+  expect((await store.read()).assets[0]?.state).toBe("planned");
+  await f.server.close();
+  const cold = await setup(f.root);
+  const ready = (
+    await cold.command<MediaLibraryView>({ type: "media.list", owner })
+  ).assets[0]!;
+  expect(ready).toMatchObject({
+    state: "ready",
+    id: planned.id,
+    ref: planned.ref,
+    generatedOperationId: binding.operationId,
+  });
+  expect((await cold.get(ready.assetUrl!)).rawPayload).toEqual(png(2, 190));
+  expect(submissions).toBe(1);
+});
+
+test("model semantic ref hints allocate suffixes across ordinary docs and retired media, with exact cold tool replay", async () => {
+  const f = await setup();
+  const { localId } = await f.command<{ localId: string }>({
+    type: "content.create",
+  });
+  const owner = { kind: "package" as const, id: localId };
+  const store = new MediaStore(join(f.root, "content/packages", localId));
+  const original = await f.command<MediaAssetView>({
+    type: "media.propose",
+    owner,
+    ref: "night-inn",
+    title: "Old inn",
+    description: "Old shutters",
+    prompt: "Paint old shutters",
+  });
+  await f.command({
+    type: "media.update",
+    owner,
+    id: original.id,
+    retired: true,
+  });
+  const docs = [
+    {
+      path: "world/inn.yaml",
+      contents: `$document:
+  id: place.inn
+  ref: night-inn-2
+  title: Another inn
+  summary: Another inn
+  aliases: []
+`,
+    },
+  ];
+  const proposal = {
+    ref: "night-inn",
+    title: "New inn",
+    description: "Bright shutters",
+    prompt: "Draw bright shutters",
+  };
+  const first = await proposeMediaAsset(
+    store,
+    owner,
+    docs,
+    proposal,
+    "model-proposal-key",
+  );
+  expect(first.ref).toBe("night-inn-3");
+  const reopened = new MediaStore(join(f.root, "content/packages", localId));
+  expect(
+    await proposeMediaAsset(
+      reopened,
+      owner,
+      docs,
+      proposal,
+      "model-proposal-key",
+    ),
+  ).toEqual(first);
+  const second = await proposeMediaAsset(
+    reopened,
+    owner,
+    docs,
+    proposal,
+    "second-proposal-key",
+  );
+  expect(second.ref).toBe("night-inn-4");
+  await expect(
+    proposeMediaAsset(
+      reopened,
+      owner,
+      docs,
+      { ...proposal, prompt: "Different prompt" },
+      "model-proposal-key",
+    ),
+  ).rejects.toThrow("different arguments");
+  expect(
+    (await reopened.read()).assets.find((a) => a.id === original.id),
+  ).toMatchObject({ ref: "night-inn", retired: true, title: "Old inn" });
+  expect((await reopened.read()).assets).toHaveLength(3);
 });

@@ -1,3 +1,10 @@
+import {
+  mediaProposalToolName,
+  settleMediaProposals,
+  mediaProposalRefs,
+  type MediaProposalResult,
+} from "../image/MediaProposalTools.ts";
+import { proposeMediaAsset } from "../image/MediaLibrary.ts";
 import { changedMediaIndexNotice } from "../prompt/MediaIndex.ts";
 import { readGameplay } from "../../protocol/gameplay.ts";
 import {
@@ -209,6 +216,7 @@ const callChainToolNames = new Set([
   "world_create",
   "world_retire",
   "world_checkpoint",
+  mediaProposalToolName,
 ]);
 const projectedEventTail = 40;
 
@@ -3581,6 +3589,33 @@ export class PlayCallChain {
     })
       ? randomBytes(32).toString("hex")
       : undefined;
+    const proposals = await settleMediaProposals(
+      calls.filter(
+        (call) => !workingTools.has(`${advance.exchange}:${call.id}`),
+      ),
+      providedToolNames,
+      locale,
+      [
+        "play",
+        session.chainId,
+        session.generationStart?.exchangeId ?? advance.parentHead,
+        advance.exchange,
+      ],
+      (input, operation) =>
+        this.#worlds.mediaOperation(session.worldId, (store, files) =>
+          proposeMediaAsset(
+            store,
+            { kind: "world", id: session.worldId },
+            files,
+            input,
+            operation,
+          ),
+        ),
+    );
+    if (proposals.size > 0)
+      session.documents.refreshMediaAssets(
+        await this.#worlds.readMediaAssets(session.worldId),
+      );
     let searchContext: HistorySearchContext | undefined;
     for (const call of calls) {
       const item = prepareTool(
@@ -3591,6 +3626,7 @@ export class PlayCallChain {
         locale,
         resolutionSeed,
         () => (searchContext ??= playHistorySearchContext(session, request)),
+        proposals,
       );
       prepared.push(item);
       trailingEvents.push({
@@ -5032,6 +5068,7 @@ function prepareTool(
   locale: AppLocale,
   resolutionSeed: string | undefined,
   historySearchContext: () => HistorySearchContext,
+  proposals: ReadonlyMap<string, MediaProposalResult>,
 ): PreparedToolResult {
   const key = `${exchange}:${call.id}`;
   const signature = JSON.stringify(call.arguments);
@@ -5072,38 +5109,46 @@ function prepareTool(
             key,
             locale,
           )
-        : executedName === "world_checkpoint"
-          ? typeof call.arguments === "object" &&
-            call.arguments !== null &&
-            !Array.isArray(call.arguments) &&
-            Object.keys(call.arguments).length === 0
-            ? {
-                ok: true,
-                markdown:
-                  locale === "zh-CN"
-                    ? "检查点已登记；随后非空且无工具调用的最终正文成功提交后生效，边界包含该正文。它仅标记历史重放边界，不结束世界内事件；登记后仍可继续调用工具。玩家随后可自行选择全新上下文。"
-                    : "Checkpoint registered. It takes effect after the subsequent nonempty tool-free final prose successfully commits, including that prose in its boundary. It marks a history-replay boundary without ending an in-world event; further tool calls may follow registration. The player may then choose a fresh context.",
-              }
-            : {
-                ok: false,
-                failureKind: "protocol",
-                markdown: "world_checkpoint requires an empty argument object.",
-              }
-          : session.documents.execute(
-              { ...call, name: executedName },
-              session.history,
-              {
-                historyScope: session.worldId,
-                historyVersion: session.historyVersion,
-                ...(executedName === "history_search"
-                  ? { historySearchContext: historySearchContext() }
-                  : {}),
-                locale,
-                legacyHistoryTools: hasLegacyHistoryTools(
-                  currentPlayPrompt(session).tools,
-                ),
-              },
-            );
+        : executedName === mediaProposalToolName
+          ? (proposals.get(call.id) ?? {
+              ok: false,
+              failureKind: "protocol",
+              markdown: "Image proposal was not available in this response.",
+            })
+          : executedName === "world_checkpoint"
+            ? typeof call.arguments === "object" &&
+              call.arguments !== null &&
+              !Array.isArray(call.arguments) &&
+              Object.keys(call.arguments).length === 0
+              ? {
+                  ok: true,
+                  markdown:
+                    locale === "zh-CN"
+                      ? "检查点已登记；随后非空且无工具调用的最终正文成功提交后生效，边界包含该正文。它仅标记历史重放边界，不结束世界内事件；登记后仍可继续调用工具。玩家随后可自行选择全新上下文。"
+                      : "Checkpoint registered. It takes effect after the subsequent nonempty tool-free final prose successfully commits, including that prose in its boundary. It marks a history-replay boundary without ending an in-world event; further tool calls may follow registration. The player may then choose a fresh context.",
+                }
+              : {
+                  ok: false,
+                  failureKind: "protocol",
+                  markdown:
+                    "world_checkpoint requires an empty argument object.",
+                }
+            : session.documents.execute(
+                { ...call, name: executedName },
+                session.history,
+                {
+                  historyScope: session.worldId,
+                  historyVersion: session.historyVersion,
+                  ...(executedName === "history_search"
+                    ? { historySearchContext: historySearchContext() }
+                    : {}),
+                  locale,
+                  proposalRefs: mediaProposalRefs(proposals),
+                  legacyHistoryTools: hasLegacyHistoryTools(
+                    currentPlayPrompt(session).tools,
+                  ),
+                },
+              );
     } catch (error: unknown) {
       result = {
         ok: false,
@@ -5150,6 +5195,9 @@ function prepareTool(
       ...(result.completeHistoryRefs === undefined
         ? {}
         : { completeHistoryRefs: result.completeHistoryRefs }),
+      ...(result.mediaIndexUpdate === undefined
+        ? {}
+        : { mediaIndexUpdate: result.mediaIndexUpdate }),
     },
   };
 }

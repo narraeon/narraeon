@@ -180,9 +180,10 @@ function safeStyleSheet(source: string): string {
 }
 
 const defaults = [
-  ":host{display:block;min-width:0;color:var(--text);font:inherit;overflow-wrap:anywhere}",
+  ":host{display:block;min-width:0;color:var(--text);font:inherit;white-space:normal;overflow-wrap:anywhere}",
   "*,*::before,*::after{box-sizing:border-box}",
   ":where(img){max-width:100%;height:auto;vertical-align:middle;cursor:zoom-in}",
+  ":where([data-story-planned-image]){font:inherit;color:inherit;background:transparent;border:1px dashed var(--border);padding:.6em;cursor:pointer;border-radius:.3em;max-width:100%;overflow-wrap:anywhere}",
   ":where(table){max-width:100%;border-collapse:collapse;table-layout:fixed}",
   ":where(pre){white-space:pre-wrap;overflow-wrap:anywhere}",
   ":where(figure){margin:0}",
@@ -200,7 +201,7 @@ function sanitizedStoryRichText(
 ): {
   fragment: DocumentFragment;
   css: string;
-  images: Map<HTMLImageElement, MediaAssetView>;
+  images: Map<HTMLElement, { asset: MediaAssetView; alt: string }>;
 } {
   const template = document.createElement("template");
   template.innerHTML = source;
@@ -241,7 +242,7 @@ function sanitizedStoryRichText(
     element.removeAttribute("style");
     if (sanitized !== "") element.setAttribute("style", sanitized);
   }
-  const images = new Map<HTMLImageElement, MediaAssetView>();
+  const images = new Map<HTMLElement, { asset: MediaAssetView; alt: string }>();
   for (const image of fragment.querySelectorAll<HTMLImageElement>("img")) {
     const raw = image.getAttribute("src") ?? "";
     const matched = /^@([a-z][a-z0-9-]*)$/u.exec(raw);
@@ -252,6 +253,22 @@ function sanitizedStoryRichText(
       image.replaceWith(document.createTextNode(image.alt));
       continue;
     }
+    if (asset.state === "planned") {
+      const placeholder = document.createElement("button");
+      placeholder.type = "button";
+      placeholder.setAttribute("data-story-planned-image", asset.id);
+      placeholder.textContent =
+        uiText("生成图片") + (image.alt ? " · " + image.alt : "");
+      // The already-sanitized visual class and inline style participate in
+      // model-authored layout; the action itself is created by the host.
+      for (const key of ["class", "id", "style"]) {
+        const value = image.getAttribute(key);
+        if (value !== null) placeholder.setAttribute(key, value);
+      }
+      images.set(placeholder, { asset, alt: image.alt });
+      image.replaceWith(placeholder);
+      continue;
+    }
     // Import into the active shadow root only after replacing the source.
     image.setAttribute("src", asset.assetUrl);
     image.loading = "lazy";
@@ -259,7 +276,7 @@ function sanitizedStoryRichText(
     image.tabIndex = 0;
     image.setAttribute("role", "button");
     image.setAttribute("aria-label", image.alt || uiText("图片"));
-    images.set(image, asset);
+    images.set(image, { asset, alt: image.alt });
   }
   return { fragment, css: sheets.join("\n"), images };
 }
@@ -289,26 +306,31 @@ export const StoryRichText = memo(function StoryRichText({
     shadow.replaceChildren(generated, base, fragment);
     // Bind only host-created actions; no model-supplied handlers or navigation.
     function select(event: Event) {
-      const image = event.target as HTMLImageElement;
-      const asset = images.get(image);
-      if (
-        !asset ||
-        (event instanceof KeyboardEvent &&
-          event.key !== "Enter" &&
-          event.key !== " ")
-      )
-        return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const image = images.get(target);
+      if (!image) return;
+      if (event instanceof KeyboardEvent) {
+        // Native buttons already turn Enter/Space into click; only the
+        // selectable ready img (with button role) needs keyboard handling.
+        if (
+          target instanceof HTMLButtonElement ||
+          (event.key !== "Enter" && event.key !== " ")
+        )
+          return;
+      }
       event.preventDefault();
-      onImage(asset, image.alt, image);
+      onImage(image.asset, image.alt, target);
     }
     shadow.addEventListener("click", select);
     shadow.addEventListener("keydown", select);
     for (const image of images.keys())
-      image.addEventListener(
-        "error",
-        () => image.replaceWith(document.createTextNode(image.alt)),
-        { once: true },
-      );
+      if (image instanceof HTMLImageElement)
+        image.addEventListener(
+          "error",
+          () => image.replaceWith(document.createTextNode(image.alt)),
+          { once: true },
+        );
     return () => {
       shadow.removeEventListener("click", select);
       shadow.removeEventListener("keydown", select);

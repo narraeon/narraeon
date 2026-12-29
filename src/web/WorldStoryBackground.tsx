@@ -4,7 +4,7 @@ import { ReadingRange } from "./ReadingRange.tsx";
 import { uiText } from "./i18n.ts";
 import type { WorldBackgrounds } from "./useWorldBackgrounds.ts";
 import styles from "./WorldStoryBackground.module.css";
-import { MediaGalleryButton } from "./MediaWorkspace.tsx";
+import { MediaGalleryButton, useMediaWorkspace } from "./MediaWorkspace.tsx";
 import { useMediaLightbox } from "./MediaLightbox.tsx";
 import { watchWorldSceneInk } from "./WorldSceneInk.ts";
 
@@ -21,7 +21,10 @@ export function WorldPlaySurface({
   rightRailOpen: boolean;
   children: ReactNode;
 }) {
-  const image = backgrounds.imageFailed ? null : backgrounds.selected;
+  const image =
+    backgrounds.imageFailed || backgrounds.selected?.state === "planned"
+      ? null
+      : backgrounds.selected;
   const surface = useRef<HTMLDivElement>(null);
   const photo = useRef<HTMLImageElement>(null);
   const sceneInk = useRef<ReturnType<typeof watchWorldSceneInk> | null>(null);
@@ -58,7 +61,7 @@ export function WorldPlaySurface({
       data-auto={
         (backgrounds.automatic &&
           backgrounds.choice === "__automatic__" &&
-          !image.assetUrl.includes("/backgrounds/world/")) ||
+          !image.legacyBackground) ||
         undefined
       }
       src={image.assetUrl}
@@ -98,10 +101,13 @@ export function WorldBackgroundPicker({
 }) {
   const labelId = useId();
   const openImage = useMediaLightbox();
+  const workspace = useMediaWorkspace();
+  const selected = backgrounds.selected;
   return (
     <>
       {(backgrounds.selected !== undefined ||
-        backgrounds.images.length > 0) && (
+        backgrounds.images.length > 0 ||
+        backgrounds.choice !== "__automatic__") && (
         <label className={styles.picker}>
           <span id={labelId}>{uiText("游玩背景")}</span>
           <select
@@ -123,6 +129,15 @@ export function WorldBackgroundPicker({
               <option value="__automatic__">{uiText("自动跟随")}</option>
             )}
             <option value="">{uiText("无背景")}</option>
+            {backgrounds.choice &&
+              backgrounds.choice !== "__automatic__" &&
+              !backgrounds.images.some(
+                (image) => image.id === backgrounds.choice,
+              ) && (
+                <option value={backgrounds.choice}>
+                  {uiText("已锁定背景")}
+                </option>
+              )}
             {backgrounds.images
               .filter((image) => !image.retired)
               .map((image) => (
@@ -136,19 +151,27 @@ export function WorldBackgroundPicker({
       {backgrounds.automatic && (
         <div className="form-actions">
           <MediaGalleryButton />
-          {backgrounds.selected && (
-            <button
-              type="button"
-              onClick={(event) =>
-                openImage(backgrounds.selected!, event.currentTarget)
-              }
-            >
-              {uiText("查看背景原图")}
-            </button>
-          )}
+          {selected &&
+            (selected.state === "planned" ? (
+              <button
+                type="button"
+                onClick={(event) =>
+                  workspace?.open({ assetId: selected.id }, event.currentTarget)
+                }
+              >
+                {uiText("生成图片")}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={(event) => openImage(selected, event.currentTarget)}
+              >
+                {uiText("查看背景原图")}
+              </button>
+            ))}
         </div>
       )}
-      {backgrounds.selected && !backgrounds.imageFailed && (
+      {selected && selected.state !== "planned" && !backgrounds.imageFailed && (
         <>
           <ReadingRange
             label={uiText("背景图浓度")}
@@ -201,5 +224,28 @@ export function WorldBackgroundPicker({
         </div>
       )}
     </>
+  );
+}
+
+/** A planned background has no pixels yet. Offer the same asset fill dialog
+ * beside the story, without treating absence as an image loading error. */
+export function WorldBackgroundPlaceholder({
+  backgrounds,
+}: {
+  backgrounds: WorldBackgrounds;
+}) {
+  const workspace = useMediaWorkspace();
+  const image = backgrounds.selected;
+  if (image?.state !== "planned" || !workspace) return null;
+  return (
+    <button
+      type="button"
+      className="secondary-button"
+      onClick={(event) =>
+        workspace.open({ assetId: image.id }, event.currentTarget)
+      }
+    >
+      {uiText("生成背景图")}
+    </button>
   );
 }
