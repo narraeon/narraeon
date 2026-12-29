@@ -1,3 +1,4 @@
+import { validMediaIndex } from "./MediaIndex.ts";
 import { isAppLocale } from "../../protocol/appPreferences.ts";
 import {
   isPlayBehavior,
@@ -233,8 +234,9 @@ export function validPromptCompilation(
         "budget",
         "cache",
       ],
-      ["locale", "maintenance", "turnGuide", "playBehavior"],
+      ["locale", "maintenance", "turnGuide", "playBehavior", "mediaIndex"],
     ) &&
+    (value.mediaIndex === undefined || validMediaIndex(value.mediaIndex)) &&
     (value.locale === undefined || isAppLocale(value.locale)) &&
     (value.playBehavior === undefined || isPlayBehavior(value.playBehavior)) &&
     (value.maintenance === undefined ||

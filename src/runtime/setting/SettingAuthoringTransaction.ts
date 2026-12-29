@@ -1,3 +1,5 @@
+import { initialMediaIndexBlock, mediaIndex } from "../prompt/MediaIndex.ts";
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import { packageOrchestrationPath } from "../../shared/package-orchestration.ts";
 import { PlayerViewRenderer } from "../../shared/PlayerViewRenderer.ts";
 import { createHash } from "node:crypto";
@@ -791,6 +793,7 @@ export class SettingAuthoringTransaction {
 
   constructor(input: {
     baseFiles: readonly ContentTreeFile[];
+    mediaAssets?: readonly MediaReference[] | undefined;
     locale?: AppLocale;
     surface?: SettingAuthoringSurface;
     preview: (snapshot: WorldDocumentStore) => PromptPreview;
@@ -809,6 +812,7 @@ export class SettingAuthoringTransaction {
     this.#snapshot = WorldDocumentStore.open({
       layout: this.#surface.layout,
       files: cloneFiles(input.baseFiles),
+      mediaAssets: input.mediaAssets,
     });
     const authorization =
       input.authorization?.revision === (input.revision ?? this.#snapshot.id)
@@ -1542,6 +1546,7 @@ function movedDocumentPath(
   const previous = WorldDocumentStore.open({
     layout: surface.layout,
     files: [{ path, contents: before }],
+    mediaAssets: snapshot.mediaAssets,
   });
   if (previous.status !== "usable") return null;
   const identity = previous.query({
@@ -1873,6 +1878,10 @@ function writeFileLogicalPath(
     );
   if (resolved.kind !== "read_document")
     throw new Error("Unexpected world-document write lookup result");
+  if (resolved.document.mediaAsset)
+    throw new SettingAuthoringError(
+      localized(locale, "Image resources are read-only", "图片素材是只读的"),
+    );
   return resolved.document.logicalPath;
 }
 
@@ -2244,6 +2253,10 @@ function deleteWorldDocuments(
     if (resolved.kind !== "read_document")
       throw new Error("Unexpected world-document delete lookup result");
     const target = resolved.document;
+    if (target.mediaAsset)
+      throw new SettingAuthoringError(
+        localized(locale, "Image resources are read-only", "图片素材是只读的"),
+      );
     if (
       reads.snapshotId !== snapshot.id ||
       !reads.worldDocumentIds.has(target.documentId)
@@ -2291,10 +2304,9 @@ function deleteWorldDocuments(
     ];
   });
   if (blocked.length) throw new SettingAuthoringError(blocked.join("\n\n"));
-  const revised = WorldDocumentStore.open({
-    layout: surface.layout,
-    files: sortFiles(snapshot.files.filter(({ path }) => !paths.has(path))),
-  });
+  const revised = snapshot.withFiles(
+    sortFiles(snapshot.files.filter(({ path }) => !paths.has(path))),
+  );
   rebaseReads(reads, revised);
   for (const target of targets.values()) {
     reads.worldDocumentIds.delete(target.documentId);
@@ -2475,10 +2487,7 @@ function writeOpaque(
     existing.contents = contents;
     delete existing.encoding;
   }
-  const revised = WorldDocumentStore.open({
-    layout: surface.layout,
-    files: sortFiles(next),
-  });
+  const revised = snapshot.withFiles(sortFiles(next));
   rebaseReads(reads, revised);
   reads.opaquePaths.add(path);
   const gameplay =
@@ -2567,9 +2576,14 @@ function assertDocumentRead(
   {
     documentId,
     shortRef,
-  }: Pick<WorldDocumentDescriptor, "documentId" | "shortRef">,
+    mediaAsset,
+  }: Pick<WorldDocumentDescriptor, "documentId" | "shortRef" | "mediaAsset">,
   locale: AppLocale,
 ): void {
+  if (mediaAsset)
+    throw new SettingAuthoringError(
+      localized(locale, "Image resources are read-only", "图片素材是只读的"),
+    );
   if (!reads.worldDocumentIds.has(documentId))
     throw new SettingAuthoringError(
       localized(
@@ -2913,6 +2927,12 @@ function readDocument(
   }
   if (result.kind !== "read_document")
     throw new Error("Unexpected read result");
+  if (result.document.mediaAsset)
+    return success(`# @${result.document.shortRef} · ${localized(locale, "Image resource (read-only)", "图片素材（只读）")}
+
+${result.body.trimEnd()}
+
+${result.document.retired ? localized(locale, "Retired; for historical references only.", "已退役；仅供历史引用。") : ""}`);
   reads.worldDocumentIds.add(result.document.documentId);
   return success(
     `# ${localized(locale, "Exact read", "精确读取")} @${result.document.shortRef}\n\ntitle: ${result.document.title}\nsummary: ${result.document.summary}\ncodec: ${result.document.codec}\nlogicalPath: ${result.document.logicalPath}\n[body]\n${result.body.trimEnd()}\n[/body]`,
@@ -3389,6 +3409,15 @@ export function buildAuthoringPreload(
     opaquePaths: new Set(),
   };
   const blocks: AuthoringPreloadBlock[] = [];
+  const images = mediaIndex(snapshot.mediaAssets);
+  if (images.length > 0)
+    blocks.push(
+      initialMediaIndexBlock(
+        images,
+        locale,
+        authoringToolName(surface, "read"),
+      ),
+    );
   const injected =
     input.preview?.compilation.coverage.flatMap(
       ({ slot, status, readAuthorization }) =>

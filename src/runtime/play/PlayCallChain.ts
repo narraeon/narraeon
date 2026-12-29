@@ -1,3 +1,4 @@
+import { changedMediaIndexNotice } from "../prompt/MediaIndex.ts";
 import { readGameplay } from "../../protocol/gameplay.ts";
 import {
   actionHeading,
@@ -616,7 +617,10 @@ export class PlayCallChain {
       historical?: true;
     },
   ): Promise<FreshContextCompilation> {
-    const documents = new FileNativePlayDocuments(binding.files);
+    const documents = new FileNativePlayDocuments(
+      binding.files,
+      binding.mediaAssets,
+    );
     const maintenance = await this.#worlds.inspectDocumentMaintenance(
       worldId,
       binding.parentHead,
@@ -785,7 +789,15 @@ export class PlayCallChain {
           input.exchangeId,
           "continue",
         );
-        session.transcript.push(continuationNotice(this.#compiler.locale));
+        session.transcript.push(
+          ...changedMediaIndexNotice(
+            session.bootstrap,
+            session.transcript,
+            session.documents.snapshot.mediaAssets,
+            this.#compiler.locale,
+          ),
+          continuationNotice(this.#compiler.locale),
+        );
       }
       return this.#dispatch(
         session,
@@ -956,9 +968,10 @@ export class PlayCallChain {
     session: PlayCallChainSession,
     input: PlayCallChainAppendInput & { modelHost: ModelHost },
   ): Promise<void> {
+    const binding = await this.#worlds.bindPlayCallChain(input.worldId);
+    session.documents.refreshMediaAssets(binding.mediaAssets ?? []);
     if (input.resolvePrompt === undefined) return;
     const { hostBinding, playPreset } = await input.resolvePrompt();
-    const binding = await this.#worlds.bindPlayCallChain(input.worldId);
     const compilation = this.#compiler.compilePlayCallChain(
       {
         frozenWorldContext: currentPlayPrompt(session).bootstrap,
@@ -2022,7 +2035,12 @@ export class PlayCallChain {
                 input.worldId,
                 source.baselineHead,
               );
-              restorePlayDocuments(binding.files, source, prefix);
+              restorePlayDocuments(
+                binding.files,
+                source,
+                prefix,
+                binding.mediaAssets,
+              );
               const compiled =
                 continuation === "fresh_context"
                   ? await this.#prepareFreshPlayerRevision(
@@ -2142,7 +2160,10 @@ export class PlayCallChain {
     fresh: PlayerRevisionFreshContext,
     playerText: string,
   ) {
-    const documents = new FileNativePlayDocuments(binding.files);
+    const documents = new FileNativePlayDocuments(
+      binding.files,
+      binding.mediaAssets,
+    );
     const compilation = this.#compiler.compilePlayCallChain(
       {
         frozenWorldContext: currentPlayPrompt(context).bootstrap,
@@ -2738,6 +2759,7 @@ export class PlayCallChain {
       revised.narrativeOrigin = captureNarrativeOrigin(
         WorldDocumentStore.open({
           layout: "world_state",
+          mediaAssets: binding.mediaAssets,
           files: Object.entries(binding.files).map(([path, contents]) => ({
             path,
             contents,
@@ -2767,13 +2789,25 @@ export class PlayCallChain {
       revised.status = "interrupted";
       revised.canRetry = true;
       revised.lastFailure = "The revised generation is ready to start.";
+      const mediaUpdate = changedMediaIndexNotice(
+        revised.bootstrap,
+        revised.transcript,
+        binding.mediaAssets,
+        this.#compiler.locale,
+      );
+      if (newTrigger !== "continue" && mediaUpdate.length > 0)
+        revised.transcript.splice(prefixLength, 0, ...mediaUpdate);
       revised.lastRequest = createRequestWithMaxOutputTokens(
         revised,
         intent.freshContext!.modelBinding.maxOutputTokens,
         revised.exchange + 1,
         this.#compiler.locale,
         newTrigger === "continue"
-          ? [...revised.transcript, continuationNotice(this.#compiler.locale)]
+          ? [
+              ...revised.transcript,
+              ...mediaUpdate,
+              continuationNotice(this.#compiler.locale),
+            ]
           : revised.transcript,
       );
       revised.exchange += 1;
@@ -2839,6 +2873,7 @@ export class PlayCallChain {
     const origin = captureNarrativeOrigin(
       WorldDocumentStore.open({
         layout: "world_state",
+        mediaAssets: binding.mediaAssets,
         files: Object.entries(binding.files).map(([path, contents]) => ({
           path,
           contents,
@@ -2969,6 +3004,7 @@ export class PlayCallChain {
       narrativeOrigin: captureNarrativeOrigin(
         WorldDocumentStore.open({
           layout: "world_state",
+          mediaAssets: input.binding.mediaAssets,
           files: Object.entries(input.binding.files).map(
             ([path, contents]) => ({ path, contents }),
           ),
@@ -3187,6 +3223,7 @@ export class PlayCallChain {
     return captureNarrativeOrigin(
       WorldDocumentStore.open({
         layout: "world_state",
+        mediaAssets: binding.mediaAssets,
         files: Object.entries(binding.files).map(([path, contents]) => ({
           path,
           contents,
@@ -3243,6 +3280,12 @@ export class PlayCallChain {
       this.#compiler.locale,
       [
         ...session.transcript,
+        ...changedMediaIndexNotice(
+          session.bootstrap,
+          session.transcript,
+          session.documents.snapshot.mediaAssets,
+          this.#compiler.locale,
+        ),
         ...playerInputAppend(playerText, this.#compiler.locale, action),
       ],
     );
@@ -3582,6 +3625,7 @@ export class PlayCallChain {
         const binding = await this.#worlds.bindPlayCallChain(session.worldId);
         const snapshot = WorldDocumentStore.open({
           layout: "world_state",
+          mediaAssets: binding.mediaAssets,
           files: [
             ...session.documents.snapshot.files.filter(({ path }) =>
               path.startsWith("state/"),
@@ -4467,6 +4511,7 @@ export class PlayCallChain {
       binding.files,
       persisted,
       persisted.events,
+      binding.mediaAssets,
     );
     return {
       ...cloneSharingPromptRuns(persisted),

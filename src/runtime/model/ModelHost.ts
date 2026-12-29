@@ -1,3 +1,4 @@
+import type { MediaIndexUpdate } from "../prompt/MediaIndex.ts";
 import type { ModelRetryEvidence } from "../../protocol/modelRetry.ts";
 import type { V1PlayerActionIdentity } from "../../protocol/v1.ts";
 import { actionModelText } from "../../shared/action-identity.ts";
@@ -118,8 +119,11 @@ export type ModelHostAppendItem =
         | "continuation"
         | "tool_step"
         | "turn_guide"
-        | "response_correction";
+        | "response_correction"
+        | "media_index";
       text: string;
+      /** Structured catalogue delta; Provider encoders send only text. */
+      mediaIndexUpdate?: MediaIndexUpdate;
       /** Source-separated projections for the current Responses turn guide. */
       responsesInstructions?: { fixed: string; player: string };
     }

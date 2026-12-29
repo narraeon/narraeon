@@ -240,7 +240,13 @@ export class WorldRevisionSession {
   async activeEpoch(worldId: string): Promise<V1WorldRevisionEpochView | null> {
     return this.#authoring.mutate(async () => {
       const epoch = await this.#workspace.active(worldId);
-      return epoch === null ? null : this.#workspace.view(epoch, true);
+      return epoch === null
+        ? null
+        : this.#workspace.view(
+            epoch,
+            true,
+            await this.#worlds.readMediaAssets(worldId),
+          );
     });
   }
 
@@ -261,6 +267,7 @@ export class WorldRevisionSession {
             : this.#workspace.view(
                 shownEpoch,
                 activeEpoch?.epochId === shownEpoch.epochId,
+                await this.#worlds.readMediaAssets(worldId),
               ),
         sealedEpochs,
         latest: latest === null ? null : this.#view(latest, activeEpoch),
@@ -326,7 +333,11 @@ export class WorldRevisionSession {
       const epochView =
         epoch === null
           ? null
-          : this.#workspace.view(epoch, active?.epochId === epoch.epochId);
+          : this.#workspace.view(
+              epoch,
+              active?.epochId === epoch.epochId,
+              await this.#worlds.readMediaAssets(worldId),
+            );
       const epochMetadata =
         epochView === null ? null : withoutEpochFiles(epochView);
       const compatible = compatibleAuthoringSelection(
@@ -789,6 +800,7 @@ export class WorldRevisionSession {
       }));
     const snapshot = WorldDocumentStore.open({
       layout: "world_state",
+      mediaAssets: binding.mediaAssets,
       files,
     });
     let preview: PromptPreview | null = null;
@@ -990,7 +1002,7 @@ export class WorldRevisionSession {
       epochId: epoch.epochId,
     });
     const transaction =
-      active?.revision === beforeRevision
+      active?.revision === beforeRevision && !binding.mediaAssets?.length
         ? active.transaction
         : await this.#openTransaction(session, epoch, binding, modelBinding);
     const rawResults = transaction.execute(calls, {
@@ -1059,6 +1071,7 @@ export class WorldRevisionSession {
     return new WorldRevisionAuthoringTransaction({
       baseFiles: epoch.files,
       immutableBaseFiles: epoch.baseFiles,
+      mediaAssets: binding.mediaAssets,
       history: {
         scope: epoch.worldId,
         entries: historyEntries(
@@ -1095,6 +1108,7 @@ export class WorldRevisionSession {
     ]);
     const snapshot = WorldDocumentStore.open({
       layout: "world_state",
+      mediaAssets: binding.mediaAssets,
       files: epoch.files,
     });
     if (snapshot.status !== "usable")
