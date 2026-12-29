@@ -7,6 +7,9 @@ import {
 let activeLocale: AppLocale = defaultAppLocale;
 
 const englishMessages: Record<string, string> = {
+  富文本: "Rich text",
+  配图建议: "Illustration suggestion",
+  建议画幅: "Suggested aspect ratio",
   玩家视图呈现: "Player view presentation",
   跟随通用显示: "Use shared presentation",
   普通卡片: "Ordinary card",
