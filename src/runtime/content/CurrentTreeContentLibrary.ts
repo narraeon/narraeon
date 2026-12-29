@@ -70,6 +70,16 @@ import {
   validateBackgroundBytes,
 } from "../image/BackgroundFiles.ts";
 
+import type { MediaAsset } from "../../protocol/media.ts";
+import {
+  MediaStore,
+  isManagedMediaFile,
+  maxMediaBytes,
+  maxMediaAssets,
+  mediaIndexPath,
+} from "../image/MediaStore.ts";
+import { maxImageBytes } from "../image/ImageBytes.ts";
+
 const localIdPattern =
   /^package-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const localMetadataFileName = "local.json";
@@ -107,6 +117,7 @@ export interface EditableContentPackageDetail extends EditableContentPackageSumm
   resolutionRevision?: string;
   files: ContentTreeFile[];
   documents: FileNativeContentDocument[];
+  mediaAssets?: readonly MediaAsset[];
   issues: FileNativeContentIssue[];
   opening: FileNativeContentInspection["opening"];
   control: FileNativeContentInspection["control"];
@@ -492,7 +503,7 @@ export class CurrentTreeContentLibrary {
 
   async #readPackageSnapshot(
     localId: string,
-    includeBackgrounds = true,
+    includeBackgrounds = false,
   ): Promise<EditableContentPackageDetail> {
     const packageRoot = this.#packageRoot(localId);
     const metadata = await this.#readPackageMetadata(localId);
@@ -511,15 +522,10 @@ export class CurrentTreeContentLibrary {
     }
     let files: ContentTreeFile[];
     try {
-      // Reading the editable text (including the workspace's library listing)
-      // does not decode and hash every gallery image. Full portable reads and
-      // writes validate the complete tree under the same package lease.
-      const input = includeBackgrounds
-        ? storedTree.files
-        : storedTree.files.filter(
-            (file) =>
-              typeof file?.path !== "string" || !isBackgroundPath(file.path),
-          );
+      const input = storedTree.files.filter(
+        (file) =>
+          typeof file?.path !== "string" || !isManagedMediaFile(file.path),
+      );
       files = normalizeCurrentContentTreeFiles(input, this.#limits);
     } catch (error: unknown) {
       throw new CurrentTreeContentLibraryError(
@@ -529,14 +535,75 @@ export class CurrentTreeContentLibrary {
         },
       );
     }
-    const inspection = inspectContentPackageCurrentTree(files);
+    const media = new MediaStore(packageRoot);
+    const mediaAssets = (await media.read()).assets;
+    const inspection = inspectContentPackageCurrentTree(files, { mediaAssets });
+    if (includeBackgrounds) files.push(...(await media.exportFiles()));
     return detail(
       localId,
       metadata.title,
       files,
       inspection,
       storedTree.resolutionRevision,
+      mediaAssets,
     );
+  }
+
+  async #migrateLegacyMedia(localId: string): Promise<void> {
+    const root = this.#packageRoot(localId);
+    const source = await readJsonFile(
+      join(root, currentTreeFileName),
+      () => new CurrentTreeContentPackageNotFoundError(),
+      "The content package's current tree is damaged",
+    );
+    if (!isStoredCurrentTree(source))
+      throw new CurrentTreeContentLibraryError(
+        "The content package's current tree is damaged",
+      );
+    if (
+      !source.files.some(
+        (f) => typeof f?.path === "string" && isManagedMediaFile(f.path),
+      )
+    )
+      return;
+    const normalized = normalizeCurrentContentTreeFiles(
+      source.files,
+      this.#limits,
+    );
+    const store = new MediaStore(root);
+    const text = normalized.filter((f) => !isManagedMediaFile(f.path));
+    await store.importFiles(normalized);
+    await store.migrateLegacy(normalized, (assets) =>
+      assertMediaDocumentIdentities(text, assets),
+    );
+    const temporary = join(root, `.media-migration-${randomUUID()}.tmp`);
+    try {
+      await writeDurableNewFile(
+        temporary,
+        serializeCurrentTree(text, source.resolutionRevision),
+      );
+      await rename(temporary, join(root, currentTreeFileName));
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+
+  async mediaOperation<T>(
+    localId: string,
+    operation: (
+      store: MediaStore,
+      files: readonly ContentTreeFile[],
+    ) => Promise<T>,
+  ): Promise<T> {
+    const lease = await this.acquireOperationLease(localId, { wait: true });
+    try {
+      return await operation(
+        new MediaStore(this.#packageRoot(localId)),
+        lease.package.files,
+      );
+    } finally {
+      lease.release();
+    }
   }
 
   async #readPackageMetadata(localId: string): Promise<StoredLocalMetadata> {
@@ -737,8 +804,11 @@ export class CurrentTreeContentLibrary {
     };
     try {
       const includeBackgrounds = options.includeBackgrounds === true;
-      const readTextOnly = options.reading === true && !includeBackgrounds;
-      let package_ = await this.#readPackageSnapshot(localId, !readTextOnly);
+      await this.#migrateLegacyMedia(localId);
+      let package_ = await this.#readPackageSnapshot(
+        localId,
+        includeBackgrounds,
+      );
       const lease: CurrentTreeContentPackageOperationLease = {
         get package() {
           return copyPackageDetail(package_, includeBackgrounds);
@@ -746,24 +816,23 @@ export class CurrentTreeContentLibrary {
         replace: async (files, options = {}) => {
           if (released) throw new CurrentTreeContentPackageBusyError();
           options.signal?.throwIfAborted();
-          if (readTextOnly) package_ = await this.#readPackageSnapshot(localId);
           if (
-            !includeBackgrounds &&
             files.some(
               (file) =>
                 typeof file?.path === "string" &&
-                isBackgroundPath(normalizeContentTreePath(file.path)),
+                isManagedMediaFile(normalizeContentTreePath(file.path)),
             )
           )
-            throw new InvalidContentTreeError("请在游玩背景中添加或移除图片。");
+            throw new InvalidContentTreeError(
+              "Please use the media gallery to edit images",
+            );
           const normalized = normalizeCurrentContentTreeFiles(
-            includeBackgrounds
-              ? files
-              : [
-                  ...files,
-                  ...package_.files.filter((f) => isBackgroundPath(f.path)),
-                ],
+            files,
             this.#limits,
+          );
+          assertMediaDocumentIdentities(
+            normalized,
+            (await new MediaStore(packageRoot).read()).assets,
           );
           assertGameplayUnchanged(package_.files, normalized);
           const previousRecommendation =
@@ -864,12 +933,14 @@ export class CurrentTreeContentLibrary {
         { cause: error },
       );
     }
+    const mediaAssets = (await new MediaStore(packageRoot).read()).assets;
     return detail(
       localId,
       title,
       normalized,
-      inspectContentPackageCurrentTree(normalized),
+      inspectContentPackageCurrentTree(normalized, { mediaAssets }),
       resolutionRevision,
+      mediaAssets,
     );
   }
 
@@ -883,6 +954,8 @@ export class CurrentTreeContentLibrary {
     const localId = copy?.localId ?? `package-${randomUUID()}`;
     const stagingPath = join(this.#stagingRoot, randomUUID());
     const finalPath = join(this.#packagesRoot, localId);
+    const textFiles = normalized.filter((f) => !isManagedMediaFile(f.path));
+    let mediaAssets: readonly MediaAsset[] = [];
     await Promise.all([
       mkdir(this.#packagesRoot, { recursive: true, mode: 0o700 }),
       mkdir(this.#stagingRoot, { recursive: true, mode: 0o700 }),
@@ -898,9 +971,16 @@ export class CurrentTreeContentLibrary {
           title,
         } satisfies StoredLocalMetadata),
       );
+      const media = new MediaStore(stagingPath);
+      await media.importFiles(normalized);
+      await media.migrateLegacy(normalized, (assets) =>
+        assertMediaDocumentIdentities(textFiles, assets),
+      );
+      mediaAssets = (await media.read()).assets;
+      assertMediaDocumentIdentities(textFiles, mediaAssets);
       await writeDurableNewFile(
         join(stagingPath, currentTreeFileName),
-        serializeCurrentTree(normalized),
+        serializeCurrentTree(textFiles),
       );
       if (copy !== undefined)
         await writeDurableNewFile(
@@ -929,8 +1009,10 @@ export class CurrentTreeContentLibrary {
       detail(
         localId,
         title,
-        normalized,
-        inspectContentPackageCurrentTree(normalized),
+        textFiles,
+        inspectContentPackageCurrentTree(textFiles, { mediaAssets }),
+        undefined,
+        mediaAssets,
       ),
     );
   }
@@ -974,14 +1056,18 @@ function detail(
   files: readonly ContentTreeFile[],
   inspection: FileNativeContentInspection,
   resolutionRevision?: string,
+  mediaAssets: readonly MediaAsset[] = [],
 ): EditableContentPackageDetail {
   return {
     ...summary(localId, title, readGameplay(files), inspection),
     ...(resolutionRevision === undefined ? {} : { resolutionRevision }),
     treeRevision: treeRevisionOf(
-      files.filter((file) => !isBackgroundPath(file.path)),
+      files.filter((file) => !isManagedMediaFile(file.path)),
     ),
     files: files.map((file) => ({ ...file })),
+    ...(mediaAssets.length
+      ? { mediaAssets: structuredClone(mediaAssets) }
+      : {}),
     documents: structuredClone(inspection.documents),
     issues: structuredClone(inspection.issues),
     opening: inspection.opening,
@@ -998,7 +1084,7 @@ function copyPackageDetail(
   return {
     ...structuredClone(detail),
     files: files
-      .filter((file) => includeBackgrounds || !isBackgroundPath(file.path))
+      .filter((file) => includeBackgrounds || !isManagedMediaFile(file.path))
       .map((file) => ({ ...file })),
   };
 }
@@ -1053,7 +1139,7 @@ export function normalizeCurrentContentTreeFiles(
   files: readonly ContentTreeFile[],
   limits: ContentWorkspaceLimits = defaultLimits,
 ): ContentTreeFile[] {
-  if (files.length > limits.maxFiles) {
+  if (files.length > limits.maxFiles + maxMediaAssets + 1) {
     throw new InvalidContentTreeError(
       "The content package exceeds the file-count limit",
     );
@@ -1062,6 +1148,8 @@ export function normalizeCurrentContentTreeFiles(
   const portableKeys = new Set<string>();
   const backgroundIds = new Set<string>();
   let totalBytes = 0;
+  let totalMediaBytes = 0;
+  let textCount = 0;
   for (const file of files) {
     if (
       typeof file !== "object" ||
@@ -1094,7 +1182,17 @@ export function normalizeCurrentContentTreeFiles(
       );
     }
     portableKeys.add(portableKey);
-    const limit = portableFileLimit(path, limits);
+    const media = isManagedMediaFile(path);
+    if (!media && ++textCount > limits.maxFiles)
+      throw new InvalidContentTreeError(
+        "The content package exceeds the file-count limit",
+      );
+    const limit =
+      path === mediaIndexPath
+        ? Math.min(limits.maxTotalBytes, 80 * 1024 * 1024)
+        : media
+          ? maxImageBytes
+          : portableFileLimit(path, limits);
     if (
       file.encoding === "base64" &&
       file.contents.length > 4 * Math.ceil(limit / 3)
@@ -1128,8 +1226,9 @@ export function normalizeCurrentContentTreeFiles(
         );
       }
     }
-    totalBytes += bytes;
-    if (totalBytes > limits.maxTotalBytes) {
+    if (media) totalMediaBytes += bytes;
+    else totalBytes += bytes;
+    if (totalBytes > limits.maxTotalBytes || totalMediaBytes > maxMediaBytes) {
       throw new InvalidContentTreeError(
         "The content package exceeds the total-size limit / 内容包总量超过上限，请移除大文件或缩小背景图片。",
       );
@@ -1442,4 +1541,22 @@ function isAbortError(error: unknown): error is Error {
 
 function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/** Reserve media IDs and short references against the ordinary document namespace. */
+export function assertMediaDocumentIdentities(
+  files: readonly ContentTreeFile[],
+  media: readonly MediaAsset[],
+): void {
+  if (!media.length) return;
+  const documents = inspectContentPackageCurrentTree(
+    files.filter((f) => !isManagedMediaFile(f.path)),
+  ).documents;
+  const ids = new Set(documents.map((d) => d.id));
+  const refs = new Set(documents.map((d) => d.ref));
+  for (const a of media)
+    if (ids.has(a.id) || refs.has(a.ref) || a.ref.startsWith("dir-"))
+      throw new InvalidContentTreeError(
+        `Media identity conflicts with a document or reserved reference: @${a.ref}`,
+      );
 }
