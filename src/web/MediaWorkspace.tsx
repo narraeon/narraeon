@@ -205,10 +205,10 @@ function useObservedChange(
 ) {
   const previous = useRef(stamp);
   useEffect(() => {
-    if (previous.current === stamp) return;
+    if (stamp === undefined || previous.current === stamp) return;
     const prior = previous.current;
     previous.current = stamp;
-    if (prior !== undefined && stamp !== undefined && enabled) invalidate?.();
+    if (prior !== undefined && enabled) invalidate?.();
   }, [stamp, enabled, invalidate]);
 }
 export function useMediaObservation(

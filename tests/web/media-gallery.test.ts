@@ -401,7 +401,7 @@ test("durable owner observation refreshes a loaded library without local mutatio
       `${library?.assets[0]?.state ?? "loading"}:${workspace?.localRevision}`,
     );
   }
-  const page = (stamp: string) =>
+  const page = (stamp: string | undefined) =>
     createElement(MediaWorkspaceProvider, {
       client,
       owner,
@@ -418,6 +418,7 @@ test("durable owner observation refreshes a loaded library without local mutatio
     id: plan.id,
     operationId: "operation",
   });
+  mounted.rerender(page(undefined)); // temporary observation gap must retain the last stamp
   mounted.rerender(page("owner:2"));
   await screen.findByText("ready:0");
   const reads = request.mock.calls.filter(
