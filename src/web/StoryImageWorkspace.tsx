@@ -4,7 +4,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -50,7 +49,6 @@ export function StoryImageProvider({
 }) {
   const media = useMediaWorkspace();
   const openGallery = media?.open;
-  const notifyChanged = media?.notifyChanged;
   const openImage = useMediaLightbox();
   const [records, setRecords] = useState<StoryImageView[]>([]);
   const [ready, setReady] = useState(false);
@@ -74,15 +72,6 @@ export function StoryImageProvider({
   useEffect(() => {
     void target.refresh();
   }, [target, revision]);
-  // The AI can register new media metadata between story turns. Refresh only
-  // a library that was already requested; ordinary story does not read it.
-  const previousRevision = useRef(revision);
-  useEffect(() => {
-    if (previousRevision.current === revision) return;
-    previousRevision.current = revision;
-    if (library !== undefined) notifyChanged?.();
-  }, [revision, library, notifyChanged]);
-
   const maps = useMemo(
     () => ({
       refs: new Map(library?.assets.map((asset) => [asset.ref, asset])),
