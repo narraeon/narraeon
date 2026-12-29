@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -7,10 +7,12 @@ import type {
   ImageOperationView,
   ImageConnectionLibraryView,
 } from "../../src/protocol/imageConnections.ts";
-import type {
-  MediaAssetView,
-  MediaLibraryView,
+import {
+  maxMediaIndexBytes,
+  type MediaAssetView,
+  type MediaLibraryView,
 } from "../../src/protocol/media.ts";
+import { readStoryImageAttachments } from "../../src/runtime/image/StoryImageAttachments.ts";
 import {
   storyNarrativeMessageId,
   type StoryImageView,
@@ -352,4 +354,16 @@ test("manual association cannot bind an uncommitted passage or a missing asset, 
   ).rejects.toThrow(/selected image/u);
   expect(await command({ type: "story-image.list", worldId })).toEqual([]);
   expect(submissions).toBe(0);
+});
+
+test("oversized story illustration manifests are rejected before parsing", async () => {
+  const root = await mkdtemp(join(tmpdir(), "narraeon-illustration-limit-"));
+  roots.push(root);
+  await mkdir(join(root, "media"));
+  const path = join(root, "media", "story-illustrations.json");
+  await writeFile(path, '{"version":1,"entries":[]}');
+  await truncate(path, maxMediaIndexBytes + 1);
+  await expect(readStoryImageAttachments(root)).rejects.toThrow(
+    "Invalid story illustration manifest",
+  );
 });

@@ -29,7 +29,7 @@ const first = [
   "他又向前走了一步。",
   "",
   fence + "richtext",
-  '<style>@import url("/unapproved-remote.css"); .notice {color: rgb(100, 34, 44);background-image: image-set("/unapproved-css.png" 1x);position:fixed;inset:0;} .bad {border-image: url("/unapproved-border.png") 1;} </style>',
+  '<style>@import url("/unapproved-remote.css"); .notice {color: rgb(100, 34, 44);background-image: image-set("/unapproved-css.png" 1x);position:fixed;inset:0;} .bad {border-image: url("/unapproved-border.png") 1; background-image: src("/unapproved-src.png");} @media (min-width: 1px) {.bad {position:fixed;}} @supports (display:grid) {.bad {position:fixed;}} @media (max-width: 9999px) {.notice{padding:2px;}} </style>',
   '<section class="notice" style="position:fixed; inset:0; width:9999px"><p>第二张卡片</p><img src="@img-known" alt="富文本中的桥" srcset="/unapproved-srcset.png 1x" onerror="window.visualAttack=true"><img src="@img-plan-2" alt="富文本待成图"><img src="/unapproved-img.png" alt="不可用图片"><script>window.visualAttack=true</script><iframe src="/unapproved-frame"></iframe><a href="/unapproved-link">文字链接</a></section>',
   fence,
   "",
@@ -266,6 +266,26 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
     await expect(rich.last().locator(".notice")).not.toHaveCSS(
       "position",
       "fixed",
+    );
+    const richCss = await rich
+      .last()
+      .evaluate(
+        (element) =>
+          element.firstElementChild?.shadowRoot?.querySelector("style")
+            ?.textContent,
+      );
+    expect(richCss).not.toContain("@supports");
+    expect(richCss).not.toContain("min-width: 1px");
+    expect(richCss).not.toContain("unapproved-src.png");
+    expect(richCss).toContain("@media (max-width: 9999px)");
+    expect(
+      await rich
+        .last()
+        .evaluate((element) => getComputedStyle(element).contain),
+    ).toContain("style");
+    await expect(rich.last().locator(".notice")).toHaveCSS(
+      "padding-top",
+      "2px",
     );
     const inline = row.locator("[data-story-inline-image]").first();
     await expect(inline.locator("img")).toHaveAttribute("src", asset.assetUrl);

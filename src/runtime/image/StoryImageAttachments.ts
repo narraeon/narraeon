@@ -1,5 +1,6 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
+import { maxMediaIndexBytes, type MediaAsset } from "../../protocol/media.ts";
 import type { StoryImageView } from "../../protocol/storyImages.ts";
 import { WorldLedgerAuthority } from "../world/WorldLedgerAuthority.ts";
 import {
@@ -33,7 +34,8 @@ export async function readStoryImageAttachments(
     throw error;
   });
   if (!file) return [];
-  if (!file.isFile()) throw new Error("Invalid story illustration manifest");
+  if (!file.isFile() || file.size > maxMediaIndexBytes)
+    throw new Error("Invalid story illustration manifest");
   const raw = await readImageJson(path);
   if (!record(raw) || raw.version !== 1 || !Array.isArray(raw.entries))
     throw new Error("Invalid story illustration manifest");
@@ -57,10 +59,22 @@ export async function saveStoryImageAttachments(
   root: string,
   entries: StoryImageView[],
 ): Promise<void> {
-  await publishImageFile(
-    join(root, "media", fileName),
-    JSON.stringify({ version: 1, entries }) + "\n",
-  );
+  const json = JSON.stringify({ version: 1, entries }) + "\n";
+  if (Buffer.byteLength(json) > maxMediaIndexBytes)
+    throw new Error("Story illustration manifest exceeds capacity");
+  await publishImageFile(join(root, "media", fileName), json);
+}
+
+/** Validate the association against the already-validated portable media index
+ * before an imported world can be published. */
+export async function validateStoryImageAttachments(
+  root: string,
+  assets: readonly MediaAsset[],
+): Promise<void> {
+  const entries = await readStoryImageAttachments(root);
+  const ids = new Set(assets.map((asset) => asset.id));
+  if (entries.some((entry) => !ids.has(entry.assetId)))
+    throw new Error("Story illustration refers to a missing media asset");
 }
 
 /** Only the optional association belongs to the passage. A shared media asset
