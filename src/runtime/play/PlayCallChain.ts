@@ -1,3 +1,11 @@
+import {
+  mediaProposalToolName,
+  settleMediaProposals,
+  mediaProposalRefs,
+  type MediaProposalResult,
+} from "../image/MediaProposalTools.ts";
+import { proposeMediaAsset } from "../image/MediaLibrary.ts";
+import { changedMediaIndexNotice } from "../prompt/MediaIndex.ts";
 import { readGameplay } from "../../protocol/gameplay.ts";
 import {
   actionHeading,
@@ -208,6 +216,7 @@ const callChainToolNames = new Set([
   "world_create",
   "world_retire",
   "world_checkpoint",
+  mediaProposalToolName,
 ]);
 const projectedEventTail = 40;
 
@@ -616,7 +625,10 @@ export class PlayCallChain {
       historical?: true;
     },
   ): Promise<FreshContextCompilation> {
-    const documents = new FileNativePlayDocuments(binding.files);
+    const documents = new FileNativePlayDocuments(
+      binding.files,
+      binding.mediaAssets,
+    );
     const maintenance = await this.#worlds.inspectDocumentMaintenance(
       worldId,
       binding.parentHead,
@@ -785,7 +797,15 @@ export class PlayCallChain {
           input.exchangeId,
           "continue",
         );
-        session.transcript.push(continuationNotice(this.#compiler.locale));
+        session.transcript.push(
+          ...changedMediaIndexNotice(
+            session.bootstrap,
+            session.transcript,
+            session.documents.snapshot.mediaAssets,
+            this.#compiler.locale,
+          ),
+          continuationNotice(this.#compiler.locale),
+        );
       }
       return this.#dispatch(
         session,
@@ -956,9 +976,10 @@ export class PlayCallChain {
     session: PlayCallChainSession,
     input: PlayCallChainAppendInput & { modelHost: ModelHost },
   ): Promise<void> {
+    const binding = await this.#worlds.bindPlayCallChain(input.worldId);
+    session.documents.refreshMediaAssets(binding.mediaAssets ?? []);
     if (input.resolvePrompt === undefined) return;
     const { hostBinding, playPreset } = await input.resolvePrompt();
-    const binding = await this.#worlds.bindPlayCallChain(input.worldId);
     const compilation = this.#compiler.compilePlayCallChain(
       {
         frozenWorldContext: currentPlayPrompt(session).bootstrap,
@@ -2022,7 +2043,12 @@ export class PlayCallChain {
                 input.worldId,
                 source.baselineHead,
               );
-              restorePlayDocuments(binding.files, source, prefix);
+              restorePlayDocuments(
+                binding.files,
+                source,
+                prefix,
+                binding.mediaAssets,
+              );
               const compiled =
                 continuation === "fresh_context"
                   ? await this.#prepareFreshPlayerRevision(
@@ -2142,7 +2168,10 @@ export class PlayCallChain {
     fresh: PlayerRevisionFreshContext,
     playerText: string,
   ) {
-    const documents = new FileNativePlayDocuments(binding.files);
+    const documents = new FileNativePlayDocuments(
+      binding.files,
+      binding.mediaAssets,
+    );
     const compilation = this.#compiler.compilePlayCallChain(
       {
         frozenWorldContext: currentPlayPrompt(context).bootstrap,
@@ -2738,6 +2767,7 @@ export class PlayCallChain {
       revised.narrativeOrigin = captureNarrativeOrigin(
         WorldDocumentStore.open({
           layout: "world_state",
+          mediaAssets: binding.mediaAssets,
           files: Object.entries(binding.files).map(([path, contents]) => ({
             path,
             contents,
@@ -2767,13 +2797,25 @@ export class PlayCallChain {
       revised.status = "interrupted";
       revised.canRetry = true;
       revised.lastFailure = "The revised generation is ready to start.";
+      const mediaUpdate = changedMediaIndexNotice(
+        revised.bootstrap,
+        revised.transcript,
+        binding.mediaAssets,
+        this.#compiler.locale,
+      );
+      if (newTrigger !== "continue" && mediaUpdate.length > 0)
+        revised.transcript.splice(prefixLength, 0, ...mediaUpdate);
       revised.lastRequest = createRequestWithMaxOutputTokens(
         revised,
         intent.freshContext!.modelBinding.maxOutputTokens,
         revised.exchange + 1,
         this.#compiler.locale,
         newTrigger === "continue"
-          ? [...revised.transcript, continuationNotice(this.#compiler.locale)]
+          ? [
+              ...revised.transcript,
+              ...mediaUpdate,
+              continuationNotice(this.#compiler.locale),
+            ]
           : revised.transcript,
       );
       revised.exchange += 1;
@@ -2839,6 +2881,7 @@ export class PlayCallChain {
     const origin = captureNarrativeOrigin(
       WorldDocumentStore.open({
         layout: "world_state",
+        mediaAssets: binding.mediaAssets,
         files: Object.entries(binding.files).map(([path, contents]) => ({
           path,
           contents,
@@ -2969,6 +3012,7 @@ export class PlayCallChain {
       narrativeOrigin: captureNarrativeOrigin(
         WorldDocumentStore.open({
           layout: "world_state",
+          mediaAssets: input.binding.mediaAssets,
           files: Object.entries(input.binding.files).map(
             ([path, contents]) => ({ path, contents }),
           ),
@@ -3187,6 +3231,7 @@ export class PlayCallChain {
     return captureNarrativeOrigin(
       WorldDocumentStore.open({
         layout: "world_state",
+        mediaAssets: binding.mediaAssets,
         files: Object.entries(binding.files).map(([path, contents]) => ({
           path,
           contents,
@@ -3243,6 +3288,12 @@ export class PlayCallChain {
       this.#compiler.locale,
       [
         ...session.transcript,
+        ...changedMediaIndexNotice(
+          session.bootstrap,
+          session.transcript,
+          session.documents.snapshot.mediaAssets,
+          this.#compiler.locale,
+        ),
         ...playerInputAppend(playerText, this.#compiler.locale, action),
       ],
     );
@@ -3538,6 +3589,33 @@ export class PlayCallChain {
     })
       ? randomBytes(32).toString("hex")
       : undefined;
+    const proposals = await settleMediaProposals(
+      calls.filter(
+        (call) => !workingTools.has(`${advance.exchange}:${call.id}`),
+      ),
+      providedToolNames,
+      locale,
+      [
+        "play",
+        session.chainId,
+        session.generationStart?.exchangeId ?? advance.parentHead,
+        advance.exchange,
+      ],
+      (input, operation) =>
+        this.#worlds.mediaOperation(session.worldId, (store, files) =>
+          proposeMediaAsset(
+            store,
+            { kind: "world", id: session.worldId },
+            files,
+            input,
+            operation,
+          ),
+        ),
+    );
+    if (proposals.size > 0)
+      session.documents.refreshMediaAssets(
+        await this.#worlds.readMediaAssets(session.worldId),
+      );
     let searchContext: HistorySearchContext | undefined;
     for (const call of calls) {
       const item = prepareTool(
@@ -3548,6 +3626,7 @@ export class PlayCallChain {
         locale,
         resolutionSeed,
         () => (searchContext ??= playHistorySearchContext(session, request)),
+        proposals,
       );
       prepared.push(item);
       trailingEvents.push({
@@ -3582,6 +3661,7 @@ export class PlayCallChain {
         const binding = await this.#worlds.bindPlayCallChain(session.worldId);
         const snapshot = WorldDocumentStore.open({
           layout: "world_state",
+          mediaAssets: binding.mediaAssets,
           files: [
             ...session.documents.snapshot.files.filter(({ path }) =>
               path.startsWith("state/"),
@@ -4467,6 +4547,7 @@ export class PlayCallChain {
       binding.files,
       persisted,
       persisted.events,
+      binding.mediaAssets,
     );
     return {
       ...cloneSharingPromptRuns(persisted),
@@ -4987,6 +5068,7 @@ function prepareTool(
   locale: AppLocale,
   resolutionSeed: string | undefined,
   historySearchContext: () => HistorySearchContext,
+  proposals: ReadonlyMap<string, MediaProposalResult>,
 ): PreparedToolResult {
   const key = `${exchange}:${call.id}`;
   const signature = JSON.stringify(call.arguments);
@@ -5027,38 +5109,46 @@ function prepareTool(
             key,
             locale,
           )
-        : executedName === "world_checkpoint"
-          ? typeof call.arguments === "object" &&
-            call.arguments !== null &&
-            !Array.isArray(call.arguments) &&
-            Object.keys(call.arguments).length === 0
-            ? {
-                ok: true,
-                markdown:
-                  locale === "zh-CN"
-                    ? "检查点已登记；随后非空且无工具调用的最终正文成功提交后生效，边界包含该正文。它仅标记历史重放边界，不结束世界内事件；登记后仍可继续调用工具。玩家随后可自行选择全新上下文。"
-                    : "Checkpoint registered. It takes effect after the subsequent nonempty tool-free final prose successfully commits, including that prose in its boundary. It marks a history-replay boundary without ending an in-world event; further tool calls may follow registration. The player may then choose a fresh context.",
-              }
-            : {
-                ok: false,
-                failureKind: "protocol",
-                markdown: "world_checkpoint requires an empty argument object.",
-              }
-          : session.documents.execute(
-              { ...call, name: executedName },
-              session.history,
-              {
-                historyScope: session.worldId,
-                historyVersion: session.historyVersion,
-                ...(executedName === "history_search"
-                  ? { historySearchContext: historySearchContext() }
-                  : {}),
-                locale,
-                legacyHistoryTools: hasLegacyHistoryTools(
-                  currentPlayPrompt(session).tools,
-                ),
-              },
-            );
+        : executedName === mediaProposalToolName
+          ? (proposals.get(call.id) ?? {
+              ok: false,
+              failureKind: "protocol",
+              markdown: "Image proposal was not available in this response.",
+            })
+          : executedName === "world_checkpoint"
+            ? typeof call.arguments === "object" &&
+              call.arguments !== null &&
+              !Array.isArray(call.arguments) &&
+              Object.keys(call.arguments).length === 0
+              ? {
+                  ok: true,
+                  markdown:
+                    locale === "zh-CN"
+                      ? "检查点已登记；随后非空且无工具调用的最终正文成功提交后生效，边界包含该正文。它仅标记历史重放边界，不结束世界内事件；登记后仍可继续调用工具。玩家随后可自行选择全新上下文。"
+                      : "Checkpoint registered. It takes effect after the subsequent nonempty tool-free final prose successfully commits, including that prose in its boundary. It marks a history-replay boundary without ending an in-world event; further tool calls may follow registration. The player may then choose a fresh context.",
+                }
+              : {
+                  ok: false,
+                  failureKind: "protocol",
+                  markdown:
+                    "world_checkpoint requires an empty argument object.",
+                }
+            : session.documents.execute(
+                { ...call, name: executedName },
+                session.history,
+                {
+                  historyScope: session.worldId,
+                  historyVersion: session.historyVersion,
+                  ...(executedName === "history_search"
+                    ? { historySearchContext: historySearchContext() }
+                    : {}),
+                  locale,
+                  proposalRefs: mediaProposalRefs(proposals),
+                  legacyHistoryTools: hasLegacyHistoryTools(
+                    currentPlayPrompt(session).tools,
+                  ),
+                },
+              );
     } catch (error: unknown) {
       result = {
         ok: false,
@@ -5105,6 +5195,9 @@ function prepareTool(
       ...(result.completeHistoryRefs === undefined
         ? {}
         : { completeHistoryRefs: result.completeHistoryRefs }),
+      ...(result.mediaIndexUpdate === undefined
+        ? {}
+        : { mediaIndexUpdate: result.mediaIndexUpdate }),
     },
   };
 }

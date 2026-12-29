@@ -1,3 +1,4 @@
+import type { MediaIndexUpdate } from "../prompt/MediaIndex.ts";
 import type { ModelRetryEvidence } from "../../protocol/modelRetry.ts";
 import type { V1PlayerActionIdentity } from "../../protocol/v1.ts";
 import { actionModelText } from "../../shared/action-identity.ts";
@@ -118,8 +119,11 @@ export type ModelHostAppendItem =
         | "continuation"
         | "tool_step"
         | "turn_guide"
-        | "response_correction";
+        | "response_correction"
+        | "media_index";
       text: string;
+      /** Structured catalogue delta; Provider encoders send only text. */
+      mediaIndexUpdate?: MediaIndexUpdate;
       /** Source-separated projections for the current Responses turn guide. */
       responsesInstructions?: { fixed: string; player: string };
     }
@@ -156,6 +160,8 @@ export type ModelHostAppendItem =
       isError?: boolean;
       /** Runtime-only provenance for originals sent in a history-read receipt. */
       completeHistoryRefs?: string[];
+      /** Runtime-only index entry already communicated in a media_propose receipt. */
+      mediaIndexUpdate?: MediaIndexUpdate;
     };
 
 /** Credential-free encoding settings frozen per request, not per context. */

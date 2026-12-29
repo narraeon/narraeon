@@ -730,6 +730,7 @@ extensions:
       "world_create",
       "world_retire",
       "world_checkpoint",
+      "media_propose",
       "artifact_emit",
       "artifact_clear",
     ]);
@@ -825,6 +826,7 @@ extensions:
       "world_create",
       "world_retire",
       "world_checkpoint",
+      "media_propose",
       "artifact_emit",
       "artifact_clear",
     ]);
@@ -990,6 +992,7 @@ extensions:
           { name: "world_create" },
           { name: "world_retire" },
           { name: "world_checkpoint" },
+          { name: "media_propose" },
           { name: "artifact_emit" },
           { name: "artifact_clear" },
         ],

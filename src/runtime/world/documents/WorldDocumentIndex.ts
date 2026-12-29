@@ -13,6 +13,10 @@ import {
   projectExplicitReferenceValues,
   uniqueDocumentDescriptors,
 } from "../../../shared/world-documents/WorldDocumentReferences.ts";
+import {
+  mediaDirectoryScope,
+  type MediaReference,
+} from "../../../shared/world-documents/MediaReference.ts";
 import { WorldDocumentReadIndex } from "../../../shared/world-documents/WorldDocumentReadIndex.ts";
 import {
   diagnostic,
@@ -41,12 +45,14 @@ import type {
 /** Runtime queries of one fixed document tree, including its private cursor scope. */
 export class WorldDocumentIndex extends WorldDocumentReadIndex {
   readonly #cursorSecret = randomBytes(32);
+  readonly mediaAssets: readonly MediaReference[];
   readonly #fileInspections: ReadonlyMap<string, InternalDocumentEntry>;
 
   constructor(
     layout: WorldDocumentLayout,
     files: readonly WorldDocumentFile[],
     previousFiles?: ReadonlyMap<string, InternalDocumentEntry>,
+    mediaAssets: readonly MediaReference[] = [],
   ) {
     const inspections = new Map<string, InternalDocumentEntry>();
     super(
@@ -63,13 +69,24 @@ export class WorldDocumentIndex extends WorldDocumentReadIndex {
         inspections.set(file.path, inspection);
         return inspection;
       },
+      mediaAssets,
+    );
+    this.mediaAssets = freeze(
+      mediaAssets.map(({ id, ref, title, description, retired, state }) =>
+        freeze({ id, ref, title, description, retired, state }),
+      ),
     );
     this.#fileInspections = inspections;
     Object.freeze(this);
   }
 
   withFiles(files: readonly WorldDocumentFile[]): WorldDocumentIndex {
-    return new WorldDocumentIndex(this.layout, files, this.#fileInspections);
+    return new WorldDocumentIndex(
+      this.layout,
+      files,
+      this.#fileInspections,
+      this.mediaAssets,
+    );
   }
 
   query(request: WorldDocumentQuery): WorldDocumentQueryResult {
@@ -101,6 +118,7 @@ export class WorldDocumentIndex extends WorldDocumentReadIndex {
         "kind",
         "directory",
         "includeRetired",
+        "includeMedia",
         "declaredDirectories",
         "limit",
         "cursor",
@@ -114,11 +132,15 @@ export class WorldDocumentIndex extends WorldDocumentReadIndex {
       ]);
     const directory = request.directory ?? "";
     const includeRetired = request.includeRetired ?? true;
+    const includeMedia = request.includeMedia ?? false;
     const declaredDirectories: unknown = request.declaredDirectories ?? [];
     const limit = request.limit ?? 20;
     if (
-      (directory !== "" && !validRelativePath(directory)) ||
+      (directory !== "" &&
+        directory !== mediaDirectoryScope &&
+        !validRelativePath(directory)) ||
       typeof includeRetired !== "boolean" ||
+      typeof includeMedia !== "boolean" ||
       !validDeclaredDirectories(declaredDirectories) ||
       !Number.isInteger(limit) ||
       limit < 1 ||
@@ -135,7 +157,10 @@ export class WorldDocumentIndex extends WorldDocumentReadIndex {
       ...new Set(declaredDirectories),
     ].sort((left, right) => left.localeCompare(right));
     const relativePrefix = directory === "" ? "" : `${directory}/`;
-    const prefix = `${this.logicalRoot}/${relativePrefix}`;
+    const prefix =
+      directory === mediaDirectoryScope
+        ? "media/"
+        : `${this.logicalRoot}/${relativePrefix}`;
     const entries = new Map<string, WorldDocumentCatalogEntry>();
     let excludedDocuments = 0;
     for (const entry of this.entries) {
@@ -173,7 +198,13 @@ export class WorldDocumentIndex extends WorldDocumentReadIndex {
         );
       }
     }
+    if (directory === "" && includeMedia && this.mediaAssets.length > 0)
+      entries.set(
+        "directory:/media",
+        freeze({ kind: "directory" as const, logicalPath: "media" }),
+      );
     for (const declaredDirectory of normalizedDeclaredDirectories) {
+      if (directory === mediaDirectoryScope) continue;
       if (!declaredDirectory.startsWith(relativePrefix)) continue;
       const relative = declaredDirectory.slice(relativePrefix.length);
       if (relative === "") continue;
@@ -197,6 +228,7 @@ export class WorldDocumentIndex extends WorldDocumentReadIndex {
       directory,
       declaredDirectories: normalizedDeclaredDirectories,
       includeRetired,
+      includeMedia,
       limit,
     });
     const offset = this.#cursorOffset(request.cursor, cursorScope);
@@ -290,6 +322,7 @@ export class WorldDocumentIndex extends WorldDocumentReadIndex {
       ) {
         if (
           request.within.directory !== "" &&
+          request.within.directory !== mediaDirectoryScope &&
           !validRelativePath(request.within.directory)
         )
           return this.failure("literal_search", request, [
@@ -299,17 +332,24 @@ export class WorldDocumentIndex extends WorldDocumentReadIndex {
                 "literal_search directory must be a logical directory within the layout root",
             }),
           ]);
-        const relativePrefix =
-          request.within.directory === "" ? "" : `${request.within.directory}/`;
-        const prefix = `${this.logicalRoot}/${relativePrefix}`;
-        candidates = candidates.filter(({ file }) =>
-          file.path.startsWith(prefix),
+        const directory = request.within.directory;
+        const relativePrefix = directory === "" ? "" : `${directory}/`;
+        const prefix =
+          directory === mediaDirectoryScope
+            ? "media/"
+            : `${this.logicalRoot}/${relativePrefix}`;
+        candidates = candidates.filter(
+          ({ file, descriptor }) =>
+            file.path.startsWith(prefix) ||
+            (directory === "" && descriptor?.mediaAsset === true),
         );
         within = freeze({
           directory:
             request.within.directory === ""
               ? this.logicalRoot
-              : `${this.logicalRoot}/${request.within.directory}`,
+              : request.within.directory === mediaDirectoryScope
+                ? "media"
+                : `${this.logicalRoot}/${request.within.directory}`,
         });
       } else if (
         "document" in request.within &&

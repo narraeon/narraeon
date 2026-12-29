@@ -1,3 +1,9 @@
+import type { MediaIndexUpdate } from "../prompt/MediaIndex.ts";
+import {
+  mediaDirectoryScope,
+  mediaDirectoryHandle,
+} from "../../shared/world-documents/MediaReference.ts";
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import { createHash } from "node:crypto";
 import type { ResolutionReceipt } from "../../protocol/resolution.ts";
@@ -91,6 +97,7 @@ export interface PlayDocumentToolItemResult extends DocumentToolResult {
 }
 
 export interface PlayDocumentToolResult extends DocumentToolResult {
+  mediaIndexUpdate?: MediaIndexUpdate;
   completeHistoryRefs?: string[];
   nextMaterials?: MaterialSelection[];
   resolution?: ResolutionReceipt;
@@ -213,6 +220,7 @@ interface PlayDocumentToolOptions {
   historySearchContext?: HistorySearchContext;
   locale?: AppLocale;
   legacyHistoryTools?: boolean;
+  proposalRefs?: ReadonlyMap<string, string | null>;
 }
 
 /**
@@ -226,13 +234,37 @@ export class FileNativePlayDocuments {
   #reads: WriteAuthorizations;
   #declaredDirectories: string[] = [];
   #historyQuery?: { scope: string; version: string; query: HistoryQuery };
-  constructor(files: Readonly<Record<string, string>>) {
-    this.#candidate = openPlayCandidate({ ...files });
+  constructor(
+    files: Readonly<Record<string, string>>,
+    mediaAssets?: readonly MediaReference[],
+  ) {
+    this.#candidate = openPlayCandidate({ ...files }, mediaAssets);
     this.#committedSnapshot = this.#candidate.snapshot;
     this.#reads = {
       snapshotId: this.#candidate.snapshot.id,
       documents: new Map(),
     };
+  }
+
+  /** Refresh independent metadata between formal submissions without losing document read scope. */
+  refreshMediaAssets(mediaAssets: readonly MediaReference[]): void {
+    const current = this.#candidate.snapshot.mediaAssets;
+    const projected = mediaAssets.map(
+      ({ id, ref, title, description, retired, state }) => ({
+        id,
+        ref,
+        title,
+        description,
+        retired,
+        state,
+      }),
+    );
+    if (JSON.stringify(current) === JSON.stringify(projected)) return;
+    this.#candidate.snapshot =
+      this.#candidate.snapshot.withMediaAssets(projected);
+    this.#committedSnapshot =
+      this.#committedSnapshot.withMediaAssets(projected);
+    this.#reads.snapshotId = this.#candidate.snapshot.id;
   }
 
   get snapshot(): WorldDocumentStore {
@@ -505,6 +537,7 @@ export class FileNativePlayDocuments {
         args,
         this.#declaredDirectories,
         locale,
+        options.proposalRefs,
       );
     if (call.name === "world_patch" || call.name === "world_retire") {
       const requests = batchDocuments(args);
@@ -536,14 +569,23 @@ export class FileNativePlayDocuments {
             locale,
           );
       }
-      const run =
-        call.name === "world_patch"
-          ? applyPlayCandidatePatch
-          : applyPlayCandidateRetirement;
       return combineDocumentResults(
         requests.map((item) => ({
           target: documentItemTarget(item),
-          ...run(this.#candidate, this.#reads, item, locale),
+          ...(call.name === "world_patch"
+            ? applyPlayCandidatePatch(
+                this.#candidate,
+                this.#reads,
+                item,
+                locale,
+                options.proposalRefs,
+              )
+            : applyPlayCandidateRetirement(
+                this.#candidate,
+                this.#reads,
+                item,
+                locale,
+              )),
         })),
         locale,
       );
@@ -617,7 +659,12 @@ function authorizeResolvedRead(
       kind: "read_document",
       document: { shortRef },
     });
-    if (resolved.kind !== "read_document" || !resolved.ok) return false;
+    if (
+      resolved.kind !== "read_document" ||
+      !resolved.ok ||
+      resolved.document.mediaAsset
+    )
+      return false;
     authorizeRead(
       authorizations,
       snapshot.id,
@@ -631,7 +678,12 @@ function authorizeResolvedRead(
     document: { shortRef },
     locator,
   });
-  if (selected.kind !== "select_node" || !selected.ok) return false;
+  if (
+    selected.kind !== "select_node" ||
+    !selected.ok ||
+    selected.document.mediaAsset
+  )
+    return false;
   authorizeRead(
     authorizations,
     snapshot.id,
@@ -692,8 +744,11 @@ function parseYamlHandleSegment(segment: string): string | number {
   return /^(?:0|[1-9][0-9]*)$/u.test(segment) ? Number(segment) : segment;
 }
 
-function openPlayCandidate(files: Record<string, string>): PlayCandidate {
-  return beginWorldStateRevision(files);
+function openPlayCandidate(
+  files: Record<string, string>,
+  mediaAssets?: readonly MediaReference[],
+): PlayCandidate {
+  return beginWorldStateRevision(files, mediaAssets);
 }
 
 function documentDescriptorByRef(
@@ -712,6 +767,7 @@ function applyPlayCandidatePatch(
   reads: WriteAuthorizations,
   args: unknown,
   locale: AppLocale,
+  proposalRefs?: ReadonlyMap<string, string | null>,
 ): PlayDocumentToolResult {
   if (
     !record(args) ||
@@ -733,6 +789,7 @@ function applyPlayCandidatePatch(
   const ref = args.target.slice(1);
   const target = documentDescriptorByRef(candidate.snapshot, ref);
   if (target === null) return missingWriteTarget(ref, locale);
+  if (target.mediaAsset) return readOnlyImageTarget(locale);
 
   // Reject malformed shapes before scope checks, and only consider the
   // remaining typed edits for scope evolution and candidate execution.
@@ -800,16 +857,19 @@ function applyPlayCandidatePatch(
     );
   }
   try {
-    const revised = candidate.snapshot.revise({
-      commands: [
-        {
-          kind: "patch",
-          document: { documentId: target.documentId },
-          edits,
-          initializeMissingAppend: true,
-        },
-      ],
-    });
+    const revised = candidate.snapshot.revise(
+      {
+        commands: [
+          {
+            kind: "patch",
+            document: { documentId: target.documentId },
+            edits,
+            initializeMissingAppend: true,
+          },
+        ],
+      },
+      proposalRefs,
+    );
     const allOutcomes = [
       ...rejected,
       ...revised.editOutcomes.map((outcome) => {
@@ -1203,6 +1263,7 @@ function applyPlayCandidateRetirement(
   const ref = args.target.replace(/^@/u, "");
   const target = documentDescriptorByRef(candidate.snapshot, ref);
   if (target === null) return missingWriteTarget(ref, locale);
+  if (target.mediaAsset) return readOnlyImageTarget(locale);
   if (
     reads.snapshotId !== candidate.snapshot.id ||
     reads.documents.get(ref) !== null
@@ -1312,6 +1373,7 @@ function applyPlayCandidateCreate(
   args: unknown,
   declaredDirectories: readonly string[],
   locale: AppLocale,
+  proposalRefs?: ReadonlyMap<string, string | null>,
 ): PlayDocumentToolResult {
   const requests = batchDocuments(args);
   if (requests === null)
@@ -1396,7 +1458,7 @@ function applyPlayCandidateCreate(
       body: item.body,
     });
   }
-  const revised = candidate.snapshot.revise({ commands });
+  const revised = candidate.snapshot.revise({ commands }, proposalRefs);
   if (!revised.ok || revised.snapshotStatus !== "usable")
     return toolFailure(
       [
@@ -1631,8 +1693,8 @@ function searchState(
   const renderedHits = result.matches
     .map(({ document, referenceProjection, range }) =>
       zh
-        ? `- @${document.shortRef} · ${document.title} · 第 ${range.start.line} 行，第 ${range.start.column} 列\n  命中原文：${JSON.stringify(referenceProjection.text)}\n  原文片段（机械引用显示为 @短引用）：\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`
-        : `- @${document.shortRef} · ${document.title} · line ${range.start.line}, column ${range.start.column}\n  Exact match: ${JSON.stringify(referenceProjection.text)}\n  Exact-match excerpt (mechanical references appear as @short-refs):\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`,
+        ? `- @${document.shortRef} · ${document.title}${document.mediaAsset ? (document.retired ? "（已退役图片，只读）" : "（图片素材，只读）") : ""} · 第 ${range.start.line} 行，第 ${range.start.column} 列\n  命中原文：${JSON.stringify(referenceProjection.text)}\n  原文片段（机械引用显示为 @短引用）：\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`
+        : `- @${document.shortRef} · ${document.title}${document.mediaAsset ? (document.retired ? " (retired read-only image)" : " (read-only image)") : ""} · line ${range.start.line}, column ${range.start.column}\n  Exact match: ${JSON.stringify(referenceProjection.text)}\n  Exact-match excerpt (mechanical references appear as @short-refs):\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`,
     )
     .join("\n");
   if (zh) {
@@ -1678,7 +1740,10 @@ function parseStateSearchScope(
   | undefined
   | typeof invalidStateHandle {
   if (handle === undefined) return undefined;
-  const directory = parseStateDirectoryHandle(handle);
+  const directory =
+    handle === mediaDirectoryHandle
+      ? mediaDirectoryScope
+      : parseStateDirectoryHandle(handle);
   if (directory !== null) return { directory };
   const document = /^@([a-z][a-z0-9-]*)$/u.exec(handle);
   return document === null
@@ -1727,7 +1792,8 @@ function executeStateList(
     !record(args) ||
     !hasOnlyToolKeys(args, ["parent", "cursor", "limit"]) ||
     typeof args.parent !== "string" ||
-    parseStateDirectoryHandle(args.parent) === null
+    (args.parent !== mediaDirectoryHandle &&
+      parseStateDirectoryHandle(args.parent) === null)
   )
     return stateReadArgumentError(
       locale === "zh-CN"
@@ -1755,7 +1821,8 @@ function executeContextList(
   const invalidStateShape =
     args.source === "state" &&
     (typeof args.parent !== "string" ||
-      parseStateDirectoryHandle(args.parent) === null ||
+      (args.parent !== mediaDirectoryHandle &&
+        parseStateDirectoryHandle(args.parent) === null) ||
       args.order !== undefined);
   const invalidHistoryShape =
     args.source === "history" &&
@@ -1796,9 +1863,15 @@ function listStateDirectory(
   locale: AppLocale,
 ): ContextToolResult {
   const zh = locale === "zh-CN";
-  const directory = parseStateDirectoryHandle(parent);
+  const directory =
+    parent === mediaDirectoryHandle
+      ? mediaDirectoryScope
+      : parseStateDirectoryHandle(parent);
   if (directory === null) return unexpectedStateQueryResult(locale);
-  if (!knownStateDirectory(snapshot, directory, declaredDirectories))
+  if (
+    directory !== mediaDirectoryScope &&
+    !knownStateDirectory(snapshot, directory, declaredDirectories)
+  )
     return stateReadArgumentError(
       zh
         ? "此 parent 不在 Runtime 已知的状态目录中。请调用 state_list，并只使用回执返回的目录句柄逐级查找。"
@@ -1813,6 +1886,7 @@ function listStateDirectory(
       kind: "catalog",
       directory,
       includeRetired: true,
+      includeMedia: true,
       declaredDirectories,
       limit: 100,
       ...(cursor === null ? {} : { cursor }),
@@ -1823,6 +1897,8 @@ function listStateDirectory(
     entries.push(
       ...result.entries.map((entry) => {
         if (entry.kind === "directory") {
+          if (entry.logicalPath === "media")
+            return `- ${zh ? "图片素材（只读）" : "Image resources (read-only)"} ${mediaDirectoryHandle}`;
           const relative = entry.logicalPath.slice(
             `${snapshot.logicalRoot}/`.length,
           );
@@ -1833,6 +1909,8 @@ function listStateDirectory(
           return zh
             ? "- 文档已损坏（当前无法定位）"
             : "- Damaged document (currently not addressable)";
+        if (document.mediaAsset)
+          return `- @${document.shortRef} · ${document.title} · ${document.mediaState === "planned" ? (zh ? "待生成" : "planned") : zh ? "已有图" : "ready"} · ${document.summary}${document.retired ? (zh ? " · 已退役" : " · retired") : ""}`;
         const retired = document.retired
           ? zh
             ? " · 已退役"
@@ -1954,6 +2032,16 @@ function readProjectedNode(
   );
 }
 
+function readOnlyImageTarget(locale: AppLocale): PlayDocumentToolResult {
+  return toolFailure(
+    locale === "zh-CN"
+      ? "图片资产是只读素材，不能用世界文档工具修改或退役。"
+      : "Image assets are read-only resources and cannot be edited or retired by world document tools.",
+    "candidate",
+    locale,
+  );
+}
+
 function renderStateRead(
   snapshot: WorldDocumentStore,
   document: WorldDocumentDescriptor,
@@ -1963,6 +2051,15 @@ function renderStateRead(
   locale: AppLocale,
 ): ContextToolResult {
   const zh = locale === "zh-CN";
+  if (document.mediaAsset)
+    return {
+      ok: true,
+      markdown: `# @${document.shortRef} · ${zh ? "图片素材（只读）" : "Image resource (read-only)"}
+
+${body}
+
+${document.retired ? (zh ? "已退役；仅供历史引用。" : "Retired; for historical references only.") : ""}`,
+    };
   const text =
     locator === null
       ? `${renderDocumentMetadata(document, locale)}\n${zh ? "[可写正文开始，定位从此处起算]" : "[Writable body starts; locators are relative to this point]"}\n${body}\n${zh ? "[可写正文结束]" : "[Writable body ends]"}`

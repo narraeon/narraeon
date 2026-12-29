@@ -87,15 +87,14 @@ test("a content import with a lost receipt updates the library once and keeps it
   await page.route("**/api/runtime/v1", async (route) => {
     const input = (route.request().postDataJSON() as { request: V1Request })
       .request;
-    if (input.type === "content.import") {
-      imports++;
-      const response = await route.fetch();
-      expect(response.ok()).toBe(true);
-      await route.abort("failed");
-    } else {
-      if (imports > 0 && input.type === "workspace.read") reads++;
-      await route.continue();
-    }
+    if (imports > 0 && input.type === "workspace.read") reads++;
+    await route.continue();
+  });
+  await page.route("**/api/runtime/v1/content-archives?*", async (route) => {
+    imports++;
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await route.abort("failed");
   });
   await page.goto("/#/");
   await page.locator("summary").filter({ hasText: "导入内容包 ZIP" }).click();

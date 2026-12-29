@@ -39,8 +39,11 @@ class BackendIdentityTest {
         val endpoint = BackendEndpoint(38_401)
         val archive = "/api/runtime/v1/world-archives/archive-123"
         assertEquals("http://127.0.0.1:38401$archive", endpoint.archiveUrl(archive).toString())
+        val content = "/api/runtime/v1/content-archives/portable-123"
+        assertEquals("http://127.0.0.1:38401$content", endpoint.archiveUrl(content).toString())
         for (path in listOf("http://127.0.0.1:4317$archive", "//$archive", "$archive/check", "$archive?x=1",
-            "/api/runtime/v1/world-archives/../archive", "/api/runtime/v1/world-archives/%2farchive")) {
+            "/api/runtime/v1/world-archives/../archive", "/api/runtime/v1/world-archives/%2farchive",
+            "/api/runtime/v1/content-archives/../archive", "/api/runtime/v1/content-archives/%2farchive")) {
             assertNull(path, endpoint.archiveUrl(path))
         }
     }

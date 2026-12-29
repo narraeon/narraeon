@@ -1,3 +1,6 @@
+import { settleMediaProposals } from "../image/MediaProposalTools.ts";
+import { proposeMediaAsset } from "../image/MediaLibrary.ts";
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import {
   assertAuthoringToolProtocol,
   documentAuthoringRecovery,
@@ -621,11 +624,17 @@ export class SettingImprovementSession {
         if (input.filePolicy === "revert") {
           const existingIssues = new Set(
             this.#content
-              .inspectCurrentTreeContentPackage(beforeFiles)
+              .inspectCurrentTreeContentPackage(
+                beforeFiles,
+                lease.package.mediaAssets,
+              )
               .issues.map((issue) => JSON.stringify(issue)),
           );
           const newIssues = this.#content
-            .inspectCurrentTreeContentPackage(afterFiles)
+            .inspectCurrentTreeContentPackage(
+              afterFiles,
+              lease.package.mediaAssets,
+            )
             .issues.filter(
               (issue) => !existingIssues.has(JSON.stringify(issue)),
             );
@@ -815,6 +824,7 @@ export class SettingImprovementSession {
       playPreset,
       locale,
       modelPrompt,
+      package_.mediaAssets,
     );
     const bootstrap = this.#compiler.compileSettingImprovement({
       contentPackageTitle: package_.title,
@@ -839,11 +849,13 @@ export class SettingImprovementSession {
     playPreset: PlayPresetBinding,
     locale: AppLocale,
     modelPrompt: ModelConnectionPrompt | undefined,
+    mediaAssets?: readonly MediaReference[],
   ): AuthoringPreload {
     const revision = contentTreeFingerprint(files);
     const snapshot = WorldDocumentStore.open({
       layout: "content_package",
       files: [...files],
+      mediaAssets,
     });
     let preview: PromptPreview | null = null;
     let injectedUnavailable: string | undefined;
@@ -968,6 +980,40 @@ export class SettingImprovementSession {
     });
   }
 
+  async #settleMediaProposals(
+    session: StoredSettingImprovementSession,
+    assistantItemIndex: number,
+    calls: readonly ModelHostToolCall[],
+    lease: CurrentTreeContentPackageOperationLease,
+  ) {
+    const request = session.requests?.at(-1);
+    const bootstrap =
+      request?.retryAttempts?.at(-1)?.compilation ??
+      request?.bootstrap ??
+      session.bootstrap;
+    return settleMediaProposals(
+      calls,
+      bootstrap.tools.map(({ name }) => name),
+      session.locale,
+      [
+        "setting",
+        session.sessionId,
+        request?.requestId ?? session.creationRequestId,
+        assistantItemIndex,
+      ],
+      (input, operation) =>
+        lease.mediaOperation((store, files) =>
+          proposeMediaAsset(
+            store,
+            { kind: "package", id: session.packageId },
+            files,
+            input,
+            operation,
+          ),
+        ),
+    );
+  }
+
   async #settleToolResponse(
     session: StoredSettingImprovementSession,
     assistantItemIndex: number,
@@ -990,16 +1036,24 @@ export class SettingImprovementSession {
       // Persist the complete Provider-native assistant item together with the
       // exact tree revision it may settle against before executing any call.
       await this.#store.save(session);
+      const proposals = await this.#settleMediaProposals(
+        session,
+        assistantItemIndex,
+        calls,
+        lease,
+      );
       const transaction =
-        active?.revision === beforeFingerprint
+        active?.revision === beforeFingerprint &&
+        !lease.package.mediaAssets?.length
           ? active.transaction
           : this.#openTransaction(
               session,
               lease.package.files,
               beforeFingerprint,
               modelBinding,
+              lease.package.mediaAssets,
             );
-      const results = transaction.execute(calls);
+      const results = transaction.execute(calls, proposals);
       const afterFiles = transaction.files();
       const afterFingerprint = contentTreeFingerprint(afterFiles);
       const prepared: StoredSettingPreparedPublication = {
@@ -1039,10 +1093,12 @@ export class SettingImprovementSession {
     files: readonly ContentTreeFile[],
     revision: string,
     modelBinding: ModelHostBinding = authoringActiveBinding(session),
+    mediaAssets?: readonly MediaReference[],
   ): SettingAuthoringTransaction {
     const request = session.requests?.at(-1);
     return new SettingAuthoringTransaction({
       baseFiles: files,
+      mediaAssets,
       locale: session.locale,
       revision,
       authorization: session.authorization,
@@ -1167,12 +1223,20 @@ export class SettingImprovementSession {
             !authoringToolProtocolIsIncompatible(session)
           ) {
             const assistant = assistantAt(session, pending.assistantItemIndex);
+            const proposals = await this.#settleMediaProposals(
+              session,
+              pending.assistantItemIndex,
+              assistant.toolCalls,
+              lease,
+            );
             const transaction = this.#openTransaction(
               session,
               lease.package.files,
               fingerprint,
+              authoringActiveBinding(session),
+              lease.package.mediaAssets,
             );
-            const results = transaction.execute(assistant.toolCalls);
+            const results = transaction.execute(assistant.toolCalls, proposals);
             const afterFiles = transaction.files();
             const afterFingerprint = contentTreeFingerprint(afterFiles);
             prepared = {

@@ -1607,6 +1607,7 @@ test.each(["chat_completions", "anthropic_messages"] as const)(
       "world_create",
       "world_retire",
       "world_checkpoint",
+      "media_propose",
       "artifact_emit",
       "artifact_clear",
     ]);

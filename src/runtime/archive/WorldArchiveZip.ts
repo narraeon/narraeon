@@ -1,3 +1,4 @@
+import { normalizePortableContentPath } from "../content/PortableContentPath.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -5,6 +6,7 @@ import { mkdir, readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { crc32 } from "node:zlib";
 import * as yauzl from "yauzl";
 import * as yazl from "yazl";
 import type {
@@ -169,6 +171,7 @@ export async function extractArchive(
   archive: string,
   destination: string,
   limits: ArchiveLimits,
+  contentEntry?: (path: string, bytes: number) => void,
 ): Promise<Map<string, ArchiveFile>> {
   if ((await stat(archive)).size > limits.archiveBytes)
     throw new WorldArchiveError(
@@ -239,10 +242,33 @@ export async function extractArchive(
               "ZIP paths must be UTF-8",
             );
           }
-          const directory = raw.endsWith("/");
-          const path = directory ? raw.slice(0, -1) : raw;
-          archivePath(path);
           const mode = (entry.externalFileAttributes >>> 16) & 0o170000;
+          const directory =
+            raw.endsWith("/") ||
+            (contentEntry !== undefined &&
+              (raw.endsWith("\\") ||
+                mode === 0o040000 ||
+                (entry.externalFileAttributes & 0x10) !== 0));
+          const entryPath =
+            directory &&
+            (raw.endsWith("/") ||
+              (contentEntry !== undefined && raw.endsWith("\\")))
+              ? raw.slice(0, -1)
+              : raw;
+          let path = entryPath;
+          if (contentEntry !== undefined) {
+            try {
+              path = normalizePortableContentPath(entryPath);
+            } catch (error) {
+              throw new WorldArchiveError(
+                "unsafe_path",
+                error instanceof Error
+                  ? error.message
+                  : "Invalid content-package path",
+              );
+            }
+          }
+          archivePath(path);
           if (
             (mode !== 0 && mode !== (directory ? 0o040000 : 0o100000)) ||
             ((entry.externalFileAttributes & 0x10) !== 0 && !directory)
@@ -261,6 +287,7 @@ export async function extractArchive(
             register(segments.slice(0, index).join("/"), true, false);
           register(path, directory, true);
           if (
+            contentEntry === undefined &&
             path !== "world" &&
             !path.startsWith("world/") &&
             path !== "narraeon-world.json"
@@ -270,8 +297,9 @@ export async function extractArchive(
               "Unexpected archive entry",
             );
           if (
-            (path === "world" && !directory) ||
-            (path === "narraeon-world.json" && directory)
+            contentEntry === undefined &&
+            ((path === "world" && !directory) ||
+              (path === "narraeon-world.json" && directory))
           )
             throw new WorldArchiveError(
               "invalid_archive",
@@ -297,18 +325,38 @@ export async function extractArchive(
               mode: 0o700,
             });
           } else {
+            contentEntry?.(path, entry.uncompressedSize);
             const stream = await new Promise<Readable>(
               (resolveStream, rejectStream) =>
                 zip.openReadStream(entry, (error, value) =>
                   error ? rejectStream(error) : resolveStream(value),
                 ),
             );
+            let checksum = 0;
+            // Portable content ZIPs do not have the world archive hash manifest.
+            // Check their entry CRCs during extraction, not after retaining data.
+            const checked =
+              contentEntry === undefined
+                ? stream
+                : stream.pipe(
+                    new Transform({
+                      transform(chunk: Buffer, _encoding, callback) {
+                        checksum = crc32(chunk, checksum);
+                        callback(null, chunk);
+                      },
+                    }),
+                  );
+            if (checked !== stream)
+              stream.on("error", (error) => checked.destroy(error));
             const result = await streamFile(
-              stream,
+              checked,
               join(destination, path),
               Math.min(limits.entryBytes, limits.extractedBytes - total),
             );
-            if (result.bytes !== entry.uncompressedSize)
+            if (
+              result.bytes !== entry.uncompressedSize ||
+              (contentEntry !== undefined && checksum !== entry.crc32)
+            )
               throw new WorldArchiveError(
                 "integrity_failed",
                 "ZIP entry size does not match",

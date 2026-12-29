@@ -120,3 +120,68 @@ test("Google 连接试发与背景图提示词拟写都省略工具", async () =
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("media suggestion drafts a separate title, description and generation prompt in one optional text request", async () => {
+  const root = await mkdtemp(join(tmpdir(), "narraeon-media-prompt-"));
+  const calls: { path: string; body: unknown }[] = [];
+  const suggestion = {
+    title: "Evening harbor",
+    description: "Quiet boats and a copper sunset",
+    prompt: "Paint a wide harbor in watercolor at dusk",
+  };
+  const runtime = new V1Runtime({
+    dataRoot: join(root, "data"),
+    configRoot: join(root, "config"),
+    modelFetch: async (url, options) => {
+      const request = new Request(url, options);
+      calls.push({
+        path: new URL(request.url).pathname,
+        body: await request.json(),
+      });
+      return new Response(
+        googleText(JSON.stringify(suggestion))
+          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+          .join(""),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    },
+  });
+  try {
+    await runtime.initialize();
+    const { result } = await runtime.handle({ type: "content.create" });
+    const { localId } = result as { localId: string };
+    const owner = { kind: "package", id: localId } as const;
+    await runtime.handle({
+      type: "media.visual-style.set",
+      owner,
+      visualStyle: "Watercolor palette",
+    });
+    await runtime.handle({
+      type: "model.save",
+      connection: {
+        name: "fixture",
+        presetId: "google-interactions",
+        provider: "google_interactions",
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+        apiKey: "fixture",
+        modelId: "writer",
+        contextWindowTokens: 16_000,
+        maxOutputTokens: 1024,
+      },
+    });
+    await expect(
+      runtime.handle({ type: "media.suggest", owner, intent: "harbor" }),
+    ).resolves.toMatchObject({ result: suggestion });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.path).toBe("/v1beta/interactions");
+    expect(JSON.stringify(calls[0]?.body)).toContain("Watercolor palette");
+    expect(JSON.stringify(calls[0]?.body)).toContain("harbor");
+    expect(calls[0]?.body).not.toHaveProperty("tools");
+    await expect(
+      runtime.handle({ type: "media.list", owner }),
+    ).resolves.toMatchObject({ result: { assets: [] } });
+  } finally {
+    await runtime.images.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -1,3 +1,4 @@
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { FileNativeStateChange } from "./FileNativeWorldStore.ts";
 import {
@@ -17,9 +18,11 @@ export interface WorldStateRevision {
 
 export function beginWorldStateRevision(
   files: Readonly<Record<string, string>>,
+  mediaAssets?: readonly MediaReference[],
 ): WorldStateRevision {
   const snapshot = WorldDocumentStore.open({
     layout: "world_state",
+    mediaAssets,
     files: Object.entries(files).map(([path, contents]) => ({
       path,
       contents,
@@ -111,6 +114,10 @@ export function worldDocumentReferenceFailureMessage(
 ): string | undefined {
   const { code, message, targetShortRef } = diagnostic;
   if (targetShortRef === undefined) return undefined;
+  if (code === "document_reference_invalid")
+    return locale === "zh-CN"
+      ? `本批图片登记 @${targetShortRef} 失败或重复声明，该引用未唯一指向新登记图片；请在后续使用回执中的明确实际引用。`
+      : message;
   if (code === "document_not_found")
     return locale === "zh-CN"
       ? `引用的世界文档 @${targetShortRef} 不存在；请先创建它或核对引用。`

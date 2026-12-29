@@ -7816,6 +7816,7 @@ test("工具中间步文本不进入叙事，状态与终态叙事分别推进�
     "world_create",
     "world_retire",
     "world_checkpoint",
+    "media_propose",
   ]);
   expect(modelHost.requests[0]?.maxOutputTokens).toBe(
     modelBinding().maxOutputTokens,
@@ -13833,6 +13834,7 @@ const fictionPlayToolNames = [
   "world_create",
   "world_retire",
   "world_checkpoint",
+  "media_propose",
 ];
 
 /** Resolution scenarios run in a tabletop d20 world, so its universe carries the check. */
@@ -14182,7 +14184,7 @@ test("判定工具不在冻结宇宙中时被拒绝，非法参数只产生工�
   });
 });
 
-test("普通虚构请求的工具列表保持不变，判定工具只存在于注册表词汇中", () => {
+test("普通虚构请求包含图片登记，判定工具只存在于注册表词汇中", () => {
   expect([...baseRuntimeToolNames]).toEqual([
     ...fictionPlayToolNames,
     "artifact_emit",
@@ -14201,7 +14203,7 @@ test("普通虚构请求的工具列表保持不变，判定工具只存在于�
   expect(baseRuntimeToolNames).not.toContain("d20_check");
 });
 
-test("普通虚构请求编译出的游玩工具与改动前完全一致", async () => {
+test("普通虚构请求编译出当前固定游玩工具", async () => {
   const label = "play-chain-fiction-tool-list";
   const { worlds, worldId } = await createWorld(label);
   const modelHost = new ScriptedModelHost({
@@ -21100,3 +21102,628 @@ test("batched document receipts match Authority, reading diagnostics and restore
   );
   expect(state["state/characters/qin.yaml"]).toContain("private: Hidden");
 });
+
+test("media index initial snapshot, change-only notices, frozen retry, cold replay and fresh replacement", async () => {
+  const { worlds, root, worldId } = await createWorld("media-index");
+  const gif = Buffer.from(
+    "R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==",
+    "base64",
+  );
+  const add = (ref: string, description: string) =>
+    worlds.mediaOperation(worldId, (store) =>
+      store.add({ ref, title: ref, description, bytes: gif }, () => undefined),
+    );
+  const update = (id: string, input: { title?: string; retired?: boolean }) =>
+    worlds.mediaOperation(worldId, (store) => store.update(id, input));
+  const initialHead = await worlds.currentHead(worldId);
+  const a = await add("old-photo", "Sunlit window");
+  const retired = await add("unused-photo", "Outdated costume");
+  await update(retired.id, { retired: true });
+  expect(await worlds.currentHead(worldId)).toBe(initialHead);
+  const preset = playPreset();
+  const host = new ScriptedModelHost({
+    binding: modelBinding(),
+    steps: [
+      { outcome: "response", text: "First scene." },
+      {
+        outcome: "response",
+        toolCalls: [
+          {
+            id: "photo-read",
+            name: "context_read",
+            arguments: { documents: ["@new-photo"] },
+          },
+          {
+            id: "photo-bind",
+            name: "world_patch",
+            arguments: {
+              documents: [
+                {
+                  target: "@current-situation",
+                  edits: [
+                    {
+                      op: "set",
+                      path: ["场景图"],
+                      value: { $ref: "@new-photo" },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+          {
+            id: "photo-change-failed",
+            name: "world_retire",
+            arguments: { documents: [{ target: "@new-photo", retired: true }] },
+          },
+        ],
+      },
+      { outcome: "response", text: "Second scene." },
+      { outcome: "failure", message: "Synthetic retryable interruption" },
+      { outcome: "response", text: "Third scene." },
+      { outcome: "response", text: "Continued scene." },
+      { outcome: "response", text: "Replayed scene." },
+      { outcome: "response", text: "Fresh scene." },
+    ],
+  });
+  let chain = new PlayCallChain(worlds);
+  const first = await chain.start({
+    worldId,
+    chainId: "media-chain",
+    exchangeId: "first",
+    playerText: "Begin",
+    hostBinding: hostBinding(),
+    playPreset: preset,
+    modelBinding: host.binding(),
+    modelHost: host,
+  });
+  expect(first.status).toBe("ready");
+  const initial = host.requests[0]!;
+  expect(initial.bootstrap.provider.preload?.markdown).toContain(
+    "@old-photo｜old-photo｜Sunlit window",
+  );
+  expect(initial.bootstrap.provider.preload?.markdown).not.toContain(
+    "@unused-photo",
+  );
+  expect(initial.bootstrap.mediaIndex).toMatchObject([
+    { ref: "old-photo", title: "old-photo", description: "Sunlit window" },
+  ]);
+  expect(JSON.stringify(initial)).not.toContain(a.blobId);
+  expect(JSON.stringify(initial)).not.toContain(a.id);
+  const changes = (request: ModelHostExchange) =>
+    request.appended.filter(
+      (item) => item.kind === "runtime_notice" && item.notice === "media_index",
+    );
+  expect(changes(initial)).toHaveLength(0);
+
+  const b = await add("new-photo", "Moonlit stage");
+  await update(a.id, { retired: true });
+  expect(await worlds.currentHead(worldId)).toBe(first.parentHead);
+  const second = await chain.append({
+    worldId,
+    chainId: first.chainId,
+    exchangeId: "second",
+    playerText: "Another scene",
+    modelHost: host,
+  });
+  expect(second.status).toBe("ready");
+  expect(changes(host.requests[1]!)).toHaveLength(1);
+  expect(changes(host.requests[1]!)[0]).toMatchObject({
+    mediaIndexUpdate: { upsert: [{ ref: "new-photo" }], remove: ["old-photo"] },
+  });
+  expect(changes(host.requests[2]!)).toEqual(changes(host.requests[1]!));
+  const tools = host.requests[2]!.appended.filter(
+    (item) => item.kind === "tool",
+  );
+  expect(
+    tools.find((item) => item.toolCallId === "photo-read")?.markdown,
+  ).toContain("Moonlit stage");
+  expect(
+    tools.find((item) => item.toolCallId === "photo-read")?.markdown,
+  ).toContain("read-only");
+  expect(
+    tools.find((item) => item.toolCallId === "photo-bind")?.isError,
+  ).not.toBe(true);
+  expect(
+    tools.find((item) => item.toolCallId === "photo-change-failed")?.isError,
+  ).toBe(true);
+  expect(
+    (await worlds.bindPlayCallChain(worldId)).files[
+      "state/current-situation.yaml"
+    ],
+  ).toContain(b.id);
+  expect(JSON.stringify(host.requests[2]!.appended)).not.toContain(b.blobId);
+
+  const interrupted = await chain.append({
+    worldId,
+    chainId: first.chainId,
+    exchangeId: "third",
+    playerText: "Next",
+    modelHost: host,
+  });
+  expect(interrupted).toMatchObject({ status: "interrupted", canRetry: true });
+  expect(changes(host.requests[3]!)).toHaveLength(1);
+  await update(b.id, { title: "Updated photo" });
+  const coldWorlds = new FileNativeWorldStore(root);
+  chain = new PlayCallChain(coldWorlds);
+  const resumed = await chain.append({
+    worldId,
+    chainId: first.chainId,
+    exchangeId: "retry",
+    playerText: "",
+    modelHost: host,
+  });
+  expect(resumed.status).toBe("ready");
+  expect(changes(host.requests[4]!)).toEqual(changes(host.requests[3]!));
+  const continued = await chain.append({
+    worldId,
+    chainId: first.chainId,
+    exchangeId: "continue",
+    playerText: "",
+    modelHost: host,
+  });
+  expect(continued.status).toBe("ready");
+  expect(changes(host.requests[5]!)).toHaveLength(2);
+  expect(changes(host.requests[5]!)[1]).toMatchObject({
+    mediaIndexUpdate: {
+      upsert: [{ ref: "new-photo", title: "Updated photo" }],
+      remove: [],
+    },
+  });
+  const continuedSaved = (await coldWorlds.playTimeline.readCurrent(worldId))!
+    .value;
+  expect(
+    transcriptThroughEvents(continuedSaved.transcript, continuedSaved.events),
+  ).toEqual(continuedSaved.transcript);
+
+  // A fork from the first committed scene retains only the original index,
+  // while independently managed media remains available to its new branch.
+  const fork = await chain.deriveWorld({
+    operationId: "media-index-fork",
+    sourceWorldId: worldId,
+    sourceHead: first.parentHead,
+    hostPresetId: preset.id,
+  });
+  const forkId = fork.world.worldId;
+  const forkChain = new PlayCallChain(new FileNativeWorldStore(root));
+  const forkView = (await forkChain.inspectWorld(forkId))!;
+  const forkHost = new ScriptedModelHost({
+    binding: modelBinding(),
+    steps: [{ outcome: "response", text: "Fork scene." }],
+  });
+  const forked = await forkChain.append({
+    worldId: forkId,
+    chainId: forkView.chainId,
+    exchangeId: "fork",
+    playerText: "Fork scene",
+    modelHost: forkHost,
+  });
+  expect(forked.status).toBe("ready");
+  expect(changes(forkHost.requests[0]!)).toHaveLength(1);
+  expect(changes(forkHost.requests[0]!)[0]).toMatchObject({
+    mediaIndexUpdate: {
+      upsert: [{ ref: "new-photo", title: "Updated photo" }],
+      remove: ["old-photo"],
+    },
+  });
+
+  // Replaying the second scene retains the first round but cuts all later
+  // notices. The available assets are independent of the story head.
+  const secondReply = second.events.find(
+    (e) => e.kind === "assistant" && e.text === "Second scene.",
+  )!;
+  const replay = await chain.replayGeneration({
+    worldId,
+    chainId: first.chainId,
+    eventId: secondReply.id,
+    expectedHead: continued.parentHead,
+    operationId: "media-replay",
+    modelHost: host,
+    freshContext: {
+      hostBinding: hostBinding(),
+      playPreset: preset,
+      modelBinding: host.binding(),
+    },
+  });
+  expect(replay.playCallChain.status).toBe("ready");
+  expect(replay.continuation).toBe("continue_context");
+  expect(changes(host.requests[6]!)).toHaveLength(1);
+  expect(changes(host.requests[6]!)[0]).toMatchObject({
+    mediaIndexUpdate: {
+      upsert: [{ ref: "new-photo", title: "Updated photo" }],
+      remove: ["old-photo"],
+    },
+  });
+  const replaySaved = (await coldWorlds.playTimeline.readCurrent(worldId))!
+    .value;
+  expect(
+    transcriptThroughEvents(replaySaved.transcript, replaySaved.events),
+  ).toEqual(replaySaved.transcript);
+
+  const fresh = await chain.start({
+    worldId,
+    chainId: "fresh-media",
+    exchangeId: "fresh",
+    playerText: "After restart",
+    hostBinding: hostBinding(),
+    playPreset: preset,
+    modelBinding: host.binding(),
+    modelHost: host,
+  });
+  expect(fresh.status).toBe("ready");
+  expect(host.requests[7]!.bootstrap.provider.preload?.markdown).toContain(
+    "@new-photo｜Updated photo｜Moonlit stage",
+  );
+  expect(host.requests[7]!.bootstrap.provider.preload?.markdown).not.toContain(
+    "@old-photo",
+  );
+  expect(changes(host.requests[7]!)).toHaveLength(0);
+});
+
+test.each([
+  "chat_completions",
+  "openai_responses",
+  "anthropic_messages",
+  "google_interactions",
+] as const)(
+  "%s media index sends only model-facing rows and the retained delta through its real encoder",
+  async (provider) => {
+    const wireHost = new FileNativeModelHost({
+      provider,
+      baseUrl: "https://provider.invalid/v1",
+      apiKey: "not-a-real-key",
+      modelId: "fixture",
+      contextWindowTokens: 64000,
+      maxOutputTokens: 2000,
+    });
+    const { worlds, worldId } = await createWorld(
+      `media-wire-${provider}`,
+      undefined,
+      wireHost.binding(),
+    );
+    const gif = Buffer.from(
+      "R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==",
+      "base64",
+    );
+    const original = await worlds.mediaOperation(worldId, (store) =>
+      store.add(
+        {
+          ref: "wire-photo",
+          title: "Old",
+          description: "A".repeat(120) + " old detail",
+          bytes: gif,
+        },
+        () => undefined,
+      ),
+    );
+    const host = new ScriptedModelHost({
+      binding: wireHost.binding(),
+      steps: ["First", "Second"].map((text) => ({
+        outcome: "response",
+        text,
+        ...(provider === "google_interactions"
+          ? {
+              providerState: {
+                protocol: "google_interactions",
+                steps: [
+                  { type: "model_output", content: [{ type: "text", text }] },
+                ],
+              },
+            }
+          : {}),
+      })),
+    });
+    const chain = new PlayCallChain(worlds);
+    const first = await chain.start({
+      worldId,
+      chainId: "wire-chain",
+      exchangeId: "first",
+      playerText: "First",
+      hostBinding: hostBinding(),
+      playPreset: playPreset(),
+      modelBinding: host.binding(),
+      modelHost: host,
+    });
+    expect(first.status).toBe("ready");
+    // Only the unlisted tail of the description changed: still notify so the
+    // model can tell an earlier detailed read may be stale.
+    await worlds.mediaOperation(worldId, (store) =>
+      store.update(original.id, {
+        description: "A".repeat(120) + " new detail",
+      }),
+    );
+    const second = await chain.append({
+      worldId,
+      chainId: "wire-chain",
+      exchangeId: "second",
+      playerText: "Second",
+      modelHost: host,
+    });
+    expect(second.status).toBe("ready");
+    const initialWire = JSON.stringify(
+      wireHost.previewRequest(host.requests[0]!).body,
+    );
+    const appended = host.requests[1]!;
+    const nextWire = JSON.stringify(wireHost.previewRequest(appended).body);
+    expect(initialWire).toContain("@wire-photo｜Old｜");
+    expect(nextWire.match(/@wire-photo｜Old｜/gu)).toHaveLength(2);
+    expect(nextWire.match(/Runtime image index update/gu)).toHaveLength(1);
+    expect(nextWire).not.toContain("mediaIndexUpdate");
+    expect(nextWire).not.toContain(original.blobId);
+    expect(nextWire).not.toContain(original.id);
+    expect(nextWire).not.toContain("old detail");
+    expect(nextWire).not.toContain("new detail");
+  },
+);
+
+test.each([false, true])(
+  "planned images register before all ordinary document calls in one response (proposal first: %s)",
+  async (proposalFirst) => {
+    const { worlds, root, worldId } = await createWorld("media-proposal");
+    const preset = playPreset();
+    const proposal = {
+      id: "propose-night",
+      name: "media_propose",
+      arguments: {
+        ref: "rainy-inn",
+        title: "Rainy inn",
+        description: "Warm window on a rainy night",
+        prompt: "Paint the inn",
+        aspect: "3:2",
+      },
+    };
+    const create = {
+      id: "create-inn",
+      name: "world_create",
+      arguments: {
+        documents: [
+          {
+            parent: "@dir-/",
+            codec: "yaml",
+            ref: "inn",
+            title: "Inn",
+            summary: "An inn",
+            aliases: [],
+            body: 'Picture: {$ref: "@rainy-inn"}',
+          },
+        ],
+      },
+    };
+    const patch = {
+      id: "patch-scene",
+      name: "world_patch",
+      arguments: {
+        documents: [
+          {
+            target: "@current-situation",
+            edits: [
+              { op: "set", path: ["场景图"], value: { $ref: "@rainy-inn" } },
+            ],
+          },
+        ],
+      },
+    };
+    const collision = {
+      id: "duplicate",
+      name: "media_propose",
+      arguments: { ...proposal.arguments, title: "Different image" },
+    };
+    const host = new ScriptedModelHost({
+      binding: modelBinding(),
+      steps: [
+        {
+          outcome: "response",
+          toolCalls: proposalFirst
+            ? [proposal, create, patch]
+            : [create, patch, proposal],
+        },
+        { outcome: "response", text: "![The inn](@rainy-inn)" },
+        {
+          outcome: "response",
+          toolCalls: [
+            ...(proposalFirst ? [collision] : []),
+            { id: "root", name: "state_list", arguments: { parent: "@dir-/" } },
+            {
+              id: "media",
+              name: "state_list",
+              arguments: { parent: "@dir-media" },
+            },
+            {
+              id: "search",
+              name: "context_search",
+              arguments: {
+                source: "state",
+                query: "rainy night",
+                within: "@dir-media",
+              },
+            },
+            {
+              id: "wrong-create",
+              name: "world_create",
+              arguments: {
+                documents: [
+                  { ...create.arguments.documents[0]!, ref: "wrong-inn" },
+                ],
+              },
+            },
+            {
+              id: "independent-create",
+              name: "world_create",
+              arguments: {
+                documents: [
+                  {
+                    ...create.arguments.documents[0]!,
+                    ref: "unrelated",
+                    body: "Independent: true",
+                  },
+                ],
+              },
+            },
+            {
+              id: "existing-read",
+              name: "context_read",
+              arguments: { documents: ["@current-situation", "@rainy-inn"] },
+            },
+            {
+              id: "partly-valid-patch",
+              name: "world_patch",
+              arguments: {
+                documents: [
+                  {
+                    target: "@current-situation",
+                    edits: [
+                      {
+                        op: "set",
+                        path: ["错误图"],
+                        value: { $ref: "@rainy-inn" },
+                      },
+                      { op: "set", path: ["独立"], value: true },
+                    ],
+                  },
+                ],
+              },
+            },
+            ...(!proposalFirst ? [collision] : []),
+          ],
+        },
+        { outcome: "response", text: "The inn waits." },
+        { outcome: "response", text: "Now the image is available." },
+      ],
+    });
+    let chain = new PlayCallChain(worlds);
+    const first = await chain.start({
+      worldId,
+      chainId: "proposal-chain",
+      exchangeId: "first",
+      playerText: "Describe the inn",
+      hostBinding: hostBinding(),
+      playPreset: preset,
+      modelBinding: host.binding(),
+      modelHost: host,
+    });
+    expect(first.status).toBe("ready");
+    expect(host.requests[0]?.tools.map(({ name }) => name)).toContain(
+      "media_propose",
+    );
+    const receipts = host.requests[1]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual(
+      proposalFirst
+        ? ["propose-night", "create-inn", "patch-scene"]
+        : ["create-inn", "patch-scene", "propose-night"],
+    );
+    expect(receipts.every(({ isError }) => isError !== true)).toBe(true);
+    expect(
+      receipts.find(({ toolCallId }) => toolCallId === "propose-night"),
+    ).toMatchObject({
+      mediaIndexUpdate: {
+        upsert: [{ ref: "rainy-inn", state: "planned" }],
+        remove: [],
+      },
+    });
+    const images = await worlds.readMediaAssets(worldId);
+    expect(images).toHaveLength(1);
+    expect(images[0]).toMatchObject({
+      ref: "rainy-inn",
+      state: "planned",
+      prompt: "Paint the inn",
+    });
+    expect(JSON.stringify(host.requests[1])).not.toContain(images[0]!.id);
+    expect(
+      (await worlds.bindPlayCallChain(worldId)).files["state/inn.yaml"],
+    ).toContain(images[0]!.id);
+    // Restart from durable transcript; model should not receive its own receipt again as an index delta.
+    chain = new PlayCallChain(new FileNativeWorldStore(root));
+    const continued = await chain.append({
+      worldId,
+      chainId: "proposal-chain",
+      exchangeId: "second",
+      playerText: "Continue",
+      modelHost: host,
+    });
+    expect(continued.status).toBe("ready");
+    expect(
+      host.requests[2]!.appended.filter(
+        (item) =>
+          item.kind === "runtime_notice" && item.notice === "media_index",
+      ),
+    ).toHaveLength(0);
+    const nextReceipts = host.requests[3]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "root")?.markdown,
+    ).toContain("@dir-media");
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "media")?.markdown,
+    ).toContain("@rainy-inn");
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "search")?.markdown,
+    ).toContain("@rainy-inn");
+    const duplicate = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "duplicate",
+    );
+    expect(duplicate?.isError).not.toBe(true);
+    expect(duplicate?.markdown).toContain("@rainy-inn-2");
+    const allocated = (await worlds.readMediaAssets(worldId)).find(
+      ({ ref }) => ref === "rainy-inn-2",
+    )!;
+    expect(allocated.title).toBe("Different image");
+    expect(allocated.id).not.toBe(images[0]!.id);
+    const created = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "wrong-create",
+    );
+    expect(created?.isError).not.toBe(true);
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "independent-create")
+        ?.isError,
+    ).not.toBe(true);
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "existing-read")
+        ?.isError,
+    ).not.toBe(true);
+    const mixed = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "partly-valid-patch",
+    );
+    expect(mixed?.isError).not.toBe(true);
+    expect(mixed?.markdown).toContain("错误图");
+    const files = (await worlds.bindPlayCallChain(worldId)).files;
+    expect(files["state/wrong-inn.yaml"]).toContain(allocated.id);
+    expect(files["state/wrong-inn.yaml"]).not.toContain(images[0]!.id);
+    expect(files["state/inn.yaml"]).toContain(images[0]!.id);
+    expect(files["state/unrelated.yaml"]).toContain("Independent: true");
+    expect(files["state/current-situation.yaml"]).toContain("错误图");
+    expect(files["state/current-situation.yaml"]).toContain(allocated.id);
+    expect(files["state/current-situation.yaml"]).toContain(images[0]!.id);
+    expect(files["state/current-situation.yaml"]).toContain("独立: true");
+    const beforeFill = await worlds.currentHead(worldId);
+    await worlds.mediaOperation(worldId, (store) =>
+      store.fill(
+        images[0]!.id,
+        Buffer.from(
+          "R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==",
+          "base64",
+        ),
+      ),
+    );
+    expect(await worlds.currentHead(worldId)).toBe(beforeFill);
+    await chain.append({
+      worldId,
+      chainId: "proposal-chain",
+      exchangeId: "third",
+      playerText: "Continue",
+      modelHost: host,
+    });
+    const delta = host.requests[4]!.appended.filter(
+      (item) => item.kind === "runtime_notice" && item.notice === "media_index",
+    );
+    expect(delta).toHaveLength(1);
+    expect(delta[0]).toMatchObject({
+      mediaIndexUpdate: {
+        upsert: [{ ref: "rainy-inn", state: "ready" }],
+        remove: [],
+      },
+    });
+  },
+);

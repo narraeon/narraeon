@@ -130,6 +130,7 @@ test.each([
       "setting_patch",
       "setting_move",
       "setting_delete",
+      "media_propose",
       "setting_suggest_title",
     ])
       expect(serialized).toContain(name);

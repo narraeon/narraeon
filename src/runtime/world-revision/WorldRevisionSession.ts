@@ -1,3 +1,5 @@
+import { settleMediaProposals } from "../image/MediaProposalTools.ts";
+import { proposeMediaAsset } from "../image/MediaLibrary.ts";
 import {
   assertAuthoringToolProtocol,
   documentAuthoringRecovery,
@@ -240,7 +242,13 @@ export class WorldRevisionSession {
   async activeEpoch(worldId: string): Promise<V1WorldRevisionEpochView | null> {
     return this.#authoring.mutate(async () => {
       const epoch = await this.#workspace.active(worldId);
-      return epoch === null ? null : this.#workspace.view(epoch, true);
+      return epoch === null
+        ? null
+        : this.#workspace.view(
+            epoch,
+            true,
+            await this.#worlds.readMediaAssets(worldId),
+          );
     });
   }
 
@@ -261,6 +269,7 @@ export class WorldRevisionSession {
             : this.#workspace.view(
                 shownEpoch,
                 activeEpoch?.epochId === shownEpoch.epochId,
+                await this.#worlds.readMediaAssets(worldId),
               ),
         sealedEpochs,
         latest: latest === null ? null : this.#view(latest, activeEpoch),
@@ -326,7 +335,11 @@ export class WorldRevisionSession {
       const epochView =
         epoch === null
           ? null
-          : this.#workspace.view(epoch, active?.epochId === epoch.epochId);
+          : this.#workspace.view(
+              epoch,
+              active?.epochId === epoch.epochId,
+              await this.#worlds.readMediaAssets(worldId),
+            );
       const epochMetadata =
         epochView === null ? null : withoutEpochFiles(epochView);
       const compatible = compatibleAuthoringSelection(
@@ -789,6 +802,7 @@ export class WorldRevisionSession {
       }));
     const snapshot = WorldDocumentStore.open({
       layout: "world_state",
+      mediaAssets: binding.mediaAssets,
       files,
     });
     let preview: PromptPreview | null = null;
@@ -985,24 +999,63 @@ export class WorldRevisionSession {
     };
     session.updatedAt = Date.now();
     await this.#store.saveSession(session);
-    const binding = await this.#worlds.bindWorldRevision({
+    const bound = await this.#worlds.bindWorldRevision({
       worldId: epoch.worldId,
       epochId: epoch.epochId,
     });
-    const transaction =
-      active?.revision === beforeRevision
-        ? active.transaction
-        : await this.#openTransaction(session, epoch, binding, modelBinding);
-    const rawResults = transaction.execute(calls, {
-      // Editing an earlier message can remove full reads from the transcript.
-      id: JSON.stringify([
+    const request = session.requests?.at(-1);
+    const bootstrap =
+      request?.retryAttempts?.at(-1)?.compilation ??
+      request?.bootstrap ??
+      session.bootstrap;
+    const proposals = await settleMediaProposals(
+      calls,
+      bootstrap.tools.map(({ name }) => name),
+      session.locale,
+      [
         "revision",
         session.sessionId,
         epoch.epochId,
-        session.editReceipts?.at(-1)?.requestId ?? null,
-      ]),
-      dispatchedItems,
-    });
+        request?.requestId ?? session.creationRequestId,
+        assistantItemIndex,
+      ],
+      (input, operation) =>
+        this.#worlds.mediaOperation(epoch.worldId, (store, files) =>
+          proposeMediaAsset(
+            store,
+            { kind: "world", id: epoch.worldId },
+            files,
+            input,
+            operation,
+            epoch.files,
+          ),
+        ),
+    );
+    const binding =
+      proposals.size === 0
+        ? bound
+        : {
+            ...bound,
+            mediaAssets: await this.#worlds.readMediaAssets(epoch.worldId),
+          };
+    const transaction =
+      active?.revision === beforeRevision && !binding.mediaAssets?.length
+        ? active.transaction
+        : await this.#openTransaction(session, epoch, binding, modelBinding);
+    const rawResults = transaction.execute(
+      calls,
+      {
+        // Editing an earlier message can remove full reads from the transcript.
+        id: JSON.stringify([
+          "revision",
+          session.sessionId,
+          epoch.epochId,
+          session.editReceipts?.at(-1)?.requestId ?? null,
+        ]),
+        dispatchedItems,
+      },
+      proposals,
+    );
     const files = transaction.files();
     const afterRevision = contentTreeFingerprint(files);
     const toolResults = rawResults.map(
@@ -1059,6 +1112,7 @@ export class WorldRevisionSession {
     return new WorldRevisionAuthoringTransaction({
       baseFiles: epoch.files,
       immutableBaseFiles: epoch.baseFiles,
+      mediaAssets: binding.mediaAssets,
       history: {
         scope: epoch.worldId,
         entries: historyEntries(
@@ -1095,6 +1149,7 @@ export class WorldRevisionSession {
     ]);
     const snapshot = WorldDocumentStore.open({
       layout: "world_state",
+      mediaAssets: binding.mediaAssets,
       files: epoch.files,
     });
     if (snapshot.status !== "usable")

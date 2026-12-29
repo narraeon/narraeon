@@ -1,9 +1,11 @@
+import type { Readable } from "node:stream";
+import { ContentArchiveTransfer } from "./ContentArchiveTransfer.ts";
 import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import { isBuiltinOrchestrationKey } from "../../shared/builtin-orchestration-templates.ts";
 import { packageOrchestrationRecommendationFile } from "../../shared/package-orchestration.ts";
 import { withContinuityScaffold } from "../../shared/continuity-scaffold.ts";
-import { isAbsolute, win32 } from "node:path";
+import { normalizePortableContentPath } from "./PortableContentPath.ts";
 import { inflateRawSync } from "node:zlib";
 import { FileNativeSettingImprovementStore } from "../setting/FileNativeSettingImprovementStore.ts";
 
@@ -12,6 +14,7 @@ import {
   type SampleContentPackageId,
 } from "../../protocol/sampleContentPackages.ts";
 import { readSampleBackgrounds } from "./SampleBackgrounds.ts";
+import { maxImageBytes } from "../image/ImageBytes.ts";
 import { portableContentTreePathKey } from "../../protocol/contentTree.ts";
 import {
   fictionGameplay,
@@ -33,10 +36,20 @@ import {
   CurrentTreeContentLibrary,
   type CurrentTreeContentPackageOperationLease,
   type CurrentTreeContentLibraryOptions,
+  type EditableContentPackageDetail,
   type CurrentTreeReplaceOptions,
   InvalidContentTreeError,
   normalizeCurrentContentTreeFiles,
 } from "./CurrentTreeContentLibrary.ts";
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
+import type { MediaAsset } from "../../protocol/media.ts";
+import {
+  isManagedMediaFile,
+  mediaIndexPath,
+  maxMediaAssets,
+  maxMediaBytes,
+  type MediaStore,
+} from "../image/MediaStore.ts";
 import type { ContentTreeFile } from "./ContentTreeFile.ts";
 import { sampleContentPackageForLocale } from "../../shared/sample-packages/index.ts";
 import {
@@ -59,10 +72,7 @@ export type {
 export type { ContentTreeFile } from "./ContentTreeFile.ts";
 export type { ContentWorkspaceLimits } from "./ContentLimits.ts";
 
-import {
-  isBackgroundPath,
-  portableFileLimit,
-} from "../image/BackgroundFiles.ts";
+import { portableFileLimit } from "../image/BackgroundFiles.ts";
 
 const portableTreeUtf8Decoder = new TextDecoder("utf-8", {
   fatal: true,
@@ -108,6 +118,7 @@ interface PackageFile {
 
 export class ContentWorkspace {
   readonly #currentTreeLibrary: CurrentTreeContentLibrary;
+  readonly archives = new ContentArchiveTransfer();
   readonly #limits: ContentWorkspaceLimits;
   readonly #beforePortableContentExport:
     (() => void | Promise<void>) | undefined;
@@ -222,6 +233,31 @@ export class ContentWorkspace {
     return this.#currentTreeLibrary.readPackage(localId, includeBackgrounds);
   }
 
+  async readMediaAssets(packageId: string): Promise<MediaAsset[]> {
+    return this.#currentTreeLibrary.readMedia(
+      packageId,
+      async (store) => (await store.read()).assets,
+    );
+  }
+
+  readMedia<T>(
+    packageId: string,
+    read: (store: MediaStore) => Promise<T>,
+  ): Promise<T> {
+    return this.#currentTreeLibrary.readMedia(packageId, read);
+  }
+
+  mediaOperation<T>(
+    packageId: string,
+    operation: (
+      store: MediaStore,
+      files: readonly ContentTreeFile[],
+      package_: EditableContentPackageDetail,
+    ) => Promise<T>,
+  ): Promise<T> {
+    return this.#currentTreeLibrary.mediaOperation(packageId, operation);
+  }
+
   beginCurrentTreeContentPackageOperation(
     localId: string,
     options: { wait?: boolean; includeBackgrounds?: boolean } = {},
@@ -229,8 +265,11 @@ export class ContentWorkspace {
     return this.#currentTreeLibrary.acquireOperationLease(localId, options);
   }
 
-  inspectCurrentTreeContentPackage(files: readonly ContentTreeFile[]) {
-    return inspectContentPackageCurrentTree(files);
+  inspectCurrentTreeContentPackage(
+    files: readonly ContentTreeFile[],
+    mediaAssets?: readonly MediaReference[],
+  ) {
+    return inspectContentPackageCurrentTree(files, { mediaAssets });
   }
 
   /**
@@ -256,6 +295,42 @@ export class ContentWorkspace {
     options: ContentWorkspaceOperationOptions = {},
   ) {
     return this.#currentTreeLibrary.setGameplayScheme(localId, scheme, options);
+  }
+
+  importPortableContentPackageStream(source: Readable, title?: string) {
+    return this.#mutate(() =>
+      this.archives.unpack(source, this.#limits, (files, mediaSource) =>
+        this.#currentTreeLibrary.importPackage({
+          title:
+            title ?? defaultContentPackageTitle(this.#locale(), "imported"),
+          files,
+          mediaSource,
+        }),
+      ),
+    );
+  }
+
+  preparePortableContentPackageArchive(localId: string) {
+    return this.mediaOperation(localId, async (store, files, package_) => {
+      if (package_.status !== "usable")
+        throw new InvalidContentTreeError(
+          "Only a complete, valid content package can be exported; fix every validation issue first",
+        );
+      await this.#beforePortableContentExport?.();
+      try {
+        return await this.archives.prepare(
+          `${portableArchiveBaseName(package_.title)}.zip`,
+          files,
+          store,
+        );
+      } catch (error) {
+        throw new InvalidContentTreeError(
+          error instanceof Error
+            ? error.message
+            : "Unable to export media assets",
+        );
+      }
+    });
   }
 
   importPortableContentPackageArchive(
@@ -317,30 +392,60 @@ export class ContentWorkspace {
     );
   }
 
+  /** Legacy JSON transport stays bounded; the UI uses streaming archive preparation. */
   exportCurrentTreeContentPackage(
     localId: string,
     options: ContentWorkspaceOperationOptions = {},
   ): Promise<PortableContentPackageExport> {
-    return this.#mutate(async () => {
-      options.signal?.throwIfAborted();
-      const package_ = await this.#currentTreeLibrary.readPackage(
-        localId,
-        true,
-      );
-      if (package_.status !== "usable") {
-        throw new InvalidContentTreeError(
-          "Only a complete, valid content package can be exported; fix every validation issue first",
+    return this.#mutate(() =>
+      this.mediaOperation(localId, async (store, files, package_) => {
+        options.signal?.throwIfAborted();
+        if (package_.status !== "usable")
+          throw new InvalidContentTreeError(
+            "Only a complete, valid content package can be exported; fix every validation issue first",
+          );
+        const index = await store.read();
+        const mediaBytes = new Map(
+          index.assets.flatMap((a) =>
+            a.state === "ready" ? [[a.blobId, a.byteLength] as const] : [],
+          ),
         );
-      }
-      await this.#beforePortableContentExport?.();
-      options.signal?.throwIfAborted();
-      const archive = createPortableContentArchive(package_.files);
-      options.signal?.throwIfAborted();
-      return {
-        fileName: `${portableArchiveBaseName(package_.title)}.zip`,
-        archive,
-      };
-    });
+        const textBytes = files.reduce(
+          (sum, f) =>
+            sum +
+            (f.encoding === "base64"
+              ? Buffer.byteLength(f.contents, "base64")
+              : Buffer.byteLength(f.contents, "utf8")),
+          0,
+        );
+        if (
+          textBytes +
+            [...mediaBytes.values()].reduce((a, b) => a + b, 0) +
+            Buffer.byteLength(JSON.stringify(index), "utf8") >
+          this.#limits.maxTotalBytes
+        )
+          throw new InvalidContentTreeError(
+            "Use the streaming content package export for large media libraries",
+          );
+        await this.#beforePortableContentExport?.();
+        options.signal?.throwIfAborted();
+        const archive = createPortableContentArchive([
+          ...files,
+          ...(await store.exportFiles()),
+        ]);
+        if (
+          archive.byteLength > maximumPortableContentArchiveBytes(this.#limits)
+        )
+          throw new InvalidContentTreeError(
+            "Use the streaming content package export for large media libraries",
+          );
+        options.signal?.throwIfAborted();
+        return {
+          fileName: `${portableArchiveBaseName(package_.title)}.zip`,
+          archive,
+        };
+      }),
+    );
   }
 
   async #mutate<T>(operation: () => Promise<T>): Promise<T> {
@@ -638,6 +743,8 @@ function parseZipArchiveAtEnd(
   const dataRanges: { start: number; end: number }[] = [];
   let cursor = centralOffset;
   let totalBytes = 0;
+  let mediaBytes = 0;
+  let textFiles = 0;
   for (let index = 0; index < totalEntries; index += 1) {
     assertBufferRange(
       archive,
@@ -732,21 +839,31 @@ function parseZipArchiveAtEnd(
       continue;
     }
 
-    if (files.length + 1 > limits.maxFiles) {
+    const isMedia = isManagedMediaFile(normalizedPath);
+    if (
+      files.length + 1 > limits.maxFiles + maxMediaAssets + 1 ||
+      (!isMedia && ++textFiles > limits.maxFiles)
+    ) {
       throw new ContentPackageImportError(
         "limit_exceeded",
         "The content package exceeds the file-count limit",
       );
     }
-    const fileLimit = portableFileLimit(normalizedPath, limits);
+    const fileLimit =
+      normalizedPath === mediaIndexPath
+        ? limits.maxTotalBytes
+        : isMedia
+          ? maxImageBytes
+          : portableFileLimit(normalizedPath, limits);
     if (uncompressedBytes > fileLimit) {
       throw new ContentPackageImportError(
         "limit_exceeded",
         `A content-package file exceeds the size limit: ${normalizedPath}`,
       );
     }
-    totalBytes += uncompressedBytes;
-    if (totalBytes > limits.maxTotalBytes) {
+    if (isMedia) mediaBytes += uncompressedBytes;
+    else totalBytes += uncompressedBytes;
+    if (totalBytes > limits.maxTotalBytes || mediaBytes > maxMediaBytes) {
       throw new ContentPackageImportError(
         "limit_exceeded",
         "The content package exceeds the total extracted-size limit",
@@ -911,7 +1028,7 @@ const crc32Table = Uint32Array.from({ length: 256 }, (_, index) => {
 });
 
 function toCurrentTreeFile(file: PackageFile): ContentTreeFile {
-  if (isBackgroundPath(file.path))
+  if (isManagedMediaFile(file.path) && file.path !== mediaIndexPath)
     return {
       path: file.path,
       encoding: "base64",
@@ -938,80 +1055,14 @@ function toCurrentTreeFile(file: PackageFile): ContentTreeFile {
 }
 
 function normalizePackagePath(input: string): string {
-  if (
-    input.length === 0 ||
-    input.includes("\0") ||
-    isAbsolute(input) ||
-    win32.isAbsolute(input)
-  ) {
+  try {
+    return normalizePortableContentPath(input);
+  } catch (error) {
     throw new ContentPackageImportError(
       "unsafe_path",
-      "A content-package path must be a non-empty relative path",
+      error instanceof Error ? error.message : "Invalid content-package path",
     );
   }
-  const segments = input.replaceAll("\\", "/").split("/");
-  if (segments.some((segment) => segment === "..")) {
-    throw new ContentPackageImportError(
-      "unsafe_path",
-      "A content-package path must not traverse to a parent directory",
-    );
-  }
-  const normalizedSegments = segments
-    .filter((segment) => segment.length > 0 && segment !== ".")
-    .map((segment) => segment.normalize("NFC"));
-  if (normalizedSegments.length === 0) {
-    throw new ContentPackageImportError(
-      "unsafe_path",
-      "A normalized content-package path must not be empty",
-    );
-  }
-  for (const segment of normalizedSegments) {
-    assertPortablePathSegment(segment);
-  }
-  const normalized = normalizedSegments.join("/");
-  if (Buffer.byteLength(normalized, "utf8") > 4_096) {
-    throw new ContentPackageImportError(
-      "unsafe_path",
-      "A content-package path exceeds the safe length limit",
-    );
-  }
-  return normalized;
-}
-
-function assertPortablePathSegment(segment: string): void {
-  if (
-    Buffer.byteLength(segment, "utf8") > 255 ||
-    hasUnsafePortableCharacter(segment) ||
-    segment.endsWith(".") ||
-    segment.endsWith(" ")
-  ) {
-    throw new ContentPackageImportError(
-      "unsafe_path",
-      "A content-package path contains a name that is unsafe across platforms",
-    );
-  }
-  const baseName = segment.split(".", 1)[0]?.toUpperCase();
-  if (
-    baseName !== undefined &&
-    /^(?:AUX|CON|NUL|PRN|COM[1-9]|LPT[1-9])$/u.test(baseName)
-  ) {
-    throw new ContentPackageImportError(
-      "unsafe_path",
-      "A content-package path uses a reserved device name",
-    );
-  }
-}
-
-function hasUnsafePortableCharacter(segment: string): boolean {
-  return [...segment].some((character) => {
-    const codePoint = character.codePointAt(0);
-    return (
-      codePoint === undefined ||
-      codePoint <= 0x1f ||
-      codePoint === 0x7f ||
-      '<>:"|?*'.includes(character)
-    );
-  });
 }
 
 function normalizeLimits(

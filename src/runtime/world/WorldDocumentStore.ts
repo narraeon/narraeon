@@ -1,3 +1,4 @@
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import { WorldDocumentIndex } from "./documents/WorldDocumentIndex.ts";
 import { WorldDocumentRevision } from "./documents/WorldDocumentRevision.ts";
 import type {
@@ -23,9 +24,15 @@ export class WorldDocumentStore {
   static open(input: {
     readonly layout: WorldDocumentLayout;
     readonly files: readonly WorldDocumentFile[];
+    readonly mediaAssets?: readonly MediaReference[] | undefined;
   }): WorldDocumentStore {
     return new WorldDocumentStore(
-      new WorldDocumentIndex(input.layout, input.files),
+      new WorldDocumentIndex(
+        input.layout,
+        input.files,
+        undefined,
+        input.mediaAssets,
+      ),
     );
   }
 
@@ -33,6 +40,7 @@ export class WorldDocumentStore {
   readonly layout: WorldDocumentLayout;
   readonly logicalRoot: "world" | "state";
   readonly files: readonly WorldDocumentFile[];
+  readonly mediaAssets: readonly MediaReference[];
   readonly diagnostics: readonly WorldDocumentDiagnostic[];
   readonly status: WorldDocumentSnapshotStatus;
   readonly #index: WorldDocumentIndex;
@@ -43,6 +51,7 @@ export class WorldDocumentStore {
     this.layout = index.layout;
     this.logicalRoot = index.logicalRoot;
     this.files = index.files;
+    this.mediaAssets = index.mediaAssets;
     this.diagnostics = index.diagnostics;
     this.status = index.status;
     Object.freeze(this);
@@ -53,10 +62,22 @@ export class WorldDocumentStore {
     return new WorldDocumentStore(this.#index.withFiles(files));
   }
 
-  revise(request: WorldDocumentRevisionRequest): WorldDocumentRevisionResult {
+  withMediaAssets(mediaAssets: readonly MediaReference[]): WorldDocumentStore {
+    return new WorldDocumentStore(
+      new WorldDocumentIndex(this.layout, this.files, undefined, mediaAssets),
+    );
+  }
+
+  /** A tool response can exclude ambiguous new image refs without changing
+   * read resolution or the validity of previously persisted document refs. */
+  revise(
+    request: WorldDocumentRevisionRequest,
+    proposalRefs?: ReadonlyMap<string, string | null>,
+  ): WorldDocumentRevisionResult {
     return new WorldDocumentRevision(
       this.#index,
       (index) => new WorldDocumentStore(index),
+      proposalRefs,
     ).revise(request);
   }
 
