@@ -15,6 +15,7 @@ test.use({ runtimeScope: "story-visuals-609", actionTimeout: 10_000 });
 const fence = String.fromCharCode(96).repeat(3);
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNY52Bw63AzAAqyAz8aG6I4AAAAAElFTkSuQmCC";
+const opening = "最初场景。\n\n![初见石桥](@img-known)";
 const first = [
   "雨水落下。",
   "",
@@ -83,7 +84,7 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
       const suggestion = body.includes("拟写绘图方案");
       const index = suggestion ? -1 : replies++;
       const delta =
-        index === 0
+        index === 1
           ? {
               tool_calls: [
                 {
@@ -110,9 +111,11 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
                     description: "当时的雨景",
                     prompt: "古城金色月亮下的雨景",
                   })
-                : index === 1
-                  ? first
-                  : second,
+                : index === 0
+                  ? opening
+                  : index === 2
+                    ? first
+                    : second,
             };
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(
@@ -121,7 +124,7 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
           "\n\ndata: " +
           JSON.stringify({
             choices: [
-              { delta: {}, finish_reason: index === 0 ? "tool_calls" : "stop" },
+              { delta: {}, finish_reason: index === 1 ? "tool_calls" : "stop" },
             ],
           }) +
           "\n\ndata: [DONE]\n\n",
@@ -209,6 +212,17 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
         exchangeId: crypto.randomUUID(),
         playerText,
       });
+    // Load one ready story image first, so the in-page catalog is already
+    // cached when the next turn registers its new placeholder.
+    await start("第一次走到桥边。");
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("unapproved-")) requests.push(request.url());
+    });
+    await page.goto("/#/world/" + worldId);
+    await expect(
+      page.locator("[data-story-inline-image] img").first(),
+    ).toHaveAttribute("src", asset.assetUrl);
     await start("看桥。");
     const readGallery = () =>
       rpc<{ assets: MediaAssetView[] }>(page, {
@@ -224,13 +238,8 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
       title: "雨后桥梁",
     });
     if (!planned) throw new Error("Model did not register its media asset");
-    expect(wire[0]).toContain("media_propose");
-    expect(wire[1]).toContain("@img-plan");
-    const requests: string[] = [];
-    page.on("request", (request) => {
-      if (request.url().includes("unapproved-")) requests.push(request.url());
-    });
-    await page.goto("/#/world/" + worldId);
+    expect(wire[1]).toContain("media_propose");
+    expect(wire[2]).toContain("@img-plan");
     const row = page.locator(".call-chain-assistant").last();
     const rich = row.locator("[data-story-richtext]");
     await expect(rich).toHaveCount(2);
@@ -379,7 +388,7 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
       expectedRevision: revised.epoch!.revision,
     });
     await start("走到新处。");
-    expect(wire[2]).toContain("后来的公开背景码头白雪");
+    expect(wire[3]).toContain("后来的公开背景码头白雪");
     const latest = page.locator(".call-chain-assistant").last();
     await expect(latest.locator('[data-dialogue-kind="speech"]')).toHaveCount(
       2,
@@ -387,7 +396,9 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
     await expect(
       latest.locator("[data-story-richtext]").getByText("无图信件"),
     ).toBeVisible();
-    const old = page.locator(".call-chain-assistant").first();
+    const old = page
+      .locator(".call-chain-assistant")
+      .filter({ hasText: "雨水落下。" });
     await old.getByRole("button", { name: "主持消息操作" }).click();
     await old.getByRole("button", { name: "为此段配图" }).click();
     const picker = page.getByRole("dialog", { name: "选择图片" });
@@ -420,13 +431,11 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
       .getByRole("button", { name: "从本机上传图片", exact: true })
       .last()
       .click();
-    await gallery
-      .locator('input[type="file"]')
-      .setInputFiles({
-        name: "story.png",
-        mimeType: "image/png",
-        buffer: Buffer.from(png, "base64"),
-      });
+    await gallery.locator('input[type="file"]').setInputFiles({
+      name: "story.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(png, "base64"),
+    });
     await gallery.getByRole("button", { name: "补充图片" }).click();
     await expect
       .poll(
