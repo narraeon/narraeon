@@ -1,9 +1,11 @@
+import { markdownImageReferences } from "./markdown-image-references.ts";
+
 /** Presentation-only sections. Source offsets remain stable in committed text. */
 export type StoryVisualSection =
   | { kind: "text"; start: number; source: string }
   | { kind: "image"; start: number; source: string; ref: string; alt: string }
   | {
-      kind: "richtext" | "image-proposal";
+      kind: "richtext";
       start: number;
       source: string;
       body: string;
@@ -26,6 +28,13 @@ export function storyVisualSections(
       start,
       line: source.replace(/(?:\r\n|\n|\r)$/u, ""),
     }));
+  // Let CommonMark resolve valid destinations/titles and ignore code spans.
+  // The line scanner below still owns streaming-frontier and blank-line rules.
+  const references = new Map(
+    markdownImageReferences(text)
+      .filter((reference) => reference.standalone)
+      .map((reference) => [reference.start, reference]),
+  );
   let textStart = 0;
   const pushText = (end: number) => {
     if (end > textStart)
@@ -51,7 +60,10 @@ export function storyVisualSections(
   for (let i = 0; i < lines.length; i++) {
     const current = lines[i]!;
     const opening = fence.exec(current.line);
-    if (opening) {
+    if (
+      opening &&
+      (!opening[1]!.startsWith("`") || !opening[2]!.includes("`"))
+    ) {
       const marker = opening[1]!;
       const info = opening[2]!.trim();
       let closing = i + 1;
@@ -60,7 +72,7 @@ export function storyVisualSections(
       const closed = closing < lines.length;
       // A visual is a standalone paragraph, not a nested ordinary code fence.
       if (
-        (info === "richtext" || info === "image-proposal") &&
+        info === "richtext" &&
         separatedBefore(i) &&
         (!closed || separatedAfter(closing))
       ) {
@@ -86,6 +98,30 @@ export function storyVisualSections(
       i = closed ? closing : lines.length;
       continue;
     }
+    const indent = /^ {0,3}/u.exec(current.line)![0].length;
+    const reference = references.get(current.start + indent);
+    if (reference && separatedBefore(i)) {
+      let last = i;
+      while (last + 1 < lines.length && lines[last + 1]!.start < reference.end)
+        last++;
+      if (separatedAfter(last)) {
+        const end = lines[last]!.start + lines[last]!.source.length;
+        pushText(current.start);
+        sections.push({
+          kind: "image",
+          start: current.start,
+          source: text.slice(current.start, end),
+          alt: reference.alt,
+          ref:
+            !streaming || lines[last]!.line !== lines[last]!.source
+              ? reference.ref.slice(1)
+              : "",
+        });
+        textStart = end;
+        i = last;
+        continue;
+      }
+    }
     const matched = image.exec(current.line);
     const partial =
       streaming && i === lines.length - 1
@@ -99,26 +135,11 @@ export function storyVisualSections(
         start: current.start,
         source: current.source,
         alt: picture[1]!.replace(/\\([\\[\]])/gu, "$1"),
-        ref:
-          matched && (!streaming || current.line !== current.source)
-            ? (/^@([a-z][a-z0-9-]*)$/u.exec(matched[2]!)?.[1] ?? "")
-            : "",
+        ref: "",
       });
       textStart = current.start + current.source.length;
     }
   }
   pushText(text.length);
   return sections;
-}
-
-/** Optional proposal prefix; all remaining text is the editable description. */
-export function imageProposal(body: string): {
-  description: string;
-  aspect?: string;
-} {
-  const match =
-    /^\s*(?:aspect|画幅)\s*[:：]\s*(\d{1,3}:\d{1,3})[ \t]*\r?\n/iu.exec(body);
-  return match
-    ? { aspect: match[1]!, description: body.slice(match[0].length).trim() }
-    : { description: body.trim() };
 }

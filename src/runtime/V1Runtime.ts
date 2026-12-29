@@ -167,11 +167,7 @@ export class V1Runtime {
     });
     this.#worlds = new FileNativeWorldStore(input.dataRoot);
     this.media = new MediaLibrary(this.#content, this.#worlds, this.images);
-    this.#storyIllustrations = new StoryIllustrations(
-      this.#worlds,
-      this.images,
-      this.media,
-    );
+    this.#storyIllustrations = new StoryIllustrations(this.#worlds);
     this.backgrounds = new BackgroundLibrary(
       this.#content,
       this.#worlds,

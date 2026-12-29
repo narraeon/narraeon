@@ -1200,7 +1200,7 @@ export class FileNativeWorldStore {
               assertWorldMediaIdentities(current.state, assets),
             );
           }
-          await pruneStoryImageAttachments(root, "local");
+          await pruneStoryImageAttachments(root);
           this.#mediaInitialized.add(worldId);
         },
       );
@@ -2050,7 +2050,7 @@ export class FileNativeWorldStore {
         });
         const stagedAuthority = new WorldLedgerAuthority(staging);
         const selected = await stagedAuthority.reconcileCurrentFiles();
-        await pruneStoryImageAttachments(staging, "portable");
+        await pruneStoryImageAttachments(staging);
         const selectedControl = await stagedAuthority.recoverControl(
           selected.head,
         );
@@ -2260,7 +2260,7 @@ export class FileNativeWorldStore {
         async () => {
           const root = join(this.#worldsRoot, worldId);
           await rewindTo(root, headPosition(restoresHead));
-          await pruneStoryImageAttachments(root, "local");
+          await pruneStoryImageAttachments(root);
         },
       );
     } catch (error: unknown) {

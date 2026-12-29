@@ -77,20 +77,6 @@ const preferenceChange = {
   ],
 };
 
-const storyImageTarget = {
-  type: "object",
-  required: ["messageId"],
-  additionalProperties: false,
-  properties: {
-    messageId: text,
-    blockStart: {
-      type: "integer",
-      minimum: 0,
-      maximum: Number.MAX_SAFE_INTEGER,
-    },
-  },
-};
-
 const requiredFields = {
   "workspace.read": {},
   "object-preferences.read": { target: preferenceTarget },
@@ -102,23 +88,7 @@ const requiredFields = {
   "protagonist-templates.read": {},
   "model.read": {},
   "story-image.list": { worldId: text },
-  "story-image.start": {
-    worldId: text,
-    target: storyImageTarget,
-    operationId: text,
-    connectionId: text,
-    prompt: text,
-  },
-  "story-image.resume": {
-    worldId: text,
-    target: storyImageTarget,
-    operationId: text,
-  },
-  "story-image.finish": {
-    worldId: text,
-    target: storyImageTarget,
-    operationId: text,
-  },
+  "story-image.attach": { worldId: text, messageId: text, assetId: text },
   "media.list": { owner: preferenceTarget },
   "media.add": {
     owner: preferenceTarget,
@@ -1064,37 +1034,10 @@ const afterTurnNote: Partial<Record<Command, readonly Check[]>> = {
 };
 
 const afterRequired: Partial<Record<Command, readonly Check[]>> = {
-  "story-image.start": [
+  "story-image.attach": [
     check(
-      exactFields({
-        worldId: text,
-        target: storyImageTarget,
-        operationId: text,
-        connectionId: text,
-        prompt: text,
-        replaceOperationId: text,
-      }),
-      "Invalid illustration generation fields",
-    ),
-  ],
-  "story-image.resume": [
-    check(
-      exactFields({
-        worldId: text,
-        target: storyImageTarget,
-        operationId: text,
-      }),
-      "Invalid illustration resume fields",
-    ),
-  ],
-  "story-image.finish": [
-    check(
-      exactFields({
-        worldId: text,
-        target: storyImageTarget,
-        operationId: text,
-      }),
-      "Invalid illustration finish fields",
+      exactFields({ worldId: text, messageId: text, assetId: text }),
+      "Invalid illustration association fields",
     ),
   ],
   "media.add": [

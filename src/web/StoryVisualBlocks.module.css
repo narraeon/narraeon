@@ -45,37 +45,14 @@
   color: var(--muted);
 }
 
-.proposal {
-  margin-block: 0.4em;
-  min-width: 0;
-  font:
-    0.85rem/1.4 system-ui,
-    sans-serif;
-  color: var(--muted);
-}
-
-.proposal summary {
+.imageFigure .placeholder {
   cursor: pointer;
-  width: fit-content;
-}
-
-.proposal textarea {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  margin-block: 0.3em;
-}
-
-.proposalForm {
-  margin-block: 0.5em;
-}
-
-.proposalForm label {
-  display: block;
-  margin-block: 0.35em;
-}
-
-.proposalForm select {
+  padding: 0.65em 1em;
+  width: auto;
   max-width: 100%;
-  display: block;
+  margin-inline: auto;
+  border: 1px dashed var(--border);
+  border-radius: 0.3rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
