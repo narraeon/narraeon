@@ -1,5 +1,8 @@
 import { useMediaLibrary, useMediaWorkspace } from "./MediaWorkspace.tsx";
-import { readPlayerImageControl } from "../shared/PlayerImageRenderer.ts";
+import {
+  readPlayerImageControl,
+  renderPlayerImages,
+} from "../shared/PlayerImageRenderer.ts";
 import { LocalPlayerViewPresentationEditor } from "./LocalPlayerViewPresentationEditor.tsx";
 import {
   ArtifactExtensionHost,
@@ -79,7 +82,33 @@ export function PlayerViewEditor({
   const [sourceRequested, setSourceRequested] = useState(false);
   const mediaWorkspace = useMediaWorkspace();
   const library = useMediaLibrary(true);
-  const imageConfig = readPlayerImageControl(contents);
+  const imageConfig = useMemo(
+    () => readPlayerImageControl(contents),
+    [contents],
+  );
+  const imageOwner = mediaWorkspace?.owner;
+  const imageProblems = useMemo(() => {
+    if (
+      !library ||
+      !imageOwner ||
+      Object.keys(imageConfig.configuration).length === 0
+    )
+      return imageConfig.problems;
+    const snapshot = buildPlayerViewDraft(
+      files,
+      layout,
+      library.assets,
+    ).snapshot;
+    return renderPlayerImages({
+      snapshot: { query: (request) => snapshot.queryExact(request) },
+      control: contents,
+      frame:
+        files.find(({ path }) => path === "control/frame.yaml")?.contents ?? "",
+      assets: library.assets,
+      owner: imageOwner,
+    }).diagnostics;
+  }, [contents, files, layout, library, imageOwner, imageConfig]);
+
   const [selectedId, setSelectedId] = useState<string>();
   const [customPreview, setCustomPreview] = useState<{
     key: string;
@@ -247,12 +276,12 @@ export function PlayerViewEditor({
         >
           {uiText("修改源码")}
         </button>
-        {imageConfig.problems.map((problem, index) => (
-          <p role="alert" key={index}>
-            {problem}
-          </p>
-        ))}
       </details>
+      {imageProblems.map((problem, index) => (
+        <p role="alert" className={styles.notice} key={index}>
+          {problem}
+        </p>
+      ))}
       {showSource ? (
         <>
           {control.error === undefined ? null : (

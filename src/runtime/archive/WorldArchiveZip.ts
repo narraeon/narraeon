@@ -1,3 +1,4 @@
+import { normalizePortableContentPath } from "../content/PortableContentPath.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -241,10 +242,33 @@ export async function extractArchive(
               "ZIP paths must be UTF-8",
             );
           }
-          const directory = raw.endsWith("/");
-          const path = directory ? raw.slice(0, -1) : raw;
-          archivePath(path);
           const mode = (entry.externalFileAttributes >>> 16) & 0o170000;
+          const directory =
+            raw.endsWith("/") ||
+            (contentEntry !== undefined &&
+              (raw.endsWith("\\") ||
+                mode === 0o040000 ||
+                (entry.externalFileAttributes & 0x10) !== 0));
+          const entryPath =
+            directory &&
+            (raw.endsWith("/") ||
+              (contentEntry !== undefined && raw.endsWith("\\")))
+              ? raw.slice(0, -1)
+              : raw;
+          let path = entryPath;
+          if (contentEntry !== undefined) {
+            try {
+              path = normalizePortableContentPath(entryPath);
+            } catch (error) {
+              throw new WorldArchiveError(
+                "unsafe_path",
+                error instanceof Error
+                  ? error.message
+                  : "Invalid content-package path",
+              );
+            }
+          }
+          archivePath(path);
           if (
             (mode !== 0 && mode !== (directory ? 0o040000 : 0o100000)) ||
             ((entry.externalFileAttributes & 0x10) !== 0 && !directory)

@@ -1,3 +1,4 @@
+import { renderPlayerImages } from "../../shared/PlayerImageRenderer.ts";
 import { mediaAssetView, type MediaAsset } from "../../protocol/media.ts";
 import {
   readPlayerViewPresentations,
@@ -153,7 +154,18 @@ export function previewLocalPlayerViews(
   const head = "draft";
   return {
     worldId,
-    playerViews,
+    playerViews: {
+      ...playerViews,
+      images: renderPlayerImages({
+        snapshot,
+        assets: mediaAssets,
+        owner: target,
+        control: source?.contents ?? "",
+        frame:
+          files.find(({ path }) => path === "control/frame.yaml")?.contents ??
+          "",
+      }),
+    },
     panels: projectWorldPlayerViewPanels(
       { worldId, head, playerViews },
       files,

@@ -604,6 +604,7 @@ export function WorldPage({
     worldId,
     playerImages?.background,
     mediaWorkspace?.revision,
+    readingOpen,
   );
   const lastMediaRevision = useRef(mediaWorkspace?.revision);
   useEffect(() => {

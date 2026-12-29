@@ -43,6 +43,7 @@ interface WorldBackgroundList {
   images: Background[];
   choice: string | null;
   listFailed: boolean;
+  listLoaded: boolean;
   blend: WorldBackgroundBlend;
 }
 
@@ -51,6 +52,7 @@ export function useWorldBackgrounds(
   worldId: string,
   automatic?: DisplayImage,
   mediaRevision?: number,
+  readingOpen = false,
 ) {
   const [list, setList] = useState<WorldBackgroundList>();
   const [failedImage, setFailedImage] = useState<BackgroundImageView>();
@@ -83,10 +85,35 @@ export function useWorldBackgrounds(
   }, [worldId, finishBlend]);
 
   useEffect(() => {
-    let current = true;
-    // A discarded mount or a world switch must not start or apply an old read.
+    let active = true;
+    void readWorldBackgroundPreferences(worldId).then((preferences) => {
+      if (active)
+        setList({
+          worldId,
+          images: [],
+          ...preferences,
+          listFailed: false,
+          listLoaded: false,
+        });
+    });
+    return () => {
+      active = false;
+    };
+  }, [worldId]);
+
+  const current = list?.worldId === worldId ? list : undefined;
+  // The automatic image is a minimal server-side player projection; load
+  // library metadata only for an explicit selection or reading settings.
+  const shouldRead =
+    current !== undefined &&
+    (mediaRevision === undefined ||
+      readingOpen ||
+      (current.choice !== null && current.choice !== ""));
+  useEffect(() => {
+    if (!shouldRead) return;
+    let active = true;
     async function load() {
-      if (!current) return;
+      if (!active) return;
       try {
         let images: Background[];
         if (mediaRevision !== undefined) {
@@ -117,28 +144,27 @@ export function useWorldBackgrounds(
             throw new Error("Invalid world background list");
           images = legacy;
         }
-        if (!current) return;
-        const preferences = await readWorldBackgroundPreferences(worldId);
-        if (current)
-          setList({ worldId, images, ...preferences, listFailed: false });
+        if (active)
+          setList((previous) =>
+            previous?.worldId === worldId
+              ? { ...previous, images, listFailed: false, listLoaded: true }
+              : previous,
+          );
       } catch {
-        if (current)
-          setList({
-            worldId,
-            images: [],
-            choice: null,
-            blend: defaultWorldBackgroundBlend,
-            listFailed: true,
-          });
+        if (active)
+          setList((previous) =>
+            previous?.worldId === worldId
+              ? { ...previous, listFailed: true, listLoaded: true }
+              : previous,
+          );
       }
     }
     queueMicrotask(() => void load());
     return () => {
-      current = false;
+      active = false;
     };
-  }, [client, worldId, reload, mediaRevision]);
+  }, [client, worldId, reload, mediaRevision, shouldRead]);
 
-  const current = list?.worldId === worldId ? list : undefined;
   const images = current?.images ?? [];
   // Empty is explicit no-background. Missing is automatic following with
   // only the legacy default background as fallback (never an arbitrary portrait).
@@ -154,9 +180,11 @@ export function useWorldBackgrounds(
         image.blobId === current?.choice),
   );
   const selected =
-    current?.choice === ""
+    current === undefined ||
+    current.choice === "" ||
+    (current.choice !== null && !current.listLoaded)
       ? undefined
-      : current?.choice == null
+      : current.choice === null
         ? (automatic ?? fallback)
         : (locked ?? automatic ?? fallback);
   const choice =
@@ -215,7 +243,7 @@ export function useWorldBackgrounds(
     selected,
     choice,
     automatic: mediaRevision !== undefined,
-    listFailed: current?.listFailed ?? false,
+    listFailed: shouldRead && (current?.listFailed ?? false),
     imageFailed:
       selected !== undefined && failedImage?.assetUrl === selected.assetUrl,
     markFailed: setFailedImage,

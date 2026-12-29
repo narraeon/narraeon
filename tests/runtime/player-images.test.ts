@@ -166,3 +166,36 @@ test("reject invalid selectors and not-in-scope expression syntax", () => {
   );
   expect(wrong.problems).toContain("Invalid images.portraits selector");
 });
+
+test("legacy default background is projected without revealing library metadata or unrelated images", () => {
+  const old = { ...asset("legacy"), legacyBackgroundId: "legacy-background" };
+  const scopedAssets = [
+    asset("unbound"),
+    {
+      ...asset("retired"),
+      legacyBackgroundId: "retired-background",
+      retired: true,
+    },
+    old,
+  ];
+  const images = renderPlayerImages({
+    snapshot: WorldDocumentStore.open({
+      layout: "world_state",
+      files: [],
+      mediaAssets: scopedAssets,
+    }),
+    control: "format: narraeon.player-views/v1\nviews: []\n",
+    frame: "",
+    owner: { kind: "world", id: "world-legacy" },
+    assets: scopedAssets,
+  });
+  expect(images.background).toEqual({
+    id: old.id,
+    assetUrl:
+      "/api/runtime/v1/backgrounds/world/world-legacy/legacy-background",
+    title: "",
+    focalPoint: old.focalPoint,
+  });
+  expect(JSON.stringify(images)).not.toContain("unbound");
+  expect(JSON.stringify(images)).not.toContain("private");
+});

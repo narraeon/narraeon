@@ -1,3 +1,4 @@
+import { createZip } from "../support/createZip.ts";
 import {
   mkdtemp,
   mkdir,
@@ -7,7 +8,7 @@ import {
   stat,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { afterEach, expect, test } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -200,6 +201,17 @@ test("managed pictures persist immutable identities outside package JSON and wor
     focalPoint: { x: 2, y: 0 },
   });
   expect(invalid.statusCode).toBe(400);
+  const oversized = png(1, 10);
+  oversized.writeUInt32BE(100_000, 16);
+  oversized.writeUInt32BE(100_000, 20);
+  oversized.writeUInt32BE(crc32(oversized.subarray(12, 29)), 29);
+  const rejected = await f.submit({
+    type: "media.add",
+    owner,
+    title: "Oversized image",
+    source: { kind: "upload", base64: oversized.toString("base64") },
+  });
+  expect(rejected.statusCode).toBe(400);
 });
 
 test(
@@ -277,6 +289,11 @@ test("cold legacy gallery migration preserves background identity, avatar alias 
       contents: avatar.toString("base64"),
       encoding: "base64",
     },
+    {
+      path: "control/assets/avatars/Ada.gif",
+      contents: "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==",
+      encoding: "base64",
+    },
   );
   await writeFile(old, JSON.stringify(contents));
   const cold = await setup(f.root);
@@ -285,8 +302,10 @@ test("cold legacy gallery migration preserves background identity, avatar alias 
     type: "media.list",
     owner,
   });
-  expect(list.assets).toHaveLength(2);
-  expect(list.assets.find((a) => a.legacyAvatarName === "Ada")).toBeDefined();
+  expect(list.assets).toHaveLength(3);
+  expect(list.assets.filter((a) => a.legacyAvatarName === "Ada")).toHaveLength(
+    1,
+  );
   const image = list.assets.find((a) => a.legacyBackgroundId === hash)!;
   expect((await cold.get(image.assetUrl)).rawPayload).toEqual(bytes);
   expect(await readFile(old, "utf8")).not.toContain(bytes.toString("base64"));
@@ -296,4 +315,90 @@ test("cold legacy gallery migration preserves background identity, avatar alias 
       await restarted.command<MediaLibraryView>({ type: "media.list", owner })
     ).assets.map((a) => a.id),
   ).toEqual(list.assets.map((a) => a.id));
+});
+
+test("legacy world background migration does not advance the world head", async () => {
+  const f = await setup();
+  const { localId } = await f.command<{ localId: string }>({
+    type: "content.create",
+  });
+  const { world } = await f.command<{ world: { worldId: string } }>({
+    type: "world.create",
+    operationId: "old-background-world",
+    packageId: localId,
+  });
+  const root = join(f.root, "worlds-file-native", world.worldId);
+  const bytes = png(2, 31),
+    hash = imageId(bytes);
+  const path = join(
+    root,
+    backgroundPath(hash, "Legacy background", "image/png"),
+  );
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, bytes);
+  const cold = await setup(f.root);
+  const owner = { kind: "world" as const, id: world.worldId };
+  const before = await cold.command<{ head: string }>({
+    type: "world.read",
+    worldId: owner.id,
+  });
+  const assets = await cold.command<MediaLibraryView>({
+    type: "media.list",
+    owner,
+  });
+  const migrated = assets.assets.find((a) => a.legacyBackgroundId === hash)!;
+  expect(migrated).toBeDefined();
+  expect((await cold.get(migrated.assetUrl)).rawPayload).toEqual(bytes);
+  expect(await readFile(path)).toEqual(bytes);
+  expect(
+    (
+      await cold.command<{ head: string }>({
+        type: "world.read",
+        worldId: owner.id,
+      })
+    ).head,
+  ).toBe(before.head);
+});
+
+test("stream package import retains legacy ./ path normalization but rejects duplicate and parent paths", async () => {
+  const f = await setup();
+  const rezip = createZip([
+    { path: "./opening.md", contents: "A draft" },
+    { path: "./control//blocks/world.md", contents: "# Setting" },
+  ]);
+  const legacy = await f.submit({
+    type: "content.import",
+    archiveBase64: rezip.toString("base64"),
+    title: "Legacy transport",
+  });
+  expect(legacy.statusCode).toBe(200);
+  const upload = (data: Buffer) =>
+    f.server.inject({
+      authority: "127.0.0.1:3000",
+      method: "POST",
+      url: "/api/runtime/v1/content-archives?title=Repacked",
+      headers: { "content-type": "application/zip" },
+      payload: data,
+    });
+  const imported = await upload(rezip);
+  expect(imported.statusCode, imported.body).toBe(200);
+  const pkg = await f.command<{ files: { path: string; contents: string }[] }>({
+    type: "content.read",
+    packageId: imported.json<{ localId: string }>().localId,
+  });
+  expect(pkg.files.map((x) => x.path)).toContain("opening.md");
+  expect(pkg.files.map((x) => x.path)).toContain("control/blocks/world.md");
+  for (const files of [
+    [
+      { path: "./opening.md", contents: "First" },
+      { path: "opening.md", contents: "Duplicate" },
+    ],
+    [{ path: "world/../opening.md", contents: "Traversal" }],
+  ]) {
+    const denied = await upload(createZip(files));
+    expect(denied.statusCode).toBe(400);
+    expect(denied.json<{ error: { code: string } }>().error.code).toBe(
+      "unsafe_path",
+    );
+  }
 });
