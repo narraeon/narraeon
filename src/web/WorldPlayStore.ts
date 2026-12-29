@@ -6,6 +6,7 @@ import {
   useState,
   type SetStateAction,
 } from "react";
+import type { PlayerImages } from "../protocol/playerImages.ts";
 import type {
   ContentTreeFile,
   V1PlayCallChainEvent,
@@ -69,6 +70,7 @@ export interface WorldReadView {
   playerViews: {
     views: RenderedPlayerView[];
     diagnostics: PlayerViewDiagnostic[];
+    images?: PlayerImages;
   };
   artifacts?: FrontendArtifactProjection[];
   playerViewPanels?: FrontendPlayerViewPanelProjection[];

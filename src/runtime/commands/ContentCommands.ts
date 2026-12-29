@@ -129,6 +129,8 @@ export async function handleContentCommand(
         );
       }
     }
+    case "content.archive.export":
+      return content.preparePortableContentPackageArchive(request.packageId);
     case "content.export": {
       const exported = await content.exportCurrentTreeContentPackage(
         request.packageId,

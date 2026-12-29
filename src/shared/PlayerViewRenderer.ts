@@ -1,3 +1,4 @@
+import type { DisplayImage } from "../protocol/playerImages.ts";
 import { parseDocument } from "yaml";
 
 import type {
@@ -27,6 +28,7 @@ export interface PlayerViewRenderInput {
     ): WorldDocumentQueryResult;
   };
   control: string;
+  image?: (ref: string) => DisplayImage | undefined;
 }
 
 export interface PlayerViewBinding {
@@ -126,7 +128,7 @@ export class PlayerViewRenderer {
           break;
         }
 
-        const resolved = resolveItem(item, input.snapshot);
+        const resolved = resolveItem(item, input.snapshot, input.image);
         if (!resolved.ok) {
           diagnostics.push({
             code: resolved.code,
@@ -173,6 +175,7 @@ export class PlayerViewRenderer {
 function resolveItem(
   item: unknown,
   snapshot: PlayerViewRenderInput["snapshot"],
+  image: PlayerViewRenderInput["image"],
 ): ItemResolution {
   if (
     !isRecord(item) ||
@@ -199,6 +202,7 @@ function resolveItem(
       selector,
       handle,
       item.select.locator === undefined ? undefined : "markdown",
+      image,
     );
     return wholeDocument.ok
       ? {
@@ -244,7 +248,7 @@ function resolveItem(
     item: {
       id: itemId,
       label: item.label,
-      value: selectedNodeValue(selected),
+      value: selectedNodeValue(selected, image),
     },
   };
 }
@@ -267,6 +271,7 @@ function resolveWholeDocument(
   selector: WorldDocumentSelector,
   handle: string,
   expectedCodec?: "markdown",
+  image?: PlayerViewRenderInput["image"],
 ):
   | { ok: true; value: unknown; shortRef: string }
   | {
@@ -291,13 +296,23 @@ function resolveWholeDocument(
       code: "unresolved_selector",
       message: "The selector codec does not match the target document",
     };
+  const selectedImage =
+    read.document.mediaAsset === true
+      ? image?.(read.document.shortRef)
+      : undefined;
+  if (selectedImage)
+    return {
+      ok: true,
+      value: { $ref: "@" + read.document.shortRef, image: selectedImage },
+      shortRef: read.document.shortRef,
+    };
   if (read.codec === "markdown")
     return {
       ok: true,
       value: read.body.trim(),
       shortRef: read.document.shortRef,
     };
-  const root = selectYamlRoot(snapshot, selector, handle);
+  const root = selectYamlRoot(snapshot, selector, handle, image);
   return root.ok ? { ...root, shortRef: read.document.shortRef } : root;
 }
 
@@ -305,6 +320,7 @@ function selectYamlRoot(
   snapshot: PlayerViewRenderInput["snapshot"],
   selector: WorldDocumentSelector,
   handle: string,
+  image?: PlayerViewRenderInput["image"],
 ):
   | { ok: true; value: unknown }
   | {
@@ -324,13 +340,16 @@ function selectYamlRoot(
       code: "unresolved_selector",
       message: "The exact selector cannot currently be resolved",
     };
-  return { ok: true, value: selectedNodeValue(selected) };
+  return { ok: true, value: selectedNodeValue(selected, image) };
 }
 
-function selectedNodeValue(selected: WorldDocumentSelectNodeResult): unknown {
+function selectedNodeValue(
+  selected: WorldDocumentSelectNodeResult,
+  image?: PlayerViewRenderInput["image"],
+): unknown {
   return selected.node.codec === "markdown"
     ? selected.node.markdown
-    : projectPlayerValue(selected.node.value);
+    : projectPlayerValue(selected.node.value, image);
 }
 
 function selectionFailure(
@@ -402,21 +421,28 @@ function isWholeMarkdownLocator(value: unknown): boolean {
   );
 }
 
-function projectPlayerValue(value: WorldDocumentValue, depth = 0): unknown {
+function projectPlayerValue(
+  value: WorldDocumentValue,
+  image?: PlayerViewRenderInput["image"],
+  depth = 0,
+): unknown {
   if (depth > maxRenderedDepth) return "[UI depth limit reached]";
   if (isWorldDocumentValueArray(value))
-    return value.map((entry) => projectPlayerValue(entry, depth + 1));
+    return value.map((entry) => projectPlayerValue(entry, image, depth + 1));
   if (!isRecord(value)) return value;
-  if (isProjectedReference(value))
+  if (isProjectedReference(value)) {
+    const media = image?.(value.target.shortRef);
+    if (media) return { $ref: value.$ref, image: media };
     return {
       $ref: value.$ref,
       title: value.target.title,
       ref: value.target.shortRef,
     };
+  }
   return Object.fromEntries(
     Object.entries(value).map(([key, child]) => [
       key,
-      projectPlayerValue(child, depth + 1),
+      projectPlayerValue(child, image, depth + 1),
     ]),
   );
 }

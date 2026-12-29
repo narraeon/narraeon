@@ -229,7 +229,8 @@ test("authoring edits preserve the gallery; package copy, portable ZIP, world fo
     f.root,
     "worlds-file-native",
     worldId,
-    backgroundPath(redId, title, "image/png"),
+    "media/blobs",
+    redId,
   );
   if (process.platform !== "win32")
     expect((await stat(file)).mode & 0o777).toBe(0o600);
@@ -305,12 +306,13 @@ test("a generated image over 4 MiB stays within package limits and round-trips t
     createZip([{ path: "opening.md", contents: "draft" }]),
   );
   const capped = new BackgroundLibrary(empty, f.worlds, f.runtime.images);
-  await expect(
-    capped.add(small.localId, "超额", {
+  // Media capacity is independent of the package's text-tree size limit.
+  expect(
+    await capped.add(small.localId, "超额", {
       kind: "generated",
       operationId: "background-render",
     }),
-  ).rejects.toThrow(/limit/iu);
+  ).toHaveLength(1);
   await expect(
     f.content.importPortableContentPackageArchive(
       createZip([
@@ -407,12 +409,10 @@ test("listing and reading saved text skips gallery byte validation while actual 
     "current-tree.json",
   );
   const original = await readFile(currentTree, "utf8");
+  expect(original).not.toContain(bytes.toString("base64"));
   await writeFile(
-    currentTree,
-    original.replace(
-      bytes.toString("base64"),
-      makePng(2, 1).toString("base64"),
-    ),
+    join(root, "content/packages", localId, "media/blobs", view!.id),
+    makePng(2, 1),
   );
   expect(await content.listCurrentTreeContentPackages()).toMatchObject([
     { localId },

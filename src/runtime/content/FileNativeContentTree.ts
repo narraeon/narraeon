@@ -1,3 +1,4 @@
+import { readPlayerImageControl } from "../../shared/PlayerImageRenderer.ts";
 import {
   packageOrchestrationPath,
   readPackageOrchestrationRecommendation,
@@ -14,6 +15,7 @@ import {
   parseRestrictedYamlDocument,
 } from "../../shared/restricted-yaml.ts";
 
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import type { ContentTreeFile } from "./ContentTreeFile.ts";
 import {
   WorldDocumentStore,
@@ -85,6 +87,7 @@ export function inspectContentPackageCurrentTree(
   files: readonly ContentTreeFile[],
   options: {
     requireOpening?: boolean;
+    mediaAssets?: readonly MediaReference[] | undefined;
     worldDocumentSnapshot?: WorldDocumentStore;
   } = {},
 ): FileNativeContentInspection {
@@ -93,6 +96,7 @@ export function inspectContentPackageCurrentTree(
     WorldDocumentStore.open({
       layout: "content_package",
       files,
+      mediaAssets: options.mediaAssets,
     });
   if (worldDocumentSnapshot.layout === "world_state")
     throw new Error(
@@ -283,6 +287,7 @@ export function inspectContentPackageCurrentTree(
       isRecord(player) && player.format === "narraeon.player-views/v1"
         ? playerViewProblems(player.views, index)
         : ["The file must begin with format: narraeon.player-views/v1"];
+    formatProblems.push(...readPlayerImageControl(playerSource).problems);
     const { presentations, errors, resources } =
       readPlayerViewPresentations(snapshotFiles);
     for (const [id, message] of errors)

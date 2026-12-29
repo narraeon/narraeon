@@ -30,8 +30,11 @@ test("a local upload paints under the app's content policy and leaves the file d
   const source = rail.getByLabel("编辑 opening.md", { exact: true });
   await source.fill("没有保存的开场白");
   await rail.getByRole("button", { name: "收起文件面板" }).click();
-  await tools.getByRole("button", { name: "游玩背景" }).click();
-  const dialog = page.getByRole("dialog", { name: "游玩背景" });
+  await tools.getByRole("button", { name: "图片库" }).click();
+  const dialog = page.getByRole("dialog", { name: "图片库" });
+  await dialog
+    .getByRole("button", { name: "从本机上传图片", exact: true })
+    .click();
   await dialog.getByLabel("从本机上传图片").setInputFiles({
     name: "渡口.png",
     mimeType: "image/png",

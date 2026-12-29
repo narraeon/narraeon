@@ -77,6 +77,20 @@ const preferenceChange = {
   ],
 };
 
+const storyImageTarget = {
+  type: "object",
+  required: ["messageId"],
+  additionalProperties: false,
+  properties: {
+    messageId: text,
+    blockStart: {
+      type: "integer",
+      minimum: 0,
+      maximum: Number.MAX_SAFE_INTEGER,
+    },
+  },
+};
+
 const requiredFields = {
   "workspace.read": {},
   "object-preferences.read": { target: preferenceTarget },
@@ -87,6 +101,48 @@ const requiredFields = {
   "preferences.read": {},
   "protagonist-templates.read": {},
   "model.read": {},
+  "story-image.list": { worldId: text },
+  "story-image.start": {
+    worldId: text,
+    target: storyImageTarget,
+    operationId: text,
+    connectionId: text,
+    prompt: text,
+  },
+  "story-image.resume": {
+    worldId: text,
+    target: storyImageTarget,
+    operationId: text,
+  },
+  "story-image.finish": {
+    worldId: text,
+    target: storyImageTarget,
+    operationId: text,
+  },
+  "media.list": { owner: preferenceTarget },
+  "media.add": {
+    owner: preferenceTarget,
+    title: text,
+    source: {
+      oneOf: [
+        {
+          type: "object",
+          properties: { kind: { const: "upload" }, base64: text },
+          required: ["kind", "base64"],
+          additionalProperties: false,
+        },
+        {
+          type: "object",
+          properties: { kind: { const: "generated" }, operationId: text },
+          required: ["kind", "operationId"],
+          additionalProperties: false,
+        },
+      ],
+    },
+  },
+  "media.update": { owner: preferenceTarget, id: text },
+  "media.visual-style.set": { owner: preferenceTarget, visualStyle: string },
+  "media.suggest": { owner: preferenceTarget },
   "image.connections.read": {},
   "image.connections.save": { connection: object },
   "image.connections.select": { connectionId: text },
@@ -163,6 +219,7 @@ const requiredFields = {
   "content.rename": { packageId: text, name: text },
   "content.import": { archiveBase64: text },
   "content.export": { packageId: text },
+  "content.archive.export": { packageId: text },
   "setting-improvement.read": { packageId: text },
   "setting-improvement.preview": { packageId: text },
   "setting-improvement.call.context": {
@@ -1007,6 +1064,86 @@ const afterTurnNote: Partial<Record<Command, readonly Check[]>> = {
 };
 
 const afterRequired: Partial<Record<Command, readonly Check[]>> = {
+  "story-image.start": [
+    check(
+      exactFields({
+        worldId: text,
+        target: storyImageTarget,
+        operationId: text,
+        connectionId: text,
+        prompt: text,
+        replaceOperationId: text,
+      }),
+      "Invalid illustration generation fields",
+    ),
+  ],
+  "story-image.resume": [
+    check(
+      exactFields({
+        worldId: text,
+        target: storyImageTarget,
+        operationId: text,
+      }),
+      "Invalid illustration resume fields",
+    ),
+  ],
+  "story-image.finish": [
+    check(
+      exactFields({
+        worldId: text,
+        target: storyImageTarget,
+        operationId: text,
+      }),
+      "Invalid illustration finish fields",
+    ),
+  ],
+  "media.add": [
+    check(
+      exactFields({
+        owner: preferenceTarget,
+        title: text,
+        source: object,
+        ref: text,
+        description: string,
+      }),
+      "Invalid media creation fields",
+    ),
+  ],
+  "media.update": [
+    check(
+      exactFields({
+        owner: preferenceTarget,
+        id: text,
+        title: text,
+        description: string,
+        retired: boolean,
+        focalPoint: {
+          anyOf: [
+            { type: "null" },
+            {
+              type: "object",
+              properties: { x: number, y: number },
+              required: ["x", "y"],
+              additionalProperties: false,
+            },
+          ],
+        },
+      }),
+      "Invalid media update fields",
+    ),
+  ],
+  "media.suggest": [
+    check(
+      exactFields({
+        owner: preferenceTarget,
+        documentRef: text,
+        storyMessageId: text,
+        intent: string,
+      }),
+      "Invalid media prompt fields",
+    ),
+  ],
+
   ...configChecks,
   ...contentChecks,
   ...playChecks,

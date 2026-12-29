@@ -1,3 +1,4 @@
+import { MediaImage } from "./MediaLightbox.tsx";
 import { FoldToggle } from "./PlayerViewFold.tsx";
 import {
   entryTitle,
@@ -40,6 +41,30 @@ export function PlayerValue({
     );
   }
   if (isRecord(value)) {
+    if (
+      typeof value.$ref === "string" &&
+      isRecord(value.image) &&
+      typeof value.image.id === "string" &&
+      typeof value.image.assetUrl === "string" &&
+      value.image.assetUrl.startsWith("/api/runtime/v1/media/") &&
+      typeof value.image.title === "string"
+    ) {
+      const { id, assetUrl, title, focalPoint } = value.image;
+      return (
+        <MediaImage
+          image={{
+            id,
+            assetUrl,
+            title,
+            ...(isRecord(focalPoint) &&
+            typeof focalPoint.x === "number" &&
+            typeof focalPoint.y === "number"
+              ? { focalPoint: { x: focalPoint.x, y: focalPoint.y } }
+              : {}),
+          }}
+        />
+      );
+    }
     if (typeof value.$ref === "string")
       return (
         <span className="document-reference">

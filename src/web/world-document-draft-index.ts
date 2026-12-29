@@ -1,3 +1,4 @@
+import type { MediaReference } from "../shared/world-documents/MediaReference.ts";
 import {
   inspectDocumentFile,
   type InternalDocumentEntry,
@@ -48,12 +49,18 @@ interface WorldDocumentDraft {
 const inspections = new WeakMap<WorldDocumentFile, InternalDocumentEntry>();
 const drafts = new WeakMap<
   WorldDocumentFile,
-  { files: readonly WorldDocumentFile[]; draft: WorldDocumentDraft }
+  {
+    files: readonly WorldDocumentFile[];
+    media: readonly MediaReference[];
+    draft: WorldDocumentDraft;
+  }
 >();
+const emptyMedia: readonly MediaReference[] = [];
 const emptyHints: ReadonlyMap<string, string> = new Map();
 export function buildWorldDocumentDraft(
   files: readonly WorldDocumentFile[],
   layout: WorldDocumentDraftLayout,
+  media: readonly MediaReference[] = emptyMedia,
 ): WorldDocumentDraft {
   const root = layout === "content_package" ? "world/" : "state/";
   const documents = files.filter(({ path }) => path.startsWith(root));
@@ -61,6 +68,7 @@ export function buildWorldDocumentDraft(
   const previous = first === undefined ? undefined : drafts.get(first);
   if (
     previous?.files.length === documents.length &&
+    previous.media === media &&
     documents.every((file, index) => file === previous.files[index])
   )
     return previous.draft;
@@ -76,6 +84,7 @@ export function buildWorldDocumentDraft(
       inspections.set(file, inspected);
       return inspected;
     },
+    media,
   );
   const available = new Map<
     InternalDocumentEntry,
@@ -85,6 +94,7 @@ export function buildWorldDocumentDraft(
     const { descriptor } = entry;
     if (
       descriptor === undefined ||
+      descriptor.mediaAsset === true ||
       "diagnostics" in
         snapshot.resolveSelector({ shortRef: descriptor.shortRef })
     )
@@ -153,7 +163,8 @@ export function buildWorldDocumentDraft(
     },
     snapshot,
   };
-  if (first !== undefined) drafts.set(first, { files: documents, draft });
+  if (first !== undefined)
+    drafts.set(first, { files: documents, media, draft });
   return draft;
 }
 

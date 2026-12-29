@@ -150,8 +150,15 @@ export function watchWorldSceneInk(host: HTMLElement, image: HTMLImageElement) {
     );
     const width = image.naturalWidth * scale,
       height = image.naturalHeight * scale;
-    const left = viewport.left + (viewport.width - width) / 2,
-      top = viewport.top + (viewport.height - height) / 2;
+    const position = getComputedStyle(image).objectPosition.split(/\s+/u);
+    const positionFraction = (value: string | undefined) =>
+      value?.endsWith("%") ? clamp(parseFloat(value) / 100) : 0.5;
+    const left =
+        viewport.left +
+        (viewport.width - width) * positionFraction(position[0]),
+      top =
+        viewport.top +
+        (viewport.height - height) * positionFraction(position[1]);
     const title = header?.getBoundingClientRect(),
       story = column?.getBoundingClientRect(),
       scroll = reader?.getBoundingClientRect();

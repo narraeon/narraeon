@@ -178,7 +178,9 @@ test("a play observation gap recovers live text without losing the draft or writ
     expect(
       requests.filter(
         (type) =>
-          type !== "world.read" && type !== "world.play-decorations.read",
+          type !== "world.read" &&
+          type !== "world.play-decorations.read" &&
+          type !== "story-image.list",
       ),
     ).toEqual([]);
   } finally {

@@ -208,3 +208,17 @@
   color: var(--muted);
   font-size: 0.85rem;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .backdrop[data-auto] {
+    animation: background-appear 180ms ease-out;
+  }
+  @keyframes background-appear {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: var(--world-image-opacity);
+    }
+  }
+}

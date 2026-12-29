@@ -1,3 +1,8 @@
+import { useMediaLibrary, useMediaWorkspace } from "./MediaWorkspace.tsx";
+import {
+  readPlayerImageControl,
+  renderPlayerImages,
+} from "../shared/PlayerImageRenderer.ts";
 import { LocalPlayerViewPresentationEditor } from "./LocalPlayerViewPresentationEditor.tsx";
 import {
   ArtifactExtensionHost,
@@ -75,6 +80,35 @@ export function PlayerViewEditor({
 }): React.JSX.Element {
   const titleId = useId();
   const [sourceRequested, setSourceRequested] = useState(false);
+  const mediaWorkspace = useMediaWorkspace();
+  const library = useMediaLibrary(true);
+  const imageConfig = useMemo(
+    () => readPlayerImageControl(contents),
+    [contents],
+  );
+  const imageOwner = mediaWorkspace?.owner;
+  const imageProblems = useMemo(() => {
+    if (
+      !library ||
+      !imageOwner ||
+      Object.keys(imageConfig.configuration).length === 0
+    )
+      return imageConfig.problems;
+    const snapshot = buildPlayerViewDraft(
+      files,
+      layout,
+      library.assets,
+    ).snapshot;
+    return renderPlayerImages({
+      snapshot: { query: (request) => snapshot.queryExact(request) },
+      control: contents,
+      frame:
+        files.find(({ path }) => path === "control/frame.yaml")?.contents ?? "",
+      assets: library.assets,
+      owner: imageOwner,
+    }).diagnostics;
+  }, [contents, files, layout, library, imageOwner, imageConfig]);
+
   const [selectedId, setSelectedId] = useState<string>();
   const [customPreview, setCustomPreview] = useState<{
     key: string;
@@ -92,8 +126,11 @@ export function PlayerViewEditor({
   const control = useMemo(() => readPlayerViewControl(contents), [contents]);
   const showSource = sourceRequested || control.views === undefined;
   const draft = useMemo(
-    () => (showSource ? undefined : buildPlayerViewDraft(files, layout)),
-    [files, layout, showSource],
+    () =>
+      showSource
+        ? undefined
+        : buildPlayerViewDraft(files, layout, library?.assets),
+    [files, layout, showSource, library?.assets],
   );
   const preview = useMemo(
     () => (draft === undefined ? undefined : draft.render(contents)),
@@ -184,6 +221,67 @@ export function PlayerViewEditor({
           }}
         />
       </header>
+      <details className={styles.notice}>
+        <summary>{uiText("图片自动绑定")}</summary>
+        {library && mediaWorkspace && (
+          <label>
+            {uiText("兜底背景")}
+            <select
+              value={imageConfig.configuration.background?.fallback ?? ""}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                onChange(
+                  editPlayerViewControl(
+                    contents,
+                    value
+                      ? {
+                          kind: "set",
+                          path: ["images", "background", "fallback"],
+                          value,
+                        }
+                      : {
+                          kind: "delete",
+                          path: ["images", "background", "fallback"],
+                        },
+                  ),
+                );
+              }}
+            >
+              <option value="">{uiText("不指定")}</option>
+              {library.assets
+                .filter((asset) => !asset.retired)
+                .map((asset) => (
+                  <option key={asset.id} value={"@" + asset.ref}>
+                    {asset.title}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+
+        <p>
+          {uiText(
+            "在源码中声明 images，仅展示明确选择的字段，路径从框架实际绑定的当前情境开始。",
+          )}
+        </p>
+        <pre>
+          {
+            "images:\n  background:\n    scene: { path: [场景图] }\n    location: { path: [地点], image: [场景图] }\n  portraits:\n    path: [在场人物]\n    image: [肖像]\n    label: [公开称呼]"
+          }
+        </pre>
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => setSourceRequested(true)}
+        >
+          {uiText("修改源码")}
+        </button>
+      </details>
+      {imageProblems.map((problem, index) => (
+        <p role="alert" className={styles.notice} key={index}>
+          {problem}
+        </p>
+      ))}
       {showSource ? (
         <>
           {control.error === undefined ? null : (

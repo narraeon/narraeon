@@ -1,3 +1,10 @@
+import { renderHistoryMessage } from "./history/HistoryRendering.ts";
+import type { Readable } from "node:stream";
+import { summarizeContentPackage } from "./content/CurrentTreeContentLibrary.ts";
+import { StoryIllustrations } from "./image/StoryIllustrations.ts";
+import type { MediaRequest } from "../protocol/media.ts";
+import { MediaLibrary } from "./image/MediaLibrary.ts";
+import { WorldDocumentStore } from "./world/WorldDocumentStore.ts";
 import { builtinOrchestrationId } from "../shared/builtin-orchestration-templates.ts";
 import { previewLocalPlayerViews } from "./extension/PlayerViewPanelProjector.ts";
 import { PlayWorkspaceProjection } from "./play/PlayWorkspaceProjection.ts";
@@ -40,7 +47,10 @@ import { FileNativeModelHost } from "./model/FileNativeModelAdapters.ts";
 import { type ModelHostBinding } from "./model/ModelHost.ts";
 import { ImageGeneration } from "./image/ImageGeneration.ts";
 import { BackgroundLibrary } from "./image/BackgroundLibrary.ts";
-import { suggestBackgroundPrompt } from "./image/BackgroundPrompt.ts";
+import {
+  suggestBackgroundPrompt,
+  suggestMediaPrompt,
+} from "./image/BackgroundPrompt.ts";
 import {
   ModelConnectionStore,
   ModelConnectionUnavailableError,
@@ -89,6 +99,8 @@ export class V1Runtime {
   readonly #models: ModelConnectionStore;
   readonly images: ImageGeneration;
   readonly backgrounds: BackgroundLibrary;
+  readonly media: MediaLibrary;
+  readonly #storyIllustrations: StoryIllustrations;
   readonly #generationActivity: GenerationActivity | undefined;
   readonly #chatGptAccess = new AsyncLocalStorage<boolean>();
   readonly #modelFetch: typeof fetch;
@@ -154,10 +166,17 @@ export class V1Runtime {
         this.#objectConfiguration.reconcilePromptMembers(members, previous),
     });
     this.#worlds = new FileNativeWorldStore(input.dataRoot);
+    this.media = new MediaLibrary(this.#content, this.#worlds, this.images);
+    this.#storyIllustrations = new StoryIllustrations(
+      this.#worlds,
+      this.images,
+      this.media,
+    );
     this.backgrounds = new BackgroundLibrary(
       this.#content,
       this.#worlds,
       this.images,
+      this.media,
     );
     this.#artifacts = new FileNativeArtifactStore(input.dataRoot);
     this.#failureLog =
@@ -489,6 +508,13 @@ export class V1Runtime {
         }
       }
       if (mayChangeUserState(request.type)) {
+        if (hasCommandPrefix(request, "media")) {
+          if (request.owner.kind === "world") {
+            this.#conversationChanges.publish(`play:${request.owner.id}`);
+            this.#conversationChanges.publish(`revision:${request.owner.id}`);
+          } else
+            this.#conversationChanges.publish(`setting:${request.owner.id}`);
+        }
         if ("packageId" in request)
           this.#conversationChanges.publish(`setting:${request.packageId}`);
         if (
@@ -746,6 +772,9 @@ export class V1Runtime {
     request: V1Request,
     playCallChainObserver?: PlayCallChainObserver,
   ): Promise<unknown> {
+    if (hasCommandPrefix(request, "story-image"))
+      return this.#storyIllustrations.handle(request);
+    if (hasCommandPrefix(request, "media")) return this.#mediaCommand(request);
     if (
       hasCommandPrefix(request, "content.backgrounds") ||
       hasCommandPrefix(request, "world.backgrounds")
@@ -786,7 +815,11 @@ export class V1Runtime {
           target.kind === "package"
             ? await this.#content.readPackageScriptGrants(target.id)
             : await this.#worlds.readPackageScriptGrants(target.id);
-        return previewLocalPlayerViews(target, files, grants);
+        const assets =
+          target.kind === "package"
+            ? await this.#content.readMediaAssets(target.id)
+            : await this.#worlds.readMediaAssets(target.id);
+        return previewLocalPlayerViews(target, files, grants, assets);
       }
       case "object-preferences.read":
         return this.#objectConfiguration.view(request.target);
@@ -832,6 +865,117 @@ export class V1Runtime {
         return this.#protagonistTemplates.copy(request.id);
       case "protagonist-templates.delete":
         return this.#protagonistTemplates.delete(request.id);
+    }
+  }
+
+  get contentArchives() {
+    return this.#content.archives;
+  }
+  async importContentArchive(source: Readable, title?: string) {
+    return summarizeContentPackage(
+      await this.#content.importPortableContentPackageStream(source, title),
+    );
+  }
+
+  async #mediaCommand(request: MediaRequest): Promise<unknown> {
+    switch (request.type) {
+      case "media.list":
+        return this.media.list(request.owner);
+      case "media.add":
+        return this.media.add(request.owner, request);
+      case "media.update":
+        return this.media.update(request.owner, request.id, request);
+      case "media.visual-style.set":
+        return this.media.setVisualStyle(request.owner, request.visualStyle);
+      case "media.suggest": {
+        const owner = request.owner;
+        const [gallery, settings] = await Promise.all([
+          this.media.list(owner),
+          this.#objectConfiguration.preferences(owner),
+        ]);
+        let target = "";
+        if (request.storyMessageId !== undefined) {
+          if (owner.kind !== "world" || request.documentRef !== undefined)
+            throw new V1ProtocolError(
+              "invalid_request",
+              "Select one committed story passage or document.",
+            );
+          const message = (
+            await this.#worlds.openHistoryQuery(owner.id)
+          ).messages.find(
+            (entry) =>
+              entry.id === request.storyMessageId && entry.role === "narrator",
+          );
+          if (message === undefined)
+            throw new V1ProtocolError(
+              "invalid_request",
+              "The selected story passage is unavailable.",
+            );
+          // ADR-0041 captured the public background on this original message.
+          // It is never reconstructed from the world's current documents or
+          // private state; absent annotations remain absent.
+          target = renderHistoryMessage(message, this.#locale);
+        } else if (request.documentRef) {
+          let snapshot: WorldDocumentStore;
+          if (owner.kind === "package") {
+            const p = await this.#content.readCurrentTreeContentPackage(
+              owner.id,
+            );
+            snapshot = WorldDocumentStore.open({
+              layout: "content_package",
+              mediaAssets: gallery.assets,
+              files: p.files,
+            });
+          } else {
+            const b = await this.#worlds.bindPlayCallChain(owner.id);
+            snapshot = WorldDocumentStore.open({
+              layout: "world_state",
+              mediaAssets: gallery.assets,
+              files: Object.entries(b.files)
+                .filter(([path]) => path.startsWith("state/"))
+                .map(([path, contents]) => ({ path, contents })),
+            });
+          }
+          const result = snapshot.query({
+            kind: "read_document",
+            document: { shortRef: request.documentRef.replace(/^@/u, "") },
+            referenceProjection: "short_ref",
+          });
+          if (!result.ok || result.kind !== "read_document")
+            throw new V1ProtocolError(
+              "invalid_request",
+              "The selected reference document is unavailable",
+            );
+          target = `# ${result.document.title}\n\n${result.body.slice(0, 12_000).toWellFormed()}`;
+        }
+        const host = await this.#modelHost(settings.connectionId).catch(
+          (cause: unknown) => {
+            if (cause instanceof ModelConnectionUnavailableError)
+              throw new V1ProtocolError(
+                "invalid_request",
+                this.#locale === "zh-CN"
+                  ? "请选择文字模型，或直接填写绘图提示词。"
+                  : "Select a text model or write your own image prompt.",
+                { cause },
+              );
+            throw cause;
+          },
+        );
+        const release = this.#generationActivity?.start();
+        try {
+          return await suggestMediaPrompt(
+            {
+              target,
+              visualStyle: gallery.visualStyle,
+              intent: request.intent ?? "",
+            },
+            host,
+            this.#locale,
+          );
+        } finally {
+          release?.();
+        }
+      }
     }
   }
 

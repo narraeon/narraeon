@@ -1,6 +1,8 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { expect, type Page } from "@playwright/test";
+import type { MediaLibraryView } from "../../src/protocol/media.ts";
+import type { ContentTreeFile } from "../../src/protocol/v1.ts";
 import type { BackgroundImageView } from "../../src/protocol/backgrounds.ts";
 import type { ModelConnectionLibraryView } from "../../src/protocol/modelConnections.ts";
 import { v1Protocol, type V1Request } from "../../src/protocol/v1.ts";
@@ -118,23 +120,34 @@ test("a player chooses between authored backgrounds in an independently imported
     });
     await page.goto("/#/content/" + pack.localId);
     const openGallery = page.getByRole("button", {
-      name: "游玩背景",
+      name: "图片库",
       exact: true,
     });
     await openGallery.click();
-    const gallery = page.getByRole("dialog", { name: "游玩背景" });
+    const gallery = page.getByRole("dialog", { name: "图片库" });
+    await gallery
+      .getByRole("button", { name: "从本机上传图片", exact: true })
+      .click();
     await gallery.getByLabel("从本机上传图片").setInputFiles({
       name: "近岸.png",
       mimeType: "image/png",
       buffer: Buffer.from(uploaded, "base64"),
     });
-    await gallery.getByLabel("背景名称").fill("近岸");
+    await gallery.getByLabel("图片名称").fill("近岸");
     await gallery
-      .getByRole("button", { name: "加入内容包", exact: true })
+      .getByRole("button", { name: "加入图片库", exact: true })
       .click();
     await expect(
       gallery.getByRole("img", { name: "近岸", exact: true }),
     ).toBeVisible();
+    await gallery
+      .getByRole("button", { name: "视觉画风", exact: true })
+      .click();
+    await gallery.getByLabel("视觉画风说明").fill("雾夜水彩");
+    await gallery.getByRole("button", { name: "保存", exact: true }).click();
+    await gallery
+      .getByRole("button", { name: "生成图片", exact: true })
+      .click();
     await gallery.getByRole("button", { name: "用文字模型拟写描述" }).click();
     const prompt = gallery.getByRole("textbox", {
       name: "图片描述",
@@ -145,8 +158,7 @@ test("a player chooses between authored backgrounds in an independently imported
     expect(JSON.parse(drafts[0]!) as { model: string }).toMatchObject({
       model: "package-writer",
     });
-    expect(drafts[0]).toContain("灯下的空瓷碟");
-    expect(drafts[0]).toContain("先擦擦雨吧");
+    expect(drafts[0]).toContain("雾夜水彩");
     expect(drafts[0]).not.toContain(uploaded);
     expect(draws).toHaveLength(0);
     const edited = suggestion + " 远处有一座灯塔。";
@@ -159,10 +171,10 @@ test("a player chooses between authored backgrounds in an independently imported
     await openGallery.click();
     await expect(prompt).toHaveValue(edited);
     drawing.resolve();
-    const name = gallery.getByLabel("背景名称", { exact: true });
+    const name = gallery.getByLabel("图片名称", { exact: true });
     await name.fill("灯塔");
     await gallery
-      .getByRole("button", { name: "加入内容包", exact: true })
+      .getByRole("button", { name: "加入图片库", exact: true })
       .click();
     await expect(
       gallery.getByRole("img", { name: "灯塔", exact: true }),
@@ -172,13 +184,42 @@ test("a player chooses between authored backgrounds in an independently imported
     ).toBeVisible();
     expect(draws).toHaveLength(1);
     expect(JSON.parse(draws[0]!) as { prompt: string }).toMatchObject({
-      prompt: edited,
+      prompt: edited + "\n\n视觉画风说明: 雾夜水彩",
     });
     await page.reload();
     await openGallery.click();
     await expect(
       gallery.getByRole("img", { name: "灯塔", exact: true }),
     ).toBeVisible();
+    await gallery.getByRole("button", { name: "关闭", exact: true }).click();
+    const saved = await rpc<MediaLibraryView>(page, {
+      type: "media.list",
+      owner: { kind: "package", id: pack.localId },
+    });
+    const fallbackRef = saved.assets.find(
+      (asset) => !asset.retired && asset.title === "近岸",
+    )!.ref;
+    const tree = await rpc<{ files: ContentTreeFile[]; treeRevision: string }>(
+      page,
+      { type: "content.read", packageId: pack.localId },
+    );
+    await rpc(page, {
+      type: "content.replace",
+      packageId: pack.localId,
+      baseTreeRevision: tree.treeRevision,
+      files: tree.files.map((file) =>
+        file.path === "control/player-views.yaml"
+          ? {
+              ...file,
+              contents:
+                file.contents.trimEnd() +
+                '\nimages:\n  background:\n    fallback: "@' +
+                fallbackRef +
+                '"\n',
+            }
+          : file,
+      ),
+    });
     const exported = await rpc<{ base64: string }>(page, {
       type: "content.export",
       packageId: pack.localId,
@@ -196,21 +237,22 @@ test("a player chooses between authored backgrounds in an independently imported
       });
     const first = (await newWorld()).world.worldId;
     const second = (await newWorld()).world.worldId;
-    const images = await rpc<BackgroundImageView[]>(page, {
-      type: "world.backgrounds.list",
-      worldId: first,
+    const worldGallery = await rpc<MediaLibraryView>(page, {
+      type: "media.list",
+      owner: { kind: "world", id: first },
     });
+    const images = worldGallery.assets.filter((asset) => !asset.retired);
     expect(images.map((i) => i.title).sort()).toEqual(["灯塔", "近岸"].sort());
-    const { id: removeId } = images[0]!;
+    const defaultImage = images.find((asset) => asset.title === "近岸")!;
+    const chosen = images.find((asset) => asset.title === "灯塔")!;
     await rpc(page, {
-      type: "content.backgrounds.remove",
-      packageId: imported.localId,
-      id: removeId,
+      type: "media.update",
+      owner: { kind: "package", id: imported.localId },
+      id: defaultImage.id,
+      retired: true,
     });
-    const defaultImage = images[0]!;
-    const chosen = images[1]!;
     const visible = page.locator(
-      'img[aria-hidden="true"][src*="/backgrounds/world/"]',
+      'img[aria-hidden="true"][src*="/media/world/"]',
     );
     const reading = page.getByRole("button", { name: "阅读设置", exact: true });
     const choice = page.getByLabel("游玩背景", { exact: true });
@@ -232,7 +274,7 @@ test("a player chooses between authored backgrounds in an independently imported
       defaultImage.assetUrl.replace(first, second),
     );
     await reading.click();
-    await expect(choice).toHaveValue(defaultImage.id);
+    await expect(choice).toHaveValue("__automatic__");
     await choice.selectOption({ label: "无背景" });
     await expect(visible).toHaveCount(0);
     await page.reload();
@@ -384,7 +426,7 @@ test("the image and the paper behind the words can be faded independently in eac
   await expect(paper).toHaveValue(defaultPaper);
   await enter(first);
   await page.getByRole("button", { name: "恢复默认", exact: true }).click();
-  await expect(images.locator("option:checked")).toHaveText("A");
+  await expect(images.locator("option:checked")).toHaveText("自动跟随");
   await page.reload();
   await settings.click();
   await expect(image).toHaveValue(defaultImage);

@@ -1,3 +1,4 @@
+import type { PlayerImages } from "./playerImages.ts";
 import type { FreshContextReason } from "./playFailure.ts";
 
 import type { ModelProviderKind } from "./modelConnections.ts";
@@ -42,6 +43,7 @@ export interface PlayWorkspaceCore {
   playerViews: {
     views: RenderedPlayerView[];
     diagnostics: PlayerViewDiagnostic[];
+    images?: PlayerImages;
   };
   worldRevision: V1WorldRevisionEpochView | null;
   archiveNeedsFreshContext: boolean;

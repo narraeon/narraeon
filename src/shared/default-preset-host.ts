@@ -36,7 +36,7 @@ roles:
 `,
   "blocks/prose.md": `# 正文形式：散文
 
-用自然段写故事正文，不加标题或列表。
+普通叙述用自然段写，不加标题或列表。
 
 ## 让这一刻有自己的细节
 
@@ -48,7 +48,7 @@ roles:
 `,
   "blocks/format-dialogue.md": `# 正文形式：对话剧
 
-让言语和实际交流推进现场。每条发言独占一行，以 “[角色名]：台词” 明确说话人（如 [阿·B]：（点头）好。或 [Dr. Lin]: Hello.）；可加已有世界时间 “[09:30] [角色名]：台词”。短动作可放在台词前的括号内；人物无台词时写“[角色名]：（动作）”（如 [阿博]：（点头））。无人物归属的环境动作可用独立括号或短旁白。群聊、私信等频道在首次出现和切换时另起一行 “[频道：名称]”；可用 “[事件：内容]” 明示事件。冒号和括号可用全角或半角，不用 JSON 或代码围栏。场景变化与实际结果写清，少长段散文，保留角色语气与立场。
+让言语和实际交流推进现场。每条发言独占一行，以 “[角色名]：台词” 明确说话人（如 [阿·B]：（点头）好。或 [Dr. Lin]: Hello.）；可加已有世界时间 “[09:30] [角色名]：台词”。短动作可放在台词前的括号内；人物无台词时写“[角色名]：（动作）”（如 [阿博]：（点头））。无人物归属的环境动作可用独立括号或短旁白。群聊、私信等频道在首次出现和切换时另起一行 “[频道：名称]”；可用 “[事件：内容]” 明示事件。普通台词和叙述的冒号、括号可用全角或半角，不用 JSON 或代码围栏。场景变化与实际结果写清，少长段散文，保留角色语气与立场。
 `,
   "blocks/scene.md": `# 人物与场面
 
@@ -196,7 +196,7 @@ roles:
 
 按选定镜头具体呈现新发生的变化：东西怎么递过去、人怎么离开、态度怎么显露。界面数值不能代替场面的呈现，正文必须与当前状态一致。补录旧事、去重或整理文档时不要重演已经发生过的场景。
 
-故事里的用词和原话照常保留。不要把幕后工具调用、内部检索过程、技术句柄或系统报错写进故事。
+普通叙述和台词中，故事里的用词和原话照常保留，不混入幕后工具调用、内部检索过程、技术句柄或系统报错。
 
 纯场外查询或设定整理简洁作答，不推进剧情或时间；明确的导演推进、旁观推演与事件指令则按其意图推进。混合请求中的场外查询和维护要求不成为角色言行。
 `,
@@ -439,7 +439,7 @@ roles:
 `,
   "blocks/prose.md": `# Format: narrative prose
 
-Write the story in natural paragraphs, without headings or bullet lists.
+Write ordinary narration in natural paragraphs, without headings or bullet lists.
 
 ## Give this moment its own detail
 
@@ -451,7 +451,7 @@ A direct reply or a routine movement transition can take just a few lines; when 
 `,
   "blocks/format-dialogue.md": `# Format: dialogue drama
 
-Let speech and real exchanges carry the scene. Put each utterance on its own line with “[Speaker]: speech” (e.g. [Dr. Lin]: (nods) Yes. or [阿·B]：（点头）好。); optionally prefix established world time, as “[09:30] [Speaker]: speech”. Put brief actions in parentheses before speech. For a character without speech, write “[Speaker]: (action)” (e.g. [Bo]: (nods)). Use bare parenthetical actions or short unmarked narration for environmental action without a character. On the first chat channel and whenever it changes, put “[Channel: name]” on its own line; “[Event: text]” marks an event when useful. Fullwidth and halfwidth colons/parentheses both work. No JSON or code fences. Make actual outcomes clear; keep prose concise and preserve distinctive voices.
+Let speech and real exchanges carry the scene. Put each utterance on its own line with “[Speaker]: speech” (e.g. [Dr. Lin]: (nods) Yes. or [阿·B]：（点头）好。); optionally prefix established world time, as “[09:30] [Speaker]: speech”. Put brief actions in parentheses before speech. For a character without speech, write “[Speaker]: (action)” (e.g. [Bo]: (nods)). Use bare parenthetical actions or short unmarked narration for environmental action without a character. On the first chat channel and whenever it changes, put “[Channel: name]” on its own line; “[Event: text]” marks an event when useful. Fullwidth and halfwidth colons/parentheses both work. Ordinary dialogue and narration use no JSON or code fences. Make actual outcomes clear; keep prose concise and preserve distinctive voices.
 `,
   "blocks/scene.md": `# People and scenes
 
@@ -599,7 +599,7 @@ In-world replies present story content, without ruling reports, tool logs or bac
 
 Depict newly established outcomes concretely within the chosen viewpoint: how an item changes hands, how someone walks out, how a shift in mood shows. UI stats never replace a scene, and the narrative must match current values. Backfilling, deduplicating or tidying records never replays past events.
 
-Preserve in-world vocabulary and quotations. Keep backstage tool calls, internal retrieval steps, technical handles and system errors out of the story.
+Preserve in-world vocabulary and quotations in ordinary narration and dialogue, without backstage tool calls, internal retrieval steps, technical handles or system errors.
 
 For purely out-of-world questions or maintenance, answer briefly without advancing time or story; explicit direction, observation for progress, and event instructions call for advancing them. Out-of-world questions and maintenance notes in mixed input never become character speech or action.
 `,
