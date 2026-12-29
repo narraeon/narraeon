@@ -1231,3 +1231,85 @@ test("media metadata is part of unified references and search but never an edita
     retired.query({ kind: "read_document", document: { shortRef: "photo-a" } }),
   ).toMatchObject({ ok: true, document: { retired: true } });
 });
+
+test("failed same-response media proposals reject only explicit new references, not code or prior uses", () => {
+  const snapshot = WorldDocumentStore.open({
+    layout: "world_state",
+    files: [
+      {
+        path: "state/lore.md",
+        contents: markdownDocument() + "\n![Previously registered](@photo-a)\n",
+      },
+      {
+        path: "state/hero.yaml",
+        contents: yamlDocument({ body: "肖像: { $ref: image-a }\n" }),
+      },
+    ],
+    mediaAssets: [
+      {
+        id: "image-a",
+        ref: "photo-a",
+        title: "Old image",
+        description: "Old description",
+        state: "planned",
+        retired: false,
+      },
+    ],
+  });
+  const failed = new Set(["photo-a"]);
+  const create = {
+    kind: "create" as const,
+    temporaryName: "new-lore",
+    logicalPath: "state/new-lore.md",
+    codec: "markdown" as const,
+    refHint: "new-lore",
+    title: "New lore",
+    summary: "New lore",
+    aliases: [],
+    body: '# New lore\n\n![Title](<@photo-a> "New image")',
+  };
+  const rejected = snapshot.revise({ commands: [create] }, failed);
+  expect(rejected.ok).toBe(false);
+  expect(rejected.diagnostics[0]).toMatchObject({ targetShortRef: "photo-a" });
+  expect(snapshot.revise({ commands: [create] }).ok).toBe(true);
+  const harmless =
+    "# New lore\n\nOrdinary @photo-a and [link](@photo-a).\n\n`![example](@photo-a)`\n\n\\![escaped](@photo-a)\n\n~~~md\n![fenced](@photo-a)\n~~~";
+  expect(
+    snapshot.revise({ commands: [{ ...create, body: harmless }] }, failed).ok,
+  ).toBe(true);
+  const edited = snapshot.revise(
+    {
+      commands: [
+        {
+          kind: "patch",
+          document: { shortRef: "lore" },
+          edits: [
+            {
+              op: "replace_section",
+              locator: { markdown: ["魔法"] },
+              markdown: '## 魔法\n\n![New](<@photo-a> "New image")',
+            },
+            {
+              op: "replace_section",
+              locator: { markdown: ["魔法"] },
+              markdown: "## 魔法\n\nIndependent rule.",
+            },
+          ],
+        },
+      ],
+    },
+    failed,
+  );
+  expect(edited.ok).toBe(true);
+  expect(edited.editOutcomes.map(({ status }) => status)).toEqual([
+    "failed",
+    "applied",
+  ]);
+  if (!edited.ok) throw new Error("Expected independent success");
+  expect(
+    edited.files.find(({ path }) => path === "state/lore.md")?.contents,
+  ).toContain("Independent rule.");
+  expect(
+    edited.files.find(({ path }) => path === "state/hero.yaml")?.contents,
+  ).toContain("$ref: image-a");
+});

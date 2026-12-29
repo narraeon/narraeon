@@ -1,6 +1,7 @@
 import {
   mediaProposalToolName,
   settleMediaProposals,
+  failedMediaProposalRefs,
   type MediaProposalResult,
 } from "../image/MediaProposalTools.ts";
 import { proposeMediaAsset } from "../image/MediaLibrary.ts";
@@ -5142,6 +5143,7 @@ function prepareTool(
                     ? { historySearchContext: historySearchContext() }
                     : {}),
                   locale,
+                  failedMediaRefs: failedMediaProposalRefs(proposals),
                   legacyHistoryTools: hasLegacyHistoryTools(
                     currentPlayPrompt(session).tools,
                   ),

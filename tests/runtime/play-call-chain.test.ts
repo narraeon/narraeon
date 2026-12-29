@@ -21536,6 +21536,52 @@ test.each([false, true])(
               name: "media_propose",
               arguments: { ...proposal.arguments, title: "Different image" },
             },
+            {
+              id: "wrong-create",
+              name: "world_create",
+              arguments: {
+                documents: [
+                  { ...create.arguments.documents[0]!, ref: "wrong-inn" },
+                ],
+              },
+            },
+            {
+              id: "independent-create",
+              name: "world_create",
+              arguments: {
+                documents: [
+                  {
+                    ...create.arguments.documents[0]!,
+                    ref: "unrelated",
+                    body: "Independent: true",
+                  },
+                ],
+              },
+            },
+            {
+              id: "existing-read",
+              name: "context_read",
+              arguments: { documents: ["@current-situation", "@rainy-inn"] },
+            },
+            {
+              id: "partly-valid-patch",
+              name: "world_patch",
+              arguments: {
+                documents: [
+                  {
+                    target: "@current-situation",
+                    edits: [
+                      {
+                        op: "set",
+                        path: ["错误图"],
+                        value: { $ref: "@rainy-inn" },
+                      },
+                      { op: "set", path: ["独立"], value: true },
+                    ],
+                  },
+                ],
+              },
+            },
           ],
         },
         { outcome: "response", text: "The inn waits." },
@@ -21618,6 +21664,29 @@ test.each([false, true])(
         ?.isError,
     ).toBe(true);
     expect(await worlds.readMediaAssets(worldId)).toHaveLength(1);
+    const wrong = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "wrong-create",
+    );
+    expect(wrong?.isError).toBe(true);
+    expect(wrong?.markdown).toContain("@rainy-inn");
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "independent-create")
+        ?.isError,
+    ).not.toBe(true);
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "existing-read")
+        ?.isError,
+    ).not.toBe(true);
+    const mixed = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "partly-valid-patch",
+    );
+    expect(mixed?.isError).not.toBe(true);
+    expect(mixed?.markdown).toContain("@rainy-inn");
+    const files = (await worlds.bindPlayCallChain(worldId)).files;
+    expect(files["state/wrong-inn.yaml"]).toBeUndefined();
+    expect(files["state/unrelated.yaml"]).toContain("Independent: true");
+    expect(files["state/current-situation.yaml"]).not.toContain("错误图");
+    expect(files["state/current-situation.yaml"]).toContain("独立: true");
     const beforeFill = await worlds.currentHead(worldId);
     await worlds.mediaOperation(worldId, (store) =>
       store.fill(

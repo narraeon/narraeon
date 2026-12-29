@@ -5434,6 +5434,67 @@ test.each([false, true])(
             },
           ],
         },
+        {
+          outcome: "response",
+          toolCalls: [
+            {
+              id: "wrong-create",
+              name: "world_revision_create",
+              arguments: {
+                documents: [
+                  {
+                    ...create.arguments.documents[0]!,
+                    path: "state/wrong.yaml",
+                    ref: "wrong",
+                  },
+                ],
+              },
+            },
+            {
+              id: "independent-create",
+              name: "world_revision_create",
+              arguments: {
+                documents: [
+                  {
+                    ...create.arguments.documents[0]!,
+                    path: "state/unrelated.yaml",
+                    ref: "unrelated",
+                    body: "Independent: true",
+                  },
+                ],
+              },
+            },
+            {
+              id: "duplicate",
+              name: "media_propose",
+              arguments: { ...proposal.arguments, title: "Different image" },
+            },
+            {
+              id: "existing-read",
+              name: "world_revision_read",
+              arguments: { documents: ["@inn", "@inn-night"] },
+            },
+            {
+              id: "partly-valid-patch",
+              name: "world_revision_patch",
+              arguments: {
+                documents: [
+                  {
+                    target: "@inn",
+                    edits: [
+                      {
+                        op: "add",
+                        locator: ["Wrong"],
+                        value: { $ref: "@inn-night" },
+                      },
+                      { op: "add", locator: ["Independent"], value: true },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
         { outcome: "response", text: "Done." },
       ],
     });
@@ -5472,6 +5533,47 @@ test.each([false, true])(
     expect(receipts[2]?.markdown).toMatch(/\[dir\] media$/mu);
     expect(receipts[3]?.markdown).toContain("@inn-night");
     expect(receipts[4]?.markdown).toContain("@inn-night");
+    const nextReceipts = host.requests[2]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "wrong-create")
+        ?.isError,
+    ).toBe(true);
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "wrong-create")
+        ?.markdown,
+    ).toContain("@inn-night");
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "duplicate")
+        ?.isError,
+    ).toBe(true);
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "independent-create")
+        ?.isError,
+    ).not.toBe(true);
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "existing-read")
+        ?.isError,
+    ).not.toBe(true);
+    const mixed = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "partly-valid-patch",
+    );
+    expect(mixed?.isError).not.toBe(true);
+    expect(mixed?.markdown).toContain("@inn-night");
+    const checkedFiles = (await workspace.active(worldId))!.files;
+    expect(
+      checkedFiles.find(({ path }) => path === "state/wrong.yaml"),
+    ).toBeUndefined();
+    expect(
+      checkedFiles.find(({ path }) => path === "state/unrelated.yaml")
+        ?.contents,
+    ).toContain("Independent: true");
+    const inn = checkedFiles.find(
+      ({ path }) => path === "state/inn.yaml",
+    )?.contents;
+    expect(inn).not.toContain("Wrong");
+    expect(inn).toContain("Independent: true");
     const media = await worlds.readMediaAssets(worldId);
     expect(media).toMatchObject([{ ref: "inn-night", state: "planned" }]);
     expect(

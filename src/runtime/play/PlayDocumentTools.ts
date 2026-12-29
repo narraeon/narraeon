@@ -220,6 +220,7 @@ interface PlayDocumentToolOptions {
   historySearchContext?: HistorySearchContext;
   locale?: AppLocale;
   legacyHistoryTools?: boolean;
+  failedMediaRefs?: ReadonlySet<string>;
 }
 
 /**
@@ -536,6 +537,7 @@ export class FileNativePlayDocuments {
         args,
         this.#declaredDirectories,
         locale,
+        options.failedMediaRefs,
       );
     if (call.name === "world_patch" || call.name === "world_retire") {
       const requests = batchDocuments(args);
@@ -567,14 +569,23 @@ export class FileNativePlayDocuments {
             locale,
           );
       }
-      const run =
-        call.name === "world_patch"
-          ? applyPlayCandidatePatch
-          : applyPlayCandidateRetirement;
       return combineDocumentResults(
         requests.map((item) => ({
           target: documentItemTarget(item),
-          ...run(this.#candidate, this.#reads, item, locale),
+          ...(call.name === "world_patch"
+            ? applyPlayCandidatePatch(
+                this.#candidate,
+                this.#reads,
+                item,
+                locale,
+                options.failedMediaRefs,
+              )
+            : applyPlayCandidateRetirement(
+                this.#candidate,
+                this.#reads,
+                item,
+                locale,
+              )),
         })),
         locale,
       );
@@ -756,6 +767,7 @@ function applyPlayCandidatePatch(
   reads: WriteAuthorizations,
   args: unknown,
   locale: AppLocale,
+  failedMediaRefs?: ReadonlySet<string>,
 ): PlayDocumentToolResult {
   if (
     !record(args) ||
@@ -845,16 +857,19 @@ function applyPlayCandidatePatch(
     );
   }
   try {
-    const revised = candidate.snapshot.revise({
-      commands: [
-        {
-          kind: "patch",
-          document: { documentId: target.documentId },
-          edits,
-          initializeMissingAppend: true,
-        },
-      ],
-    });
+    const revised = candidate.snapshot.revise(
+      {
+        commands: [
+          {
+            kind: "patch",
+            document: { documentId: target.documentId },
+            edits,
+            initializeMissingAppend: true,
+          },
+        ],
+      },
+      failedMediaRefs,
+    );
     const allOutcomes = [
       ...rejected,
       ...revised.editOutcomes.map((outcome) => {
@@ -1358,6 +1373,7 @@ function applyPlayCandidateCreate(
   args: unknown,
   declaredDirectories: readonly string[],
   locale: AppLocale,
+  failedMediaRefs?: ReadonlySet<string>,
 ): PlayDocumentToolResult {
   const requests = batchDocuments(args);
   if (requests === null)
@@ -1442,7 +1458,7 @@ function applyPlayCandidateCreate(
       body: item.body,
     });
   }
-  const revised = candidate.snapshot.revise({ commands });
+  const revised = candidate.snapshot.revise({ commands }, failedMediaRefs);
   if (!revised.ok || revised.snapshotStatus !== "usable")
     return toolFailure(
       [

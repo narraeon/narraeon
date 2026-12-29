@@ -54,6 +54,7 @@ export interface MediaProposalResult {
   ok: boolean;
   markdown: string;
   mediaIndexUpdate?: MediaIndexUpdate;
+  failedRef?: string;
 }
 
 function proposalArguments(args: unknown): MediaProposalInput | undefined {
@@ -111,6 +112,11 @@ export async function settleMediaProposals(
     if (!args) {
       results.set(call.id, {
         ok: false,
+        ...(isRecord(call.arguments) &&
+        typeof call.arguments.ref === "string" &&
+        /^[a-z][a-z0-9-]{1,31}$/u.test(call.arguments.ref)
+          ? { failedRef: call.arguments.ref }
+          : {}),
         markdown: zh
           ? "图片登记参数无效。请提供合法的 ref、title、description、prompt 和可选 aspect。"
           : "Invalid image proposal. Provide valid ref, title, description, prompt and optional aspect.",
@@ -148,9 +154,22 @@ export async function settleMediaProposals(
     } catch (error) {
       results.set(call.id, {
         ok: false,
+        ...(args.ref === undefined ? {} : { failedRef: args.ref }),
         markdown: `${zh ? "图片登记失败：" : "Image proposal rejected: "}${error instanceof Error ? error.message : zh ? "无法登记图片。" : "Unable to register image."}`,
       });
     }
   }
   return results;
+}
+
+/** A failed proposal makes its incoming reference ambiguous for this response
+ * only. Explicit references in unrelated reads and later responses still work. */
+export function failedMediaProposalRefs(
+  proposals: ReadonlyMap<string, MediaProposalResult>,
+): ReadonlySet<string> {
+  return new Set(
+    [...proposals.values()].flatMap(({ failedRef }) =>
+      failedRef === undefined ? [] : [failedRef],
+    ),
+  );
 }

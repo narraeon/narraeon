@@ -1,4 +1,5 @@
 import {
+  failedMediaProposalRefs,
   mediaProposalToolDefinition,
   mediaProposalGuidance,
   mediaProposalToolName,
@@ -873,6 +874,7 @@ export class SettingAuthoringTransaction {
     );
     const results: SettingAuthoringToolResult[] = [];
     const responseBase = this.files();
+    const failedMediaRefs = failedMediaProposalRefs(proposals);
     let lastSuccessfulWrite = -1;
 
     for (const call of normalized) {
@@ -942,7 +944,7 @@ export class SettingAuthoringTransaction {
         results.push(toToolResult(call.id, this.#executeRead(call), []));
         continue;
       }
-      const result = this.#executeDocumentBatch(call);
+      const result = this.#executeDocumentBatch(call, failedMediaRefs);
       results.push(
         toToolResult(
           call.id,
@@ -1020,7 +1022,10 @@ export class SettingAuthoringTransaction {
     return failure(`Unsupported read tool: ${call.name}`, this.#locale);
   }
 
-  #executeDocumentBatch(call: NormalizedCall): QueryResult {
+  #executeDocumentBatch(
+    call: NormalizedCall,
+    failedMediaRefs: ReadonlySet<string>,
+  ): QueryResult {
     const supplied = call.arguments.documents;
     if (
       !hasOnly(call.arguments, ["documents"]) ||
@@ -1093,7 +1098,7 @@ export class SettingAuthoringTransaction {
             throw new SettingAuthoringError(this.#itemError(index, error));
           }
         });
-        const revised = snapshot.revise({ commands });
+        const revised = snapshot.revise({ commands }, failedMediaRefs);
         if (!revised.ok)
           return failure(
             revised.diagnostics
@@ -1123,8 +1128,12 @@ export class SettingAuthoringTransaction {
         if (!isRecord(entry))
           throw new SettingAuthoringError("Expected a document object.");
         this.#assertAvailable(entry);
-        if (call.operation === "patch") return this.#executePatchGroup(entry);
-        return this.#executeWrite({ ...call, arguments: entry });
+        if (call.operation === "patch")
+          return this.#executePatchGroup(entry, failedMediaRefs);
+        return this.#executeWrite(
+          { ...call, arguments: entry },
+          failedMediaRefs,
+        );
       } catch (error) {
         return this.#failure(error);
       }
@@ -1189,7 +1198,10 @@ ${result.markdown}`;
     this.#reads = reads;
   }
 
-  #executePatchGroup(args: Record<string, unknown>): QueryResult {
+  #executePatchGroup(
+    args: Record<string, unknown>,
+    failedMediaRefs: ReadonlySet<string>,
+  ): QueryResult {
     if (!hasOnly(args, ["target", "edits"]) || !Array.isArray(args.edits))
       return failure(
         "Patch group requires only target and edits.",
@@ -1231,9 +1243,12 @@ ${result.markdown}`;
       throw new Error("Unexpected world-document patch lookup result");
     assertSnapshotReadAuthorization(snapshot.id, reads);
     assertDocumentRead(reads, lookup.document, this.#locale);
-    const revised = snapshot.revise({
-      commands: [{ kind: "patch", document, edits }],
-    });
+    const revised = snapshot.revise(
+      {
+        commands: [{ kind: "patch", document, edits }],
+      },
+      failedMediaRefs,
+    );
     const editDiagnostics = new Set<string>();
     for (const outcome of revised.editOutcomes) {
       const description =
@@ -1289,19 +1304,25 @@ ${result.markdown}`;
       .join("\n");
   }
 
-  #executeWrite(call: NormalizedCall): QueryResult {
+  #executeWrite(
+    call: NormalizedCall,
+    failedMediaRefs: ReadonlySet<string>,
+  ): QueryResult {
     const snapshot = this.#snapshot;
     const reads = cloneReads(this.#reads);
     try {
       if (isWorldWriteCall(call, this.#surface)) {
-        const revised = snapshot.revise({
-          commands: worldRevisionCommands(
-            snapshot,
-            call,
-            this.#surface,
-            this.#locale,
-          ),
-        });
+        const revised = snapshot.revise(
+          {
+            commands: worldRevisionCommands(
+              snapshot,
+              call,
+              this.#surface,
+              this.#locale,
+            ),
+          },
+          failedMediaRefs,
+        );
         if (!revised.ok)
           throw new SettingAuthoringError(
             renderRevisionFailure(
