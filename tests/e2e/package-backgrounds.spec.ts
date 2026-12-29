@@ -41,7 +41,18 @@ test("a player chooses between authored backgrounds in an independently imported
       if (request.url === "/v1/chat/completions") {
         drafts.push(body);
         const chunk = {
-          choices: [{ delta: { content: suggestion }, finish_reason: "stop" }],
+          choices: [
+            {
+              delta: {
+                content: JSON.stringify({
+                  prompt: suggestion,
+                  title: "灯塔",
+                  description: "暮色港湾",
+                }),
+              },
+              finish_reason: "stop",
+            },
+          ],
         };
         response
           .writeHead(200, { "content-type": "text/event-stream" })
@@ -154,6 +165,12 @@ test("a player chooses between authored backgrounds in an independently imported
       exact: true,
     });
     await expect(prompt).toHaveValue(suggestion);
+    await expect(gallery.getByLabel("图片名称", { exact: true })).toHaveValue(
+      "灯塔",
+    );
+    await expect(gallery.getByLabel("画面说明（可选）")).toHaveValue(
+      "暮色港湾",
+    );
     expect(drafts).toHaveLength(1);
     expect(JSON.parse(drafts[0]!) as { model: string }).toMatchObject({
       model: "package-writer",
@@ -169,13 +186,7 @@ test("a player chooses between authored backgrounds in an independently imported
     await expect.poll(() => draws.length).toBe(1);
     await page.reload();
     await openGallery.click();
-    await expect(prompt).toHaveValue(edited);
     drawing.resolve();
-    const name = gallery.getByLabel("图片名称", { exact: true });
-    await name.fill("灯塔");
-    await gallery
-      .getByRole("button", { name: "加入图片库", exact: true })
-      .click();
     await expect(
       gallery.getByRole("img", { name: "灯塔", exact: true }),
     ).toBeVisible();
@@ -245,6 +256,8 @@ test("a player chooses between authored backgrounds in an independently imported
     expect(images.map((i) => i.title).sort()).toEqual(["灯塔", "近岸"].sort());
     const defaultImage = images.find((asset) => asset.title === "近岸")!;
     const chosen = images.find((asset) => asset.title === "灯塔")!;
+    if (defaultImage.state !== "ready" || chosen.state !== "ready")
+      throw new Error("Expected completed gallery images");
     await rpc(page, {
       type: "media.update",
       owner: { kind: "package", id: imported.localId },
@@ -264,6 +277,32 @@ test("a player chooses between authored backgrounds in an independently imported
     await visible.evaluate((image: HTMLImageElement) => image.decode());
     await page.reload();
     await expect(visible).toHaveAttribute("src", chosen.assetUrl);
+    await page.route("**/api/runtime/v1", async (route) => {
+      const body = route.request().postDataJSON() as {
+        request?: { type?: string };
+      } | null;
+      if (body?.request?.type === "media.list") await route.abort();
+      else await route.continue();
+    });
+    await page.reload();
+    await reading.click();
+    await expect(
+      page.getByText("背景列表未能载入。", { exact: true }),
+    ).toBeVisible();
+    await expect(visible).toHaveCount(0);
+    await expect(choice).toHaveValue(chosen.id);
+    await page.unroute("**/api/runtime/v1");
+    await page
+      .getByRole("button", { name: "重新加载背景", exact: true })
+      .click();
+    await expect(visible).toHaveAttribute("src", chosen.assetUrl);
+    await page
+      .getByRole("button", { name: "查看背景原图", exact: true })
+      .click();
+    const lightbox = page.getByRole("dialog", { name: "灯塔" });
+    await expect(lightbox).toBeVisible();
+    await expect(lightbox).not.toContainText("暮色港湾");
+    await lightbox.getByRole("button", { name: "关闭" }).click();
     const asset = await page.request.get(chosen.assetUrl);
     expect((await asset.body()).toString("base64")).toBe(
       chosen.title === "灯塔" ? generated : uploaded,

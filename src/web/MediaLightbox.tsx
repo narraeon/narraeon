@@ -126,7 +126,7 @@ export function MediaImage({
         }
       >
         <span>{uiText("生成图片")}</span>
-        {(caption || image.title) && <span>{caption || image.title}</span>}
+        {(caption ?? image.title) && <span>{caption ?? image.title}</span>}
       </button>
     );
   if (failedUrl === image.assetUrl)

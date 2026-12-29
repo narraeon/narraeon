@@ -254,7 +254,7 @@ export function MediaGallery({
     return finish(next);
   }
   async function propose(draft: MediaPlanDraft, draw: boolean) {
-    return write(async () => {
+    const ok = await write(async () => {
       const asset = await client.request<MediaAssetView>({
         type: "media.propose",
         owner,
@@ -270,6 +270,8 @@ export function MediaGallery({
         if (onPick && next.state === "ready") onPick(next);
       } else if (onPick) onPick(asset);
     });
+    if (!ok) await read().catch(report);
+    return ok;
   }
   async function fill(asset: MediaAssetView, source: MediaSource) {
     return write(async () => {
@@ -303,8 +305,7 @@ export function MediaGallery({
         asset.generation?.status === "succeeded" &&
         !attemptedFinish.current.has(asset.generation.operationId),
     );
-    if (!succeeded || succeeded.state !== "planned" || !succeeded.generation)
-      return;
+    if (succeeded?.state !== "planned" || !succeeded.generation) return;
     attemptedFinish.current.add(succeeded.generation.operationId);
     void write(async () => {
       await finish(succeeded);
@@ -889,7 +890,9 @@ function PlannedAssetControls({
       {status === "not_recorded" && (
         <p role="status">{uiText("还没读到上次的生图记录。")}</p>
       )}
-      {generation?.error && <p role="alert">{generation.error}</p>}
+      {generation?.error && (
+        <p role="alert">{runtimeErrorText(generation.error)}</p>
+      )}
       <div className={styles.actions}>
         {canStart &&
           (connectionName ? (
