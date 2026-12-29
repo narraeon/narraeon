@@ -8,6 +8,10 @@ import type { Gameplay } from "../../src/protocol/gameplay.ts";
 
 // Measured on the same synthetic fixture at main bf1da592 before #558.
 // UTF-8 bytes, not provider-token counts or real-model behavior measurements.
+// #609 introduces new visible-rendering capabilities. Reserve a fixed small
+// additive allowance for their bilingual instructions and examples rather than
+// a percentage increase to the whole older prompt. Measured additional legacy
+// budget use on this fixture: 1,352 B (EN), 1,095 B (ZH).
 test.each([
   {
     locale: "en",
@@ -67,7 +71,9 @@ test.each([
       );
     expect(
       bytes(play) + Buffer.byteLength(play.turnGuide?.text ?? ""),
-    ).toBeLessThanOrEqual(before.play + before.tail);
+    ).toBeLessThanOrEqual(
+      before.play + before.tail + (locale === "en" ? 1500 : 1250),
+    );
     expect(bytes(author)).toBeLessThanOrEqual(before.author * 1.05);
     expect(
       Buffer.byteLength(continuationNotice(locale).text),
