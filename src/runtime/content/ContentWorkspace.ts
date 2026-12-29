@@ -12,6 +12,7 @@ import {
   type SampleContentPackageId,
 } from "../../protocol/sampleContentPackages.ts";
 import { readSampleBackgrounds } from "./SampleBackgrounds.ts";
+import { maxImageBytes } from "../image/ImageBytes.ts";
 import { portableContentTreePathKey } from "../../protocol/contentTree.ts";
 import {
   fictionGameplay,
@@ -37,6 +38,15 @@ import {
   InvalidContentTreeError,
   normalizeCurrentContentTreeFiles,
 } from "./CurrentTreeContentLibrary.ts";
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
+import type { MediaAsset } from "../../protocol/media.ts";
+import {
+  isManagedMediaFile,
+  mediaIndexPath,
+  maxMediaAssets,
+  maxMediaBytes,
+  type MediaStore,
+} from "../image/MediaStore.ts";
 import type { ContentTreeFile } from "./ContentTreeFile.ts";
 import { sampleContentPackageForLocale } from "../../shared/sample-packages/index.ts";
 import {
@@ -59,10 +69,7 @@ export type {
 export type { ContentTreeFile } from "./ContentTreeFile.ts";
 export type { ContentWorkspaceLimits } from "./ContentLimits.ts";
 
-import {
-  isBackgroundPath,
-  portableFileLimit,
-} from "../image/BackgroundFiles.ts";
+import { portableFileLimit } from "../image/BackgroundFiles.ts";
 
 const portableTreeUtf8Decoder = new TextDecoder("utf-8", {
   fatal: true,
@@ -222,6 +229,23 @@ export class ContentWorkspace {
     return this.#currentTreeLibrary.readPackage(localId, includeBackgrounds);
   }
 
+  async readMediaAssets(packageId: string): Promise<MediaAsset[]> {
+    return this.#currentTreeLibrary.mediaOperation(
+      packageId,
+      async (store) => (await store.read()).assets,
+    );
+  }
+
+  mediaOperation<T>(
+    packageId: string,
+    operation: (
+      store: MediaStore,
+      files: readonly ContentTreeFile[],
+    ) => Promise<T>,
+  ): Promise<T> {
+    return this.#currentTreeLibrary.mediaOperation(packageId, operation);
+  }
+
   beginCurrentTreeContentPackageOperation(
     localId: string,
     options: { wait?: boolean; includeBackgrounds?: boolean } = {},
@@ -229,8 +253,11 @@ export class ContentWorkspace {
     return this.#currentTreeLibrary.acquireOperationLease(localId, options);
   }
 
-  inspectCurrentTreeContentPackage(files: readonly ContentTreeFile[]) {
-    return inspectContentPackageCurrentTree(files);
+  inspectCurrentTreeContentPackage(
+    files: readonly ContentTreeFile[],
+    mediaAssets?: readonly MediaReference[],
+  ) {
+    return inspectContentPackageCurrentTree(files, { mediaAssets });
   }
 
   /**
@@ -638,6 +665,8 @@ function parseZipArchiveAtEnd(
   const dataRanges: { start: number; end: number }[] = [];
   let cursor = centralOffset;
   let totalBytes = 0;
+  let mediaBytes = 0;
+  let textFiles = 0;
   for (let index = 0; index < totalEntries; index += 1) {
     assertBufferRange(
       archive,
@@ -732,21 +761,31 @@ function parseZipArchiveAtEnd(
       continue;
     }
 
-    if (files.length + 1 > limits.maxFiles) {
+    const isMedia = isManagedMediaFile(normalizedPath);
+    if (
+      files.length + 1 > limits.maxFiles + maxMediaAssets + 1 ||
+      (!isMedia && ++textFiles > limits.maxFiles)
+    ) {
       throw new ContentPackageImportError(
         "limit_exceeded",
         "The content package exceeds the file-count limit",
       );
     }
-    const fileLimit = portableFileLimit(normalizedPath, limits);
+    const fileLimit =
+      normalizedPath === mediaIndexPath
+        ? limits.maxTotalBytes
+        : isMedia
+          ? maxImageBytes
+          : portableFileLimit(normalizedPath, limits);
     if (uncompressedBytes > fileLimit) {
       throw new ContentPackageImportError(
         "limit_exceeded",
         `A content-package file exceeds the size limit: ${normalizedPath}`,
       );
     }
-    totalBytes += uncompressedBytes;
-    if (totalBytes > limits.maxTotalBytes) {
+    if (isMedia) mediaBytes += uncompressedBytes;
+    else totalBytes += uncompressedBytes;
+    if (totalBytes > limits.maxTotalBytes || mediaBytes > maxMediaBytes) {
       throw new ContentPackageImportError(
         "limit_exceeded",
         "The content package exceeds the total extracted-size limit",
@@ -911,7 +950,7 @@ const crc32Table = Uint32Array.from({ length: 256 }, (_, index) => {
 });
 
 function toCurrentTreeFile(file: PackageFile): ContentTreeFile {
-  if (isBackgroundPath(file.path))
+  if (isManagedMediaFile(file.path) && file.path !== mediaIndexPath)
     return {
       path: file.path,
       encoding: "base64",

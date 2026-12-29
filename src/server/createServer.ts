@@ -188,6 +188,22 @@ export async function createServer(input: {
   });
   registerConversationStream(server, input.runtime);
   server.get<{ Params: { kind: string; ownerId: string; id: string } }>(
+    "/api/runtime/v1/media/:kind/:ownerId/:id",
+    async (request, reply) => {
+      const { kind, ownerId, id } = request.params;
+      if (kind === "package" || kind === "world") {
+        const asset = await input.runtime.media.open(kind, ownerId, id);
+        if (asset)
+          return reply
+            .type(asset.mediaType)
+            .header("Content-Length", asset.size)
+            .header("Cross-Origin-Resource-Policy", "same-origin")
+            .send(asset.stream);
+      }
+      return reply.code(404).send({ error: "Media image not found" });
+    },
+  );
+  server.get<{ Params: { kind: string; ownerId: string; id: string } }>(
     "/api/runtime/v1/backgrounds/:kind/:ownerId/:id",
     async (request, reply) => {
       const { kind, ownerId, id } = request.params;

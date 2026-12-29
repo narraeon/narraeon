@@ -5,6 +5,7 @@ import {
   isPortableOrchestrationKey,
 } from "../../shared/builtin-orchestration-templates.ts";
 import { RuntimeRequestRejection } from "../RuntimeRequestRejection.ts";
+import { MediaStore } from "../image/MediaStore.ts";
 import { validateArchivedBackgrounds } from "../image/WorldBackgroundFiles.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -363,6 +364,7 @@ export class WorldArchives {
               throw new Error("Archive head mismatch");
             await authority.verifyStructure();
             await validateArchivedBackgrounds(sourceRoot);
+            await new MediaStore(sourceRoot).validate();
           } catch (error) {
             if (error instanceof RuntimeRequestRejection) throw error;
             throw new WorldArchiveError(

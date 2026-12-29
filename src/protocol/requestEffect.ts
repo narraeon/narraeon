@@ -16,6 +16,8 @@ const reads = new Set<V1Request["type"]>([
   "model.test",
   "content.read",
   "content.backgrounds.list",
+  "media.list",
+  "media.suggest",
   "content.scripts.read",
   "player-view.preview",
   "content.export",
