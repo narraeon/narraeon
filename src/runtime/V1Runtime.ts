@@ -913,7 +913,7 @@ export class V1Runtime {
               "invalid_request",
               "The selected reference document is unavailable",
             );
-          target = result.body.slice(0, 12_000).toWellFormed();
+          target = `# ${result.document.title}\n\n${result.body.slice(0, 12_000).toWellFormed()}`;
         }
         const host = await this.#modelHost(settings.connectionId).catch(
           (cause: unknown) => {
