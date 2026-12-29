@@ -1,3 +1,4 @@
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { FileNativeStateChange } from "./FileNativeWorldStore.ts";
 import {
@@ -17,9 +18,11 @@ export interface WorldStateRevision {
 
 export function beginWorldStateRevision(
   files: Readonly<Record<string, string>>,
+  mediaAssets?: readonly MediaReference[],
 ): WorldStateRevision {
   const snapshot = WorldDocumentStore.open({
     layout: "world_state",
+    mediaAssets,
     files: Object.entries(files).map(([path, contents]) => ({
       path,
       contents,

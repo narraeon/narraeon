@@ -1,3 +1,4 @@
+import { changedMediaIndexNotice } from "../prompt/MediaIndex.ts";
 import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import type { ObjectConfiguration } from "../config/ObjectConfiguration.ts";
 import type { OrchestrationEditorSession } from "../orchestration/OrchestrationEditorSession.ts";
@@ -244,6 +245,7 @@ export class PlayCommands {
             world: previewWorld(
               WorldDocumentStore.open({
                 layout: "content_package",
+                mediaAssets: package_.mediaAssets,
                 files: package_.files,
               }),
               `content:${request.packageId}.message.genesis.narrator`,
@@ -575,6 +577,7 @@ export class PlayCommands {
               controlFingerprint: fingerprintControl(binding.files),
               documentSnapshot: WorldDocumentStore.open({
                 layout: "world_state",
+                mediaAssets: binding.mediaAssets,
                 files: Object.entries(binding.files).map(
                   ([path, contents]) => ({ path, contents }),
                 ),
@@ -611,7 +614,17 @@ export class PlayCommands {
             ? { toolCallMode: "validated" }
             : {}),
           toolStrategy: preview.compilation.toolStrategy,
-          appended: continueContext ? (live?.transcript ?? []) : [],
+          appended: continueContext
+            ? [
+                ...(live?.transcript ?? []),
+                ...changedMediaIndexNotice(
+                  preview.compilation,
+                  live?.transcript ?? [],
+                  binding.mediaAssets,
+                  this.#services.locale(),
+                ),
+              ]
+            : [],
           operationId: continueContext
             ? currentContext.chainId
             : "next-fresh-context-preview",
