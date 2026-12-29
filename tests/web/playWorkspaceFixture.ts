@@ -459,6 +459,8 @@ export function withPlayWorkspace<T extends FixtureClient>(
     };
   };
   const request = async (input: V1Request): Promise<unknown> => {
+    if (input.type === "story-image.list") return [];
+    if (input.type === "media.list") return { assets: [], visualStyle: "" };
     const base = "worldId" in input ? worlds.get(input.worldId) : undefined;
     if (input.type === "world.surface.read" && base !== undefined) {
       let result: unknown;
