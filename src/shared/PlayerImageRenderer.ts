@@ -66,8 +66,8 @@ function readSelection(value: unknown): ImageSelection | undefined {
     return undefined;
   return {
     path: value.path,
-    ...(value.image ? { image: value.image as string[] } : {}),
-    ...(value.label ? { label: value.label as string[] } : {}),
+    ...(value.image ? { image: value.image } : {}),
+    ...(value.label ? { label: value.label } : {}),
   };
 }
 

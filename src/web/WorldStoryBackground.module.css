@@ -210,7 +210,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .backdrop {
+  .backdrop[data-auto] {
     animation: background-appear 180ms ease-out;
   }
   @keyframes background-appear {

@@ -1,0 +1,246 @@
+import { expect, type Page } from "@playwright/test";
+import type { MediaAssetView } from "../../src/protocol/media.ts";
+import type { ContentTreeFile, V1Request } from "../../src/protocol/v1.ts";
+import { v1Protocol } from "../../src/protocol/v1.ts";
+import { test } from "../support/isolatedRuntimeTest.ts";
+test.use({ runtimeScope: "media-presentation" });
+
+const png =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4f6oDAAUdAlIoRUOeAAAAAElFTkSuQmCC";
+async function rpc<T>(page: Page, request: V1Request): Promise<T> {
+  const response = await page.request.post("/api/runtime/v1", {
+    data: { protocol: v1Protocol, request },
+  });
+  const body = (await response.json()) as { result: T; error?: unknown };
+  expect(response.ok(), JSON.stringify(body.error)).toBe(true);
+  return body.result;
+}
+test("explicit images follow the actual scene and use secure one-hop portraits, with no narrow layout obstruction", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await rpc(page, { type: "preferences.save", locale: "zh-CN" });
+  const { localId } = await rpc<{ localId: string }>(page, {
+    type: "content.create",
+  });
+  const owner = { kind: "package", id: localId } as const;
+  const images: MediaAssetView[] = [];
+  for (let index = 0; index < 6; index++) {
+    const image = await rpc<MediaAssetView>(page, {
+      type: "media.add",
+      owner,
+      title: "图 " + index,
+      description: "PRIVATE ASSET DESCRIPTION " + index,
+      ref: "picture-" + index,
+      source: { kind: "upload", base64: png },
+    });
+    images.push(image);
+  }
+  await rpc(page, {
+    type: "media.update",
+    owner,
+    id: images[0]!.id,
+    focalPoint: { x: 0.2, y: 0.7 },
+  });
+  const doc = (ref: string, body: string) => ({
+    path: "world/" + ref + ".yaml",
+    contents: `$document:
+  id: doc.${ref}
+  ref: ${ref}
+  title: PRIVATE TITLE
+  summary: PRIVATE SUMMARY
+  aliases: []
+${body}\n`,
+  });
+  const config = `format: narraeon.player-views/v1
+views: []
+images:
+  background:
+    scene: { path: [场景图] }
+    location: { path: [地点], image: [场景图] }
+    fallback: "@picture-5"
+  portraits:
+    path: [在场人物]
+    image: [肖像]
+    label: [公开称呼]
+`;
+  for (const count of [0, 1, 4, 6]) {
+    const pack = await rpc<{ files: ContentTreeFile[]; treeRevision: string }>(
+      page,
+      { type: "content.read", packageId: localId },
+    );
+    const result = await rpc<{ status: string }>(page, {
+      type: "content.replace",
+      packageId: localId,
+      baseTreeRevision: pack.treeRevision,
+      files: [
+        { path: "opening.md", contents: "故事开场，不受视觉影响。" },
+        doc(
+          "custom-scene",
+          `场景图: ${count === 4 ? "null" : "{ $ref: " + images[0]!.id + " }"}
+背景: 不应读取为视觉背景
+地点: { $ref: doc.place }
+在场人物: [${Array.from(
+            { length: count },
+            (_, index) => `{ $ref: doc.person-${index} }`,
+          )
+            .concat('"未登记路人"')
+            .join(", ")}]`,
+        ),
+        doc("place", "场景图: { $ref: " + images[1]!.id + " }"),
+        ...Array.from({ length: count }, (_, index) =>
+          doc(
+            "person-" + index,
+            `公开称呼: 人物${index}
+肖像: { $ref: ${images[index]!.id} }
+秘密: STRICTLY PRIVATE CHARACTER ${index}
+`,
+          ),
+        ),
+        {
+          path: "control/frame.yaml",
+          contents: `format: narraeon.world-frame/v1
+bindings: { currentSituation: "@custom-scene" }
+instructions: []
+context:
+  - slot: { kind: current_situation }
+  - slot: { kind: additional_materials }
+`,
+        },
+        { path: "control/player-views.yaml", contents: config },
+      ],
+    });
+    expect(result.status, JSON.stringify(result)).not.toBe("needs_repair");
+    const { world } = await rpc<{ world: { worldId: string } }>(page, {
+      type: "world.create",
+      packageId: localId,
+      operationId: crypto.randomUUID(),
+    });
+    const view = await rpc<{
+      playerViews: {
+        images: {
+          portraits: unknown[];
+          background?: { id: string; assetUrl: string };
+        };
+      };
+    }>(page, { type: "world.read", worldId: world.worldId });
+    expect(view.playerViews.images.portraits).toHaveLength(count);
+    const serialized = JSON.stringify(view.playerViews.images);
+    expect(serialized).not.toContain("STRICTLY PRIVATE CHARACTER");
+    expect(serialized).not.toContain("PRIVATE ASSET DESCRIPTION");
+    expect(serialized).not.toContain("PRIVATE TITLE");
+    const expected = images[count === 4 ? 1 : 0]!.id;
+    expect(view.playerViews.images.background?.id).toBe(expected);
+    for (const width of [1240, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      await page.goto("/#/world/" + world.worldId);
+      const backdrop = page.locator(
+        'img[aria-hidden="true"][src*="/media/world/"]',
+      );
+      await expect(backdrop).toHaveAttribute(
+        "src",
+        view.playerViews.images.background!.assetUrl,
+      );
+      expect(
+        await backdrop.evaluate(
+          (image) => getComputedStyle(image).pointerEvents,
+        ),
+      ).toBe("none");
+      if (count !== 4)
+        expect(
+          await backdrop.evaluate(
+            (image) => getComputedStyle(image).objectPosition,
+          ),
+        ).toBe("20% 70%");
+      if (width > 640)
+        await page.getByRole("button", { name: "此刻", exact: true }).click();
+      const region = page.getByRole("region", { name: "在场人物图片" });
+      if (count === 0) {
+        await expect(region).toHaveCount(0);
+        continue;
+      }
+      await expect(region).toBeVisible();
+      if (count > 4 && width > 640)
+        await region.getByRole("button", { name: /在场人物图片/ }).click();
+      await expect(region.locator("button img")).toHaveCount(count);
+      const layout = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        viewport: innerWidth,
+        story: document
+          .querySelector(".world-reader-scroll")!
+          .getBoundingClientRect().width,
+      }));
+      expect(layout.scroll).toBeLessThanOrEqual(layout.viewport);
+      expect(layout.story).toBeGreaterThan(200);
+      await region
+        .locator("button")
+        .filter({ has: page.locator("img") })
+        .first()
+        .click();
+      const dialog = page.getByRole("dialog", { name: "人物0" });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).not.toContainText("PRIVATE ASSET DESCRIPTION");
+      await dialog.getByRole("button", { name: "关闭" }).click();
+      await expect(dialog).toHaveCount(0);
+    }
+  }
+});
+
+test("document image picker writes a valid durable reference only through the existing save action", async ({
+  page,
+}) => {
+  await rpc(page, { type: "preferences.save", locale: "zh-CN" });
+  const { localId } = await rpc<{ localId: string }>(page, {
+    type: "content.create",
+  });
+  const image = await rpc<MediaAssetView>(page, {
+    type: "media.add",
+    owner: { kind: "package", id: localId },
+    title: "外景",
+    ref: "outdoor-image",
+    source: { kind: "upload", base64: png },
+  });
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto("/#/content/" + localId);
+  const nav = page.getByRole("navigation", { name: "设定完善工具" });
+  await nav.getByRole("button", { name: "编辑", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "内容包文件编辑" });
+  const sourcePath = "world/current-situation.yaml";
+  await panel
+    .getByRole("button", { name: "打开 " + sourcePath, exact: true })
+    .click();
+  const source = panel.getByLabel("编辑 " + sourcePath, { exact: true });
+  await panel.getByText("绑定图片", { exact: true }).click();
+  await panel.getByLabel("图片字段（已有或新建）").fill("场景图");
+  await panel
+    .getByRole("button", { name: "选择或添加图片", exact: true })
+    .click();
+  const picker = page.getByRole("dialog", { name: "选择图片" });
+  await picker.getByRole("button", { name: "选用", exact: true }).click();
+  await expect(source).toHaveValue(
+    new RegExp("场景图:[\\s\\S]*\\$ref: " + image.id),
+  );
+  const pending = await rpc<{ files: ContentTreeFile[] }>(page, {
+    type: "content.read",
+    packageId: localId,
+  });
+  expect(
+    pending.files.find((file) => file.path === sourcePath)?.contents,
+  ).not.toContain(image.id);
+  await panel.getByRole("button", { name: "整批保存", exact: true }).click();
+  await expect
+    .poll(async () => {
+      const saved = await rpc<{ files: ContentTreeFile[]; status: string }>(
+        page,
+        { type: "content.read", packageId: localId },
+      );
+      return saved.files.find((file) => file.path === sourcePath)?.contents;
+    })
+    .toContain(image.id);
+  const { world } = await rpc<{ world: { worldId: string } }>(page, {
+    type: "world.create",
+    packageId: localId,
+    operationId: crypto.randomUUID(),
+  });
+  expect(world.worldId).toBeTruthy();
+});

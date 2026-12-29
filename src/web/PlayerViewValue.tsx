@@ -46,7 +46,7 @@ export function PlayerValue({
       isRecord(value.image) &&
       typeof value.image.id === "string" &&
       typeof value.image.assetUrl === "string" &&
-      value.image.assetUrl.startsWith("/api/runtime/v1/media/world/") &&
+      value.image.assetUrl.startsWith("/api/runtime/v1/media/") &&
       typeof value.image.title === "string"
     ) {
       const { id, assetUrl, title, focalPoint } = value.image;

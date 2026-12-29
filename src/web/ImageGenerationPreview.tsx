@@ -66,6 +66,7 @@ export function ImageGenerationPreview({
   draftKey,
   heading,
   suggestion,
+  visualStyle,
   children,
 }: {
   client: RuntimeClient;
@@ -74,7 +75,12 @@ export function ImageGenerationPreview({
   /** An authoring surface recalls only its own request, independently of the selected connection. */
   draftKey?: string;
   heading?: string;
-  suggestion?: { enabled: boolean; request: () => Promise<string> };
+  suggestion?: {
+    enabled: boolean;
+    request: (intent: string) => Promise<string>;
+    description?: string;
+  };
+  visualStyle?: string;
   children?: (result: ImageOperationView & { assetUrl: string }) => ReactNode;
 }): React.JSX.Element {
   const id = useId();
@@ -121,7 +127,7 @@ export function ImageGenerationPreview({
     setSuggesting(true);
     setError(null);
     try {
-      const value = await suggestion.request();
+      const value = await suggestion.request(prompt.trim());
       if (mounted.current) editPrompt(value);
     } catch (reason) {
       if (mounted.current)
@@ -202,7 +208,13 @@ export function ImageGenerationPreview({
         type: "image.generate",
         operationId,
         connectionId,
-        prompt: prompt.trim(),
+        prompt: visualStyle?.trim()
+          ? prompt.trim() +
+            "\n\n" +
+            uiText("视觉画风说明") +
+            ": " +
+            visualStyle.trim()
+          : prompt.trim(),
       };
     }
     sending.current = true;
@@ -273,13 +285,17 @@ export function ImageGenerationPreview({
               {uiText(suggesting ? "正在拟写图片描述…" : "用文字模型拟写描述")}
             </button>
             <span className="field-note">
-              {uiText(
-                suggestion.enabled
-                  ? "文字模型会使用已保存的开场白和设定。"
-                  : "可直接写图片描述，也可以先为内容包配置文字模型。",
-              )}
+              {suggestion.description ??
+                uiText(
+                  suggestion.enabled
+                    ? "文字模型会使用已保存的开场白和设定。"
+                    : "可直接写图片描述，也可以先为内容包配置文字模型。",
+                )}
             </span>
           </div>
+        )}
+        {visualStyle?.trim() && (
+          <p className="field-note">{uiText("生图时也会带入视觉画风说明。")}</p>
         )}
         <p className="field-note" id={id + "-charge"}>
           {uiText("每次生成一张图片，服务商可能计费。")}

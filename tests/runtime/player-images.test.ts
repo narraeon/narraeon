@@ -50,7 +50,7 @@ images:
     fallback: "@default-image"
   portraits: { path: [在场人物], image: [肖像], label: [公开称呼] }
 `;
-function render(scene: string, place: string = "{ $ref: media.place-image }") {
+function render(scene: string, place = "{ $ref: media.place-image }") {
   const snapshot = WorldDocumentStore.open({
     layout: "world_state",
     mediaAssets: assets,

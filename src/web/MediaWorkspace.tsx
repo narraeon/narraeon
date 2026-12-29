@@ -80,19 +80,22 @@ export function MediaWorkspaceProvider({
     inFlight.current = { revision, request };
     return request;
   }, [client, stableOwner, revision]);
-  function notifyChanged() {
+  const notifyChanged = useCallback(() => {
     setRevision((previous) => previous + 1);
-  }
+  }, []);
 
   const opener = useRef<HTMLElement | null>(null);
-  function open(next: PickerOptions = {}, trigger?: HTMLElement) {
-    opener.current =
-      trigger ??
-      (document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null);
-    setOptions(next);
-  }
+  const open = useCallback(
+    (next: PickerOptions = {}, trigger?: HTMLElement) => {
+      opener.current =
+        trigger ??
+        (document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null);
+      setOptions(next);
+    },
+    [],
+  );
   return (
     <WorkspaceContext.Provider
       value={{

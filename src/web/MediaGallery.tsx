@@ -311,14 +311,23 @@ export function MediaGallery({
               disabled={busy}
               draftKey={draftKey}
               heading={uiText("生成图片")}
+              {...(library?.visualStyle
+                ? { visualStyle: library.visualStyle }
+                : {})}
               suggestion={{
                 enabled: modelConfigured,
-                request: async () =>
+                description: uiText(
+                  modelConfigured
+                    ? "文字模型会参考选中的文档、当前画风和已填写的意图。"
+                    : "未配置文字模型，仍可手填提示词。",
+                ),
+                request: async (intent) =>
                   (
                     await client.request<{ prompt: string }>({
                       type: "media.suggest",
                       owner,
                       ...(documentRef ? { documentRef } : {}),
+                      ...(intent ? { intent } : {}),
                     })
                   ).prompt,
               }}

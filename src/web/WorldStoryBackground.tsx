@@ -55,6 +55,12 @@ export function WorldPlaySurface({
       key={image.assetUrl}
       ref={photo}
       className={styles.backdrop}
+      data-auto={
+        (backgrounds.automatic &&
+          backgrounds.choice === "__automatic__" &&
+          !image.assetUrl.includes("/backgrounds/world/")) ||
+        undefined
+      }
       src={image.assetUrl}
       style={
         image.focalPoint
@@ -94,7 +100,8 @@ export function WorldBackgroundPicker({
   const openImage = useMediaLightbox();
   return (
     <>
-      {(backgrounds.selected || backgrounds.images.length > 0) && (
+      {(backgrounds.selected !== undefined ||
+        backgrounds.images.length > 0) && (
         <label className={styles.picker}>
           <span id={labelId}>{uiText("游玩背景")}</span>
           <select

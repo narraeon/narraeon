@@ -28,7 +28,7 @@ export interface PlayerViewRenderInput {
     ): WorldDocumentQueryResult;
   };
   control: string;
-  image?(ref: string): DisplayImage | undefined;
+  image?: (ref: string) => DisplayImage | undefined;
 }
 
 export interface PlayerViewBinding {

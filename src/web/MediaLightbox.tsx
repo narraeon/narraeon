@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useCallback,
   useId,
   useRef,
   useState,
@@ -23,14 +24,14 @@ export function useMediaLightbox(): OpenImage {
 export function MediaLightboxProvider({ children }: { children: ReactNode }) {
   const [image, setImage] = useState<DisplayImage | null>(null);
   const opener = useRef<HTMLElement | null>(null);
-  function open(next: DisplayImage, trigger?: HTMLElement) {
+  const open = useCallback((next: DisplayImage, trigger?: HTMLElement) => {
     opener.current =
       trigger ??
       (document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null);
     setImage(next);
-  }
+  }, []);
   return (
     <LightboxContext.Provider value={open}>
       {children}

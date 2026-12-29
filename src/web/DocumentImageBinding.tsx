@@ -44,7 +44,7 @@ export function DocumentImageBinding({
   function bind(asset: MediaAssetView) {
     setError("");
     if (codec === "markdown") {
-      const caption = asset.title.replace(/[\[\]\\\n\r]/gu, " ");
+      const caption = asset.title.replace(/[[\]\\\n\r]/gu, " ");
       onChange(
         file.contents.trimEnd() +
           "\n\n![" +
@@ -64,7 +64,7 @@ export function DocumentImageBinding({
       setError(uiText("请选择有效的 YAML 图片字段。"));
       return;
     }
-    parsed.set(field.trim(), { $ref: "@" + asset.ref });
+    parsed.set(field.trim(), { $ref: asset.id });
     onChange(parsed.toString({ lineWidth: 0 }));
   }
   const ref = readWorldDocumentHeader(file).ref;
@@ -165,7 +165,10 @@ export function documentImageReferences(file: ContentTreeFile): string[] {
       const match = /^\s{0,3}(`{3,}|~{3,})/u.exec(line);
       if (match) {
         if (!fence) fence = match[1]!;
-        else if (match[1]![0] === fence[0] && match[1]!.length >= fence.length)
+        else if (
+          match[1]!.startsWith(fence[0]!) &&
+          match[1]!.length >= fence.length
+        )
           fence = "";
         continue;
       }

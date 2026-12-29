@@ -1,3 +1,4 @@
+import { mediaAssetView, type MediaAsset } from "../../protocol/media.ts";
 import {
   readPlayerViewPresentations,
   presentationResourceClosure,
@@ -125,15 +126,24 @@ export function previewLocalPlayerViews(
   target: ObjectTarget,
   files: readonly ContentTreeFile[],
   grants: readonly string[],
+  mediaAssets: readonly MediaAsset[] = [],
 ) {
   const snapshot = WorldDocumentStore.open({
     layout: target.kind === "package" ? "content_package" : "world_revision",
     files,
+    mediaAssets,
   });
   const source = files.find(({ path }) => path === "control/player-views.yaml");
+  const images = new Map(mediaAssets.map((asset) => [asset.ref, asset]));
   const playerViews = new PlayerViewRenderer().render({
     snapshot,
     control: source?.contents ?? "",
+    image(ref) {
+      const asset = images.get(ref);
+      if (!asset) return undefined;
+      const { id, assetUrl, focalPoint } = mediaAssetView(asset, target);
+      return { id, assetUrl, title: "", ...(focalPoint ? { focalPoint } : {}) };
+    },
   });
   // Invalid custom declarations are ordinary views, not failed read requests.
   // Preserve their view-specific diagnostics for the authoring preview.

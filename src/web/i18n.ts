@@ -3800,6 +3800,13 @@ Object.assign(englishMessages, {
   "在源码中声明 images，仅展示明确选择的字段，路径从框架实际绑定的当前情境开始。":
     "Declare images in source. Only explicitly selected fields are displayed, starting from the current situation bound in the frame.",
   图片绑定诊断: "Image binding diagnostics",
+  兜底背景: "Fallback background",
+  "生图时也会带入视觉画风说明。":
+    "Image generation also includes the visual style description.",
+  "文字模型会参考选中的文档、当前画风和已填写的意图。":
+    "The text model uses the chosen document, visual style and written intent.",
+  "未配置文字模型，仍可手填提示词。":
+    "No text model configured; you can still write the prompt yourself.",
   "请选择 PNG、JPEG、WebP 或 GIF 图片。":
     "Choose a PNG, JPEG, WebP or GIF image.",
 });
