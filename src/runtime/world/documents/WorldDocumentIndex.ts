@@ -13,6 +13,7 @@ import {
   projectExplicitReferenceValues,
   uniqueDocumentDescriptors,
 } from "../../../shared/world-documents/WorldDocumentReferences.ts";
+import type { MediaReference } from "../../../shared/world-documents/MediaReference.ts";
 import { WorldDocumentReadIndex } from "../../../shared/world-documents/WorldDocumentReadIndex.ts";
 import {
   diagnostic,
@@ -41,12 +42,14 @@ import type {
 /** Runtime queries of one fixed document tree, including its private cursor scope. */
 export class WorldDocumentIndex extends WorldDocumentReadIndex {
   readonly #cursorSecret = randomBytes(32);
+  readonly mediaAssets: readonly MediaReference[];
   readonly #fileInspections: ReadonlyMap<string, InternalDocumentEntry>;
 
   constructor(
     layout: WorldDocumentLayout,
     files: readonly WorldDocumentFile[],
     previousFiles?: ReadonlyMap<string, InternalDocumentEntry>,
+    mediaAssets: readonly MediaReference[] = [],
   ) {
     const inspections = new Map<string, InternalDocumentEntry>();
     super(
@@ -63,13 +66,24 @@ export class WorldDocumentIndex extends WorldDocumentReadIndex {
         inspections.set(file.path, inspection);
         return inspection;
       },
+      mediaAssets,
+    );
+    this.mediaAssets = freeze(
+      mediaAssets.map(({ id, ref, title, description, retired }) =>
+        freeze({ id, ref, title, description, retired }),
+      ),
     );
     this.#fileInspections = inspections;
     Object.freeze(this);
   }
 
   withFiles(files: readonly WorldDocumentFile[]): WorldDocumentIndex {
-    return new WorldDocumentIndex(this.layout, files, this.#fileInspections);
+    return new WorldDocumentIndex(
+      this.layout,
+      files,
+      this.#fileInspections,
+      this.mediaAssets,
+    );
   }
 
   query(request: WorldDocumentQuery): WorldDocumentQueryResult {

@@ -26,6 +26,8 @@ export interface WorldDocumentDescriptor {
   readonly retired: boolean;
   readonly codec: WorldDocumentCodec;
   readonly logicalPath: string;
+  /** Independently managed, read-only image metadata, not a document file. */
+  readonly mediaAsset?: true;
 }
 
 export type WorldDocumentLocator =
