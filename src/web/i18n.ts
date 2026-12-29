@@ -3823,8 +3823,9 @@ Object.assign(englishMessages, {
     "The text model uses the chosen document, visual style and written intent.",
   "未配置文字模型，仍可手填提示词。":
     "No text model configured; you can still write the prompt yourself.",
-  "请选择 PNG、JPEG、WebP 或 GIF 图片。":
-    "Choose a PNG, JPEG, WebP or GIF image.",
+  生成图片: "Generate image",
+  图片: "Image",
+  修改源码: "Edit source",
 });
 
 export function setWebLocale(locale: AppLocale): void {
