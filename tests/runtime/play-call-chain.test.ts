@@ -21539,6 +21539,7 @@ test.each([false, true])(
           ],
         },
         { outcome: "response", text: "The inn waits." },
+        { outcome: "response", text: "Now the image is available." },
       ],
     });
     let chain = new PlayCallChain(worlds);
@@ -21617,5 +21618,33 @@ test.each([false, true])(
         ?.isError,
     ).toBe(true);
     expect(await worlds.readMediaAssets(worldId)).toHaveLength(1);
+    const beforeFill = await worlds.currentHead(worldId);
+    await worlds.mediaOperation(worldId, (store) =>
+      store.fill(
+        images[0]!.id,
+        Buffer.from(
+          "R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==",
+          "base64",
+        ),
+      ),
+    );
+    expect(await worlds.currentHead(worldId)).toBe(beforeFill);
+    await chain.append({
+      worldId,
+      chainId: "proposal-chain",
+      exchangeId: "third",
+      playerText: "Continue",
+      modelHost: host,
+    });
+    const delta = host.requests[4]!.appended.filter(
+      (item) => item.kind === "runtime_notice" && item.notice === "media_index",
+    );
+    expect(delta).toHaveLength(1);
+    expect(delta[0]).toMatchObject({
+      mediaIndexUpdate: {
+        upsert: [{ ref: "rainy-inn", state: "ready" }],
+        remove: [],
+      },
+    });
   },
 );

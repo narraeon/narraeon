@@ -286,7 +286,7 @@ export function settingImprovementRuntimeContract(
 - YAML 中指向整份文档的机械引用只写成单键 map，例如 { $ref: "@alex" }；普通字符串中的 @alex 仍只是文字。frame 与 player-view selector 的 document 值也写成 "@alex"，局部位置另用 locator 表达。
 - YAML locator 可混合 map key 与从 0 开始的数组下标。用 remove 删除一个既有节点；用 append 追加数组项；不要为了删一个键或改一条数组项而整份重写文档。
 - 删除不再需要的 world 文档用 setting_delete。同批删除的文档之间的引用不阻挡删除；仅在没有 currentSituation、frame 或 player-view 选择、也没有批外存活文档以 $ref 指向它们时才接受整批。
-- 任何准备持久化的字符串中若仍包含字面的 \\uXXXX，说明工具参数被重复转义；该调用会被拒绝。请重新发送真实 Unicode 字符，不要要求 Runtime 猜测解码。
+- 文档工具准备持久化的字符串中若仍包含字面的 \\uXXXX，说明工具参数被重复转义；该调用会被拒绝。请重新发送真实 Unicode 字符，不要要求 Runtime 猜测解码。
 
 ## 内容包在游玩中的生命周期
 
@@ -325,7 +325,7 @@ ${settingTitleMechanics(locale)}
 - A mechanical YAML reference to one whole document is a one-key map such as { $ref: "@alex" }; @alex inside an ordinary string is still only text. The document value in frame and player-view selectors is likewise "@alex", with any local position expressed separately by a locator.
 - A YAML locator may mix map keys and zero-based array indexes. Use remove for one existing node and append for a new array item; never rewrite a whole document merely to delete one key or change one array item.
 - Delete obsolete world documents with setting_delete. References within the deletion batch do not block it. Runtime accepts the whole batch only when no currentSituation, frame, player view or surviving document points to its members; every blocking location is returned precisely.
-- If any string to be persisted still contains a literal \\uXXXX sequence, its tool arguments were double-escaped and that call is rejected. Resend real Unicode characters; Runtime will not guess-decode them.
+- If any string to be persisted by a document tool still contains a literal \\uXXXX sequence, its tool arguments were double-escaped and that call is rejected. Resend real Unicode characters; Runtime will not guess-decode them.
 
 ## Content-package lifecycle during play
 
@@ -2741,7 +2741,10 @@ function catalogEntryLine(
   entry: WorldDocumentCatalogResult["entries"][number],
   scope: DirectoryScope,
 ): string {
-  if (entry.kind === "directory") return `- [dir] ${entry.logicalPath}/`;
+  if (entry.kind === "directory")
+    return entry.logicalPath === "media"
+      ? "- [dir] media"
+      : `- [dir] ${entry.logicalPath}/`;
   if (entry.document === undefined)
     return `- [damaged] ${entry.logicalPath} · ${entry.diagnostics.map(({ code }) => code).join(", ")}`;
   if (entry.document.mediaAsset)

@@ -1,3 +1,4 @@
+import type { MediaIndexUpdate } from "../prompt/MediaIndex.ts";
 import {
   mediaDirectoryScope,
   mediaDirectoryHandle,
@@ -96,7 +97,7 @@ export interface PlayDocumentToolItemResult extends DocumentToolResult {
 }
 
 export interface PlayDocumentToolResult extends DocumentToolResult {
-  mediaIndexUpdate?: import("../prompt/MediaIndex.ts").MediaIndexUpdate;
+  mediaIndexUpdate?: MediaIndexUpdate;
   completeHistoryRefs?: string[];
   nextMaterials?: MaterialSelection[];
   resolution?: ResolutionReceipt;

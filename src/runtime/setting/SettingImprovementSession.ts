@@ -984,7 +984,7 @@ export class SettingImprovementSession {
     session: StoredSettingImprovementSession,
     assistantItemIndex: number,
     calls: readonly ModelHostToolCall[],
-    lease: import("../content/ContentWorkspace.ts").CurrentTreeContentPackageOperationLease,
+    lease: CurrentTreeContentPackageOperationLease,
   ) {
     const request = session.requests?.at(-1);
     const bootstrap =
