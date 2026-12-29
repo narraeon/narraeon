@@ -8,6 +8,16 @@ let activeLocale: AppLocale = defaultAppLocale;
 
 const englishMessages: Record<string, string> = {
   富文本: "Rich text",
+  为此段配图: "Illustrate this passage",
+  本段配图: "Passage illustration",
+  "图片已生成，等待保存。": "Image generated; waiting for local save.",
+  "仅参考这段已提交的正文；可以补充当时已知的场景细节。":
+    "Only this committed passage is referenced. You can add scene details known at the time.",
+  "为以下已提交的场面配图：": "Illustrate this committed scene:",
+  恢复原生图任务: "Resume the original image task",
+  重试本地保存: "Retry local save",
+  "重新生成（可能再次计费）": "Generate again (may charge again)",
+  "确认生图（可能计费）": "Confirm generation (may charge)",
   配图建议: "Illustration suggestion",
   建议画幅: "Suggested aspect ratio",
   玩家视图呈现: "Player view presentation",

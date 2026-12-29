@@ -253,7 +253,7 @@ export function sanitizedStoryRichText(
     image.decoding = "async";
     image.tabIndex = 0;
     image.setAttribute("role", "button");
-    image.setAttribute("aria-label", image.alt || asset.title);
+    image.setAttribute("aria-label", image.alt || uiText("图片"));
     images.set(image, asset);
   }
   return { fragment, css: sheets.join("\n"), images };

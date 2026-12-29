@@ -103,7 +103,7 @@ describe("standalone story visual sections", () => {
     });
   });
   it("the actual bilingual prompt examples parse into the three separate block kinds", () => {
-    for (const locale of ["zh-CN", "en-US"] as const) {
+    for (const locale of ["zh-CN", "en"] as const) {
       const prompt = storyVisualGuidance(locale);
       expect(prompt).toContain("![");
       const sections = storyVisualSections(prompt);

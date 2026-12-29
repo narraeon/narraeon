@@ -82,7 +82,7 @@ export function StoryInlineImage({
 }) {
   const [failed, setFailed] = useState(false);
   if (failed) return <>{alt}</>;
-  const label = alt || asset.title;
+  const label = alt || uiText("图片");
   return (
     <figure className={styles.imageFigure} data-story-inline-image={asset.id}>
       <button

@@ -1,5 +1,6 @@
 import type { Readable } from "node:stream";
 import { summarizeContentPackage } from "./content/CurrentTreeContentLibrary.ts";
+import { StoryIllustrations } from "./image/StoryIllustrations.ts";
 import type { MediaRequest } from "../protocol/media.ts";
 import { MediaLibrary } from "./image/MediaLibrary.ts";
 import { WorldDocumentStore } from "./world/WorldDocumentStore.ts";
@@ -98,6 +99,7 @@ export class V1Runtime {
   readonly images: ImageGeneration;
   readonly backgrounds: BackgroundLibrary;
   readonly media: MediaLibrary;
+  readonly #storyIllustrations: StoryIllustrations;
   readonly #generationActivity: GenerationActivity | undefined;
   readonly #chatGptAccess = new AsyncLocalStorage<boolean>();
   readonly #modelFetch: typeof fetch;
@@ -164,6 +166,11 @@ export class V1Runtime {
     });
     this.#worlds = new FileNativeWorldStore(input.dataRoot);
     this.media = new MediaLibrary(this.#content, this.#worlds, this.images);
+    this.#storyIllustrations = new StoryIllustrations(
+      this.#worlds,
+      this.images,
+      this.media,
+    );
     this.backgrounds = new BackgroundLibrary(
       this.#content,
       this.#worlds,
@@ -764,6 +771,8 @@ export class V1Runtime {
     request: V1Request,
     playCallChainObserver?: PlayCallChainObserver,
   ): Promise<unknown> {
+    if (hasCommandPrefix(request, "story-image"))
+      return this.#storyIllustrations.handle(request);
     if (hasCommandPrefix(request, "media")) return this.#mediaCommand(request);
     if (
       hasCommandPrefix(request, "content.backgrounds") ||
