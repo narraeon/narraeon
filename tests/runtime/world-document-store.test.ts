@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { mediaProposalRefs } from "../../src/runtime/image/MediaProposalTools.ts";
 import { WorldDocumentStore } from "../../src/runtime/world/WorldDocumentStore.ts";
 
 describe("WorldDocumentStore open/query Interface", () => {
@@ -1341,4 +1342,29 @@ test("failed same-response media proposals reject only explicit new references, 
   expect(
     edited.files.find(({ path }) => path === "state/hero.yaml")?.contents,
   ).toContain("$ref: image-a");
+});
+
+test("one requested image ref maps to its allocated asset only for this response", () => {
+  const aliases = mediaProposalRefs(
+    new Map([
+      [
+        "old-collision",
+        { ok: true, markdown: "", requestedRef: "inn", actualRef: "inn-2" },
+      ],
+      [
+        "twice-one",
+        { ok: true, markdown: "", requestedRef: "rain", actualRef: "rain" },
+      ],
+      [
+        "twice-two",
+        { ok: true, markdown: "", requestedRef: "rain", actualRef: "rain-2" },
+      ],
+      ["invalid", { ok: false, markdown: "", requestedRef: "tree" }],
+    ]),
+  );
+  expect(aliases.get("inn")).toBe("inn-2");
+  expect(aliases.get("rain")).toBeNull();
+  expect(aliases.get("rain-2")).toBeUndefined();
+  expect(aliases.get("tree")).toBeNull();
+  expect(mediaProposalRefs(new Map()).size).toBe(0);
 });

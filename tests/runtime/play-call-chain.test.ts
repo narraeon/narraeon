@@ -21687,7 +21687,7 @@ test.each([false, true])(
       ({ toolCallId }) => toolCallId === "partly-valid-patch",
     );
     expect(mixed?.isError).not.toBe(true);
-    expect(mixed?.markdown).toContain("rainy-inn-2");
+    expect(mixed?.markdown).toContain("错误图");
     const files = (await worlds.bindPlayCallChain(worldId)).files;
     expect(files["state/wrong-inn.yaml"]).toContain(allocated.id);
     expect(files["state/wrong-inn.yaml"]).not.toContain(images[0]!.id);
@@ -21695,6 +21695,7 @@ test.each([false, true])(
     expect(files["state/unrelated.yaml"]).toContain("Independent: true");
     expect(files["state/current-situation.yaml"]).toContain("错误图");
     expect(files["state/current-situation.yaml"]).toContain(allocated.id);
+    expect(files["state/current-situation.yaml"]).toContain(images[0]!.id);
     expect(files["state/current-situation.yaml"]).toContain("独立: true");
     const beforeFill = await worlds.currentHead(worldId);
     await worlds.mediaOperation(worldId, (store) =>
