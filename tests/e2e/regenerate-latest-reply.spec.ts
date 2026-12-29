@@ -249,6 +249,10 @@ test("重新生成最新回复追加一次时间线修订，保留原文和旧�
     await expect(
       latestReply.getByRole("button", { name: "复制原文" }),
     ).toBeFocused();
+    const illustrate = latestReply.getByRole("button", { name: "为此段配图" });
+    await expect(illustrate).toBeEnabled();
+    await page.keyboard.press("Tab");
+    await expect(illustrate).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(
       latestReply.getByRole("button", { name: "创建分叉" }),
