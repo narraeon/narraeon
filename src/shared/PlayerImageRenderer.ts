@@ -254,7 +254,22 @@ export function renderPlayerImages(input: {
       : undefined;
   if (background?.fallback && !scene && !location && !fallback)
     diagnostics.push("The fallback image is not available");
-  const selectedBackground = scene ?? location ?? fallback;
+  const legacy = input.assets.find(
+    (asset) => asset.legacyBackgroundId && !asset.retired,
+  );
+  const legacyBackground = legacy && {
+    id: legacy.id,
+    assetUrl:
+      "/api/runtime/v1/backgrounds/" +
+      input.owner.kind +
+      "/" +
+      encodeURIComponent(input.owner.id) +
+      "/" +
+      legacy.legacyBackgroundId,
+    title: "",
+    ...(legacy.focalPoint ? { focalPoint: legacy.focalPoint } : {}),
+  };
+  const selectedBackground = scene ?? location ?? fallback ?? legacyBackground;
   if (configuration.portraits) {
     const seen = new Set<string>();
     for (const image of resolve(configuration.portraits)) {
