@@ -149,8 +149,8 @@ export async function settleMediaProposals(
           ...(args.ref !== undefined && args.ref !== asset.ref
             ? [
                 zh
-                  ? `请求 @${args.ref} 重名，实际登记为 @${asset.ref}；本批文档写入使用该请求引用自动绑定新图片，后续使用实际引用。`
-                  : `Requested @${args.ref} was occupied; registered @${asset.ref}. Same-response document writes using the requested ref bind the new image; use the actual ref thereafter.`,
+                  ? `请求 @${args.ref} 重名，实际登记为 @${asset.ref}。`
+                  : `Requested @${args.ref} was occupied; registered @${asset.ref}.`,
               ]
             : []),
           `@${asset.ref} · ${asset.title} · ${status}`,
@@ -168,6 +168,18 @@ export async function settleMediaProposals(
         markdown: `${zh ? "图片登记失败：" : "Image proposal rejected: "}${error instanceof Error ? error.message : zh ? "无法登记图片。" : "Unable to register image."}`,
       });
     }
+  }
+  const aliases = mediaProposalRefs(results);
+  for (const result of results.values()) {
+    if (!result.ok || result.requestedRef === undefined) continue;
+    if (aliases.get(result.requestedRef) === null)
+      result.markdown += zh
+        ? `\n同批多次声明 @${result.requestedRef}，该请求引用有歧义；请在下一次响应中使用回执的唯一实际引用。`
+        : `\nMultiple proposals used @${result.requestedRef} in this response. The bare requested ref is ambiguous; use a unique actual ref from the receipts in a later response.`;
+    else if (result.actualRef !== result.requestedRef)
+      result.markdown += zh
+        ? " 本批文档写入使用该请求引用自动绑定新图片；后续使用实际引用。"
+        : " Same-response document writes using the requested ref bind the new image; use the actual ref thereafter.";
   }
   return results;
 }
