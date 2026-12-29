@@ -5934,7 +5934,20 @@ test.each([false, true])(
     const fixture = await createFixture([
       {
         outcome: "response",
-        toolCalls: proposalFirst ? [proposal, create] : [create, proposal],
+        toolCalls: [
+          ...(proposalFirst ? [proposal, create] : [create, proposal]),
+          { id: "root-list", name: "setting_list", arguments: {} },
+          {
+            id: "media-list",
+            name: "setting_list",
+            arguments: { directory: "media" },
+          },
+          {
+            id: "media-search",
+            name: "setting_search",
+            arguments: { query: "rain", within: "media" },
+          },
+        ],
       },
       { outcome: "response", text: "Done." },
     ]);
@@ -5951,10 +5964,16 @@ test.each([false, true])(
     const receipts = fixture.host.requests[1]!.appended.filter(
       (item) => item.kind === "tool",
     );
-    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual(
-      proposalFirst ? ["propose", "create"] : ["create", "propose"],
-    );
+    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual([
+      ...(proposalFirst ? ["propose", "create"] : ["create", "propose"]),
+      "root-list",
+      "media-list",
+      "media-search",
+    ]);
     expect(receipts.every(({ isError }) => isError !== true)).toBe(true);
+    expect(receipts[2]?.markdown).toMatch(/\[dir\] media$/mu);
+    expect(receipts[3]?.markdown).toContain("@inn-night");
+    expect(receipts[4]?.markdown).toContain("@inn-night");
     const snapshot = await fixture.content.readCurrentTreeContentPackage(
       fixture.packageId,
     );

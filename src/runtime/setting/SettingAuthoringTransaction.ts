@@ -2741,7 +2741,10 @@ function catalogEntryLine(
   entry: WorldDocumentCatalogResult["entries"][number],
   scope: DirectoryScope,
 ): string {
-  if (entry.kind === "directory") return `- [dir] ${entry.logicalPath}/`;
+  if (entry.kind === "directory")
+    return entry.logicalPath === "media"
+      ? "- [dir] media"
+      : `- [dir] ${entry.logicalPath}/`;
   if (entry.document === undefined)
     return `- [damaged] ${entry.logicalPath} · ${entry.diagnostics.map(({ code }) => code).join(", ")}`;
   if (entry.document.mediaAsset)
