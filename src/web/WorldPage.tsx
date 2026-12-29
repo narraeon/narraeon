@@ -1,4 +1,8 @@
-import { MediaGalleryButton, useMediaWorkspace } from "./MediaWorkspace.tsx";
+import {
+  MediaGalleryButton,
+  useMediaObservation,
+  useMediaWorkspace,
+} from "./MediaWorkspace.tsx";
 import { PlayerPortraits } from "./PlayerPortraits.tsx";
 import { PlayerImageContext } from "./StoryAvatars.ts";
 import type { LocalPlayerViewPreview } from "./PlayerViewEditor.tsx";
@@ -28,7 +32,10 @@ import {
 import { PlayComposer } from "./PlayComposer.tsx";
 import { StorySkinControl, useStorySkin } from "./StoryDialogue.tsx";
 import { readStoryPresentation } from "./story-presentation.ts";
-import { WorldPlaySurface, WorldBackgroundPlaceholder } from "./WorldStoryBackground.tsx";
+import {
+  WorldPlaySurface,
+  WorldBackgroundPlaceholder,
+} from "./WorldStoryBackground.tsx";
 import { useWorldBackgrounds } from "./useWorldBackgrounds.ts";
 import {
   WorldHeaderChrome,
@@ -606,12 +613,19 @@ export function WorldPage({
     mediaWorkspace?.revision,
     readingOpen,
   );
-  const lastMediaRevision = useRef(mediaWorkspace?.revision);
+  useMediaObservation(
+    workspace?.stamp
+      ? `${workspace.stamp.instance}:${workspace.stamp.coreRevision}`
+      : undefined,
+    backgrounds.images.length > 0 ||
+      (backgrounds.choice !== "__automatic__" && backgrounds.choice !== ""),
+  );
+  const lastMediaRevision = useRef(mediaWorkspace?.localRevision);
   useEffect(() => {
-    if (lastMediaRevision.current === mediaWorkspace?.revision) return;
-    lastMediaRevision.current = mediaWorkspace?.revision;
+    if (lastMediaRevision.current === mediaWorkspace?.localRevision) return;
+    lastMediaRevision.current = mediaWorkspace?.localRevision;
     void refreshWorld().catch(() => undefined);
-  }, [mediaWorkspace?.revision, refreshWorld]);
+  }, [mediaWorkspace?.localRevision, refreshWorld]);
 
   useLayoutEffect(() => {
     storyItems.current = playTimeline?.items ?? [];
