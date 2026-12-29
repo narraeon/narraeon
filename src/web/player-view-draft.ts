@@ -1,3 +1,4 @@
+import { publicDisplayImage } from "../protocol/playerImages.ts";
 import type { MediaAssetView } from "../protocol/media.ts";
 import { PlayerViewRenderer } from "../shared/PlayerViewRenderer.ts";
 import {
@@ -42,8 +43,7 @@ export function buildPlayerViewDraft(
         image(ref) {
           const asset = lookup.get(ref);
           if (!asset) return undefined;
-          const { id, title, assetUrl, focalPoint } = asset;
-          return { id, title, assetUrl, ...(focalPoint ? { focalPoint } : {}) };
+          return publicDisplayImage(asset);
         },
       });
     },

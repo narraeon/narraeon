@@ -28,7 +28,7 @@ import {
 import { PlayComposer } from "./PlayComposer.tsx";
 import { StorySkinControl, useStorySkin } from "./StoryDialogue.tsx";
 import { readStoryPresentation } from "./story-presentation.ts";
-import { WorldPlaySurface } from "./WorldStoryBackground.tsx";
+import { WorldPlaySurface, WorldBackgroundPlaceholder } from "./WorldStoryBackground.tsx";
 import { useWorldBackgrounds } from "./useWorldBackgrounds.ts";
 import {
   WorldHeaderChrome,
@@ -2543,6 +2543,7 @@ export function WorldPage({
               aria-busy={pending !== null || activeStatus === "running"}
               aria-label={uiText("故事时间线")}
             >
+              <WorldBackgroundPlaceholder backgrounds={backgrounds} />
               <ArtifactExtensionMount
                 mount="story"
                 storyTimeline={playTimeline?.items}

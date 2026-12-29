@@ -21,6 +21,8 @@ import { uiText } from "./i18n.ts";
 
 interface PickerOptions {
   documentRef?: string;
+  storyMessageId?: string;
+  assetId?: string;
   onPick?: (asset: MediaAssetView) => void;
 }
 interface MediaWorkspaceState {
@@ -119,6 +121,8 @@ export function MediaWorkspaceProvider({
               modelConfigured={modelConfigured}
               opener={opener}
               documentRef={options.documentRef}
+              storyMessageId={options.storyMessageId}
+              assetId={options.assetId}
               onChanged={notifyChanged}
               onConfigureImages={() => {
                 setOptions(undefined);

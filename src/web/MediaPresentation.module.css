@@ -55,6 +55,11 @@
   object-fit: cover;
   max-height: none;
 }
+.plannedCard {
+  min-height: 4rem;
+  align-content: center;
+  border-style: dashed;
+}
 .imageCard span {
   overflow-wrap: anywhere;
   text-align: center;

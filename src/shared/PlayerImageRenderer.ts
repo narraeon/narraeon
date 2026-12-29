@@ -3,7 +3,11 @@ import {
   type MediaAsset,
   type MediaOwner,
 } from "../protocol/media.ts";
-import type { DisplayImage, PlayerImages } from "../protocol/playerImages.ts";
+import {
+  publicDisplayImage,
+  type DisplayImage,
+  type PlayerImages,
+} from "../protocol/playerImages.ts";
 import {
   parseRestrictedYamlDocument,
   exceedsRestrictedYamlShape,
@@ -159,13 +163,14 @@ export function renderPlayerImages(input: {
   // Legacy compatibility uses explicit migration metadata; no file-name guess.
   for (const asset of input.assets) {
     if (
+      asset.state === "ready" &&
       asset.legacyAvatarName &&
       !asset.retired &&
       !avatars.has(asset.legacyAvatarName)
     )
       avatars.set(
         asset.legacyAvatarName,
-        mediaAssetView(asset, input.owner).assetUrl,
+        mediaAssetView(asset, input.owner).assetUrl!,
       );
   }
   function display(
@@ -174,8 +179,7 @@ export function renderPlayerImages(input: {
   ): DisplayImage | undefined {
     const asset = ref === undefined ? undefined : assets.get(ref);
     if (!asset) return undefined;
-    const { id, assetUrl, focalPoint } = mediaAssetView(asset, input.owner);
-    return { id, assetUrl, title, ...(focalPoint ? { focalPoint } : {}) };
+    return publicDisplayImage(mediaAssetView(asset, input.owner), title);
   }
   const frame = control(input.frame);
   const current =
@@ -240,7 +244,8 @@ export function renderPlayerImages(input: {
         const image = display(reference(item), name);
         if (image) {
           results.push(image);
-          if (name) avatars.set(name, image.assetUrl);
+          if (name && image.state !== "planned")
+            avatars.set(name, image.assetUrl);
         }
       }
     }
@@ -259,7 +264,8 @@ export function renderPlayerImages(input: {
   if (background?.fallback && !scene && !location && !fallback)
     diagnostics.push("The fallback image is not available");
   const legacy = input.assets.find(
-    (asset) => asset.legacyBackgroundId && !asset.retired,
+    (asset) =>
+      asset.state === "ready" && asset.legacyBackgroundId && !asset.retired,
   );
   const legacyBackground = legacy && {
     id: legacy.id,
@@ -271,6 +277,7 @@ export function renderPlayerImages(input: {
       "/" +
       legacy.legacyBackgroundId,
     title: "",
+    legacyBackground: true,
     ...(legacy.focalPoint ? { focalPoint: legacy.focalPoint } : {}),
   };
   const selectedBackground = scene ?? location ?? fallback ?? legacyBackground;

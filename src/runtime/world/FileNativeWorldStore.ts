@@ -1,4 +1,5 @@
 import { pruneStoryImageAttachments } from "../image/StoryImageAttachments.ts";
+import { publicDisplayImage } from "../../protocol/playerImages.ts";
 import type { MediaAsset } from "../../protocol/media.ts";
 import {
   MediaStore,
@@ -1272,16 +1273,12 @@ export class FileNativeWorldStore {
       image(ref) {
         const asset = mediaByRef.get(ref);
         if (!asset) return undefined;
-        const { id, assetUrl, focalPoint } = mediaAssetView(asset, {
-          kind: "world",
-          id: worldId,
-        });
-        return {
-          id,
-          assetUrl,
-          title: "",
-          ...(focalPoint ? { focalPoint } : {}),
-        };
+        return publicDisplayImage(
+          mediaAssetView(asset, {
+            kind: "world",
+            id: worldId,
+          }),
+        );
       },
     });
     return {
@@ -2042,6 +2039,7 @@ export class FileNativeWorldStore {
           headPosition(sourceHead),
         );
         await copyForkClosure(sourceRoot, staging, ledger.shouldCopy);
+        await new MediaStore(staging).detachGenerationBindings();
         await ledger.finish(staging);
         await forkArtifactClosure(staging, {
           sourceWorldId: input.sourceWorldId,

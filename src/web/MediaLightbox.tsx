@@ -8,13 +8,17 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import type { DisplayImage } from "../protocol/playerImages.ts";
+import type {
+  DisplayImage,
+  ReadyDisplayImage,
+} from "../protocol/playerImages.ts";
+import { useMediaWorkspace } from "./MediaWorkspace.tsx";
 import { useModalDialog } from "./useModalDialog.ts";
 import { uiText } from "./i18n.ts";
 import styles from "./MediaPresentation.module.css";
 
 export type { DisplayImage } from "../protocol/playerImages.ts";
-type OpenImage = (image: DisplayImage, opener?: HTMLElement) => void;
+type OpenImage = (image: ReadyDisplayImage, opener?: HTMLElement) => void;
 const LightboxContext = createContext<OpenImage>(() => {
   /* previews may omit the host */
 });
@@ -22,9 +26,9 @@ export function useMediaLightbox(): OpenImage {
   return useContext(LightboxContext);
 }
 export function MediaLightboxProvider({ children }: { children: ReactNode }) {
-  const [image, setImage] = useState<DisplayImage | null>(null);
+  const [image, setImage] = useState<ReadyDisplayImage | null>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const open = useCallback((next: DisplayImage, trigger?: HTMLElement) => {
+  const open = useCallback((next: ReadyDisplayImage, trigger?: HTMLElement) => {
     opener.current =
       trigger ??
       (document.activeElement instanceof HTMLElement
@@ -53,7 +57,7 @@ function Lightbox({
   opener,
   close,
 }: {
-  image: DisplayImage;
+  image: ReadyDisplayImage;
   opener: React.RefObject<HTMLElement | null>;
   close: () => void;
 }) {
@@ -104,7 +108,27 @@ export function MediaImage({
   caption?: string;
 }) {
   const open = useMediaLightbox();
+  const workspace = useMediaWorkspace();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (image.state === "planned")
+    return (
+      <button
+        type="button"
+        className={`${styles.imageCard} ${styles.plannedCard} ${className}`}
+        disabled={!workspace}
+        aria-label={
+          image.title
+            ? uiText("生成图片：{title}", { title: image.title })
+            : uiText("生成图片")
+        }
+        onClick={(event) =>
+          workspace?.open({ assetId: image.id }, event.currentTarget)
+        }
+      >
+        <span>{uiText("生成图片")}</span>
+        {(caption || image.title) && <span>{caption || image.title}</span>}
+      </button>
+    );
   if (failedUrl === image.assetUrl)
     return showError ? (
       <p role="alert">{uiText("这张图片未能载入。")}</p>

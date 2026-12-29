@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaLibraryView } from "../protocol/media.ts";
-import type { DisplayImage } from "../protocol/playerImages.ts";
-import type { BackgroundImageView } from "../protocol/backgrounds.ts";
+import {
+  publicDisplayImage,
+  type DisplayImage,
+  type ReadyDisplayImage,
+} from "../protocol/playerImages.ts";
 import type { WorldPageClient } from "./WorldPlayStore.ts";
 import { isResponseRecord } from "./RuntimeResponse.ts";
 import {
@@ -12,16 +15,16 @@ import {
   type WorldBackgroundBlend,
 } from "./WorldBackgroundPreferences.ts";
 
-function isBackground(value: unknown): value is BackgroundImageView {
+function isBackground(value: unknown): value is Background {
   if (
     !isResponseRecord(value) ||
     typeof value.id !== "string" ||
     !value.id ||
-    typeof value.title !== "string" ||
-    typeof value.assetUrl !== "string" ||
-    !value.assetUrl
+    typeof value.title !== "string"
   )
     return false;
+  if (value.state === "planned") return value.assetUrl === undefined;
+  if (typeof value.assetUrl !== "string" || !value.assetUrl) return false;
   const url = new URL(value.assetUrl, window.location.href);
   return (
     url.protocol === window.location.protocol &&
@@ -31,12 +34,11 @@ function isBackground(value: unknown): value is BackgroundImageView {
   );
 }
 
-type Background = BackgroundImageView &
-  DisplayImage & {
-    legacyBackgroundId?: string;
-    blobId?: string;
-    retired?: boolean;
-  };
+type Background = DisplayImage & {
+  legacyBackgroundId?: string;
+  blobId?: string;
+  retired?: boolean;
+};
 
 interface WorldBackgroundList {
   worldId: string;
@@ -55,7 +57,7 @@ export function useWorldBackgrounds(
   readingOpen = false,
 ) {
   const [list, setList] = useState<WorldBackgroundList>();
-  const [failedImage, setFailedImage] = useState<BackgroundImageView>();
+  const [failedImage, setFailedImage] = useState<ReadyDisplayImage>();
   const [reload, setReload] = useState(0);
   const pendingBlend = useRef<{
     worldId: string;
@@ -124,18 +126,32 @@ export function useWorldBackgrounds(
           })) as MediaLibraryView;
           if (!Array.isArray(view.assets) || !view.assets.every(isBackground))
             throw new Error("Invalid media library");
-          images = view.assets.map((image) =>
-            image.legacyBackgroundId
-              ? {
-                  ...image,
-                  assetUrl:
-                    "/api/runtime/v1/backgrounds/world/" +
-                    encodeURIComponent(worldId) +
-                    "/" +
-                    image.legacyBackgroundId,
-                }
-              : image,
-          );
+          images = view.assets.map((asset) => {
+            const legacy =
+              asset.state !== "planned" && asset.legacyBackgroundId;
+            const image = publicDisplayImage(
+              legacy
+                ? {
+                    ...asset,
+                    assetUrl:
+                      "/api/runtime/v1/backgrounds/world/" +
+                      encodeURIComponent(worldId) +
+                      "/" +
+                      legacy,
+                  }
+                : asset,
+              asset.title,
+              Boolean(legacy),
+            );
+            return {
+              ...image,
+              retired: asset.retired,
+              ...(asset.legacyBackgroundId
+                ? { legacyBackgroundId: asset.legacyBackgroundId }
+                : {}),
+              ...(asset.blobId ? { blobId: asset.blobId } : {}),
+            };
+          });
         } else {
           const legacy = await client.request({
             type: "world.backgrounds.list",
@@ -201,15 +217,27 @@ export function useWorldBackgrounds(
         image.blobId === current?.choice),
   );
   const selected =
-    current === undefined ||
-    current.choice === "" ||
-    (current.choice !== null && !current.listLoaded)
+    current === undefined || current.choice === ""
       ? undefined
       : current.choice === null
         ? (automatic ?? fallback)
-        : (locked ?? automatic ?? fallback);
+        : (locked ??
+          (current.listLoaded && !current.listFailed
+            ? (automatic ?? fallback)
+            : undefined));
+  const waitingForLock =
+    current?.choice != null &&
+    current.choice !== "" &&
+    !locked &&
+    (!current.listLoaded || current.listFailed);
   const choice =
-    current?.choice === "" ? "" : locked ? locked.id : "__automatic__";
+    current?.choice === ""
+      ? ""
+      : locked
+        ? locked.id
+        : waitingForLock
+          ? current!.choice!
+          : "__automatic__";
 
   function choose(choice: string | null) {
     saveWorldBackgroundChoice(worldId, choice);
@@ -266,7 +294,9 @@ export function useWorldBackgrounds(
     automatic: mediaRevision !== undefined,
     listFailed: shouldRead && (current?.listFailed ?? false),
     imageFailed:
-      selected !== undefined && failedImage?.assetUrl === selected.assetUrl,
+      selected?.state !== "planned" &&
+      selected !== undefined &&
+      failedImage?.assetUrl === selected.assetUrl,
     markFailed: setFailedImage,
     choose,
     retry: () => {
