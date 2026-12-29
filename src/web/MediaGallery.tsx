@@ -16,7 +16,7 @@ import type {
 import type { ImageConnectionLibraryView } from "../protocol/imageConnections.ts";
 import { maxImageBytes } from "../protocol/imageConnections.ts";
 import type { RuntimeClient } from "./runtimeClient.ts";
-import { LocalImage } from "./BackgroundImageCandidate.tsx";
+import { LocalImage } from "./MediaLocalPreview.tsx";
 import { MediaImage } from "./MediaLightbox.tsx";
 import { ImageGenerationPreview } from "./ImageGenerationPreview.tsx";
 import { useModalDialog } from "./useModalDialog.ts";
@@ -621,6 +621,8 @@ function UploadImage({
               return;
             }
             if (
+              next.type &&
+              next.type !== "application/octet-stream" &&
               !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(
                 next.type,
               )

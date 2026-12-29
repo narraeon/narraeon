@@ -154,7 +154,7 @@ export function DocumentImages({ file }: { file: ContentTreeFile }) {
   );
 }
 
-export function documentImageReferences(file: ContentTreeFile): string[] {
+function documentImageReferences(file: ContentTreeFile): string[] {
   if (file.encoding !== undefined) return [];
   const codec = documentCodec(file.path);
   if (codec === "markdown") {

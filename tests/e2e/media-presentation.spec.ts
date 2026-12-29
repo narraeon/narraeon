@@ -253,3 +253,95 @@ test("document image picker writes a valid durable reference only through the ex
   });
   expect(world.worldId).toBeTruthy();
 });
+
+test("optional browser WebP conversion retains dimensions, and GIF uploads preserve exact bytes", async ({
+  page,
+}) => {
+  await rpc(page, { type: "preferences.save", locale: "zh-CN" });
+  const { localId } = await rpc<{ localId: string }>(page, {
+    type: "content.create",
+  });
+  await page.goto("/#/content/" + localId);
+  await page.getByRole("button", { name: "图片库", exact: true }).click();
+  const gallery = page.getByRole("dialog", { name: "图片库" });
+  const input = gallery.getByLabel("从本机上传图片");
+  const localUpload = async (
+    name: string,
+    mimeType: string,
+    buffer: Buffer,
+  ) => {
+    await gallery
+      .getByRole("button", { name: "从本机上传图片", exact: true })
+      .click();
+    await input.setInputFiles({ name, mimeType, buffer });
+  };
+  const pngData = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 160;
+    const ctx = canvas.getContext("2d")!;
+    const pixels = ctx.createImageData(canvas.width, canvas.height);
+    let seed = 1234;
+    for (let index = 0; index < pixels.data.length; index += 4) {
+      for (let channel = 0; channel < 3; channel++) {
+        seed = (1664525 * seed + 1013904223) >>> 0;
+        pixels.data[index + channel] = seed >>> 24;
+      }
+      pixels.data[index + 3] = 255;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return canvas.toDataURL("image/png").split(",")[1]!;
+  });
+  await localUpload(
+    "Original.png",
+    "image/png",
+    Buffer.from(pngData, "base64"),
+  );
+  await gallery.getByRole("checkbox", { name: /高画质 WebP/ }).check();
+  await gallery
+    .getByRole("button", { name: "加入图片库", exact: true })
+    .click();
+  await expect(
+    gallery.getByRole("img", { name: "Original", exact: true }),
+  ).toBeVisible();
+  const owner = { kind: "package", id: localId } as const;
+  const first = await rpc<{ assets: MediaAssetView[] }>(page, {
+    type: "media.list",
+    owner,
+  });
+  expect(first.assets[0]).toMatchObject({
+    mediaType: "image/webp",
+    width: 320,
+    height: 160,
+  });
+  // Two frames, duplicated with independent image data, must never enter the
+  // optional single-frame WebP conversion path.
+  const one = Buffer.from(
+    "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+    "base64",
+  );
+  const gif = Buffer.concat([
+    one.subarray(0, -1),
+    one.subarray(19, -1),
+    Buffer.from([0x3b]),
+  ]);
+  await localUpload("Animation.gif", "image/gif", gif);
+  await expect(
+    gallery.getByRole("checkbox", { name: /高画质 WebP/ }),
+  ).toHaveCount(0);
+  await gallery
+    .getByRole("button", { name: "加入图片库", exact: true })
+    .click();
+  await expect(
+    gallery.getByRole("img", { name: "Animation", exact: true }),
+  ).toBeVisible();
+  const second = await rpc<{ assets: MediaAssetView[] }>(page, {
+    type: "media.list",
+    owner,
+  });
+  const animation = second.assets.find((image) => image.title === "Animation")!;
+  expect(animation.mediaType).toBe("image/gif");
+  expect(await (await page.request.get(animation.assetUrl)).body()).toEqual(
+    gif,
+  );
+});
