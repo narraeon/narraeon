@@ -3780,6 +3780,7 @@ Object.assign(englishMessages, {
   "图片已更新。": "Image updated.",
   选择图片: "Select image",
   图片库: "Image gallery",
+  读取图片库: "Read image gallery",
   视觉画风: "Visual style",
   "视觉画风已保存。": "Visual style saved.",
   视觉画风说明: "Visual style description",

@@ -43,6 +43,8 @@ interface StoryImageWorkspace {
   records: ReadonlyMap<string, StoryImageView>;
   assets: ReadonlyMap<string, MediaAssetView>;
   visualStyle: string;
+  mediaReady: boolean;
+  readMedia: (() => Promise<void>) | undefined;
   resolveImage: StoryVisualEnvironment["resolveImage"];
   onImage: StoryVisualEnvironment["onImage"];
   manual: string | undefined;
@@ -63,7 +65,8 @@ export function StoryImageProvider({
   children: ReactNode;
 }) {
   // Shared metadata view; even retired references remain resolvable in history.
-  const notifyMediaChanged = useMediaWorkspace()?.notifyChanged;
+  const media = useMediaWorkspace();
+  const notifyMediaChanged = media?.notifyChanged;
   const openImage = useMediaLightbox();
   const [records, setRecords] = useState<StoryImageView[]>([]);
   const [ready, setReady] = useState(false);
@@ -184,6 +187,8 @@ export function StoryImageProvider({
         ),
         assets: maps.ids,
         visualStyle: library?.visualStyle ?? "",
+        mediaReady: media === undefined || library !== undefined,
+        readMedia: media?.readLibrary,
         resolveImage,
         onImage,
         manual,
@@ -528,6 +533,25 @@ function StoryImageForm({
           )}
         </>
       )}
+      {canStart && !workspace.mediaReady && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            void workspace
+              .readMedia?.()
+              .catch((reason: unknown) =>
+                setError(
+                  reason instanceof Error
+                    ? runtimeErrorText(reason.message)
+                    : uiText("读取失败"),
+                ),
+              )
+          }
+        >
+          {uiText("读取图片库")}
+        </button>
+      )}
       {canStart && visualStyle.trim() && (
         <p className="field-note">{uiText("生图时也会带入视觉画风说明。")}</p>
       )}
@@ -585,6 +609,7 @@ function StoryImageForm({
             type="button"
             disabled={
               disabled ||
+              !workspace.mediaReady ||
               !connectionId ||
               !prompt.trim() ||
               effectivePrompt.length > 65_536
