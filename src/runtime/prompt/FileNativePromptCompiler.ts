@@ -2229,10 +2229,13 @@ function validateModel(model: FileNativePromptInput["modelBinding"]): void {
   }
 }
 
+type DirectReferences = WorldDocumentSelectNodeResult["references"];
+
 interface RenderedSnapshotDocument {
   kind: "rendered_document";
   descriptor: WorldDocumentDescriptor;
   markdown: string;
+  references: DirectReferences;
 }
 
 interface CompleteDocumentRead {
@@ -2349,6 +2352,7 @@ function renderSnapshotDocument(
     return {
       kind: "rendered_document",
       descriptor: read.descriptor,
+      references: [],
       markdown: `## ${read.descriptor.title} [ref: @${read.descriptor.shortRef} · Markdown]\n\n> ${read.descriptor.summary}\n\n${read.body.trim()}`,
     };
   const selected = snapshot.query({
@@ -2365,6 +2369,7 @@ function renderSnapshotDocument(
   return {
     kind: "rendered_document",
     descriptor: read.descriptor,
+    references: selected.references,
     markdown: renderYamlDocument(read.descriptor, selected.node.value),
   };
 }
@@ -2415,6 +2420,10 @@ function resolveContext(
       "world frame.context must be an array",
     );
   const selected: SelectedMaterial[] = [];
+  const directTargets = new Map<
+    string,
+    { target: WorldDocumentDescriptor; slotId?: string }
+  >();
   const currentSituation = isRecord(worldFrame.bindings)
     ? worldFrame.bindings.currentSituation
     : undefined;
@@ -2471,8 +2480,18 @@ function resolveContext(
         "world_frame_invalid",
         "A context entry must be a slot",
       );
+    if (
+      slot.expandReferences !== undefined &&
+      (typeof slot.expandReferences !== "boolean" ||
+        !["current_situation", "document", "node"].includes(slot.kind))
+    )
+      throw new PromptCompilationError(
+        "world_frame_invalid",
+        "expandReferences is a boolean on current_situation, document, or node slots",
+      );
+    let references: DirectReferences = [];
     if (slot.kind === "current_situation")
-      addDocumentSelection(
+      references = addDocumentSelection(
         parseDocumentQueryTarget(stringOrEmpty(currentSituation)),
         "current_situation",
         true,
@@ -2504,7 +2523,7 @@ function resolveContext(
         ...(typeof slot.id === "string" ? { slotId: slot.id } : {}),
       };
     else if (slot.kind === "document")
-      addDocumentSelection(
+      references = addDocumentSelection(
         parseDocumentQueryTarget(stringOrEmpty(slot.document)),
         "document",
         slot.required !== false,
@@ -2515,7 +2534,7 @@ function resolveContext(
         locale,
       );
     else if (slot.kind === "node")
-      addNodeSelection(
+      references = addNodeSelection(
         parseDocumentQueryTarget(stringOrEmpty(slot.document)),
         slot.locator,
         "node",
@@ -2534,7 +2553,23 @@ function resolveContext(
     if (typeof slot.id === "string")
       for (const material of selected.slice(selectionStart))
         material.slotId = slot.id;
+    if (slot.expandReferences === true)
+      for (const { target } of references) {
+        // The only traversal sources are the exact, explicitly marked slots.
+        // Non-document targets (such as separately indexed media) are leaves.
+        if (
+          !target.logicalPath.startsWith(`${snapshot.logicalRoot}/`) ||
+          directTargets.has(target.documentId)
+        )
+          continue;
+        directTargets.set(target.documentId, {
+          target,
+          ...(typeof slot.id === "string" ? { slotId: slot.id } : {}),
+        });
+      }
   }
+  // Validate the hand-authored selections before adding inferred targets:
+  // an explicit full-body + node overlap remains an authoring error.
   assertNoOverlap(selected);
   const bindings = renderPlayerViewBindings(snapshot, undefined, locale);
   if (bindings.length > 0)
@@ -2593,7 +2628,73 @@ function resolveContext(
     );
     coverage.splice(additionalMaterialsAt.coverage, 0, ...materialCoverage);
   }
+  for (const { target, slotId } of directTargets.values())
+    addExpandedReference(target, slotId, snapshot, selected, coverage, locale);
   return selected;
+}
+
+/** Add one already-resolved direct target, without visiting its own edges. */
+function addExpandedReference(
+  target: WorldDocumentDescriptor,
+  slotId: string | undefined,
+  snapshot: FileNativeWorldDocumentSnapshot,
+  selected: SelectedMaterial[],
+  coverage: PromptCompilation["coverage"],
+  locale: AppLocale,
+): void {
+  const wholeKey = `document:${target.documentId}`;
+  if (selected.some(({ key }) => key === wholeKey)) return;
+
+  const extra: SelectedMaterial[] = [];
+  const extraCoverage: PromptCompilation["coverage"] = [];
+  addDocumentSelection(
+    descriptorQueryTarget(target),
+    "reference_targets",
+    false,
+    snapshot,
+    extra,
+    extraCoverage,
+    false,
+    locale,
+  );
+  const whole = extra[0];
+  const read = extraCoverage[0]!;
+  if (whole === undefined) {
+    // A target that could not be read must not replace already loaded nodes.
+    coverage.push(read);
+    return;
+  }
+  const isNode = ({ key }: SelectedMaterial) =>
+    key.startsWith(`node:${target.documentId}:`);
+  // Keep the earliest explicit node position/slot attribution when its
+  // complete body supersedes it. All covered fragments disappear from the
+  // material and authorization reports together.
+  const previous = selected.find(isNode);
+  const owner = previous?.slotId ?? slotId;
+  if (owner !== undefined) whole.slotId = owner;
+  replaceSelections(selected, isNode, whole);
+  replaceSelections(
+    coverage,
+    ({ readAuthorization }) =>
+      readAuthorization?.shortRef === target.shortRef &&
+      readAuthorization.locator !== null,
+    read,
+  );
+}
+
+function replaceSelections<T>(
+  entries: T[],
+  covered: (entry: T) => boolean,
+  replacement: T,
+): void {
+  const first = entries.findIndex(covered);
+  if (first === -1) {
+    entries.push(replacement);
+    return;
+  }
+  for (let index = entries.length - 1; index > first; index--)
+    if (covered(entries[index]!)) entries.splice(index, 1);
+  entries[first] = replacement;
 }
 
 function addDocumentSelection(
@@ -2605,7 +2706,7 @@ function addDocumentSelection(
   coverage: PromptCompilation["coverage"],
   dedupe = false,
   locale: AppLocale = defaultAppLocale,
-): void {
+): DirectReferences {
   const document = renderSnapshotDocument(snapshot, target.selector);
   if (document.kind === "error") {
     if (required)
@@ -2621,7 +2722,7 @@ function addDocumentSelection(
       complete: false,
       continuation: "state_list",
     });
-    return;
+    return [];
   }
   const key = `document:${document.descriptor.documentId}`;
   const overlapping = overlappingSelection(selected, key);
@@ -2630,7 +2731,8 @@ function addDocumentSelection(
   // reference_targets independently selects that character whenever the
   // current situation says they are present. Presence remains world state;
   // it must not make a valid fixed material fail prompt compilation.
-  if (overlapping?.key === key || (dedupe && overlapping !== null)) return;
+  if (overlapping?.key === key) return document.references;
+  if (dedupe && overlapping !== null) return [];
   selected.push({
     key,
     source: `slot:${slot}:@${document.descriptor.shortRef}`,
@@ -2653,6 +2755,7 @@ function addDocumentSelection(
       locator: null,
     },
   });
+  return document.references;
 }
 
 function resolveReferenceTargets(
@@ -3020,7 +3123,7 @@ function addNodeSelection(
   coverage: PromptCompilation["coverage"],
   dedupe = false,
   locale: AppLocale = defaultAppLocale,
-): void {
+): DirectReferences {
   let exactLocator: WorldDocumentLocator | null = null;
   if (isRecord(locator) && Array.isArray(locator.yaml)) {
     if (locator.yaml.some((segment) => typeof segment !== "string"))
@@ -3064,7 +3167,7 @@ function addNodeSelection(
       complete: false,
       continuation: "context_read",
     });
-    return;
+    return [];
   }
   let pathKey: string;
   let markdown: string;
@@ -3084,7 +3187,7 @@ function addNodeSelection(
     );
   }
   const key = `node:${result.document.documentId}:${pathKey}`;
-  if (dedupe && overlappingSelection(selected, key) !== null) return;
+  if (dedupe && overlappingSelection(selected, key) !== null) return [];
   selected.push({
     key,
     source: `slot:${slot}:@${result.document.shortRef}:${pathKey}`,
@@ -3107,6 +3210,7 @@ function addNodeSelection(
       locator: result.node.locator,
     },
   });
+  return result.references;
 }
 
 /** Expand an author allowlist through the Runtime-owned registry. */

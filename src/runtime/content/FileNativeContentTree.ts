@@ -717,10 +717,10 @@ function validateFrameContext(
     // was accepted here and rejected there, so a candidate could pass its own
     // self-check and then fail the real Prompt Preview it was meant to predict.
     const allowedKeys: Record<string, string[]> = {
-      current_situation: ["kind"],
+      current_situation: ["kind", "expandReferences"],
       additional_materials: ["kind"],
-      document: ["kind", "document", "required"],
-      node: ["kind", "document", "locator", "required"],
+      document: ["kind", "document", "required", "expandReferences"],
+      node: ["kind", "document", "locator", "required", "expandReferences"],
       catalog: ["kind", "directory", "maxEntries", "required"],
       history: ["kind", "recent"],
       reference_targets: ["kind", "from", "maxEntries", "required"],
@@ -796,6 +796,11 @@ function validSlotParameters(
   snapshot: WorldDocumentStore,
 ): boolean {
   if (slot.required !== undefined && typeof slot.required !== "boolean")
+    return false;
+  if (
+    slot.expandReferences !== undefined &&
+    typeof slot.expandReferences !== "boolean"
+  )
     return false;
   if (slot.kind === "current_situation" || slot.kind === "additional_materials")
     return true;

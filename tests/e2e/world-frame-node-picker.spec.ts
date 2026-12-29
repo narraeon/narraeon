@@ -20,6 +20,7 @@ const fixture = [
   summary: The harbor by the old gate.
   aliases: []
 background: A boat is waiting.
+ledger: { $ref: ledger.harbor }
 `,
   },
   {
@@ -178,6 +179,13 @@ for (const locale of appLocales) {
     });
     await openFile(content, framePath);
     const form = frameForm(content);
+    const expandReferences = (panel: Locator) =>
+      panel.getByRole("checkbox", {
+        name: t("展开直接引用 1", "Include direct references 1"),
+        exact: true,
+      });
+    await expect(expandReferences(form)).not.toBeChecked();
+    await expandReferences(form).check();
     await expect(documentPicker(form)).toHaveValue("@ledger");
     await expect(nodePicker(form, "yaml").locator("option:checked")).toHaveText(
       "conditions › weather · Saved rain",
@@ -227,6 +235,7 @@ for (const locale of appLocales) {
     );
     await sourceToggle(form).click();
     await expectComments(form);
+    await expect(frameSource(form)).toHaveValue(/expandReferences: true/u);
     await button(content, "整批保存", "Save all changes").click();
     await expect(
       content.getByText(t("当前树已保存", "Current tree saved")),
@@ -272,6 +281,8 @@ for (const locale of appLocales) {
     );
     await openFile(revision, framePath);
     const revisionForm = frameForm(revision);
+    await expect(expandReferences(revisionForm)).toBeChecked();
+    await expandReferences(revisionForm).uncheck();
     await expect(
       nodePicker(revisionForm, "yaml").locator("option:checked"),
     ).toHaveText("conditions › harbor · Open");
@@ -287,6 +298,9 @@ for (const locale of appLocales) {
     await expect(warning(revisionForm)).toHaveCount(0);
     await sourceToggle(revisionForm).click();
     await expectComments(revisionForm);
+    await expect(frameSource(revisionForm)).not.toHaveValue(
+      /expandReferences:/u,
+    );
     await expect(frameSource(revisionForm)).toHaveValue(
       /markdown: \[ Crossing, Far landing \]/u,
     );

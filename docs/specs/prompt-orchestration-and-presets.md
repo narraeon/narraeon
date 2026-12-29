@@ -197,7 +197,8 @@ Runtime 必选机械说明只解释当前请求真实存在的机械契约，严
   - `catalog`：相对 `world/`／`state/` 真实目录的直接子文档索引（`title`、`summary`、`@ref`），有界 `maxEntries`；默认 `required: true`（至少一份直接子文档），允许空占位目录显式标注 `required: false`；
   - `history`：近期历史槽（`kind` 仅限 `history`，不存在 `kind: recent`），只接受可选整数 `recent`（范围 `1–32`，例如 `{ kind: history, recent: 2 }`），不支持在历史槽中指定单条历史消息（精确历史消息引用走 `additional_materials` 附加材料清单）；
   - `current_situation` 与 `additional_materials`。
-- **去重与重叠**：固定 `document` 与 `reference_targets` 等 slot 若选到同一整份文档，编译器保留首次出现位置并仅注入一次；整份文档与其中节点等范围重叠直接拒绝。
+- **展开直接引用**：`current_situation`、`document`、`node` 的 slot 可用 `expandReferences: true` 显式启用（布尔值，默认关闭）。仅在全新上下文编译时读取实际选择的 YAML 正文内结构化 `$ref` 的直接目标全文；普通文字、目录摘要与历史不自动展开，自动取得的目标不再递归。初始材料注入后的普通续发与原样重试仍使用冻结材料；旧 `reference_targets` slot 不变。
+- **去重与重叠**：固定 `document` 与 `reference_targets` 等 slot 若选到同一整份文档，编译器保留首次出现位置并仅注入一次；手工选择整份文档与其中节点等范围重叠直接拒绝。自动展开的目标与已注入全文去重；若目标原先选入一个或多个局部节点，合并为一次全文注入并保留最早位置。新增材料来自现有结构化引用查询，覆盖、写入资格与体积诊断以实际注入为准。
 
 框架表单先展示材料来源。每个插槽可展开编辑建议体积，已配置的数字显示在折叠标题上。编译角色和注入顺序在表单说明中按需展开。
 

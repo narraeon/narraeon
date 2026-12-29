@@ -999,6 +999,27 @@ function FrameSlotCard({
         </div>
       )}
 
+      {["current_situation", "document", "node"].includes(slot.kind) && (
+        <label className="world-frame-required-field">
+          <input
+            type="checkbox"
+            aria-label={uiText("展开直接引用 {index}", { index: ordinal })}
+            checked={slot.expandReferences === true}
+            onChange={(event) => {
+              const next = { ...slot };
+              if (event.currentTarget.checked) next.expandReferences = true;
+              else delete next.expandReferences;
+              onChange(next);
+            }}
+          />
+          <span>
+            <strong>{uiText("展开直接引用")}</strong>
+            <small>
+              {uiText("同时提供所选 YAML 正文中直接引用的文档，不继续展开。")}
+            </small>
+          </span>
+        </label>
+      )}
       {!isKnownSlot(slot.kind) && (
         <pre className="world-frame-unknown-slot">
           {stringify(slot, { lineWidth: 0 })}

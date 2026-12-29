@@ -639,3 +639,28 @@ describe("世界 frame 的尾部提示", () => {
     ]);
   });
 });
+
+test("展开直接引用只出现在三种来源项，勾选与取消精确保存 slot 标记", () => {
+  const changed = vi.fn<(contents: string) => void>();
+  render(
+    createElement(FrameHarness, {
+      initialContents:
+        frame() +
+        '  - slot: { kind: document, document: "@alex" }\n  - slot: { kind: node, document: "@alex", locator: { yaml: [] } }\n',
+      files: files(),
+      onContentsChange: changed,
+      onSave: vi.fn(),
+    }),
+  );
+  expect(screen.getAllByLabelText(/^展开直接引用 /u)).toHaveLength(3);
+  for (const ordinal of [1, 4, 5]) {
+    fireEvent.click(screen.getByLabelText(`展开直接引用 ${ordinal}`));
+    expect(
+      latestFrame(changed).context[ordinal - 1]?.slot.expandReferences,
+    ).toBe(true);
+    fireEvent.click(screen.getByLabelText(`展开直接引用 ${ordinal}`));
+    expect(latestFrame(changed).context[ordinal - 1]?.slot).not.toHaveProperty(
+      "expandReferences",
+    );
+  }
+});
