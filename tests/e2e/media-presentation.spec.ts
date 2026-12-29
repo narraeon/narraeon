@@ -71,8 +71,10 @@ images:
       !request.url().endsWith("/api/runtime/v1")
     )
       return;
-    if (request.postDataJSON()?.request?.type === "media.list")
-      libraryRequests++;
+    const data = request.postDataJSON() as {
+      request?: { type?: string };
+    } | null;
+    if (data?.request?.type === "media.list") libraryRequests++;
   });
   for (const count of [0, 1, 4, 6]) {
     const pack = await rpc<{ files: ContentTreeFile[]; treeRevision: string }>(

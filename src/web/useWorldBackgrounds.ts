@@ -84,7 +84,9 @@ export function useWorldBackgrounds(
     };
   }, [worldId, finishBlend]);
 
+  const modern = mediaRevision !== undefined;
   useEffect(() => {
+    if (!modern) return;
     let active = true;
     void readWorldBackgroundPreferences(worldId).then((preferences) => {
       if (active)
@@ -99,16 +101,15 @@ export function useWorldBackgrounds(
     return () => {
       active = false;
     };
-  }, [worldId]);
+  }, [worldId, modern]);
 
   const current = list?.worldId === worldId ? list : undefined;
   // The automatic image is a minimal server-side player projection; load
   // library metadata only for an explicit selection or reading settings.
   const shouldRead =
-    current !== undefined &&
-    (mediaRevision === undefined ||
-      readingOpen ||
-      (current.choice !== null && current.choice !== ""));
+    !modern ||
+    (current !== undefined &&
+      (readingOpen || (current.choice !== null && current.choice !== "")));
   useEffect(() => {
     if (!shouldRead) return;
     let active = true;
@@ -143,6 +144,20 @@ export function useWorldBackgrounds(
           if (!Array.isArray(legacy) || !legacy.every(isBackground))
             throw new Error("Invalid world background list");
           images = legacy;
+          // Legacy clients only have a background preference when authored
+          // images exist; preserve the original Android no-image behavior.
+          const preferences = images.length
+            ? await readWorldBackgroundPreferences(worldId)
+            : { choice: null, blend: defaultWorldBackgroundBlend };
+          if (active)
+            setList({
+              worldId,
+              images,
+              ...preferences,
+              listFailed: false,
+              listLoaded: true,
+            });
+          return;
         }
         if (active)
           setList((previous) =>
@@ -151,7 +166,16 @@ export function useWorldBackgrounds(
               : previous,
           );
       } catch {
-        if (active)
+        if (active && !modern) {
+          setList({
+            worldId,
+            images: [],
+            choice: null,
+            blend: defaultWorldBackgroundBlend,
+            listFailed: true,
+            listLoaded: true,
+          });
+        } else if (active)
           setList((previous) =>
             previous?.worldId === worldId
               ? { ...previous, listFailed: true, listLoaded: true }
@@ -163,7 +187,7 @@ export function useWorldBackgrounds(
     return () => {
       active = false;
     };
-  }, [client, worldId, reload, mediaRevision, shouldRead]);
+  }, [client, worldId, reload, mediaRevision, shouldRead, modern]);
 
   const images = current?.images ?? [];
   // Empty is explicit no-background. Missing is automatic following with
