@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -319,6 +320,11 @@ export function MediaGallery({
     const timer = window.setInterval(() => void read().catch(report), 1000);
     return () => window.clearInterval(timer);
   }, [running, busy, read]);
+  const settleSucceeded = useEffectEvent((asset: MediaAssetView) => {
+    void write(async () => {
+      await finish(asset);
+    });
+  });
   useEffect(() => {
     if (!library || busy) return;
     const succeeded = library.assets.find(
@@ -329,10 +335,8 @@ export function MediaGallery({
     );
     if (succeeded?.state !== "planned" || !succeeded.generation) return;
     attemptedFinish.current.add(succeeded.generation.operationId);
-    void write(async () => {
-      await finish(succeeded);
-    });
-  });
+    settleSucceeded(succeeded);
+  }, [library, busy]);
   return (
     <dialog {...modal} className={styles.dialog} aria-labelledby={id}>
       <header>
@@ -895,7 +899,10 @@ function PlannedAssetControls({
   const generation = asset.generation;
   const status = generation?.status;
   const canStart =
-    status === undefined || status === "failed" || status === "unknown";
+    status === undefined ||
+    status === "not_recorded" ||
+    status === "failed" ||
+    status === "unknown";
   return (
     <section className={styles.candidate}>
       <label>
@@ -921,7 +928,7 @@ function PlannedAssetControls({
       )}
       {status === "failed" && <p role="alert">{uiText("本次生图失败。")}</p>}
       {status === "not_recorded" && (
-        <p role="status">{uiText("还没读到上次的生图记录。")}</p>
+        <p role="status">{uiText("上次生图尚未发出。现在生成可能计费。")}</p>
       )}
       {generation?.error && (
         <p role="alert">{runtimeErrorText(generation.error)}</p>
@@ -935,14 +942,18 @@ function PlannedAssetControls({
               disabled={busy || asset.retired || !prompt.trim()}
               onClick={() => void onGenerate(prompt.trim())}
             >
-              {uiText(status ? "重新生成" : "生成一张图")}
+              {uiText(
+                status === "failed" || status === "unknown"
+                  ? "重新生成"
+                  : "生成一张图",
+              )}
             </button>
           ) : (
             <button type="button" onClick={onConfigureImages}>
               {uiText("打开生图设置")}
             </button>
           ))}
-        {(status === "recoverable" || status === "not_recorded") && (
+        {status === "recoverable" && (
           <button
             type="button"
             disabled={busy}

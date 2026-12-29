@@ -31,7 +31,8 @@ afterEach(() => {
 
 function fixture(
   override?: (input: V1Request) => unknown,
-  generationStatus: "running" | "failed" | "succeeded" = "succeeded",
+  generationStatus:
+    "running" | "failed" | "succeeded" | "not_recorded" = "succeeded",
 ) {
   const client = new RuntimeClient();
   const owners = new Map<string, MediaAssetView[]>();
@@ -348,6 +349,7 @@ test("failed generation retains the same planned reference and an explicit retry
   });
   fireEvent.click(dialog.getByRole("button", { name: "生成一张图" }));
   await dialog.findByText("本次生图失败。");
+  expect(dialog.getByText("图片超过 32 MiB 上限。")).toBeTruthy();
   expect(dialog.getByDisplayValue(/傍晚的街道/u)).toBeTruthy();
   expect(dialog.queryByRole("img", { name: "街道" })).toBeNull();
   const first = request.mock.calls
@@ -477,4 +479,83 @@ test("picker generate-and-select picks the same planned identity even while gene
       ([input]) => input.type === "media.generate.start",
     ),
   ).toHaveLength(1);
+});
+
+test("an unrecorded generation can be edited and explicitly started with the current connection", async () => {
+  let selected = "old";
+  const { client, request } = fixture((input) => {
+    if (input.type === "image.connections.read")
+      return {
+        selectedConnectionId: selected,
+        connections: [
+          {
+            connectionId: selected,
+            name: selected === "old" ? "原连接" : "新连接",
+          },
+        ],
+      };
+  }, "not_recorded");
+  const owner = { kind: "package", id: "package-a" } as const;
+  const plan = await client.request<MediaAssetView>({
+    type: "media.propose",
+    owner,
+    title: "雨中的街道",
+    description: "",
+    prompt: "原描述",
+  });
+  await client.request({
+    type: "media.generate.start",
+    owner,
+    id: plan.id,
+    operationId: "previous",
+    connectionId: selected,
+    prompt: "原描述",
+  });
+  request.mockClear();
+  selected = "new";
+  mount(client);
+  const dialog = await open();
+  fireEvent.click(await dialog.findByRole("button", { name: "待生成" }));
+  await dialog.findByText("上次生图尚未发出。现在生成可能计费。");
+  await dialog.findByText("生图连接：新连接");
+  expect(dialog.queryByRole("button", { name: "查询原任务" })).toBeNull();
+  const prompt = dialog.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "图片描述",
+  });
+  expect(prompt.disabled).toBe(false);
+  expect(prompt.value).toBe("原描述");
+  fireEvent.change(prompt, { target: { value: "新的描述" } });
+  expect(
+    request.mock.calls.some(
+      ([input]) =>
+        input.type === "media.generate.start" ||
+        input.type === "media.generate.resume",
+    ),
+  ).toBe(false);
+  fireEvent.click(dialog.getByRole("button", { name: "生成一张图" }));
+  await waitFor(() =>
+    expect(
+      request.mock.calls.filter(
+        ([input]) => input.type === "media.generate.start",
+      ),
+    ).toHaveLength(1),
+  );
+  const [start] = request.mock.calls
+    .map(([input]) => input)
+    .filter((input) => input.type === "media.generate.start");
+  expect(start).toMatchObject({
+    owner,
+    id: plan.id,
+    connectionId: "new",
+    prompt: "新的描述",
+    replaceOperationId: "previous",
+  });
+  expect(start!.operationId).not.toBe("previous");
+  expect(
+    request.mock.calls.some(
+      ([input]) =>
+        input.type === "media.generate.resume" ||
+        input.type === "media.propose",
+    ),
+  ).toBe(false);
 });

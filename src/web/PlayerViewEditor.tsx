@@ -118,8 +118,15 @@ export function PlayerViewEditor({
   const [pendingPreview, setPendingPreview] = useState<string>();
   const previewRequest = useRef(0);
   const previewKey = useMemo(
-    () => JSON.stringify([files, contents, permissionRevision, selectedId]),
-    [files, contents, permissionRevision, selectedId],
+    () =>
+      JSON.stringify([
+        files,
+        contents,
+        permissionRevision,
+        selectedId,
+        mediaWorkspace?.revision,
+      ]),
+    [files, contents, permissionRevision, selectedId, mediaWorkspace?.revision],
   );
   const visibleCustom =
     customPreview?.key === previewKey ? customPreview : undefined;
