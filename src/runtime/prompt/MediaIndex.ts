@@ -106,8 +106,9 @@ export function changedMediaIndexNotice(
   const refs = new Set(current.map(({ ref }) => ref));
   const upsert = current.filter((entry) => {
     const old = previous.get(entry.ref);
+    if (old === undefined) return true;
     return (
-      old?.title !== entry.title ||
+      old.title !== entry.title ||
       old.description !== entry.description ||
       old.state !== entry.state ||
       old.version !== entry.version

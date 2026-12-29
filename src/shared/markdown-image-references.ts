@@ -4,6 +4,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 export interface MarkdownImageReference {
   ref: string;
   alt: string;
+  title?: string;
   start: number;
   end: number;
   standalone: boolean;
@@ -26,6 +27,7 @@ export function markdownImageReferences(
       references.push({
         ref: node.url,
         alt: node.alt ?? "",
+        ...(node.title == null ? {} : { title: node.title }),
         start: node.position.start.offset,
         end: node.position.end.offset,
         standalone,

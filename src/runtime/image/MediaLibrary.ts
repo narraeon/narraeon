@@ -67,6 +67,7 @@ function automaticRef(
   owner: MediaOwner,
   files: readonly ContentTreeFile[],
   assets: readonly MediaAsset[],
+  hint = "img",
 ) {
   const root = owner.kind === "package" ? "world" : "state";
   const occupied = new Set(assets.map((a) => a.ref));
@@ -75,7 +76,7 @@ function automaticRef(
       const ref = inspectDocumentFile(file, root).descriptor?.shortRef;
       if (ref !== undefined) occupied.add(ref);
     }
-  return nextAvailableShortRef("img", occupied);
+  return nextAvailableShortRef(hint, occupied);
 }
 function validateRef(ref: string) {
   const raw = ref.replace(/^@/u, "");
@@ -98,21 +99,26 @@ export async function proposeMediaAsset(
   creationOperationId?: string,
   draftFiles?: readonly ContentTreeFile[],
 ): Promise<MediaAsset> {
+  const assets = (await store.read()).assets;
+  const namespace = draftFiles ? [...files, ...draftFiles] : files;
+  const requested = input.ref?.replace(/^@/u, "");
+  if (requested !== undefined) validateRef(requested);
+  // Tool proposals carry a stable request identity. Allocate an available
+  // semantic handle while preserving the requested input for replay identity.
+  // Explicit user-specified handles retain their direct validation semantics.
   const ref =
-    input.ref ??
-    automaticRef(
-      owner,
-      draftFiles ? [...files, ...draftFiles] : files,
-      (await store.read()).assets,
-    );
+    requested === undefined || creationOperationId !== undefined
+      ? automaticRef(owner, namespace, assets, requested)
+      : requested;
   validateRef(ref);
   return store.propose(
-    { ...input, ref },
+    input,
     (assets) => {
       validateIdentity(owner, files, assets);
       if (draftFiles) validateIdentity(owner, draftFiles, assets);
     },
     creationOperationId,
+    ref,
   );
 }
 

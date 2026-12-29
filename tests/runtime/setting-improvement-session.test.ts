@@ -5931,6 +5931,11 @@ test.each([false, true])(
         ],
       },
     };
+    const collision = {
+      id: "duplicate",
+      name: "media_propose",
+      arguments: { ...proposal.arguments, title: "Different image" },
+    };
     const fixture = await createFixture([
       {
         outcome: "response",
@@ -5947,6 +5952,64 @@ test.each([false, true])(
             name: "setting_search",
             arguments: { query: "rain", within: "media" },
           },
+        ],
+      },
+      {
+        outcome: "response",
+        toolCalls: [
+          ...(proposalFirst ? [collision] : []),
+          {
+            id: "wrong-create",
+            name: "setting_create",
+            arguments: {
+              documents: [
+                {
+                  ...create.arguments.documents[0]!,
+                  path: "world/wrong.yaml",
+                  ref: "wrong",
+                },
+              ],
+            },
+          },
+          {
+            id: "independent-create",
+            name: "setting_create",
+            arguments: {
+              documents: [
+                {
+                  ...create.arguments.documents[0]!,
+                  path: "world/unrelated.yaml",
+                  ref: "unrelated",
+                  body: "Independent: true",
+                },
+              ],
+            },
+          },
+          {
+            id: "existing-read",
+            name: "setting_read",
+            arguments: { documents: ["@inn", "@inn-night"] },
+          },
+          {
+            id: "partly-valid-patch",
+            name: "setting_patch",
+            arguments: {
+              documents: [
+                {
+                  target: "@inn",
+                  edits: [
+                    {
+                      op: "add",
+                      locator: ["Wrong"],
+                      value: { $ref: "@inn-night" },
+                    },
+                    { op: "add", locator: ["Independent"], value: true },
+                  ],
+                },
+              ],
+            },
+          },
+          ...(!proposalFirst ? [collision] : []),
         ],
       },
       { outcome: "response", text: "Done." },
@@ -5974,15 +6037,63 @@ test.each([false, true])(
     expect(receipts[2]?.markdown).toMatch(/\[dir\] media$/mu);
     expect(receipts[3]?.markdown).toContain("@inn-night");
     expect(receipts[4]?.markdown).toContain("@inn-night");
+    const nextReceipts = fixture.host.requests[2]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "wrong-create")
+        ?.isError,
+    ).not.toBe(true);
+    const duplicate = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "duplicate",
+    );
+    expect(duplicate?.isError).not.toBe(true);
+    expect(duplicate?.markdown).toContain("@inn-night-2");
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "independent-create")
+        ?.isError,
+    ).not.toBe(true);
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "existing-read")
+        ?.isError,
+    ).not.toBe(true);
+    const mixed = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "partly-valid-patch",
+    );
+    expect(mixed?.isError).not.toBe(true);
+    expect(mixed?.markdown).toContain("@inn");
+    const checkedFiles = (
+      await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
+    ).files;
+    expect(
+      checkedFiles.find(({ path }) => path === "world/unrelated.yaml")
+        ?.contents,
+    ).toContain("Independent: true");
+    const inn = checkedFiles.find(
+      ({ path }) => path === "world/inn.yaml",
+    )?.contents;
+    expect(inn).toContain("Wrong");
+    expect(inn).toContain("Independent: true");
     const snapshot = await fixture.content.readCurrentTreeContentPackage(
       fixture.packageId,
     );
-    expect(snapshot.mediaAssets).toMatchObject([
-      { ref: "inn-night", state: "planned" },
-    ]);
+    expect(snapshot.mediaAssets).toHaveLength(2);
+    const original = snapshot.mediaAssets!.find(
+      ({ ref }) => ref === "inn-night",
+    )!;
+    const allocated = snapshot.mediaAssets!.find(
+      ({ ref }) => ref === "inn-night-2",
+    )!;
+    expect(allocated.title).toBe("Different image");
+    expect(allocated.id).not.toBe(original.id);
+    expect(
+      checkedFiles.find(({ path }) => path === "world/wrong.yaml")?.contents,
+    ).toContain(allocated.id);
+    expect(inn).toContain(allocated.id);
+    expect(inn).toContain(original.id);
     expect(
       snapshot.files.find(({ path }) => path === "world/inn.yaml")?.contents,
-    ).toContain(snapshot.mediaAssets![0]!.id);
+    ).toContain(original.id);
   },
 );
 
