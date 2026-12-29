@@ -69,6 +69,7 @@ export function MediaGallery({
   const [source, setSource] = useState<"upload" | "generate" | undefined>();
   const [fillUpload, setFillUpload] = useState<string>();
   const attemptedFinish = useRef(new Set<string>());
+  const observedLibrary = useRef<MediaLibraryView | undefined>(undefined);
   const [visualStyle, setVisualStyle] = useState("");
   const [editingStyle, setEditingStyle] = useState(false);
   const report = (reason: unknown) =>
@@ -77,22 +78,42 @@ export function MediaGallery({
         ? runtimeErrorText(reason.message)
         : uiText("图片操作失败，请重试。"),
     );
+  const applyRead = useCallback(
+    (view: MediaLibraryView) => {
+      const before = observedLibrary.current;
+      observedLibrary.current = view;
+      // The server can complete an already confirmed generation while the
+      // gallery is closed. Invalidate the other display projections when a read
+      // observes that transition, including opening a visibly stale placeholder.
+      if (
+        view.assets.some(
+          (asset) =>
+            asset.state === "ready" &&
+            (before?.assets.some(
+              (previous) =>
+                previous.id === asset.id && previous.state === "planned",
+            ) ??
+              asset.id === assetId),
+        )
+      )
+        onChanged();
+      setLibrary(view);
+      setVisualStyle(view.visualStyle);
+    },
+    [assetId, onChanged],
+  );
   const read = useCallback(async () => {
     const view = await client.request<MediaLibraryView>({
       type: "media.list",
       owner,
     });
-    setLibrary(view);
-    setVisualStyle(view.visualStyle);
-  }, [client, owner]);
+    applyRead(view);
+  }, [client, owner, applyRead]);
   useEffect(() => {
     let active = true;
     void client.request<MediaLibraryView>({ type: "media.list", owner }).then(
       (view) => {
-        if (active) {
-          setLibrary(view);
-          setVisualStyle(view.visualStyle);
-        }
+        if (active) applyRead(view);
       },
       (reason) => {
         if (active) report(reason);
@@ -101,7 +122,7 @@ export function MediaGallery({
     return () => {
       active = false;
     };
-  }, [client, owner]);
+  }, [client, owner, applyRead]);
   const hasPlanned =
     library?.assets.some((asset) => asset.state === "planned") ?? false;
   useEffect(() => {
@@ -130,18 +151,19 @@ export function MediaGallery({
     onDismiss: onClose,
   });
   function accept(asset: MediaAssetView) {
-    setLibrary((current) =>
-      current
-        ? {
-            ...current,
-            assets: current.assets.some(({ id }) => id === asset.id)
-              ? current.assets.map((value) =>
-                  value.id === asset.id ? asset : value,
-                )
-              : [...current.assets, asset],
-          }
-        : current,
-    );
+    const current = observedLibrary.current;
+    if (current) {
+      const next = {
+        ...current,
+        assets: current.assets.some(({ id }) => id === asset.id)
+          ? current.assets.map((value) =>
+              value.id === asset.id ? asset : value,
+            )
+          : [...current.assets, asset],
+      };
+      observedLibrary.current = next;
+      setLibrary(next);
+    }
     onChanged();
   }
   async function write(action: () => Promise<void>): Promise<boolean> {
@@ -376,6 +398,7 @@ export function MediaGallery({
                   owner,
                   visualStyle,
                 });
+                observedLibrary.current = result;
                 setLibrary(result);
                 setVisualStyle(result.visualStyle);
                 setEditingStyle(false);
