@@ -3771,8 +3771,10 @@ function assertWorldMediaIdentities(
   const snapshot = openWorldDocumentSnapshot(files, media);
   const conflict = snapshot.diagnostics.find(
     (d) =>
-      d.code === "document_identity_duplicate" ||
-      d.code === "document_short_ref_duplicate",
+      (d.code === "document_identity_duplicate" ||
+        d.code === "document_short_ref_duplicate") &&
+      ((d.logicalPath?.startsWith("media/") ?? false) ||
+        media.some((a) => a.id === d.documentId || a.ref === d.targetShortRef)),
   );
   if (conflict) throw new Error(conflict.message);
   if (media.some((a) => a.ref.startsWith("dir-")))

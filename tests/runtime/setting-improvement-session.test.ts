@@ -5934,7 +5934,20 @@ test.each([false, true])(
     const fixture = await createFixture([
       {
         outcome: "response",
-        toolCalls: proposalFirst ? [proposal, create] : [create, proposal],
+        toolCalls: [
+          ...(proposalFirst ? [proposal, create] : [create, proposal]),
+          { id: "root-list", name: "setting_list", arguments: {} },
+          {
+            id: "media-list",
+            name: "setting_list",
+            arguments: { directory: "media" },
+          },
+          {
+            id: "media-search",
+            name: "setting_search",
+            arguments: { query: "rain", within: "media" },
+          },
+        ],
       },
       { outcome: "response", text: "Done." },
     ]);
@@ -5951,10 +5964,16 @@ test.each([false, true])(
     const receipts = fixture.host.requests[1]!.appended.filter(
       (item) => item.kind === "tool",
     );
-    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual(
-      proposalFirst ? ["propose", "create"] : ["create", "propose"],
-    );
+    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual([
+      ...(proposalFirst ? ["propose", "create"] : ["create", "propose"]),
+      "root-list",
+      "media-list",
+      "media-search",
+    ]);
     expect(receipts.every(({ isError }) => isError !== true)).toBe(true);
+    expect(receipts[2]?.markdown).toMatch(/\[dir\] media$/mu);
+    expect(receipts[3]?.markdown).toContain("@inn-night");
+    expect(receipts[4]?.markdown).toContain("@inn-night");
     const snapshot = await fixture.content.readCurrentTreeContentPackage(
       fixture.packageId,
     );
@@ -5966,3 +5985,131 @@ test.each([false, true])(
     ).toContain(snapshot.mediaAssets![0]!.id);
   },
 );
+
+test("cold recovery reuses a media proposal committed before the setting publication receipt", async () => {
+  const fixture = await createFixture([
+    { outcome: "response", text: "Seed.", toolCalls: [] },
+  ]);
+  const view = await sendFresh(
+    fixture.session,
+    fixture.packageId,
+    "seed",
+    "Seed.",
+  );
+  const store = new FileNativeSettingImprovementStore(fixture.root);
+  const confirmed = await store.read(view.sessionId);
+  const seedAssistant = confirmed.modelItems.find(
+    (item) => item.kind === "assistant",
+  );
+  if (
+    seedAssistant?.kind !== "assistant" ||
+    seedAssistant.providerState === undefined
+  )
+    throw new Error("Missing seed continuation.");
+  const files = (
+    await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
+  ).files;
+  const requestId = "partial-media-registration";
+  const now = Date.now();
+  const proposal = {
+    id: "propose",
+    name: "media_propose",
+    arguments: {
+      ref: "recovery-image",
+      title: "Recovery image",
+      description: "A placeholder",
+      prompt: "Paint an image",
+    },
+  };
+  confirmed.messages.push({
+    id: "message-recovery-image",
+    role: "user",
+    text: "Create image resource.",
+    createdAt: now,
+  });
+  confirmed.modelItems.push({ kind: "user", text: "Create image resource." });
+  const assistantItemIndex = confirmed.modelItems.length;
+  confirmed.modelItems.push({
+    kind: "assistant",
+    text: "",
+    providerState: seedAssistant.providerState,
+    toolCalls: [
+      {
+        id: "create-ref",
+        name: "setting_create",
+        arguments: {
+          documents: [
+            {
+              path: "world/image-holder.yaml",
+              ref: "image-holder",
+              title: "Holder",
+              summary: "Holder",
+              aliases: [],
+              body: 'Picture: {$ref: "@recovery-image"}',
+            },
+          ],
+        },
+      },
+      proposal,
+    ],
+  });
+  confirmed.activeRequestId = requestId;
+  confirmed.runStatus = "running";
+  confirmed.pendingSettlement = {
+    phase: "response_confirmed",
+    assistantItemIndex,
+    beforeFingerprint: contentTreeFingerprint(files),
+  };
+  confirmed.updatedAt = now;
+  confirmed.requests!.push({
+    ...structuredClone(confirmed.requests![0]!),
+    requestId,
+    modelItemStart: assistantItemIndex - 1,
+    calls: [],
+  });
+  await store.save(confirmed);
+  // Simulate the real durability boundary: image metadata published, model result
+  // not yet published, while the ordinary tree still equals beforeFingerprint.
+  const asset = await fixture.content.mediaOperation(
+    fixture.packageId,
+    (media) =>
+      media.propose(
+        proposal.arguments,
+        () => undefined,
+        JSON.stringify([
+          "setting",
+          confirmed.sessionId,
+          requestId,
+          assistantItemIndex,
+          proposal.id,
+        ]),
+      ),
+  );
+  const restarted = serviceFor(
+    fixture.root,
+    fixture.content,
+    new ScriptedModelHost({ binding, steps: [] }),
+  );
+  await restarted.readSession(fixture.packageId, view.sessionId);
+  const saved = await fixture.content.readCurrentTreeContentPackage(
+    fixture.packageId,
+  );
+  expect(saved.mediaAssets).toMatchObject([
+    { id: asset.id, ref: "recovery-image", state: "planned" },
+  ]);
+  expect(
+    saved.files.find(({ path }) => path === "world/image-holder.yaml")
+      ?.contents,
+  ).toContain(asset.id);
+  const retained = await store.read(view.sessionId);
+  expect(retained.pendingSettlement).toBeNull();
+  expect(
+    retained.modelItems
+      .filter((item) => item.kind === "tool")
+      .slice(-2)
+      .map(({ toolCallId, isError }) => [toolCallId, isError]),
+  ).toEqual([
+    ["create-ref", undefined],
+    ["propose", undefined],
+  ]);
+});
