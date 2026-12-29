@@ -45,6 +45,9 @@ test.each([
     const wire = JSON.stringify(compiler.preview(input, binding));
     expect(wire).not.toContain("image-proposal");
     expect(wire).toContain("media_propose");
+    expect(
+      bootstrap.tools.filter(({ name }) => name === "media_propose"),
+    ).toHaveLength(1);
     expect(wire).toContain("richtext");
     const format = relevant.find(
       ({ source }) =>

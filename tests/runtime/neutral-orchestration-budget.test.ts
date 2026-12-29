@@ -10,8 +10,8 @@ import type { Gameplay } from "../../src/protocol/gameplay.ts";
 // UTF-8 bytes, not provider-token counts or real-model behavior measurements.
 // #609 introduces new visible-rendering capabilities. Reserve a fixed small
 // additive allowance for their bilingual instructions and examples rather than
-// a percentage increase to the whole older prompt. Measured additional legacy
-// budget use on this fixture: 1,352 B (EN), 1,095 B (ZH).
+// a percentage increase to the whole older prompt. The same cap applies
+// to the later consolidated planned-asset guidance.
 test.each([
   {
     locale: "en",
