@@ -195,6 +195,41 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     await expect(
       previewRegion.getByText("Preview B", { exact: true }),
     ).toBeVisible();
+    // Another gallery mutation invalidates the preview, but does not execute
+    // custom presentation again until the author explicitly requests it.
+    let previewCalls = 0;
+    const countPreview = (request: import("@playwright/test").Request) => {
+      if (
+        request.method() !== "POST" ||
+        !request.url().endsWith("/api/runtime/v1")
+      )
+        return;
+      const body = request.postDataJSON() as {
+        request?: { type?: string };
+      } | null;
+      if (body?.request?.type === "player-view.preview") previewCalls++;
+    };
+    page.on("request", countPreview);
+    await runtime(page, {
+      type: "media.add",
+      owner: { kind: "package", id: content.localId },
+      title: "Preview gallery image",
+      source: {
+        kind: "upload",
+        base64:
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4f6oDAAUdAlIoRUOeAAAAAElFTkSuQmCC",
+      },
+    });
+    await expect(
+      previewRegion.getByText("自定义玩家界面需要脚本授权，当前显示普通视图。"),
+    ).toHaveCount(0);
+    expect(previewCalls).toBe(0);
+    await previewRegion.getByRole("button", { name: "预览自定义呈现" }).click();
+    await expect(
+      previewRegion.getByText("自定义玩家界面需要脚本授权，当前显示普通视图。"),
+    ).toBeVisible();
+    expect(previewCalls).toBe(1);
+    page.off("request", countPreview);
     await viewTitle.fill("状态默认卡片");
     expect(requests).toBe(0);
     const created = await runtime<{ world: { worldId: string } }>(page, {

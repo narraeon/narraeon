@@ -173,6 +173,8 @@ const englishMessages: Record<string, string> = {
   "可直接写图片描述，也可以先为内容包配置文字模型。":
     "Write a description yourself, or configure a text model for this package.",
   "还没读到上次的生图记录。": "The previous image request has no record yet.",
+  "上次生图尚未发出。现在生成可能计费。":
+    "The previous image request was not sent. Generating now may incur a charge.",
   查询原任务: "Check the original request",
   背景名称: "Background name",
   "名称最多 96 个 UTF-8 字节，约 32 个汉字。":

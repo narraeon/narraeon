@@ -30,7 +30,7 @@ interface MediaWorkspaceState {
   client: RuntimeClient;
   revision: number;
   localRevision: number;
-  invalidateLibrary: () => void;
+  invalidateLibrary: (force?: boolean) => void;
   library?: MediaLibraryView;
   readLibrary: () => Promise<void>;
   notifyChanged: () => void;
@@ -67,41 +67,45 @@ export function MediaWorkspaceProvider({
     localRevision: 0,
   });
   const [library, setLibrary] = useState<MediaLibraryView>();
+  const requestedLibrary = useRef(false);
   const loadedRevision = useRef(-1);
   const inFlight = useRef<
     { revision: number; request: Promise<void> } | undefined
   >(undefined);
   const readLibrary = useCallback(() => {
+    requestedLibrary.current = true;
     if (loadedRevision.current === revision) return Promise.resolve();
     if (inFlight.current?.revision === revision)
       return inFlight.current.request;
     const request = client
       .request<MediaLibraryView>({ type: "media.list", owner: stableOwner })
       .then((view) => {
-        if (inFlight.current?.revision !== revision) return;
+        if (inFlight.current?.request !== request) return;
         loadedRevision.current = revision;
         setLibrary(view);
       })
       .finally(() => {
-        if (inFlight.current?.revision === revision)
-          inFlight.current = undefined;
+        if (inFlight.current?.request === request) inFlight.current = undefined;
       });
     inFlight.current = { revision, request };
     return request;
   }, [client, stableOwner, revision]);
-  const invalidateLibrary = useCallback(() => {
+  const invalidateLibrary = useCallback((force = false) => {
+    if (!force && !requestedLibrary.current) return;
+    inFlight.current = undefined;
     setRevisions((previous) => ({
       ...previous,
       revision: previous.revision + 1,
     }));
   }, []);
   const notifyChanged = useCallback(() => {
+    inFlight.current = undefined;
     setRevisions((previous) => ({
       revision: previous.revision + 1,
       localRevision: previous.localRevision + 1,
     }));
   }, []);
-  useObservedChange(observationStamp, library !== undefined, invalidateLibrary);
+  useObservedChange(observationStamp, invalidateLibrary);
 
   const opener = useRef<HTMLElement | null>(null);
   const open = useCallback(
@@ -196,11 +200,10 @@ export function MediaGalleryButton({
 }
 
 /** Durable world/authoring observations already report media mutations. Only
- * invalidate a genuinely loaded gallery, not every automatic background or
+ * invalidate a requested gallery, not every automatic background or
  * each story image separately. Local writes still refresh the world itself. */
 function useObservedChange(
   stamp: string | undefined,
-  enabled: boolean,
   invalidate: (() => void) | undefined,
 ) {
   const previous = useRef(stamp);
@@ -208,17 +211,17 @@ function useObservedChange(
     if (stamp === undefined || previous.current === stamp) return;
     const prior = previous.current;
     previous.current = stamp;
-    if (prior !== undefined && enabled) invalidate?.();
-  }, [stamp, enabled, invalidate]);
+    if (prior !== undefined) invalidate?.();
+  }, [stamp, invalidate]);
 }
 export function useMediaObservation(
   stamp: string | undefined,
   hasLockedGallery = false,
 ) {
-  const workspace = useMediaWorkspace();
-  useObservedChange(
-    stamp,
-    workspace?.library !== undefined || hasLockedGallery,
-    workspace?.invalidateLibrary,
+  const invalidateLibrary = useMediaWorkspace()?.invalidateLibrary;
+  const invalidate = useCallback(
+    () => invalidateLibrary?.(hasLockedGallery),
+    [invalidateLibrary, hasLockedGallery],
   );
+  useObservedChange(stamp, invalidate);
 }

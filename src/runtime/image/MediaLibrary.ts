@@ -428,7 +428,7 @@ export class MediaLibrary {
         if (
           previous &&
           (replaceOperationId !== previous.operationId ||
-            !["failed", "unknown"].includes(previous.status))
+            !["failed", "unknown", "not_recorded"].includes(previous.status))
         )
           throw new Error(
             "Recover the existing image generation before starting another",
