@@ -5,7 +5,7 @@ import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import { isBuiltinOrchestrationKey } from "../../shared/builtin-orchestration-templates.ts";
 import { packageOrchestrationRecommendationFile } from "../../shared/package-orchestration.ts";
 import { withContinuityScaffold } from "../../shared/continuity-scaffold.ts";
-import { isAbsolute, win32 } from "node:path";
+import { normalizePortableContentPath } from "./PortableContentPath.ts";
 import { inflateRawSync } from "node:zlib";
 import { FileNativeSettingImprovementStore } from "../setting/FileNativeSettingImprovementStore.ts";
 
@@ -1053,80 +1053,14 @@ function toCurrentTreeFile(file: PackageFile): ContentTreeFile {
 }
 
 function normalizePackagePath(input: string): string {
-  if (
-    input.length === 0 ||
-    input.includes("\0") ||
-    isAbsolute(input) ||
-    win32.isAbsolute(input)
-  ) {
+  try {
+    return normalizePortableContentPath(input);
+  } catch (error) {
     throw new ContentPackageImportError(
       "unsafe_path",
-      "A content-package path must be a non-empty relative path",
+      error instanceof Error ? error.message : "Invalid content-package path",
     );
   }
-  const segments = input.replaceAll("\\", "/").split("/");
-  if (segments.some((segment) => segment === "..")) {
-    throw new ContentPackageImportError(
-      "unsafe_path",
-      "A content-package path must not traverse to a parent directory",
-    );
-  }
-  const normalizedSegments = segments
-    .filter((segment) => segment.length > 0 && segment !== ".")
-    .map((segment) => segment.normalize("NFC"));
-  if (normalizedSegments.length === 0) {
-    throw new ContentPackageImportError(
-      "unsafe_path",
-      "A normalized content-package path must not be empty",
-    );
-  }
-  for (const segment of normalizedSegments) {
-    assertPortablePathSegment(segment);
-  }
-  const normalized = normalizedSegments.join("/");
-  if (Buffer.byteLength(normalized, "utf8") > 4_096) {
-    throw new ContentPackageImportError(
-      "unsafe_path",
-      "A content-package path exceeds the safe length limit",
-    );
-  }
-  return normalized;
-}
-
-function assertPortablePathSegment(segment: string): void {
-  if (
-    Buffer.byteLength(segment, "utf8") > 255 ||
-    hasUnsafePortableCharacter(segment) ||
-    segment.endsWith(".") ||
-    segment.endsWith(" ")
-  ) {
-    throw new ContentPackageImportError(
-      "unsafe_path",
-      "A content-package path contains a name that is unsafe across platforms",
-    );
-  }
-  const baseName = segment.split(".", 1)[0]?.toUpperCase();
-  if (
-    baseName !== undefined &&
-    /^(?:AUX|CON|NUL|PRN|COM[1-9]|LPT[1-9])$/u.test(baseName)
-  ) {
-    throw new ContentPackageImportError(
-      "unsafe_path",
-      "A content-package path uses a reserved device name",
-    );
-  }
-}
-
-function hasUnsafePortableCharacter(segment: string): boolean {
-  return [...segment].some((character) => {
-    const codePoint = character.codePointAt(0);
-    return (
-      codePoint === undefined ||
-      codePoint <= 0x1f ||
-      codePoint === 0x7f ||
-      '<>:"|?*'.includes(character)
-    );
-  });
 }
 
 function normalizeLimits(
