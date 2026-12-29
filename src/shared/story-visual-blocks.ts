@@ -31,7 +31,7 @@ export function storyVisualSections(
   // Let CommonMark resolve valid destinations/titles and ignore code spans.
   // The line scanner below still owns streaming-frontier and blank-line rules.
   const references = new Map(
-    markdownImageReferences(text)
+    (text.includes("![") ? markdownImageReferences(text) : [])
       .filter((reference) => reference.standalone)
       .map((reference) => [reference.start, reference]),
   );

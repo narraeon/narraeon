@@ -26,7 +26,9 @@ export function StoryVisualBlock({
     visuals !== undefined &&
       (section.kind === "image"
         ? section.ref !== ""
-        : section.complete && section.body.includes("@")),
+        : section.complete &&
+          /<img\b/iu.test(section.body) &&
+          section.body.includes("@")),
   );
   if (section.kind === "image") {
     const asset = visuals?.resolveImage(section.ref);
