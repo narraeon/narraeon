@@ -110,6 +110,7 @@ export function readPlayerImageControl(source: string): {
         const selection = readSelection(images.background[key]);
         if (
           !selection ||
+          selection.label !== undefined ||
           (key === "scene"
             ? selection.image !== undefined
             : selection.image === undefined)
@@ -119,7 +120,10 @@ export function readPlayerImageControl(source: string): {
       }
       const fallback = images.background.fallback;
       if (fallback !== undefined) {
-        if (typeof fallback !== "string" || !fallback.startsWith("@"))
+        if (
+          typeof fallback !== "string" ||
+          !/^@[a-z][a-z0-9-]*$/u.test(fallback)
+        )
           problems.push("Invalid images.background.fallback reference");
         else configuration.background.fallback = fallback;
       }
@@ -207,9 +211,9 @@ export function renderPlayerImages(input: {
   }
   function resolve(selection: ImageSelection): DisplayImage[] {
     if (typeof current !== "string") {
-      diagnostics.push(
-        "Image selection requires the frame currentSituation binding",
-      );
+      const message =
+        "Image selection requires the frame currentSituation binding";
+      if (!diagnostics.includes(message)) diagnostics.push(message);
       return [];
     }
     const root = select(selector(current), selection.path, true);
