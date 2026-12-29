@@ -875,6 +875,29 @@ export class V1Runtime {
         return this.media.add(request.owner, request);
       case "media.update":
         return this.media.update(request.owner, request.id, request);
+      case "media.propose":
+        return this.media.propose(request.owner, request);
+      case "media.fill":
+        return this.media.fill(request.owner, request.id, request.source);
+      case "media.generate.start":
+        return this.media.startGeneration(
+          request.owner,
+          request.id,
+          request,
+          request.replaceOperationId,
+        );
+      case "media.generate.resume":
+        return this.media.resumeGeneration(
+          request.owner,
+          request.id,
+          request.operationId,
+        );
+      case "media.generate.finish":
+        return this.media.finishGeneration(
+          request.owner,
+          request.id,
+          request.operationId,
+        );
       case "media.visual-style.set":
         return this.media.setVisualStyle(request.owner, request.visualStyle);
       case "media.suggest": {

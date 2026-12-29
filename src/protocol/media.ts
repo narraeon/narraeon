@@ -74,7 +74,10 @@ export interface MediaGenerationView extends MediaGenerationBinding {
 
 export type MediaAssetView =
   | (ReadyMediaAsset & { assetUrl: string })
-  | (PlannedMediaAsset & { assetUrl?: never; generation?: MediaGenerationView });
+  | (PlannedMediaAsset & {
+      assetUrl?: never;
+      generation?: MediaGenerationView;
+    });
 
 export interface MediaLibraryView {
   assets: MediaAssetView[];
@@ -93,7 +96,8 @@ export interface MediaCreateInput {
 }
 
 export interface MediaProposalInput {
-  ref: string;
+  /** Model tools require an explicit ref; manual UI may request allocation. */
+  ref?: string;
   title: string;
   description: string;
   prompt: string;
