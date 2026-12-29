@@ -5,6 +5,7 @@ import {
   mediaProposalToolName,
   type MediaProposalResult,
 } from "../image/MediaProposalTools.ts";
+import { remapMarkdownImageReferences } from "../../shared/markdown-image-references.ts";
 import { initialMediaIndexBlock, mediaIndex } from "../prompt/MediaIndex.ts";
 import {
   mediaDirectoryScope,
@@ -1339,6 +1340,7 @@ ${result.markdown}`;
         reads,
         this.#surface,
         this.#locale,
+        proposalRefs,
       );
       this.#validateFiles(changed.snapshot.files);
       this.#snapshot = changed.snapshot;
@@ -2489,6 +2491,7 @@ function writeOpaque(
   reads: ReadAuthorizations,
   surface: SettingAuthoringSurface,
   locale: AppLocale,
+  proposalRefs: ReadonlyMap<string, string | null>,
 ): { snapshot: WorldDocumentStore; markdown: string } {
   const path = safePath(requiredString(call.arguments.path, "path"), surface);
   if (path === gameplayPath && surface.opening)
@@ -2519,7 +2522,19 @@ function writeOpaque(
     );
   const authoredContents = requiredString(call.arguments.contents, "contents");
   assertNoLiteralUnicodeEscapes(authoredContents, locale);
-  const contents = projectOpaqueDocumentIds(snapshot, path, authoredContents);
+  let contents = projectOpaqueDocumentIds(snapshot, path, authoredContents);
+  if (path === "opening.md" && surface.opening) {
+    const resolved = remapMarkdownImageReferences(contents, proposalRefs);
+    if ("unresolvedRef" in resolved)
+      throw new SettingAuthoringError(
+        localized(
+          locale,
+          `Image proposal @${resolved.unresolvedRef} failed or was declared more than once in this response; use a unique actual ref from the receipts.`,
+          `图片提议 @${resolved.unresolvedRef} 未成功或在本次响应中重复申明；请使用回执中的唯一实际引用。`,
+        ),
+      );
+    contents = resolved.markdown;
+  }
   if (path === gameplayPath)
     assertGameplayWriteKeepsIdentity(snapshot.files, contents, locale);
   const next = cloneFiles(snapshot.files);

@@ -46,3 +46,29 @@ export function markdownImageReferences(
   walk(root);
   return references;
 }
+
+/** Rewrite only real Markdown image nodes supplied by the current proposal
+ * batch, never ordinary links, inline/fenced code or unrelated text. */
+export function remapMarkdownImageReferences(
+  markdown: string,
+  refs: ReadonlyMap<string, string | null>,
+): { markdown: string } | { unresolvedRef: string } {
+  if (refs.size === 0) return { markdown };
+  let value = markdown;
+  for (const image of markdownImageReferences(markdown).reverse()) {
+    const requested = image.ref.slice(1);
+    const ref = refs.get(requested);
+    if (ref === null) return { unresolvedRef: requested };
+    if (ref === undefined || ref === requested) continue;
+    const alt = image.alt.replace(/([\\[\]])/gu, "\\$1");
+    const title =
+      image.title === undefined
+        ? ""
+        : ' "' + image.title.replace(/([\\"])/gu, "\\$1") + '"';
+    value =
+      value.slice(0, image.start) +
+      `![${alt}](@${ref}${title})` +
+      value.slice(image.end);
+  }
+  return { markdown: value };
+}

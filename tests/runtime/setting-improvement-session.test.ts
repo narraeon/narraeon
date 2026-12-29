@@ -6224,3 +6224,145 @@ test("cold recovery reuses a media proposal committed before the setting publica
     ["propose", undefined],
   ]);
 });
+
+test.each([true, false])(
+  "opening narrative uses same-response allocated media ref (proposal first: %s), never rewrites control prose",
+  async (proposalFirst) => {
+    const propose = (id: string, title: string) => ({
+      id,
+      name: "media_propose",
+      arguments: {
+        ref: "opening-image",
+        title,
+        description: "A street",
+        prompt: "Paint a street",
+      },
+    });
+    const read = (id: string) => ({
+      id,
+      name: "setting_read",
+      arguments: { documents: ["opening.md"] },
+    });
+    const write = {
+      id: "opening",
+      name: "setting_write_file",
+      arguments: {
+        documents: [
+          {
+            path: "opening.md",
+            contents:
+              'Morning.\n\n![New street](<@opening-image> "Caption title")\n\n' +
+              "`![literal](@opening-image)`\n\n[Ordinary link](@opening-image)\n",
+          },
+          {
+            path: "control/blocks/fixture.md",
+            contents: "Control sample ![literal](@opening-image)\n",
+          },
+        ],
+      },
+    };
+    const fresh = propose("new", "New street");
+    const fixture = await createFixture([
+      { outcome: "response", toolCalls: [propose("old", "Old street")] },
+      {
+        outcome: "response",
+        toolCalls: [
+          read("read"),
+          ...(proposalFirst ? [fresh, write] : [write, fresh]),
+        ],
+      },
+      {
+        outcome: "response",
+        toolCalls: [
+          propose("ambiguous-a", "A"),
+          propose("ambiguous-b", "B"),
+          read("read-again"),
+          {
+            id: "ambiguous-write",
+            name: "setting_write_file",
+            arguments: {
+              documents: [
+                {
+                  path: "opening.md",
+                  contents: "![Ambiguous](@opening-image)\n",
+                },
+              ],
+            },
+          },
+          {
+            id: "independent-create",
+            name: "setting_create",
+            arguments: {
+              documents: [
+                {
+                  path: "world/independent.yaml",
+                  ref: "independent",
+                  title: "Independent",
+                  summary: "Independent",
+                  aliases: [],
+                  body: "Independent: true\n",
+                },
+              ],
+            },
+          },
+        ],
+      },
+      { outcome: "response", text: "Done." },
+    ]);
+    const result = await sendFresh(
+      fixture.session,
+      fixture.packageId,
+      "opening-media",
+      "Create the opening and its illustration",
+    );
+    expect(result.runStatus).toBe("ready");
+    const receipts = fixture.host.requests[2]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(
+      receipts.find((item) => item.toolCallId === "opening")?.isError,
+    ).not.toBe(true);
+    expect(
+      receipts.find((item) => item.toolCallId === "new")?.markdown,
+    ).toContain("@opening-image-2");
+    const finalReceipts = fixture.host.requests[3]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    for (const id of ["ambiguous-a", "ambiguous-b"])
+      expect(
+        finalReceipts.find((item) => item.toolCallId === id)?.markdown,
+      ).toContain("bare requested ref is ambiguous");
+    expect(
+      finalReceipts.find((item) => item.toolCallId === "ambiguous-write")
+        ?.isError,
+    ).toBe(true);
+    expect(
+      finalReceipts.find((item) => item.toolCallId === "independent-create")
+        ?.isError,
+    ).not.toBe(true);
+    const current = await fixture.content.readCurrentTreeContentPackage(
+      fixture.packageId,
+    );
+    expect(
+      current.files.find((file) => file.path === "opening.md")?.contents,
+    ).toBe(
+      'Morning.\n\n![New street](@opening-image-2 "Caption title")\n\n' +
+        "`![literal](@opening-image)`\n\n[Ordinary link](@opening-image)\n",
+    );
+    expect(
+      current.files.find((file) => file.path === "control/blocks/fixture.md")
+        ?.contents,
+    ).toBe("Control sample ![literal](@opening-image)\n");
+    expect(
+      current.files.find((file) => file.path === "world/independent.yaml"),
+    ).toBeDefined();
+    expect(
+      current.mediaAssets?.map((asset) => [asset.ref, asset.title]),
+    ).toEqual([
+      ["opening-image", "Old street"],
+      ["opening-image-2", "New street"],
+      ["opening-image-3", "A"],
+      ["opening-image-4", "B"],
+    ]);
+  },
+);

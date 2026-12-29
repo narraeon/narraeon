@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { markdownImageReferences } from "../../../shared/markdown-image-references.ts";
+import { remapMarkdownImageReferences } from "../../../shared/markdown-image-references.ts";
 import {
   Document,
   type Range,
@@ -593,26 +593,10 @@ export class WorldDocumentRevision {
   #resolveMarkdownMediaRefs(
     markdown: string,
   ): { value: string } | { diagnostic: WorldDocumentDiagnostic } {
-    if (this.#proposalRefs.size === 0) return { value: markdown };
-    let value = markdown;
-    // Consume nodes right-to-left so offsets remain valid; never rewrite
-    // ordinary links, literal text or code that merely mentions a ref.
-    for (const image of markdownImageReferences(markdown).reverse()) {
-      const requested = image.ref.slice(1);
-      const ref = this.#proposalRefs.get(requested);
-      if (ref === null) return { diagnostic: failedMediaReference(requested) };
-      if (ref === undefined || ref === requested) continue;
-      const alt = image.alt.replace(/([\\[\]])/gu, "\\$1");
-      const title =
-        image.title === undefined
-          ? ""
-          : ' "' + image.title.replace(/([\\"])/gu, "\\$1") + '"';
-      value =
-        value.slice(0, image.start) +
-        `![${alt}](@${ref}${title})` +
-        value.slice(image.end);
-    }
-    return { value };
+    const resolved = remapMarkdownImageReferences(markdown, this.#proposalRefs);
+    return "unresolvedRef" in resolved
+      ? { diagnostic: failedMediaReference(resolved.unresolvedRef) }
+      : { value: resolved.markdown };
   }
 
   #createGroup(
