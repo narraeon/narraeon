@@ -520,6 +520,7 @@ export class MediaStore {
     input: MediaProposalInput,
     check: (assets: readonly MediaAsset[]) => void,
     creationOperationId?: string,
+    allocatedRef?: string,
   ): Promise<MediaAsset> {
     const index = await this.read();
     const chosen = input.ref?.replace(/^@/u, "");
@@ -554,6 +555,7 @@ export class MediaStore {
       state: "planned",
       id: `image-${randomUUID()}`,
       ref:
+        allocatedRef ??
         chosen ??
         nextAvailableShortRef("img", new Set(index.assets.map((a) => a.ref))),
       title: input.title.trim(),

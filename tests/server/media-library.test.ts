@@ -17,6 +17,7 @@ import type {
   ImageOperationView,
 } from "../../src/protocol/imageConnections.ts";
 import { MediaStore } from "../../src/runtime/image/MediaStore.ts";
+import { proposeMediaAsset } from "../../src/runtime/image/MediaLibrary.ts";
 import type {
   MediaAssetView,
   MediaLibraryView,
@@ -1000,4 +1001,84 @@ test("cold gallery lazily fills a durable succeeded paid image without provider 
   });
   expect((await cold.get(ready.assetUrl!)).rawPayload).toEqual(png(2, 190));
   expect(submissions).toBe(1);
+});
+
+test("model semantic ref hints allocate suffixes across ordinary docs and retired media, with exact cold tool replay", async () => {
+  const f = await setup();
+  const { localId } = await f.command<{ localId: string }>({
+    type: "content.create",
+  });
+  const owner = { kind: "package" as const, id: localId };
+  const store = new MediaStore(join(f.root, "content/packages", localId));
+  const original = await f.command<MediaAssetView>({
+    type: "media.propose",
+    owner,
+    ref: "night-inn",
+    title: "Old inn",
+    description: "Old shutters",
+    prompt: "Paint old shutters",
+  });
+  await f.command({
+    type: "media.update",
+    owner,
+    id: original.id,
+    retired: true,
+  });
+  const docs = [
+    {
+      path: "world/inn.yaml",
+      contents: `$document:
+  id: place.inn
+  ref: night-inn-2
+  title: Another inn
+  summary: Another inn
+  aliases: []
+`,
+    },
+  ];
+  const proposal = {
+    ref: "night-inn",
+    title: "New inn",
+    description: "Bright shutters",
+    prompt: "Draw bright shutters",
+  };
+  const first = await proposeMediaAsset(
+    store,
+    owner,
+    docs,
+    proposal,
+    "model-proposal-key",
+  );
+  expect(first.ref).toBe("night-inn-3");
+  const reopened = new MediaStore(join(f.root, "content/packages", localId));
+  expect(
+    await proposeMediaAsset(
+      reopened,
+      owner,
+      docs,
+      proposal,
+      "model-proposal-key",
+    ),
+  ).toEqual(first);
+  const second = await proposeMediaAsset(
+    reopened,
+    owner,
+    docs,
+    proposal,
+    "second-proposal-key",
+  );
+  expect(second.ref).toBe("night-inn-4");
+  await expect(
+    proposeMediaAsset(
+      reopened,
+      owner,
+      docs,
+      { ...proposal, prompt: "Different prompt" },
+      "model-proposal-key",
+    ),
+  ).rejects.toThrow("different arguments");
+  expect(
+    (await reopened.read()).assets.find((a) => a.id === original.id),
+  ).toMatchObject({ ref: "night-inn", retired: true, title: "Old inn" });
+  expect((await reopened.read()).assets).toHaveLength(3);
 });
