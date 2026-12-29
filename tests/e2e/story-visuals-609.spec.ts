@@ -298,7 +298,14 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
     await page.screenshot({ path: info.outputPath("mobile-richtext.png") });
     await plannedInline.getByRole("button").click();
     const gallery = page.getByRole("dialog", { name: "图片库" });
-    await expect(gallery.getByLabel("图片描述")).toHaveValue(/雨后桥梁/u);
+    await expect(
+      gallery.getByRole("textbox", { name: "图片描述", exact: true }),
+    ).toHaveValue(/雨后桥梁/u);
+    await gallery.getByRole("button", { name: "关闭" }).click();
+    await plannedRich.click();
+    await expect(
+      gallery.getByRole("textbox", { name: "图片描述", exact: true }),
+    ).toHaveValue(/雨后桥梁/u);
     expect(imageRequests).toHaveLength(0);
     await gallery.getByRole("button", { name: "生成一张图" }).click();
     await expect.poll(() => imageRequests.length).toBe(1);
@@ -313,19 +320,16 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
       })
     ).content;
     await page.reload();
-    await plannedRich.click();
-    await expect(
-      gallery.getByText("正在生成图片…", { exact: true }),
-    ).toBeVisible();
+    await expect(plannedRich).toBeVisible();
+    await expect(plannedInline.getByRole("button")).toBeVisible();
+    await expect(gallery).toHaveCount(0);
+    expect(imageRequests).toHaveLength(1);
     release.resolve();
-    await expect
-      .poll(
-        async () =>
-          (await readGallery()).assets.find((entry) => entry.id === planned.id)
-            ?.state,
-      )
-      .toBe("ready");
-    await gallery.getByRole("button", { name: "关闭" }).click();
+    // The server owns local completion and notifies the shared in-page
+    // catalog. Do not reopen a gallery or make a test-side read before the
+    // actual story references render the finished image.
+    await expect(plannedInline.locator("img")).toBeVisible();
+    await expect(rich.last().locator('img[alt="富文本待成图"]')).toBeVisible();
     const filled = (await readGallery()).assets.find(
       (entry) => entry.id === planned.id,
     );
