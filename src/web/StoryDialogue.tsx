@@ -173,9 +173,9 @@ export const StoryDialogue = memo(function StoryDialogue({
 }: {
   text: string;
   textFormat?: V1NarrativeTextFormat | undefined;
-  skin?: StorySkin;
-  streaming?: boolean;
-  incomplete?: boolean;
+  skin?: StorySkin | undefined;
+  streaming?: boolean | undefined;
+  incomplete?: boolean | undefined;
   avatars?: StoryAvatars | undefined;
   visuals?: StoryVisualEnvironment | undefined;
 }) {

@@ -196,7 +196,7 @@ roles:
 
 按选定镜头具体呈现新发生的变化：东西怎么递过去、人怎么离开、态度怎么显露。界面数值不能代替场面的呈现，正文必须与当前状态一致。补录旧事、去重或整理文档时不要重演已经发生过的场景。
 
-普通故事叙述和台词保留用词和原话，不混入幕后工具调用、内部检索过程、技术句柄或系统报错。
+普通叙述和台词中，故事里的用词和原话照常保留，不混入幕后工具调用、内部检索过程、技术句柄或系统报错。
 
 纯场外查询或设定整理简洁作答，不推进剧情或时间；明确的导演推进、旁观推演与事件指令则按其意图推进。混合请求中的场外查询和维护要求不成为角色言行。
 `,
@@ -599,7 +599,7 @@ In-world replies present story content, without ruling reports, tool logs or bac
 
 Depict newly established outcomes concretely within the chosen viewpoint: how an item changes hands, how someone walks out, how a shift in mood shows. UI stats never replace a scene, and the narrative must match current values. Backfilling, deduplicating or tidying records never replays past events.
 
-Keep in-world vocabulary and quotations in ordinary narration and dialogue, without backstage tool calls, internal retrieval steps, technical handles or system errors.
+Preserve in-world vocabulary and quotations in ordinary narration and dialogue, without backstage tool calls, internal retrieval steps, technical handles or system errors.
 
 For purely out-of-world questions or maintenance, answer briefly without advancing time or story; explicit direction, observation for progress, and event instructions call for advancing them. Out-of-world questions and maintenance notes in mixed input never become character speech or action.
 `,

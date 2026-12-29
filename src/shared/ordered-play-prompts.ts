@@ -597,8 +597,8 @@ ${storyVisualGuidance(locale)}`,
       group: "format",
       textFormat: "dialogue-v1",
       authorSummary: zh
-        ? "对白用 “[角色名]：台词”，人物纯动作写 “[角色名]：（动作）”；无归属的动作或短旁白不标人，实际结果写清；可加世界时间与独立频道／事件标记。"
-        : "Use “[Speaker]: speech” or “[Speaker]: (action)” on separate lines; unowned actions or narration stay unmarked; clear outcomes and optional world time and channel/event markers.",
+        ? "普通对白用 “[角色名]：台词”，人物纯动作写 “[角色名]：（动作）”；无归属的动作或短旁白不标人，实际结果写清；可加世界时间与独立频道／事件标记。"
+        : "Use “[Speaker]: speech” or “[Speaker]: (action)” on separate lines in ordinary dialogue; unowned actions or narration stay unmarked; clear outcomes and optional world time and channel/event markers.",
       turnGuide: zh
         ? "对白逐行 “[角色名]：台词”，人物纯动作写 “[角色名]：（动作）”，无归属动作或短旁白不标人；频道切换另行 “[频道：名称]”。实际变化写清。"
         : "“[Speaker]: speech” or “[Speaker]: (action)”; unowned action/narration is bare; [Channel: name] changes; show outcomes.",
@@ -622,11 +622,11 @@ ${storyVisualGuidance(locale)}`,
     block("output", {
       category: "policy",
       authorSummary: zh
-        ? "普通叙述和台词保留原话，不混入技术或幕后过程。纯场外查询或维护简答不推进；明确导演推进、旁观推演或事件指令按其意图推进。"
-        : "Preserve ordinary narration and dialogue wording and quotes without system internals. Pure out-of-world queries or maintenance do not advance events; explicit direction, observation for progress or event instructions do.",
+        ? "普通叙述和台词中，故事内容保留原话，不混入技术或幕后过程。独立视觉段可呈现图片与富文本，生图提议由玩家确认。纯场外查询或维护简答不推进；明确导演推进、旁观推演或事件指令按其意图推进。"
+        : "Preserve story wording and quotes in ordinary narration and dialogue without system internals. Independent visual paragraphs show images and rich text, and image proposals await player confirmation. Pure out-of-world queries or maintenance do not advance events; explicit direction, observation for progress or event instructions do.",
       turnGuide: zh
         ? "普通叙述和台词隐藏技术细节；纯场外查询或维护简答不推进，明确导演推进、旁观推演或事件指令按其意图推进。"
-        : "Keep system internals out of ordinary narration and dialogue. Pure OOC/maintenance does not advance; explicit direction, observation or events do.",
+        : "Hide system internals in ordinary narration and dialogue. Pure OOC/maintenance does not advance; explicit direction, observation or events do.",
     }),
     block("facts", {
       category: "policy",
