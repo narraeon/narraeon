@@ -1,3 +1,4 @@
+import { publicDisplayImage } from "../../protocol/playerImages.ts";
 import { renderPlayerImages } from "../../shared/PlayerImageRenderer.ts";
 import { mediaAssetView, type MediaAsset } from "../../protocol/media.ts";
 import {
@@ -142,8 +143,7 @@ export function previewLocalPlayerViews(
     image(ref) {
       const asset = images.get(ref);
       if (!asset) return undefined;
-      const { id, assetUrl, focalPoint } = mediaAssetView(asset, target);
-      return { id, assetUrl, title: "", ...(focalPoint ? { focalPoint } : {}) };
+      return publicDisplayImage(mediaAssetView(asset, target));
     },
   });
   // Invalid custom declarations are ordinary views, not failed read requests.

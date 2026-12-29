@@ -1,3 +1,4 @@
+import { publicDisplayImage } from "../../protocol/playerImages.ts";
 import type { MediaAsset } from "../../protocol/media.ts";
 import {
   MediaStore,
@@ -1270,16 +1271,12 @@ export class FileNativeWorldStore {
       image(ref) {
         const asset = mediaByRef.get(ref);
         if (!asset) return undefined;
-        const { id, assetUrl, focalPoint } = mediaAssetView(asset, {
-          kind: "world",
-          id: worldId,
-        });
-        return {
-          id,
-          assetUrl,
-          title: "",
-          ...(focalPoint ? { focalPoint } : {}),
-        };
+        return publicDisplayImage(
+          mediaAssetView(asset, {
+            kind: "world",
+            id: worldId,
+          }),
+        );
       },
     });
     return {
