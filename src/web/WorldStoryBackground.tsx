@@ -94,7 +94,7 @@ export function WorldBackgroundPicker({
   const openImage = useMediaLightbox();
   return (
     <>
-      {(backgrounds.automatic || backgrounds.images.length > 0) && (
+      {(backgrounds.selected || backgrounds.images.length > 0) && (
         <label className={styles.picker}>
           <span id={labelId}>{uiText("游玩背景")}</span>
           <select

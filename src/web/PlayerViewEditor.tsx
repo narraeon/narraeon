@@ -1,3 +1,4 @@
+import { useMediaLibrary, useMediaWorkspace } from "./MediaWorkspace.tsx";
 import { readPlayerImageControl } from "../shared/PlayerImageRenderer.ts";
 import { LocalPlayerViewPresentationEditor } from "./LocalPlayerViewPresentationEditor.tsx";
 import {
@@ -76,6 +77,9 @@ export function PlayerViewEditor({
 }): React.JSX.Element {
   const titleId = useId();
   const [sourceRequested, setSourceRequested] = useState(false);
+  const mediaWorkspace = useMediaWorkspace();
+  const library = useMediaLibrary(true);
+  const imageConfig = readPlayerImageControl(contents);
   const [selectedId, setSelectedId] = useState<string>();
   const [customPreview, setCustomPreview] = useState<{
     key: string;
@@ -93,8 +97,11 @@ export function PlayerViewEditor({
   const control = useMemo(() => readPlayerViewControl(contents), [contents]);
   const showSource = sourceRequested || control.views === undefined;
   const draft = useMemo(
-    () => (showSource ? undefined : buildPlayerViewDraft(files, layout)),
-    [files, layout, showSource],
+    () =>
+      showSource
+        ? undefined
+        : buildPlayerViewDraft(files, layout, library?.assets),
+    [files, layout, showSource, library?.assets],
   );
   const preview = useMemo(
     () => (draft === undefined ? undefined : draft.render(contents)),
@@ -187,6 +194,42 @@ export function PlayerViewEditor({
       </header>
       <details className={styles.notice}>
         <summary>{uiText("图片自动绑定")}</summary>
+        {library && mediaWorkspace && (
+          <label>
+            {uiText("兜底背景")}
+            <select
+              value={imageConfig.configuration.background?.fallback ?? ""}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                onChange(
+                  editPlayerViewControl(
+                    contents,
+                    value
+                      ? {
+                          kind: "set",
+                          path: ["images", "background", "fallback"],
+                          value,
+                        }
+                      : {
+                          kind: "delete",
+                          path: ["images", "background", "fallback"],
+                        },
+                  ),
+                );
+              }}
+            >
+              <option value="">{uiText("不指定")}</option>
+              {library.assets
+                .filter((asset) => !asset.retired)
+                .map((asset) => (
+                  <option key={asset.id} value={"@" + asset.ref}>
+                    {asset.title}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+
         <p>
           {uiText(
             "在源码中声明 images，仅展示明确选择的字段，路径从框架实际绑定的当前情境开始。",
@@ -204,7 +247,7 @@ export function PlayerViewEditor({
         >
           {uiText("修改源码")}
         </button>
-        {readPlayerImageControl(contents).problems.map((problem, index) => (
+        {imageConfig.problems.map((problem, index) => (
           <p role="alert" key={index}>
             {problem}
           </p>

@@ -1,3 +1,4 @@
+import type { MediaAssetView } from "../protocol/media.ts";
 import { PlayerViewRenderer } from "../shared/PlayerViewRenderer.ts";
 import {
   exceedsRestrictedYamlShape,
@@ -24,8 +25,10 @@ const invalidControl = {
 export function buildPlayerViewDraft(
   files: readonly WorldDocumentFile[],
   layout: WorldDocumentDraftLayout,
+  media?: readonly MediaAssetView[],
 ): PlayerViewDraft {
-  const draft = buildWorldDocumentDraft(files, layout);
+  const draft = buildWorldDocumentDraft(files, layout, media);
+  const lookup = new Map(media?.map((asset) => [asset.ref, asset]));
   const previous = playerViewDrafts.get(draft);
   if (previous !== undefined) return previous;
   const playerView: PlayerViewDraft = {
@@ -36,6 +39,12 @@ export function buildPlayerViewDraft(
       return renderer.render({
         control,
         snapshot: { query: (request) => draft.snapshot.queryExact(request) },
+        image(ref) {
+          const asset = lookup.get(ref);
+          if (!asset) return undefined;
+          const { id, title, assetUrl, focalPoint } = asset;
+          return { id, title, assetUrl, ...(focalPoint ? { focalPoint } : {}) };
+        },
       });
     },
   };

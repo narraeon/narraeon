@@ -16,6 +16,7 @@ import type {
 import type { ImageConnectionLibraryView } from "../protocol/imageConnections.ts";
 import { maxImageBytes } from "../protocol/imageConnections.ts";
 import type { RuntimeClient } from "./runtimeClient.ts";
+import { LocalImage } from "./BackgroundImageCandidate.tsx";
 import { MediaImage } from "./MediaLightbox.tsx";
 import { ImageGenerationPreview } from "./ImageGenerationPreview.tsx";
 import { useModalDialog } from "./useModalDialog.ts";
@@ -56,10 +57,24 @@ export function MediaGallery({
   const [query, setQuery] = useState("");
   const [retired, setRetired] = useState(false);
   const [edited, setEdited] = useState<string>();
-  const [source, setSource] = useState<"upload" | "generate">();
+  const draftKey =
+    "narraeon.media." +
+    owner.kind +
+    ":" +
+    owner.id +
+    ":" +
+    (documentRef ?? "gallery");
+  const [source, setSource] = useState<"upload" | "generate" | undefined>(
+    () => {
+      try {
+        return sessionStorage.getItem(draftKey) ? "generate" : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+  );
   const [visualStyle, setVisualStyle] = useState("");
   const [editingStyle, setEditingStyle] = useState(false);
-  const targetKey = owner.kind + ":" + owner.id;
   const report = (reason: unknown) =>
     setError(
       reason instanceof Error
@@ -158,6 +173,13 @@ export function MediaGallery({
       accept(asset);
       setNotice(uiText("图片已加入图库。"));
       setSource(undefined);
+      if (input.source.kind === "generated") {
+        try {
+          sessionStorage.removeItem(draftKey);
+        } catch {
+          /* unavailable store */
+        }
+      }
       if (onPick) onPick(asset);
     });
   }
@@ -287,9 +309,7 @@ export function MediaGallery({
               client={client}
               connectionId={selected?.connectionId ?? null}
               disabled={busy}
-              draftKey={
-                "narraeon.media." + targetKey + ":" + (documentRef ?? "gallery")
-              }
+              draftKey={draftKey}
               heading={uiText("生成图片")}
               suggestion={{
                 enabled: modelConfigured,
@@ -546,18 +566,9 @@ function UploadImage({
   onAdd: (input: MediaCreateInput) => Promise<boolean>;
 }) {
   const [file, setFile] = useState<File>();
-  const [url, setUrl] = useState<string>();
   const [error, setError] = useState("");
   const [convert, setConvert] = useState(false);
   const [converting, setConverting] = useState(false);
-  useEffect(() => {
-    if (!file) return;
-    const preview = URL.createObjectURL(file);
-    setUrl(preview);
-    return () => {
-      URL.revokeObjectURL(preview);
-    };
-  }, [file]);
   async function upload(name: string, description: string) {
     if (!file || converting) return false;
     setConverting(true);
@@ -593,7 +604,6 @@ function UploadImage({
             const next = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
             setFile(undefined);
-            setUrl(undefined);
             setError("");
             setConvert(false);
             if (!next) return;
@@ -628,7 +638,7 @@ function UploadImage({
           )}
           <ImageDetailsForm
             key={file.name + ":" + file.lastModified}
-            image={url && <img src={url} alt={file.name} />}
+            image={<LocalImage file={file} />}
             initialTitle={file.name.replace(/\.[^.]*$/u, "")}
             busy={busy || converting}
             onSubmit={upload}

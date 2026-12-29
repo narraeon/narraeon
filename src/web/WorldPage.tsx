@@ -609,7 +609,7 @@ export function WorldPage({
   useEffect(() => {
     if (lastMediaRevision.current === mediaWorkspace?.revision) return;
     lastMediaRevision.current = mediaWorkspace?.revision;
-    void refreshWorld();
+    void refreshWorld().catch(() => undefined);
   }, [mediaWorkspace?.revision, refreshWorld]);
 
   useLayoutEffect(() => {
@@ -2435,7 +2435,7 @@ export function WorldPage({
         ? uiText("需要处理")
         : undefined;
 
-  return (
+  const content = (
     <main
       className={`world-reader-page ${readingPreferences.showTechnicalInfo ? "is-detailed-mode" : "is-story-mode"}`}
       style={
@@ -2484,13 +2484,13 @@ export function WorldPage({
           }))
         }
       >
-        <PlayerImageContext.Provider value={playerImages}>
-          <WorldPlaySurface
-            backgrounds={backgrounds}
-            workspaceRoot={backgroundHost ?? null}
-            leftRailOpen={leftRailOpen}
-            rightRailOpen={rightRailOpen}
-          >
+        <WorldPlaySurface
+          backgrounds={backgrounds}
+          workspaceRoot={backgroundHost ?? null}
+          leftRailOpen={leftRailOpen}
+          rightRailOpen={rightRailOpen}
+        >
+          <div className="world-visual-header">
             <WorldHeaderChrome
               worldTitle={worldTitle}
               leftRailOpen={leftRailOpen}
@@ -2531,943 +2531,939 @@ export function WorldPage({
               portraits={playerImages?.portraits ?? []}
               placement="narrow"
             />
-            <section
-              ref={attachPlayReader}
-              className="world-reader-scroll"
-              aria-label={uiText("世界游玩")}
+          </div>
+          <section
+            ref={attachPlayReader}
+            className="world-reader-scroll"
+            aria-label={uiText("世界游玩")}
+          >
+            <article
+              className={`world-story-column ${styles.column}`}
+              aria-busy={pending !== null || activeStatus === "running"}
+              aria-label={uiText("故事时间线")}
             >
-              <article
-                className={`world-story-column ${styles.column}`}
-                aria-busy={pending !== null || activeStatus === "running"}
-                aria-label={uiText("故事时间线")}
-              >
-                <ArtifactExtensionMount
-                  mount="story"
-                  storyTimeline={playTimeline?.items}
-                />
-                {timelineCursor === null ? null : (
-                  <>
-                    <SyncNotice
-                      failed={earlierTimelineFailed}
-                      reason={earlierTimelineError}
-                      onRead={() => loadEarlierTimeline(true)}
-                    />
-                    <button
-                      type="button"
-                      className="secondary-button timeline-load-earlier"
-                      disabled={earlierTimelineDisabled}
-                      onClick={() => void loadEarlierTimeline()}
-                    >
-                      {earlierTimelineLoading
-                        ? uiText("正在加载…")
-                        : uiText("加载更早的故事")}
-                    </button>
-                  </>
-                )}
-                {playTimeline !== null && playTimeline.items.length > 0 ? (
-                  <PlayTimeline
-                    skin={storySkin}
-                    client={client}
-                    worldId={worldId}
-                    items={playTimeline.items}
-                    liveChain={playCallChain}
-                    activeFailure={
-                      activeFailureVisible && lastActiveEvent?.kind === "event"
-                        ? {
-                            chainId: lastActiveEvent.chainId,
-                            eventId: lastActiveEvent.event.id,
-                          }
-                        : undefined
-                    }
-                    failureRecovery={
-                      activeFailureVisible && activeChainId !== null
-                        ? { ...failureRecovery, chainId: activeChainId }
-                        : undefined
-                    }
-                    restartDisabled={!playIdle}
-                    freshContextDisabled={!modelConfigured}
-                    showTechnicalInfo={readingPreferences.showTechnicalInfo}
-                    regenerationTriggerRef={regenerationTriggerRef}
-                    onRestartFrom={(head) => void deriveWorld(head)}
-                    readActorChoices={readActorChoices}
-                    onEditPlayer={(
+              <ArtifactExtensionMount
+                mount="story"
+                storyTimeline={playTimeline?.items}
+              />
+              {timelineCursor === null ? null : (
+                <>
+                  <SyncNotice
+                    failed={earlierTimelineFailed}
+                    reason={earlierTimelineError}
+                    onRead={() => loadEarlierTimeline(true)}
+                  />
+                  <button
+                    type="button"
+                    className="secondary-button timeline-load-earlier"
+                    disabled={earlierTimelineDisabled}
+                    onClick={() => void loadEarlierTimeline()}
+                  >
+                    {earlierTimelineLoading
+                      ? uiText("正在加载…")
+                      : uiText("加载更早的故事")}
+                  </button>
+                </>
+              )}
+              {playTimeline !== null && playTimeline.items.length > 0 ? (
+                <PlayTimeline
+                  skin={storySkin}
+                  client={client}
+                  worldId={worldId}
+                  items={playTimeline.items}
+                  liveChain={playCallChain}
+                  activeFailure={
+                    activeFailureVisible && lastActiveEvent?.kind === "event"
+                      ? {
+                          chainId: lastActiveEvent.chainId,
+                          eventId: lastActiveEvent.event.id,
+                        }
+                      : undefined
+                  }
+                  failureRecovery={
+                    activeFailureVisible && activeChainId !== null
+                      ? { ...failureRecovery, chainId: activeChainId }
+                      : undefined
+                  }
+                  restartDisabled={!playIdle}
+                  freshContextDisabled={!modelConfigured}
+                  showTechnicalInfo={readingPreferences.showTechnicalInfo}
+                  regenerationTriggerRef={regenerationTriggerRef}
+                  onRestartFrom={(head) => void deriveWorld(head)}
+                  readActorChoices={readActorChoices}
+                  onEditPlayer={(
+                    chainId,
+                    eventId,
+                    editedText,
+                    continuation,
+                    revisionTurnNote,
+                    action,
+                  ) =>
+                    void reviseEditedPlayer(
                       chainId,
                       eventId,
                       editedText,
                       continuation,
                       revisionTurnNote,
                       action,
-                    ) =>
-                      void reviseEditedPlayer(
-                        chainId,
-                        eventId,
-                        editedText,
-                        continuation,
-                        revisionTurnNote,
-                        action,
-                      )
+                    )
+                  }
+                  hideRegeneration={
+                    toolProtocolChanged && activeStatus === "interrupted"
+                  }
+                  onRegenerateNarrative={(chainId, eventId) =>
+                    void regenerateNarrative(chainId, eventId)
+                  }
+                  onReplayGeneration={(chainId, event, opener) => {
+                    if (world === null || !playIdle || !modelConfigured) return;
+                    setGenerationReplay({
+                      worldId,
+                      chainId,
+                      event,
+                      expectedHead: world.head,
+                      opener,
+                    });
+                  }}
+                />
+              ) : committedMessages.length === 0 ? (
+                <div className="story-empty-state">
+                  <span aria-hidden="true">✦</span>
+                  <h3>{uiText("故事还没有开始")}</h3>
+                  <p>
+                    {uiText(
+                      defaultAction.intent === "observe"
+                        ? "点击旁观推演，观察世界如何发展。"
+                        : "写下你的第一个行动。",
+                    )}
+                  </p>
+                </div>
+              ) : (
+                <Transcript
+                  skin={storySkin}
+                  client={client}
+                  worldId={worldId}
+                  messages={committedMessages.map((message) => ({
+                    ...message,
+                    pending: false,
+                  }))}
+                  restartDisabled={pending !== null || worldRevisionLocked}
+                  onRestartFrom={(head) => void deriveWorld(head)}
+                />
+              )}
+              <div ref={historyEndRef} />
+              {readingPreferences.showTechnicalInfo && (
+                <>
+                  <ArtifactExtensionMount mount="debug" />
+                  <ArtifactDebugger
+                    records={displayedDecorations?.artifactDebug ?? []}
+                    extensions={displayedDecorations?.extensions ?? []}
+                    playerViewPanels={
+                      displayedDecorations?.playerViewPanels ??
+                      world.playerViewPanels ??
+                      []
                     }
-                    hideRegeneration={
-                      toolProtocolChanged && activeStatus === "interrupted"
-                    }
-                    onRegenerateNarrative={(chainId, eventId) =>
-                      void regenerateNarrative(chainId, eventId)
-                    }
-                    onReplayGeneration={(chainId, event, opener) => {
-                      if (world === null || !playIdle || !modelConfigured)
-                        return;
-                      setGenerationReplay({
-                        worldId,
-                        chainId,
-                        event,
-                        expectedHead: world.head,
-                        opener,
-                      });
-                    }}
+                    bridgeEvents={bridgeEvents}
                   />
-                ) : committedMessages.length === 0 ? (
-                  <div className="story-empty-state">
-                    <span aria-hidden="true">✦</span>
-                    <h3>{uiText("故事还没有开始")}</h3>
-                    <p>
-                      {uiText(
-                        defaultAction.intent === "observe"
-                          ? "点击旁观推演，观察世界如何发展。"
-                          : "写下你的第一个行动。",
-                      )}
-                    </p>
-                  </div>
-                ) : (
-                  <Transcript
-                    skin={storySkin}
-                    client={client}
-                    worldId={worldId}
-                    messages={committedMessages.map((message) => ({
-                      ...message,
-                      pending: false,
-                    }))}
-                    restartDisabled={pending !== null || worldRevisionLocked}
-                    onRestartFrom={(head) => void deriveWorld(head)}
-                  />
-                )}
-                <div ref={historyEndRef} />
-                {readingPreferences.showTechnicalInfo && (
-                  <>
-                    <ArtifactExtensionMount mount="debug" />
-                    <ArtifactDebugger
-                      records={displayedDecorations?.artifactDebug ?? []}
-                      extensions={displayedDecorations?.extensions ?? []}
-                      playerViewPanels={
-                        displayedDecorations?.playerViewPanels ??
-                        world.playerViewPanels ??
-                        []
-                      }
-                      bridgeEvents={bridgeEvents}
-                    />
-                  </>
-                )}
-              </article>
-            </section>
+                </>
+              )}
+            </article>
+          </section>
 
-            <PlayComposer
-              dockRef={composerRef}
-              action={{
-                text: playerText,
-                onChange: setPlayerText,
-                attach: composerTextareaAttach,
-                ref: composerTextareaRef,
-              }}
-              identity={{
-                action: playerAction,
-                onChange: setPlayerAction,
-                readChoices: readActorChoices,
-                defaultAction,
-                prominent: showIdentitySelector,
-              }}
-              note={{
-                text: turnNote,
-                setText: setTurnNote,
-                open: turnNoteOpen,
-                setOpen: setTurnNoteOpen,
-                ref: turnNoteInputRef,
-              }}
-              submission={{
-                composer,
-                canAppend,
-                canStartFresh,
-                primaryAction,
-                currentAction: toolProtocolChanged
-                  ? null
-                  : activeChainId === null
-                    ? "first"
-                    : offerPlainContinuation
-                      ? "continue"
-                      : (currentRecovery ?? "current"),
-                defaultSubmitEnabled,
-                submitting:
-                  pending === "play-fresh" || pending === "play-append",
-                onSubmitAlternate: (context) =>
-                  submitPlayChain(
-                    context,
-                    context === "append" && offerPlainContinuation
-                      ? ""
-                      : undefined,
-                  ),
-                ...(canChooseObserve && !emptyObserveShortcut
-                  ? {
-                      canSubmitObserve,
-                      onSubmitObserve: () =>
-                        submitPlayChain(
-                          defaultSubmitFresh ? "fresh" : "append",
-                          undefined,
-                          undefined,
-                          true,
-                        ),
-                    }
-                  : {}),
-              }}
-              disabled={
-                pending !== null ||
-                activeStatus === "running" ||
-                worldRevisionLocked
-              }
-              showTechnicalInfo={readingPreferences.showTechnicalInfo}
-              compactStatus={compactPlayStatus}
-              contextUsage={{
-                ...describePlayContextUsage({
-                  chain:
-                    playContextUsage?.worldId === worldId
-                      ? playContextUsage
-                      : null,
-                  timeline: playTimeline,
-                  freshContextSelected:
-                    preferFreshContext ||
-                    activeChainStale ||
-                    pending === "play-fresh",
-                }),
-                freshContextDisabled: !playIdle || !modelConfigured,
-                onUseFreshContext: openFreshComposer,
-              }}
-              runProgress={
-                playProgress === null ? null : (
-                  <PlayRunProgress
-                    retries={activeModelRetries}
-                    progress={playProgress}
-                    now={playProgressNow}
-                    onCancel={() => void cancelPlayGeneration()}
-                  />
-                )
-              }
-              tools={
-                (displayedDecorations?.extensionControls ??
-                  world.extensionControls) === undefined ? null : (
-                  <WorldExtensionMenu
-                    view={
-                      (displayedDecorations?.extensionControls ??
-                        world.extensionControls)!
-                    }
-                    onChange={async (key, value) => {
-                      const receipt = await decorationTarget.command(() =>
-                        requestRuntime<WorldExtensionsView>(client, {
-                          type: "world.extensions.set",
-                          worldId,
-                          key,
-                          value,
-                        }),
-                      );
-                      decorationTarget.accept({ complete: false });
-                      setDecorations((current) =>
-                        current?.worldId === worldId
-                          ? { ...current, extensionControls: receipt }
-                          : current,
-                      );
-                      await decorationTarget.read();
-                    }}
-                  />
-                )
-              }
-            >
-              {usingChatGptPlan && (
-                <div className="play-plan-note">
-                  {uiText("正在使用 ChatGPT 套餐")} <ChatGptUsageLink />
-                </div>
-              )}
-              <SyncNotice
-                failed={decorationFailed}
-                reason={decorationError}
-                onRead={() => decorationTarget.recover()}
-              />
-              {worldRevisionLocked ? (
-                <div className="model-required-callout" role="status">
-                  <p>
-                    {uiText(
-                      "世界正在修订，游玩和其他世界修改已锁定；应用或放弃后会解锁。",
-                    )}
-                  </p>
-                  <button type="button" onClick={() => void openRevision()}>
-                    {uiText("继续修订")}
-                  </button>
-                </div>
-              ) : null}
-              {!modelConfigured && !synchronizing && !awaitingConfiguration ? (
-                <div className="model-required-callout">
-                  <p>
-                    {objectConfigurationIssue ??
-                      uiText("你可以先写下行动。配置模型连接后，再由你发送。")}
-                  </p>
-                  {objectConfigurationIssue ? (
-                    <button
-                      type="button"
-                      onClick={(event) =>
-                        openPlayDialog("manage", event.currentTarget)
-                      }
-                    >
-                      {uiText("世界管理")}
-                    </button>
-                  ) : (
-                    <button type="button" onClick={onConfigureModel}>
-                      {uiText("配置模型")}
-                    </button>
-                  )}
-                </div>
-              ) : null}
-              {playSyncNotice}
-              {pendingReplay ? (
-                <div className="play-retry-note" role="status">
-                  <p>
-                    {uiText(
-                      "时间线已回退，新的推演尚未开始。可以重试，或放弃待生成后提交新行动或继续故事。",
-                    )}
-                  </p>
-                  <button
-                    type="button"
-                    disabled={!playIdle}
-                    onClick={() => void abandonPendingReplay()}
-                  >
-                    {uiText("放弃待生成")}
-                  </button>
-                </div>
-              ) : null}
-              {visiblePlayFailure === null || activeFailureVisible ? null : (
-                <div
-                  className={
-                    activeFailureKind === "dispatch_budget"
-                      ? "play-retry-note"
-                      : "play-call-failure"
+          <PlayComposer
+            dockRef={composerRef}
+            action={{
+              text: playerText,
+              onChange: setPlayerText,
+              attach: composerTextareaAttach,
+              ref: composerTextareaRef,
+            }}
+            identity={{
+              action: playerAction,
+              onChange: setPlayerAction,
+              readChoices: readActorChoices,
+              defaultAction,
+              prominent: showIdentitySelector,
+            }}
+            note={{
+              text: turnNote,
+              setText: setTurnNote,
+              open: turnNoteOpen,
+              setOpen: setTurnNoteOpen,
+              ref: turnNoteInputRef,
+            }}
+            submission={{
+              composer,
+              canAppend,
+              canStartFresh,
+              primaryAction,
+              currentAction: toolProtocolChanged
+                ? null
+                : activeChainId === null
+                  ? "first"
+                  : offerPlainContinuation
+                    ? "continue"
+                    : (currentRecovery ?? "current"),
+              defaultSubmitEnabled,
+              submitting: pending === "play-fresh" || pending === "play-append",
+              onSubmitAlternate: (context) =>
+                submitPlayChain(
+                  context,
+                  context === "append" && offerPlainContinuation
+                    ? ""
+                    : undefined,
+                ),
+              ...(canChooseObserve && !emptyObserveShortcut
+                ? {
+                    canSubmitObserve,
+                    onSubmitObserve: () =>
+                      submitPlayChain(
+                        defaultSubmitFresh ? "fresh" : "append",
+                        undefined,
+                        undefined,
+                        true,
+                      ),
                   }
-                  role={
-                    activeFailureKind === "dispatch_budget" ? "status" : "alert"
+                : {}),
+            }}
+            disabled={
+              pending !== null ||
+              activeStatus === "running" ||
+              worldRevisionLocked
+            }
+            showTechnicalInfo={readingPreferences.showTechnicalInfo}
+            compactStatus={compactPlayStatus}
+            contextUsage={{
+              ...describePlayContextUsage({
+                chain:
+                  playContextUsage?.worldId === worldId
+                    ? playContextUsage
+                    : null,
+                timeline: playTimeline,
+                freshContextSelected:
+                  preferFreshContext ||
+                  activeChainStale ||
+                  pending === "play-fresh",
+              }),
+              freshContextDisabled: !playIdle || !modelConfigured,
+              onUseFreshContext: openFreshComposer,
+            }}
+            runProgress={
+              playProgress === null ? null : (
+                <PlayRunProgress
+                  retries={activeModelRetries}
+                  progress={playProgress}
+                  now={playProgressNow}
+                  onCancel={() => void cancelPlayGeneration()}
+                />
+              )
+            }
+            tools={
+              (displayedDecorations?.extensionControls ??
+                world.extensionControls) === undefined ? null : (
+                <WorldExtensionMenu
+                  view={
+                    (displayedDecorations?.extensionControls ??
+                      world.extensionControls)!
                   }
-                  aria-label={uiText(
-                    activeFailureKind === "dispatch_budget"
-                      ? "游玩生成已暂停"
-                      : "模型调用失败",
-                  )}
-                >
-                  <PlayFailureNotice
-                    failureKind={activeFailureKind}
-                    canRetry={failureRecovery.canRetry}
-                    message={
-                      failureWasSuperseded
-                        ? visiblePlayFailure
-                        : (playCallChain?.lastFailure ??
-                          playTimeline?.activeLastFailure ??
-                          visiblePlayFailure)
-                    }
-                    recovery={failureRecovery}
-                  />
-                </div>
-              )}
-              {toolProtocolChanged && activeStatus === "interrupted" && (
-                <p className="play-retry-note" role="status">
+                  onChange={async (key, value) => {
+                    const receipt = await decorationTarget.command(() =>
+                      requestRuntime<WorldExtensionsView>(client, {
+                        type: "world.extensions.set",
+                        worldId,
+                        key,
+                        value,
+                      }),
+                    );
+                    decorationTarget.accept({ complete: false });
+                    setDecorations((current) =>
+                      current?.worldId === worldId
+                        ? { ...current, extensionControls: receipt }
+                        : current,
+                    );
+                    await decorationTarget.read();
+                  }}
+                />
+              )
+            }
+          >
+            {usingChatGptPlan && (
+              <div className="play-plan-note">
+                {uiText("正在使用 ChatGPT 套餐")} <ChatGptUsageLink />
+              </div>
+            )}
+            <SyncNotice
+              failed={decorationFailed}
+              reason={decorationError}
+              onRead={() => decorationTarget.recover()}
+            />
+            {worldRevisionLocked ? (
+              <div className="model-required-callout" role="status">
+                <p>
                   {uiText(
-                    "已提交的玩家行动和工具变更会保留。未完成的回复不会重发或续写。",
+                    "世界正在修订，游玩和其他世界修改已锁定；应用或放弃后会解锁。",
                   )}
                 </p>
-              )}
-              {(!freshContextReason &&
-                !activeCanRetry &&
-                !activeCanContinuePartial &&
-                !canAcceptPartial) ||
-              !playIdle ||
-              activeFailureVisible ||
-              visiblePlayFailure !== null ||
-              (failureWasSuperseded &&
-                activeStatus === "interrupted") ? null : (
-                <div className="play-retry-note" role="status">
-                  {freshContextReason === undefined && (
-                    <p>
-                      {playFailureDescription(
-                        activeFailureKind,
-                        activeCanRetry,
-                        activeCanContinuePartial,
-                      )}
-                    </p>
+                <button type="button" onClick={() => void openRevision()}>
+                  {uiText("继续修订")}
+                </button>
+              </div>
+            ) : null}
+            {!modelConfigured && !synchronizing && !awaitingConfiguration ? (
+              <div className="model-required-callout">
+                <p>
+                  {objectConfigurationIssue ??
+                    uiText("你可以先写下行动。配置模型连接后，再由你发送。")}
+                </p>
+                {objectConfigurationIssue ? (
+                  <button
+                    type="button"
+                    onClick={(event) =>
+                      openPlayDialog("manage", event.currentTarget)
+                    }
+                  >
+                    {uiText("世界管理")}
+                  </button>
+                ) : (
+                  <button type="button" onClick={onConfigureModel}>
+                    {uiText("配置模型")}
+                  </button>
+                )}
+              </div>
+            ) : null}
+            {playSyncNotice}
+            {pendingReplay ? (
+              <div className="play-retry-note" role="status">
+                <p>
+                  {uiText(
+                    "时间线已回退，新的推演尚未开始。可以重试，或放弃待生成后提交新行动或继续故事。",
                   )}
-                  <ModelRecoveryActions
-                    disabled={failureRecovery.playDisabled}
-                    acceptPartial={failureRecovery.acceptPartial}
-                    freshContextReason={freshContextReason}
-                    onFreshContext={
-                      modelConfigured ? openFreshComposer : undefined
-                    }
-                    onContinue={
-                      activeCanContinuePartial
-                        ? failureRecovery.onContinuePartial
-                        : undefined
-                    }
-                    onResend={
-                      activeCanRetry ? failureRecovery.onRetry : undefined
-                    }
-                  />
-                </div>
-              )}
-              {playRequestRecovery?.kind === "prompt_role_order" && playIdle ? (
-                <div className="play-call-failure" role="alert">
-                  <p>{promptRoleOrderRule()}</p>
-                  {onViewPromptOrder && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onViewPromptOrder(
-                          "playPrompts",
-                          playRequestRecovery.target,
-                        )
-                      }
-                    >
-                      {uiText("查看玩法")}
-                    </button>
-                  )}
-                </div>
-              ) : null}
-              {modelProtocolMismatch && playIdle ? (
-                <div className="play-retry-note" role="status">
+                </p>
+                <button
+                  type="button"
+                  disabled={!playIdle}
+                  onClick={() => void abandonPendingReplay()}
+                >
+                  {uiText("放弃待生成")}
+                </button>
+              </div>
+            ) : null}
+            {visiblePlayFailure === null || activeFailureVisible ? null : (
+              <div
+                className={
+                  activeFailureKind === "dispatch_budget"
+                    ? "play-retry-note"
+                    : "play-call-failure"
+                }
+                role={
+                  activeFailureKind === "dispatch_budget" ? "status" : "alert"
+                }
+                aria-label={uiText(
+                  activeFailureKind === "dispatch_budget"
+                    ? "游玩生成已暂停"
+                    : "模型调用失败",
+                )}
+              >
+                <PlayFailureNotice
+                  failureKind={activeFailureKind}
+                  canRetry={failureRecovery.canRetry}
+                  message={
+                    failureWasSuperseded
+                      ? visiblePlayFailure
+                      : (playCallChain?.lastFailure ??
+                        playTimeline?.activeLastFailure ??
+                        visiblePlayFailure)
+                  }
+                  recovery={failureRecovery}
+                />
+              </div>
+            )}
+            {toolProtocolChanged && activeStatus === "interrupted" && (
+              <p className="play-retry-note" role="status">
+                {uiText(
+                  "已提交的玩家行动和工具变更会保留。未完成的回复不会重发或续写。",
+                )}
+              </p>
+            )}
+            {(!freshContextReason &&
+              !activeCanRetry &&
+              !activeCanContinuePartial &&
+              !canAcceptPartial) ||
+            !playIdle ||
+            activeFailureVisible ||
+            visiblePlayFailure !== null ||
+            (failureWasSuperseded && activeStatus === "interrupted") ? null : (
+              <div className="play-retry-note" role="status">
+                {freshContextReason === undefined && (
                   <p>
-                    {uiText(
-                      "当前模型协议与此上下文不同。切回原协议即可继续；使用新协议请开启全新上下文。",
+                    {playFailureDescription(
+                      activeFailureKind,
+                      activeCanRetry,
+                      activeCanContinuePartial,
                     )}
                   </p>
-                  {!preferFreshContext && (
-                    <div>
-                      <button type="button" onClick={openFreshComposer}>
-                        {uiText("选择新对话（保留故事进度）")}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : null}
-              {preferFreshContext && !activeChainStale && playIdle ? (
-                <div className="world-fresh-context-note" role="note">
-                  <span>{uiText("下一条消息将开启全新上下文")}</span>
+                )}
+                <ModelRecoveryActions
+                  disabled={failureRecovery.playDisabled}
+                  acceptPartial={failureRecovery.acceptPartial}
+                  freshContextReason={freshContextReason}
+                  onFreshContext={
+                    modelConfigured ? openFreshComposer : undefined
+                  }
+                  onContinue={
+                    activeCanContinuePartial
+                      ? failureRecovery.onContinuePartial
+                      : undefined
+                  }
+                  onResend={
+                    activeCanRetry ? failureRecovery.onRetry : undefined
+                  }
+                />
+              </div>
+            )}
+            {playRequestRecovery?.kind === "prompt_role_order" && playIdle ? (
+              <div className="play-call-failure" role="alert">
+                <p>{promptRoleOrderRule()}</p>
+                {onViewPromptOrder && (
                   <button
                     type="button"
-                    className="secondary-button"
-                    onClick={() => {
-                      consumeCheckpointPreference();
-                      composerTextareaRef.current?.focus();
-                    }}
+                    onClick={() =>
+                      onViewPromptOrder(
+                        "playPrompts",
+                        playRequestRecovery.target,
+                      )
+                    }
                   >
-                    {uiText("取消全新上下文")}
+                    {uiText("查看玩法")}
                   </button>
-                </div>
-              ) : null}
-            </PlayComposer>
-
-            {generationReplay?.worldId === worldId ? (
-              <ReplayGenerationDialog
-                event={generationReplay.event}
-                opener={generationReplay.opener}
-                disabled={
-                  !playIdle ||
-                  !modelConfigured ||
-                  generationReplay.expectedHead !== world?.head
-                }
-                readActorChoices={readActorChoices}
-                defaultAction={defaultAction}
-                readOriginalPlayerText={async () => {
-                  const original = await requestRuntime<V1PlayCallChainEvent>(
-                    client,
-                    {
-                      type: "play.timeline.detail",
-                      worldId,
-                      chainId: generationReplay.chainId,
-                      eventId: generationReplay.event.generationStart.eventId,
-                    },
-                  );
-                  if (
-                    original.kind !== "player" ||
-                    original.id !==
-                      generationReplay.event.generationStart.eventId
-                  )
-                    throw new Error("Missing original player event");
-                  return original.text;
-                }}
-                onDismiss={() => setGenerationReplay(null)}
-                onConfirm={(replacement) =>
-                  void replayGeneration(generationReplay, replacement)
-                }
-              />
+                )}
+              </div>
             ) : null}
+            {modelProtocolMismatch && playIdle ? (
+              <div className="play-retry-note" role="status">
+                <p>
+                  {uiText(
+                    "当前模型协议与此上下文不同。切回原协议即可继续；使用新协议请开启全新上下文。",
+                  )}
+                </p>
+                {!preferFreshContext && (
+                  <div>
+                    <button type="button" onClick={openFreshComposer}>
+                      {uiText("选择新对话（保留故事进度）")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : null}
+            {preferFreshContext && !activeChainStale && playIdle ? (
+              <div className="world-fresh-context-note" role="note">
+                <span>{uiText("下一条消息将开启全新上下文")}</span>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    consumeCheckpointPreference();
+                    composerTextareaRef.current?.focus();
+                  }}
+                >
+                  {uiText("取消全新上下文")}
+                </button>
+              </div>
+            ) : null}
+          </PlayComposer>
 
-            <button
-              type="button"
-              className={
-                leftRailOpen || rightRailOpen
-                  ? "world-panel-scrim is-visible"
-                  : "world-panel-scrim"
+          {generationReplay?.worldId === worldId ? (
+            <ReplayGenerationDialog
+              event={generationReplay.event}
+              opener={generationReplay.opener}
+              disabled={
+                !playIdle ||
+                !modelConfigured ||
+                generationReplay.expectedHead !== world?.head
               }
-              aria-label={uiText("收起侧栏")}
-              tabIndex={-1}
-              onClick={() => {
-                if (leftRailOpen) closeLeftRail();
-                if (rightRailOpen) closeRightRail();
+              readActorChoices={readActorChoices}
+              defaultAction={defaultAction}
+              readOriginalPlayerText={async () => {
+                const original = await requestRuntime<V1PlayCallChainEvent>(
+                  client,
+                  {
+                    type: "play.timeline.detail",
+                    worldId,
+                    chainId: generationReplay.chainId,
+                    eventId: generationReplay.event.generationStart.eventId,
+                  },
+                );
+                if (
+                  original.kind !== "player" ||
+                  original.id !== generationReplay.event.generationStart.eventId
+                )
+                  throw new Error("Missing original player event");
+                return original.text;
+              }}
+              onDismiss={() => setGenerationReplay(null)}
+              onConfirm={(replacement) =>
+                void replayGeneration(generationReplay, replacement)
+              }
+            />
+          ) : null}
+
+          <button
+            type="button"
+            className={
+              leftRailOpen || rightRailOpen
+                ? "world-panel-scrim is-visible"
+                : "world-panel-scrim"
+            }
+            aria-label={uiText("收起侧栏")}
+            tabIndex={-1}
+            onClick={() => {
+              if (leftRailOpen) closeLeftRail();
+              if (rightRailOpen) closeRightRail();
+            }}
+          />
+
+          <aside
+            ref={leftRailRef}
+            className={
+              leftRailOpen
+                ? "world-overlay-rail world-overlay-rail-left is-open"
+                : "world-overlay-rail world-overlay-rail-left"
+            }
+            aria-hidden={!leftRailOpen}
+            inert={!leftRailOpen}
+            aria-label={uiText("当前情景")}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              event.preventDefault();
+              closeLeftRail();
+            }}
+          >
+            <div
+              className="world-rail-resize-handle"
+              role="separator"
+              aria-label={uiText("调整此刻面板宽度")}
+              aria-orientation="vertical"
+              aria-valuemin={240}
+              aria-valuemax={720}
+              aria-valuenow={visibleLeftRailWidth ?? leftRailWidth}
+              tabIndex={0}
+              title={uiText("拖拽调整宽度，双击恢复默认")}
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                event.currentTarget.focus();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                leftRailDrag.current = {
+                  pointerId: event.pointerId,
+                  x: event.clientX,
+                  width:
+                    event.currentTarget.parentElement!.getBoundingClientRect()
+                      .width,
+                };
+              }}
+              onPointerMove={(event) => {
+                const drag = leftRailDrag.current;
+                if (drag?.pointerId !== event.pointerId) return;
+                resizeLeftRail(drag.width + event.clientX - drag.x);
+              }}
+              onPointerUp={(event) => {
+                leftRailDrag.current = null;
+                if (event.currentTarget.hasPointerCapture(event.pointerId))
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+              }}
+              onPointerCancel={() => {
+                leftRailDrag.current = null;
+              }}
+              onLostPointerCapture={() => {
+                leftRailDrag.current = null;
+              }}
+              onDoubleClick={() => setLeftRailWidth(320)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  event.preventDefault();
+                  const width = event.currentTarget.parentElement!.offsetWidth;
+                  resizeLeftRail(
+                    (width > 0 ? width : leftRailWidth) +
+                      (event.key === "ArrowRight" ? 20 : -20),
+                  );
+                } else if (event.key === "Home" || event.key === "End") {
+                  event.preventDefault();
+                  resizeLeftRail(event.key === "Home" ? 240 : 720);
+                }
               }}
             />
-
-            <aside
-              ref={leftRailRef}
-              className={
-                leftRailOpen
-                  ? "world-overlay-rail world-overlay-rail-left is-open"
-                  : "world-overlay-rail world-overlay-rail-left"
-              }
-              aria-hidden={!leftRailOpen}
-              inert={!leftRailOpen}
-              aria-label={uiText("当前情景")}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape" || event.defaultPrevented) return;
-                event.preventDefault();
-                closeLeftRail();
-              }}
-            >
-              <div
-                className="world-rail-resize-handle"
-                role="separator"
-                aria-label={uiText("调整此刻面板宽度")}
-                aria-orientation="vertical"
-                aria-valuemin={240}
-                aria-valuemax={720}
-                aria-valuenow={visibleLeftRailWidth ?? leftRailWidth}
-                tabIndex={0}
-                title={uiText("拖拽调整宽度，双击恢复默认")}
-                onPointerDown={(event) => {
-                  if (event.button !== 0) return;
-                  event.preventDefault();
-                  event.currentTarget.focus();
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  leftRailDrag.current = {
-                    pointerId: event.pointerId,
-                    x: event.clientX,
-                    width:
-                      event.currentTarget.parentElement!.getBoundingClientRect()
-                        .width,
-                  };
-                }}
-                onPointerMove={(event) => {
-                  const drag = leftRailDrag.current;
-                  if (drag?.pointerId !== event.pointerId) return;
-                  resizeLeftRail(drag.width + event.clientX - drag.x);
-                }}
-                onPointerUp={(event) => {
-                  leftRailDrag.current = null;
-                  if (event.currentTarget.hasPointerCapture(event.pointerId))
-                    event.currentTarget.releasePointerCapture(event.pointerId);
-                }}
-                onPointerCancel={() => {
-                  leftRailDrag.current = null;
-                }}
-                onLostPointerCapture={() => {
-                  leftRailDrag.current = null;
-                }}
-                onDoubleClick={() => setLeftRailWidth(320)}
-                onKeyDown={(event) => {
-                  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                    event.preventDefault();
-                    const width =
-                      event.currentTarget.parentElement!.offsetWidth;
-                    resizeLeftRail(
-                      (width > 0 ? width : leftRailWidth) +
-                        (event.key === "ArrowRight" ? 20 : -20),
-                    );
-                  } else if (event.key === "Home" || event.key === "End") {
-                    event.preventDefault();
-                    resizeLeftRail(event.key === "Home" ? 240 : 720);
-                  }
-                }}
-              />
-              <header>
-                <div>
-                  <strong>{uiText("此刻")}</strong>
-                </div>
-                <div className="world-rail-header-actions">
-                  <SidebarFoldActions
-                    hasPlayerViews={playerViewFallback.views.length > 0}
-                    onFoldPlayerViews={(open) => {
-                      if (open) playerViewFold.expandAll();
-                      else playerViewFold.collapseAll();
-                    }}
-                  />
-                  <button
-                    ref={leftRailCloseRef}
-                    type="button"
-                    aria-label={uiText("收起状态栏")}
-                    onClick={closeLeftRail}
-                  >
-                    ×
-                  </button>
-                </div>
-              </header>
-              <PlayerViewFoldProvider value={playerViewFold.fold}>
-                <div className="world-overlay-rail-body">
-                  <ArtifactExtensionMount mount="sidebar" />
-                  <PlayerPortraits
-                    portraits={playerImages?.portraits ?? []}
-                    placement="rail"
-                  />
-                  {playerViewFallback.views.length === 0 ? (
-                    playerViewFallback.coveredViewIds.size > 0 ? null : (
-                      <div className="player-view-empty">
-                        <p>{uiText("这个世界还没有配置常驻玩家视图。")}</p>
-                        <small>
-                          {uiText("你仍然可以正常游玩；未显示不代表秘密。")}
-                        </small>
-                      </div>
-                    )
-                  ) : (
-                    playerViewFallback.views.map((view) => (
-                      <PlayerViewCard key={view.id} view={view} />
-                    ))
-                  )}
-                  {playerViewFallback.diagnostics.length === 0 ? null : (
-                    <details className="player-view-diagnostics">
-                      <summary>
-                        {playerViewFallback.diagnostics.length}{" "}
-                        {uiText("项视图诊断")}
-                      </summary>
-                      <ul>
-                        {playerViewFallback.diagnostics.map(
-                          (diagnostic, index) => (
-                            <li key={diagnostic.code + "-" + index}>
-                              {diagnostic.message}
-                            </li>
-                          ),
-                        )}
-                      </ul>
-                    </details>
-                  )}
-                </div>
-              </PlayerViewFoldProvider>
-            </aside>
-
-            <aside
-              id={rightRailId}
-              className={
-                rightRailOpen
-                  ? "world-overlay-rail world-overlay-rail-right is-open"
-                  : "world-overlay-rail world-overlay-rail-right"
-              }
-              aria-hidden={!rightRailOpen}
-              inert={!rightRailOpen}
-              aria-label={
-                rightRailTab === "documents"
-                  ? uiText("当前世界")
-                  : uiText("AI 如何读取")
-              }
-              onKeyDown={(event) => {
-                if (event.key !== "Escape" || event.defaultPrevented) return;
-                event.preventDefault();
-                closeRightRail();
-              }}
-            >
-              <header>
-                <div>
-                  <strong>
-                    {rightRailTab === "documents"
-                      ? uiText("当前世界")
-                      : uiText("AI 如何读取")}
-                  </strong>
-                </div>
+            <header>
+              <div>
+                <strong>{uiText("此刻")}</strong>
+              </div>
+              <div className="world-rail-header-actions">
+                <SidebarFoldActions
+                  hasPlayerViews={playerViewFallback.views.length > 0}
+                  onFoldPlayerViews={(open) => {
+                    if (open) playerViewFold.expandAll();
+                    else playerViewFold.collapseAll();
+                  }}
+                />
                 <button
-                  ref={rightRailCloseRef}
+                  ref={leftRailCloseRef}
                   type="button"
-                  aria-label={uiText("收起世界栏")}
-                  onClick={closeRightRail}
+                  aria-label={uiText("收起状态栏")}
+                  onClick={closeLeftRail}
                 >
                   ×
                 </button>
-              </header>
-              <nav aria-label={uiText("世界侧栏")}>
-                <button
-                  type="button"
-                  className={rightRailTab === "documents" ? "is-current" : ""}
-                  aria-pressed={rightRailTab === "documents"}
-                  onClick={() => setRightRailTab("documents")}
-                >
-                  {uiText("世界")}
-                </button>
-                <button
-                  type="button"
-                  className={rightRailTab === "ai-reading" ? "is-current" : ""}
-                  aria-pressed={rightRailTab === "ai-reading"}
-                  onClick={() => setRightRailTab("ai-reading")}
-                >
-                  {uiText("AI 读取")}
-                </button>
-              </nav>
+              </div>
+            </header>
+            <PlayerViewFoldProvider value={playerViewFold.fold}>
               <div className="world-overlay-rail-body">
-                <SyncNotice
-                  failed={
-                    stateFailed ||
-                    (rightRailTab === "ai-reading" && aiReadingFailed)
+                <ArtifactExtensionMount mount="sidebar" />
+                <PlayerPortraits
+                  portraits={playerImages?.portraits ?? []}
+                  placement="rail"
+                />
+                {playerViewFallback.views.length === 0 ? (
+                  playerViewFallback.coveredViewIds.size > 0 ? null : (
+                    <div className="player-view-empty">
+                      <p>{uiText("这个世界还没有配置常驻玩家视图。")}</p>
+                      <small>
+                        {uiText("你仍然可以正常游玩；未显示不代表秘密。")}
+                      </small>
+                    </div>
+                  )
+                ) : (
+                  playerViewFallback.views.map((view) => (
+                    <PlayerViewCard key={view.id} view={view} />
+                  ))
+                )}
+                {playerViewFallback.diagnostics.length === 0 ? null : (
+                  <details className="player-view-diagnostics">
+                    <summary>
+                      {playerViewFallback.diagnostics.length}{" "}
+                      {uiText("项视图诊断")}
+                    </summary>
+                    <ul>
+                      {playerViewFallback.diagnostics.map(
+                        (diagnostic, index) => (
+                          <li key={diagnostic.code + "-" + index}>
+                            {diagnostic.message}
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            </PlayerViewFoldProvider>
+          </aside>
+
+          <aside
+            id={rightRailId}
+            className={
+              rightRailOpen
+                ? "world-overlay-rail world-overlay-rail-right is-open"
+                : "world-overlay-rail world-overlay-rail-right"
+            }
+            aria-hidden={!rightRailOpen}
+            inert={!rightRailOpen}
+            aria-label={
+              rightRailTab === "documents"
+                ? uiText("当前世界")
+                : uiText("AI 如何读取")
+            }
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              event.preventDefault();
+              closeRightRail();
+            }}
+          >
+            <header>
+              <div>
+                <strong>
+                  {rightRailTab === "documents"
+                    ? uiText("当前世界")
+                    : uiText("AI 如何读取")}
+                </strong>
+              </div>
+              <button
+                ref={rightRailCloseRef}
+                type="button"
+                aria-label={uiText("收起世界栏")}
+                onClick={closeRightRail}
+              >
+                ×
+              </button>
+            </header>
+            <nav aria-label={uiText("世界侧栏")}>
+              <button
+                type="button"
+                className={rightRailTab === "documents" ? "is-current" : ""}
+                aria-pressed={rightRailTab === "documents"}
+                onClick={() => setRightRailTab("documents")}
+              >
+                {uiText("世界")}
+              </button>
+              <button
+                type="button"
+                className={rightRailTab === "ai-reading" ? "is-current" : ""}
+                aria-pressed={rightRailTab === "ai-reading"}
+                onClick={() => setRightRailTab("ai-reading")}
+              >
+                {uiText("AI 读取")}
+              </button>
+            </nav>
+            <div className="world-overlay-rail-body">
+              <SyncNotice
+                failed={
+                  stateFailed ||
+                  (rightRailTab === "ai-reading" && aiReadingFailed)
+                }
+                reason={aiReadingError ?? stateError}
+                onRead={() =>
+                  Promise.all([
+                    stateFailed ? stateTarget.recover() : undefined,
+                    rightRailTab === "ai-reading" && aiReadingFailed
+                      ? aiReadingTarget.recover()
+                      : undefined,
+                  ])
+                }
+              />
+              {rightRailTab === "documents" ? (
+                <WorldDocumentRail
+                  documents={documents}
+                  selectedPath={selectedDocument}
+                  onSelect={setSelectedDocument}
+                  onRevise={(path) => void openRevision(path)}
+                  revisionDisabled={
+                    pending !== null || activeStatus === "running"
                   }
-                  reason={aiReadingError ?? stateError}
+                />
+              ) : (
+                <AiReadingRail
+                  reading={aiReading}
+                  loading={aiReadingLoading}
+                  documents={documents}
+                  onOpenFull={(event) =>
+                    openPlayDialog("reading", event.currentTarget)
+                  }
+                />
+              )}
+            </div>
+            <footer>
+              <button
+                type="button"
+                disabled={pending !== null || activeStatus === "running"}
+                onClick={() => void openRevision()}
+              >
+                {uiText("修订当前世界")}
+              </button>
+              <button
+                type="button"
+                onClick={(event) =>
+                  openPlayDialog("manage", event.currentTarget)
+                }
+              >
+                {uiText("世界管理")}
+              </button>
+            </footer>
+          </aside>
+
+          {readingOpen ? (
+            <ReadingPreferencesPopover
+              id={readingPanelId}
+              triggerRef={readingButtonRef}
+              value={readingPreferences}
+              saving={readingPreferencesSaving}
+              backgrounds={backgrounds}
+              storySkinControl={
+                <StorySkinControl skin={storySkin} onChange={setStorySkin} />
+              }
+              syncNotice={
+                <SyncNotice
+                  failed={readingSyncFailed}
+                  reason={readingSyncError}
+                  onRead={() => readingTarget.recover()}
+                />
+              }
+              onChange={(next) => void saveReadingPreferences(next)}
+              onClose={closeReadingPreferences}
+              onDismissOutside={() => setReadingOpen(false)}
+            />
+          ) : null}
+
+          {dialog === "reading" ? (
+            <AiReadingDialog
+              syncNotice={
+                <SyncNotice
+                  failed={aiReadingFailed || stateFailed || syncFailed}
+                  reason={aiReadingError ?? stateError ?? worldSyncError}
                   onRead={() =>
                     Promise.all([
+                      aiReadingFailed ? aiReadingTarget.recover() : undefined,
                       stateFailed ? stateTarget.recover() : undefined,
-                      rightRailTab === "ai-reading" && aiReadingFailed
-                        ? aiReadingTarget.recover()
-                        : undefined,
+                      syncFailed ? recoverPlay() : undefined,
                     ])
                   }
                 />
-                {rightRailTab === "documents" ? (
-                  <WorldDocumentRail
-                    documents={documents}
-                    selectedPath={selectedDocument}
-                    onSelect={setSelectedDocument}
-                    onRevise={(path) => void openRevision(path)}
-                    revisionDisabled={
-                      pending !== null || activeStatus === "running"
-                    }
-                  />
-                ) : (
-                  <AiReadingRail
-                    reading={aiReading}
-                    loading={aiReadingLoading}
-                    documents={documents}
-                    onOpenFull={(event) =>
-                      openPlayDialog("reading", event.currentTarget)
-                    }
-                  />
-                )}
-              </div>
-              <footer>
-                <button
-                  type="button"
-                  disabled={pending !== null || activeStatus === "running"}
-                  onClick={() => void openRevision()}
-                >
-                  {uiText("修订当前世界")}
-                </button>
-                <button
-                  type="button"
-                  onClick={(event) =>
-                    openPlayDialog("manage", event.currentTarget)
+              }
+              reading={aiReading}
+              documents={documents}
+              feedback={feedbackNotice}
+              onClose={() => setDialog(null)}
+            />
+          ) : null}
+
+          {dialog === "manage" ? (
+            <WorldManagementDialog
+              syncNotice={
+                <SyncNotice
+                  failed={
+                    controlFailed ||
+                    (controlEditorVisible && stateFailed) ||
+                    runtimeFailed ||
+                    controlPreviewFailed ||
+                    syncFailed
                   }
-                >
-                  {uiText("世界管理")}
-                </button>
-              </footer>
-            </aside>
-
-            {readingOpen ? (
-              <ReadingPreferencesPopover
-                id={readingPanelId}
-                triggerRef={readingButtonRef}
-                value={readingPreferences}
-                saving={readingPreferencesSaving}
-                backgrounds={backgrounds}
-                storySkinControl={
-                  <StorySkinControl skin={storySkin} onChange={setStorySkin} />
-                }
-                syncNotice={
-                  <SyncNotice
-                    failed={readingSyncFailed}
-                    reason={readingSyncError}
-                    onRead={() => readingTarget.recover()}
-                  />
-                }
-                onChange={(next) => void saveReadingPreferences(next)}
-                onClose={closeReadingPreferences}
-                onDismissOutside={() => setReadingOpen(false)}
-              />
-            ) : null}
-
-            {dialog === "reading" ? (
-              <AiReadingDialog
-                syncNotice={
-                  <SyncNotice
-                    failed={aiReadingFailed || stateFailed || syncFailed}
-                    reason={aiReadingError ?? stateError ?? worldSyncError}
-                    onRead={() =>
-                      Promise.all([
-                        aiReadingFailed ? aiReadingTarget.recover() : undefined,
-                        stateFailed ? stateTarget.recover() : undefined,
-                        syncFailed ? recoverPlay() : undefined,
-                      ])
-                    }
-                  />
-                }
-                reading={aiReading}
-                documents={documents}
-                feedback={feedbackNotice}
-                onClose={() => setDialog(null)}
-              />
-            ) : null}
-
-            {dialog === "manage" ? (
-              <WorldManagementDialog
-                syncNotice={
-                  <SyncNotice
-                    failed={
-                      controlFailed ||
-                      (controlEditorVisible && stateFailed) ||
-                      runtimeFailed ||
-                      controlPreviewFailed ||
-                      syncFailed
-                    }
-                    reason={
-                      controlPreviewError ??
-                      controlError ??
-                      (controlEditorVisible ? stateError : undefined) ??
-                      runtimeError ??
-                      worldSyncError
-                    }
-                    onRead={() =>
-                      Promise.all([
-                        controlFailed ? controlTarget.recover() : undefined,
-                        controlEditorVisible && stateFailed
-                          ? stateTarget.recover()
-                          : undefined,
-                        runtimeFailed ? runtimeTarget.recover() : undefined,
-                        controlPreviewFailed
-                          ? controlPreviewTarget.recover()
-                          : undefined,
-                        syncFailed ? recoverPlay() : undefined,
-                      ])
-                    }
-                  />
-                }
-                worldBackupExport={
-                  <WorldBackupExportButton
-                    client={client}
-                    worldId={worldId}
-                    onFailure={() => worldTarget.recover()}
-                    disabled={
-                      pending !== null ||
-                      activeStatus === "running" ||
-                      worldRevisionLocked
-                    }
-                    onBusyChange={(busy) =>
-                      setPending(busy ? "archive-export" : null)
-                    }
-                  />
-                }
-                objectSettings={
-                  <>
-                    {objectSettings}
-                    <MediaGalleryButton />
-                    {!!playerImages?.diagnostics.length && (
-                      <details>
-                        <summary>{uiText("图片绑定诊断")}</summary>
-                        <ul>
-                          {playerImages.diagnostics.map((message, i) => (
-                            <li key={i}>{message}</li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
-                  </>
-                }
-                previewPlayerViews={previewPlayerViews}
-                permissionRevision={playerViewPermissionRevision}
-                packageScriptPermission={
-                  <PackageScriptPermissionControl
-                    key={worldId}
-                    client={client}
-                    kind="world"
-                    id={worldId}
-                    dirty={controlDirty}
-                    onChange={() => {
-                      invalidateDecorations();
-                      setPlayerViewPermissionRevision(
-                        (revision) => revision + 1,
-                      );
-                    }}
-                  />
-                }
-                feedback={feedbackNotice}
-                world={world}
-                worldTitle={worldTitle}
-                worldNameDraft={worldNameDraft}
-                setWorldNameDraft={setWorldNameDraft}
-                pending={pending}
-                activeStatus={activeStatus}
-                controlEditorOpen={controlEditorOpen}
-                onControlEditorOpenChange={setControlEditorOpen}
-                controlFiles={
-                  controlDirty || controlRead?.head === worldHead
-                    ? (controlFiles ?? null)
-                    : null
-                }
-                controlCandidate={
-                  controlDirty ? null : (controlRead?.candidate ?? null)
-                }
-                canRestoreControlCandidate={
-                  controlRead?.candidate?.baseFingerprint ===
-                  controlRead?.baseFingerprint
-                }
-                onRestoreControlCandidate={() => {
-                  const candidate = controlRead?.candidate;
-                  if (
-                    candidate?.baseFingerprint !== null &&
-                    candidate?.baseFingerprint ===
-                      controlRead?.baseFingerprint &&
-                    candidate !== undefined &&
-                    candidate !== null
-                  ) {
-                    setControlDraft({
-                      baseFingerprint: candidate.baseFingerprint,
-                      edited: candidate.files,
-                    });
-                    invalidateControlPreview();
+                  reason={
+                    controlPreviewError ??
+                    controlError ??
+                    (controlEditorVisible ? stateError : undefined) ??
+                    runtimeError ??
+                    worldSyncError
                   }
-                }}
-                onDiscardControlCandidate={() => void discardControl()}
-                controlState={stateHead === worldHead ? world.state : null}
-                controlDirty={controlDirty}
-                controlPreview={controlPreview?.payload ?? null}
-                onControlFiles={(value) => {
-                  const baseFingerprint =
-                    controlDraft?.baseFingerprint ??
-                    controlRead?.baseFingerprint;
-                  if (baseFingerprint === undefined) return;
-                  if (
-                    controlRead?.candidate === null &&
-                    controlRead.baseFingerprint === baseFingerprint &&
-                    sameControlFiles(controlRead.files, value)
-                  )
-                    setControlDraft(null);
-                  else setControlDraft({ baseFingerprint, edited: value });
+                  onRead={() =>
+                    Promise.all([
+                      controlFailed ? controlTarget.recover() : undefined,
+                      controlEditorVisible && stateFailed
+                        ? stateTarget.recover()
+                        : undefined,
+                      runtimeFailed ? runtimeTarget.recover() : undefined,
+                      controlPreviewFailed
+                        ? controlPreviewTarget.recover()
+                        : undefined,
+                      syncFailed ? recoverPlay() : undefined,
+                    ])
+                  }
+                />
+              }
+              worldBackupExport={
+                <WorldBackupExportButton
+                  client={client}
+                  worldId={worldId}
+                  onFailure={() => worldTarget.recover()}
+                  disabled={
+                    pending !== null ||
+                    activeStatus === "running" ||
+                    worldRevisionLocked
+                  }
+                  onBusyChange={(busy) =>
+                    setPending(busy ? "archive-export" : null)
+                  }
+                />
+              }
+              objectSettings={
+                <>
+                  {objectSettings}
+                  <MediaGalleryButton />
+                  {!!playerImages?.diagnostics.length && (
+                    <details>
+                      <summary>{uiText("图片绑定诊断")}</summary>
+                      <ul>
+                        {playerImages.diagnostics.map((message, i) => (
+                          <li key={i}>{message}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              }
+              previewPlayerViews={previewPlayerViews}
+              permissionRevision={playerViewPermissionRevision}
+              packageScriptPermission={
+                <PackageScriptPermissionControl
+                  key={worldId}
+                  client={client}
+                  kind="world"
+                  id={worldId}
+                  dirty={controlDirty}
+                  onChange={() => {
+                    invalidateDecorations();
+                    setPlayerViewPermissionRevision((revision) => revision + 1);
+                  }}
+                />
+              }
+              feedback={feedbackNotice}
+              world={world}
+              worldTitle={worldTitle}
+              worldNameDraft={worldNameDraft}
+              setWorldNameDraft={setWorldNameDraft}
+              pending={pending}
+              activeStatus={activeStatus}
+              controlEditorOpen={controlEditorOpen}
+              onControlEditorOpenChange={setControlEditorOpen}
+              controlFiles={
+                controlDirty || controlRead?.head === worldHead
+                  ? (controlFiles ?? null)
+                  : null
+              }
+              controlCandidate={
+                controlDirty ? null : (controlRead?.candidate ?? null)
+              }
+              canRestoreControlCandidate={
+                controlRead?.candidate?.baseFingerprint ===
+                controlRead?.baseFingerprint
+              }
+              onRestoreControlCandidate={() => {
+                const candidate = controlRead?.candidate;
+                if (
+                  candidate?.baseFingerprint !== null &&
+                  candidate?.baseFingerprint === controlRead?.baseFingerprint &&
+                  candidate !== undefined &&
+                  candidate !== null
+                ) {
+                  setControlDraft({
+                    baseFingerprint: candidate.baseFingerprint,
+                    edited: candidate.files,
+                  });
                   invalidateControlPreview();
-                }}
-                onResetControl={() => void discardControl()}
-                onRename={() => void renameCurrentWorld()}
-                onExportStory={(format) => void downloadStory(format)}
-                onDerive={() => void deriveWorld(world.head)}
-                onPreviewControl={() => void previewControl()}
-                onApplyControl={() => void applyControl()}
-                onClose={() => setDialog(null)}
-                modelConfigured={modelConfigured}
-                revisionLocked={worldRevisionLocked}
-              />
-            ) : null}
+                }
+              }}
+              onDiscardControlCandidate={() => void discardControl()}
+              controlState={stateHead === worldHead ? world.state : null}
+              controlDirty={controlDirty}
+              controlPreview={controlPreview?.payload ?? null}
+              onControlFiles={(value) => {
+                const baseFingerprint =
+                  controlDraft?.baseFingerprint ?? controlRead?.baseFingerprint;
+                if (baseFingerprint === undefined) return;
+                if (
+                  controlRead?.candidate === null &&
+                  controlRead.baseFingerprint === baseFingerprint &&
+                  sameControlFiles(controlRead.files, value)
+                )
+                  setControlDraft(null);
+                else setControlDraft({ baseFingerprint, edited: value });
+                invalidateControlPreview();
+              }}
+              onResetControl={() => void discardControl()}
+              onRename={() => void renameCurrentWorld()}
+              onExportStory={(format) => void downloadStory(format)}
+              onDerive={() => void deriveWorld(world.head)}
+              onPreviewControl={() => void previewControl()}
+              onApplyControl={() => void applyControl()}
+              onClose={() => setDialog(null)}
+              modelConfigured={modelConfigured}
+              revisionLocked={worldRevisionLocked}
+            />
+          ) : null}
 
-            {dialog === null ? feedbackNotice : null}
-          </WorldPlaySurface>
-        </PlayerImageContext.Provider>
+          {dialog === null ? feedbackNotice : null}
+        </WorldPlaySurface>
       </ArtifactExtensionHost>
     </main>
+  );
+  return (
+    <PlayerImageContext.Provider value={playerImages}>
+      {content}
+    </PlayerImageContext.Provider>
   );
 }
 

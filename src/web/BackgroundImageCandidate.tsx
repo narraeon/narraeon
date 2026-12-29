@@ -89,7 +89,7 @@ export function UploadBackground({
   );
 }
 
-function LocalImage({ file }: { file: File }) {
+export function LocalImage({ file }: { file: File }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {

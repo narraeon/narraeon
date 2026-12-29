@@ -132,3 +132,13 @@
 .documentImages > button {
   align-self: start;
 }
+
+:global(.world-visual-header) {
+  display: contents;
+}
+@media (max-width: 640px) {
+  :global(.world-visual-header) {
+    display: block;
+    min-width: 0;
+  }
+}

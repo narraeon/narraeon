@@ -10,7 +10,7 @@ export function PlayerPortraits({
   portraits: readonly DisplayImage[];
   placement: "rail" | "narrow";
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(placement === "narrow");
   if (!portraits.length) return null;
   const collapsible = placement === "narrow" || portraits.length > 4;
   return (

@@ -96,7 +96,18 @@ export function useWorldBackgrounds(
           })) as MediaLibraryView;
           if (!Array.isArray(view.assets) || !view.assets.every(isBackground))
             throw new Error("Invalid media library");
-          images = view.assets;
+          images = view.assets.map((image) =>
+            image.legacyBackgroundId
+              ? {
+                  ...image,
+                  assetUrl:
+                    "/api/runtime/v1/backgrounds/world/" +
+                    encodeURIComponent(worldId) +
+                    "/" +
+                    image.legacyBackgroundId,
+                }
+              : image,
+          );
         } else {
           const legacy = await client.request({
             type: "world.backgrounds.list",
