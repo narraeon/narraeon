@@ -15,6 +15,8 @@ import type { V1Request } from "../../src/protocol/v1.ts";
 import {
   MediaWorkspaceProvider,
   MediaGalleryButton,
+  useMediaLibrary,
+  useMediaWorkspace,
 } from "../../src/web/MediaWorkspace.tsx";
 import { RuntimeClient } from "../../src/web/runtimeClient.ts";
 import { setWebLocale } from "../../src/web/i18n.ts";
@@ -370,4 +372,108 @@ test("failed generation retains the same planned reference and an explicit retry
   expect(request.mock.calls.some(([input]) => input.type === "media.add")).toBe(
     false,
   );
+});
+
+test("durable owner observation refreshes a loaded library without local mutation or polling", async () => {
+  const { client, request } = fixture(undefined, "running");
+  const owner = { kind: "package", id: "observed" } as const;
+  const plan = await client.request<MediaAssetView>({
+    type: "media.propose",
+    owner,
+    title: "Observed",
+    description: "",
+    prompt: "Scene",
+  });
+  await client.request({
+    type: "media.generate.start",
+    owner,
+    id: plan.id,
+    operationId: "operation",
+    connectionId: "selected",
+    prompt: "Scene",
+  });
+  function Observer() {
+    const library = useMediaLibrary();
+    const workspace = useMediaWorkspace();
+    return createElement(
+      "output",
+      {},
+      `${library?.assets[0]?.state ?? "loading"}:${workspace?.localRevision}`,
+    );
+  }
+  const page = (stamp: string) =>
+    createElement(MediaWorkspaceProvider, {
+      client,
+      owner,
+      modelConfigured: true,
+      observationStamp: stamp,
+      onConfigureImages: () => undefined,
+      children: createElement(Observer),
+    });
+  const mounted = render(page("owner:1"));
+  await screen.findByText("planned:0");
+  await client.request({
+    type: "media.generate.finish",
+    owner,
+    id: plan.id,
+    operationId: "operation",
+  });
+  mounted.rerender(page("owner:2"));
+  await screen.findByText("ready:0");
+  const reads = request.mock.calls.filter(
+    ([input]) => input.type === "media.list",
+  ).length;
+  mounted.rerender(page("owner:2"));
+  expect(
+    request.mock.calls.filter(([input]) => input.type === "media.list"),
+  ).toHaveLength(reads);
+});
+
+test("picker generate-and-select picks the same planned identity even while generation is pending", async () => {
+  const { client, request } = fixture(undefined, "running");
+  const picked = vi.fn();
+  function Picker() {
+    const workspace = useMediaWorkspace();
+    return createElement(
+      "button",
+      { onClick: () => workspace?.open({ onPick: picked }) },
+      "Pick media",
+    );
+  }
+  render(
+    createElement(MediaWorkspaceProvider, {
+      client,
+      owner: { kind: "package", id: "picker" },
+      modelConfigured: true,
+      onConfigureImages: () => undefined,
+      children: createElement(Picker),
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Pick media" }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "选择图片" }),
+  );
+  const newImage = await dialog.findByRole("button", { name: "生成图片" });
+  await waitFor(() =>
+    expect((newImage as HTMLButtonElement).disabled).toBe(false),
+  );
+  fireEvent.click(newImage);
+  await dialog.findByText("生图连接：测试图像连接");
+  fireEvent.change(dialog.getByRole("textbox", { name: "图片描述" }), {
+    target: { value: "Scene" },
+  });
+  fireEvent.change(dialog.getByRole("textbox", { name: "图片名称" }), {
+    target: { value: "Image" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "生成并选用" }));
+  await waitFor(() =>
+    expect(picked).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "image-0", state: "planned" }),
+    ),
+  );
+  expect(
+    request.mock.calls.filter(
+      ([input]) => input.type === "media.generate.start",
+    ),
+  ).toHaveLength(1);
 });
