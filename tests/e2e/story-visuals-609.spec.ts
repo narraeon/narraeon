@@ -404,7 +404,7 @@ test("visual paragraphs render independently in prose and dialogue, and one shar
     const manualAsset = (await readGallery()).assets.find(
       (entry) => entry.title === "旧段配图",
     );
-    if (!manualAsset || manualAsset.state !== "planned")
+    if (manualAsset?.state !== "planned")
       throw new Error("Expected a manual planned association");
     const manual = old.locator(`[data-story-inline-image="${manualAsset.id}"]`);
     await expect(manual).toContainText("本段配图");
