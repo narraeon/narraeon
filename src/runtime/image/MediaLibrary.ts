@@ -77,7 +77,7 @@ export class MediaLibrary {
     read: (store: MediaStore) => Promise<T>,
   ): Promise<T> {
     return owner.kind === "package"
-      ? this.#content.mediaOperation(owner.id, read)
+      ? this.#content.readMedia(owner.id, read)
       : read(new MediaStore(await this.#worlds.mediaDirectory(owner.id)));
   }
   async list(owner: MediaOwner): Promise<MediaLibraryView> {
@@ -121,7 +121,13 @@ export class MediaLibrary {
               (a) => a.generatedOperationId === operationId,
             )
           : undefined;
-        if (existing) return mediaAssetView(existing, owner);
+        if (existing)
+          return mediaAssetView(
+            legacyBackground && existing.retired
+              ? await store.update(existing.id, { retired: false })
+              : existing,
+            owner,
+          );
         const image = await this.#source(input.source);
         const bytes = Buffer.from(
           image.bytes.buffer,

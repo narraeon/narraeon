@@ -187,6 +187,7 @@ const requiredFields = {
   "content.rename": { packageId: text, name: text },
   "content.import": { archiveBase64: text },
   "content.export": { packageId: text },
+  "content.archive.export": { packageId: text },
   "setting-improvement.read": { packageId: text },
   "setting-improvement.preview": { packageId: text },
   "setting-improvement.call.context": {

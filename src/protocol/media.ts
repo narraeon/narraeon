@@ -1,3 +1,8 @@
+/** Content-package streaming archive limits are separate from the text-tree budget. */
+export const maxMediaBytes = 512 * 1024 * 1024;
+export const maxMediaAssets = 4096;
+export const maxMediaIndexBytes = 80 * 1024 * 1024;
+export const maxContentStreamArchiveBytes = 640 * 1024 * 1024;
 /** Independently managed, immutable image bytes and stable reference identity. */
 export interface MediaAsset {
   id: string;

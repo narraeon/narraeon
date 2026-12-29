@@ -212,6 +212,7 @@ export interface FileNativeWorldCreationInput {
   sourcePackageId: string;
   sourcePackageTitle: string;
   packageFiles: readonly ContentTreeFile[];
+  mediaSource?: MediaStore;
   prompt?: CreationPreviewInput;
   preferences?: ObjectPreferences;
 }
@@ -692,6 +693,7 @@ export class FileNativeWorldStore {
         // 删除期间的并发读取可能重新填充缓存，删除后再失效一次。
         forgetLedger(root);
         this.#currentStorage.delete(worldId);
+        this.#mediaInitialized.delete(worldId);
         this.#documentMaintenanceCache.delete(worldId);
         for (const operationId of this.#retainedOperationIds.get(worldId) ?? [])
           this.#operationOutcomes.delete(operationId);
@@ -914,9 +916,12 @@ export class FileNativeWorldStore {
     const mediaIndex = input.packageFiles.find(
       (f) => f.path === mediaIndexPath,
     );
-    const mediaAssets = mediaIndex
-      ? parseMediaIndex(JSON.parse(mediaIndex.contents)).assets
-      : [];
+    const sourceMedia = input.mediaSource
+      ? await input.mediaSource.read()
+      : mediaIndex
+        ? parseMediaIndex(JSON.parse(mediaIndex.contents))
+        : undefined;
+    const mediaAssets = sourceMedia?.assets ?? [];
     const textFiles = input.packageFiles.filter(
       (f) => !isManagedMediaFile(f.path),
     );
@@ -959,7 +964,14 @@ export class FileNativeWorldStore {
     const legacySourceFingerprint = fingerprint(input.packageFiles);
     const sourceFingerprint = contentPackageCreationFingerprint(
       input.sourcePackageTitle,
-      input.packageFiles,
+      sourceMedia &&
+        input.mediaSource &&
+        (sourceMedia.assets.length || sourceMedia.visualStyle)
+        ? [
+            ...input.packageFiles,
+            { path: mediaIndexPath, contents: JSON.stringify(sourceMedia) },
+          ]
+        : input.packageFiles,
     );
     const previous = await this.#readPublication(input.operationId);
     if (previous !== null) {
@@ -1013,7 +1025,8 @@ export class FileNativeWorldStore {
         { kind: "history_message", message: openingMessage.messageId },
       ];
       const media = new MediaStore(stagingRoot);
-      await media.importFiles(input.packageFiles);
+      if (input.mediaSource) await input.mediaSource.copyTo(stagingRoot);
+      else await media.importFiles(input.packageFiles);
       await media.migrateLegacy(input.packageFiles, (assets) =>
         assertWorldMediaIdentities(state, assets),
       );

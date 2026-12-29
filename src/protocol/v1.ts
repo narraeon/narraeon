@@ -195,6 +195,7 @@ export type V1Request =
       /** Request a library receipt when the client will open the package separately. */
       receipt?: "summary";
     }
+  | { type: "content.archive.export"; packageId: string }
   | { type: "content.export"; packageId: string }
   | { type: "setting-improvement.read"; packageId: string }
   | {

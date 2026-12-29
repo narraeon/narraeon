@@ -1,3 +1,4 @@
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import { isPackageFollowupControlPath } from "../content/PackageFollowups.ts";
 import {
   defaultAppLocale,
@@ -66,6 +67,7 @@ export class WorldRevisionAuthoringTransaction {
   constructor(input: {
     baseFiles: readonly ContentTreeFile[];
     immutableBaseFiles: readonly ContentTreeFile[];
+    mediaAssets?: readonly MediaReference[] | undefined;
     /** Committed history of the epoch's fixed base; read-only to revision. */
     history: {
       scope: string;
@@ -85,6 +87,7 @@ export class WorldRevisionAuthoringTransaction {
     );
     this.#inner = new SettingAuthoringTransaction({
       baseFiles: input.baseFiles,
+      mediaAssets: input.mediaAssets,
       surface: worldRevisionAuthoringSurface,
       additionalToolNames: historyToolNames,
       ...(input.locale === undefined ? {} : { locale: input.locale }),
@@ -93,11 +96,16 @@ export class WorldRevisionAuthoringTransaction {
         ? {}
         : { authorization: input.authorization }),
       validateFiles: (files) =>
-        assertUsableWorldRevisionFiles(files, input.immutableBaseFiles),
+        assertUsableWorldRevisionFiles(
+          files,
+          input.immutableBaseFiles,
+          input.mediaAssets,
+        ),
       preview: (snapshot) =>
         input.preview(
           WorldDocumentStore.open({
             layout: "world_state",
+            mediaAssets: snapshot.mediaAssets,
             files: [...snapshot.files].sort((left, right) =>
               left.path.localeCompare(right.path),
             ),
@@ -208,6 +216,7 @@ export function worldRevisionRuntimeContract(
 export function inspectWorldRevisionFiles(
   files: readonly ContentTreeFile[],
   immutableBaseFiles: readonly ContentTreeFile[],
+  mediaAssets?: readonly MediaReference[],
 ): WorldRevisionInspection {
   const diagnostics: WorldRevisionInspection["diagnostics"] = [];
   diagnostics.push(...gameplayDiagnostics(immutableBaseFiles, files));
@@ -241,14 +250,17 @@ export function inspectWorldRevisionFiles(
   );
   const baseSnapshot = WorldDocumentStore.open({
     layout: "world_state",
+    mediaAssets,
     files: baseStateFiles,
   });
   const candidateSnapshot = WorldDocumentStore.open({
     layout: "world_state",
+    mediaAssets,
     files: files.filter(({ path }) => path.startsWith("state/")),
   });
   const candidateWorldSnapshot = WorldDocumentStore.open({
     layout: "world_revision",
+    mediaAssets,
     files,
   });
   for (const base of baseStateFiles) {
@@ -274,6 +286,7 @@ export function inspectWorldRevisionFiles(
     // blocker scan reads a probe that restores the base document for resolution only.
     const probe = WorldDocumentStore.open({
       layout: "world_revision",
+      mediaAssets,
       files: [...files, base],
     });
     const blockers = settingDocumentDeletionBlockers(probe, before.document);
@@ -354,8 +367,13 @@ function gameplayDiagnostics(
 export function assertUsableWorldRevisionFiles(
   files: readonly ContentTreeFile[],
   immutableBaseFiles: readonly ContentTreeFile[],
+  mediaAssets?: readonly MediaReference[],
 ): void {
-  const inspection = inspectWorldRevisionFiles(files, immutableBaseFiles);
+  const inspection = inspectWorldRevisionFiles(
+    files,
+    immutableBaseFiles,
+    mediaAssets,
+  );
   if (inspection.status !== "usable")
     throw new Error(
       inspection.diagnostics

@@ -1,3 +1,4 @@
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import { captureNarrativeOrigin } from "../history/HistoryBackground.ts";
 import type {
@@ -206,6 +207,7 @@ function assembleRetainedTrace(
     endpoint.binding.files,
     source,
     selection.authorizationEvents,
+    endpoint.binding.mediaAssets,
   );
   const lastEvent = selection.events.at(-1);
   return {
@@ -267,8 +269,9 @@ export function restorePlayDocuments(
   context: Pick<PersistedPlayCallChainContext, "bootstrap" | "completedTools"> &
     PlayToolProtocolRecord,
   events: readonly V1PlayCallChainEvent[],
+  mediaAssets?: readonly MediaReference[],
 ): FileNativePlayDocuments {
-  const documents = new FileNativePlayDocuments(files);
+  const documents = new FileNativePlayDocuments(files, mediaAssets);
   // A sealed context is still inspectable, but its old calls are not reinterpreted.
   if (playToolProtocolIsIncompatible(context.playToolProtocolVersion))
     return documents;
@@ -378,6 +381,11 @@ export function transcriptThroughEvents(
   let cursor = 0;
   for (const [index, event] of events.entries()) {
     if (event.kind === "player") {
+      const media = transcript[cursor];
+      if (media?.kind === "runtime_notice" && media.notice === "media_index") {
+        result.push(structuredClone(media));
+        cursor += 1;
+      }
       const marker = transcript[cursor];
       if (isPlayerRoundMarker(marker)) {
         result.push(structuredClone(marker));
@@ -393,10 +401,16 @@ export function transcriptThroughEvents(
       continue;
     }
     if (event.kind === "assistant" && event.status === "completed") {
-      const notice = transcript[cursor];
+      const media = transcript[cursor];
+      const hasMediaNotice =
+        media?.kind === "runtime_notice" && media.notice === "media_index";
+      const notice = transcript[cursor + (hasMediaNotice ? 1 : 0)];
       const hasContinuationNotice =
         notice?.kind === "runtime_notice" && notice.notice === "continuation";
-      const item = transcript[cursor + (hasContinuationNotice ? 1 : 0)];
+      const item =
+        transcript[
+          cursor + (hasMediaNotice ? 1 : 0) + (hasContinuationNotice ? 1 : 0)
+        ];
       const hasToolCall = events
         .slice(index + 1)
         .find(
@@ -439,6 +453,10 @@ export function transcriptThroughEvents(
         );
       // A continuation notice belongs to the generation it precedes, never
       // to a fork ending at the previously completed narrative.
+      if (hasMediaNotice) {
+        result.push(structuredClone(media));
+        cursor += 1;
+      }
       if (hasContinuationNotice) {
         result.push(structuredClone(notice));
         cursor += 1;

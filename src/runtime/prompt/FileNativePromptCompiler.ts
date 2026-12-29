@@ -1,3 +1,9 @@
+import {
+  compilationMediaIndex,
+  initialMediaIndexBlock,
+  mediaIndex,
+  type MediaIndexEntry,
+} from "./MediaIndex.ts";
 import { orchestrationFormat } from "../../shared/application-preset-files.ts";
 import {
   playHistoryMetadata,
@@ -128,7 +134,8 @@ export type ProviderKind = ModelProviderKind;
 export type FileNativeWorldDocumentSnapshot = Pick<
   WorldDocumentStore,
   "id" | "layout" | "logicalRoot" | "files" | "status" | "query"
->;
+> &
+  Partial<Pick<WorldDocumentStore, "mediaAssets">>;
 
 export interface FileNativePromptInput {
   modelPrompt?: ModelConnectionPrompt | undefined;
@@ -170,6 +177,8 @@ export interface FileNativePromptInput {
 }
 
 export interface PromptCompilation {
+  /** Model-visible initial media index; never includes internal IDs or binary. */
+  mediaIndex?: MediaIndexEntry[];
   /** Effective behavior frozen with this play compilation. Absent from old snapshots. */
   playBehavior?: PlayBehavior;
   /** Locale of Runtime text in this compilation. Absent in older snapshots. */
@@ -808,6 +817,11 @@ export class FileNativePromptCompiler {
     const stableText = cacheStableText(logicalMessages);
     const cache = stableCacheBoundary(stableText, tools, toolStrategy);
     const compilation: PromptCompilation = {
+      ...compilationMediaIndex(
+        effectiveInput.frozenWorldContext,
+        documentSnapshot.mediaAssets,
+        logicalMessages,
+      ),
       locale: this.#locale,
       logicalMessages,
       provider,
@@ -1000,6 +1014,11 @@ export class FileNativePromptCompiler {
     );
     const bootstrap: PromptCompilation = {
       ...structuredClone(presetCompilation.bootstrap),
+      ...compilationMediaIndex(
+        frozenContext,
+        input.world.documentSnapshot.mediaAssets,
+        logicalMessages,
+      ),
       logicalMessages,
       provider,
       tools: structuredClone(mainTools),
@@ -1197,6 +1216,11 @@ export class FileNativePromptCompiler {
       },
     );
     return {
+      ...compilationMediaIndex(
+        effective.frozenWorldContext,
+        effective.world.documentSnapshot.mediaAssets,
+        logicalMessages,
+      ),
       locale: this.#locale,
       playBehavior: effectivePlayBehavior(effectiveEntries),
       logicalMessages,
@@ -1256,6 +1280,9 @@ export class FileNativePromptCompiler {
       input.playerInputPlacement,
     );
     const snapshot = input.world.documentSnapshot;
+    const images = mediaIndex(snapshot.mediaAssets);
+    if (images.length > 0)
+      materials.blocks.push(initialMediaIndexBlock(images, this.#locale));
     const declaredDirectories = materials.coverage
       .filter(({ slot }) => slot === "catalog")
       .map(({ source }) => source);
@@ -2623,6 +2650,7 @@ function addDocumentSelection(
     });
     return;
   }
+  if (document.descriptor.mediaAsset) return;
   const key = `document:${document.descriptor.documentId}`;
   const overlapping = overlappingSelection(selected, key);
   // Selecting the same complete document is idempotent. In particular, an
@@ -2702,13 +2730,11 @@ function resolveReferenceTargets(
     });
     return;
   }
+  const references = result.references.filter(
+    ({ target }) => !target.mediaAsset,
+  );
   const max = Number(slot.maxEntries ?? 0);
-  if (
-    !Number.isInteger(max) ||
-    max < 1 ||
-    max > 64 ||
-    result.references.length > max
-  )
+  if (!Number.isInteger(max) || max < 1 || max > 64 || references.length > max)
     throw new PromptCompilationError(
       "slot_limit_exceeded",
       "reference_targets exceeds its explicit limit",
@@ -2720,7 +2746,7 @@ function resolveReferenceTargets(
     complete: true,
     continuation: "context_read",
   });
-  for (const { target } of result.references)
+  for (const { target } of references)
     addDocumentSelection(
       descriptorQueryTarget(target),
       "reference_targets",

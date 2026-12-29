@@ -324,6 +324,74 @@ export async function createServer(input: {
         }
       },
     );
+    archives.post<{ Querystring: { title?: string } }>(
+      "/api/runtime/v1/content-archives",
+      async (request, reply) => {
+        const body = request.body as Readable;
+        const transfer = new PassThrough();
+        const forwardError = (error: Error) => transfer.destroy(error);
+        transfer.on("error", () => undefined);
+        body.on("error", forwardError).pipe(transfer);
+        try {
+          return await input.runtime.importContentArchive(
+            transfer,
+            request.query.title,
+          );
+        } catch (error) {
+          if (!request.raw.complete) void reply.header("Connection", "close");
+          const code =
+            error instanceof WorldArchiveError ? error.code : "invalid_request";
+          return reply
+            .status(code === "limit_exceeded" ? 413 : 400)
+            .send({
+              error: {
+                code,
+                message:
+                  error instanceof Error
+                    ? error.message
+                    : "Content package import failed",
+              },
+            });
+        } finally {
+          body.unpipe(transfer).off("error", forwardError);
+          transfer.destroy();
+        }
+      },
+    );
+    archives.get<{ Params: { archiveId: string } }>(
+      "/api/runtime/v1/content-archives/:archiveId/check",
+      async (request, reply) => {
+        try {
+          await input.runtime.contentArchives.check(request.params.archiveId);
+          return reply.status(204).send();
+        } catch (error) {
+          return archiveDownloadFailure(reply, error);
+        }
+      },
+    );
+    archives.get<{ Params: { archiveId: string } }>(
+      "/api/runtime/v1/content-archives/:archiveId",
+      async (request, reply) => {
+        try {
+          const archive = await input.runtime.contentArchives.download(
+            request.params.archiveId,
+          );
+          reply.raw.once("finish", () => {
+            void archive.cleanup().catch(() => undefined);
+          });
+          return reply
+            .type("application/zip")
+            .header("Content-Length", archive.metadata.bytes)
+            .header(
+              "Content-Disposition",
+              `attachment; filename="content.zip"; filename*=UTF-8''${encodeURIComponent(archive.metadata.fileName)}`,
+            )
+            .send(archive.stream);
+        } catch (error) {
+          return archiveDownloadFailure(reply, error);
+        }
+      },
+    );
     done();
   });
   server.get("/health", () => ({

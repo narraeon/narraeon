@@ -1,3 +1,4 @@
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import { planAuthoringRollback } from "../authoring/AuthoringRollback.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import { createHash } from "node:crypto";
@@ -158,7 +159,11 @@ export class WorldRevisionWorkspace {
     return this.#withMutableEpoch(handle, async (epoch) => {
       assertExpectedRevision(epoch, input.expectedRevision);
       const files = cloneFiles(input.files);
-      assertUsableWorldRevisionFiles(files, epoch.baseFiles);
+      assertUsableWorldRevisionFiles(
+        files,
+        epoch.baseFiles,
+        await this.#worlds.readMediaAssets(epoch.worldId),
+      );
       const changes = fileDiff(epoch.files, files);
       if (changes.length === 0) return epoch;
       epoch.files = files;
@@ -198,7 +203,11 @@ export class WorldRevisionWorkspace {
       }
       assertExpectedRevision(epoch, input.expectedRevision);
       const files = cloneFiles(input.files);
-      assertUsableWorldRevisionFiles(files, epoch.baseFiles);
+      assertUsableWorldRevisionFiles(
+        files,
+        epoch.baseFiles,
+        await this.#worlds.readMediaAssets(epoch.worldId),
+      );
       if (contentTreeFingerprint(files) !== input.afterRevision)
         throw new WorldRevisionWorkspaceError(
           "Prepared AI publication does not match its revision fingerprint",
@@ -236,7 +245,11 @@ export class WorldRevisionWorkspace {
     await this.#withMutableEpoch(handle, async (epoch) => {
       assertExpectedRevision(epoch, input.expectedRevision);
       const files = cloneFiles(input.files);
-      assertUsableWorldRevisionFiles(files, epoch.baseFiles);
+      assertUsableWorldRevisionFiles(
+        files,
+        epoch.baseFiles,
+        await this.#worlds.readMediaAssets(epoch.worldId),
+      );
       const changes = fileDiff(epoch.files, files);
       if (changes.length > 0)
         epoch.changes.push({
@@ -312,7 +325,11 @@ export class WorldRevisionWorkspace {
           epoch,
         };
       const { files, diff } = rollback;
-      assertUsableWorldRevisionFiles(files, epoch.baseFiles);
+      assertUsableWorldRevisionFiles(
+        files,
+        epoch.baseFiles,
+        await this.#worlds.readMediaAssets(epoch.worldId),
+      );
       epoch.files = files;
       epoch.revision = contentTreeFingerprint(files);
       epoch.changes.push({
@@ -371,6 +388,7 @@ export class WorldRevisionWorkspace {
       const worldClock = readDeclaredWorldClock(
         WorldDocumentStore.open({
           layout: "world_state",
+          mediaAssets: binding.mediaAssets,
           files: epoch.files,
         }),
       );
@@ -381,7 +399,11 @@ export class WorldRevisionWorkspace {
         worldId: epoch.worldId,
         parentHead: epoch.baseHead,
         nextMaterials: binding.additionalMaterials,
-        stateChanges: stateChanges(epoch.baseFiles, epoch.files),
+        stateChanges: stateChanges(
+          epoch.baseFiles,
+          epoch.files,
+          binding.mediaAssets,
+        ),
         control: controlFiles(epoch.files),
         worldRevisionLock: handle,
       });
@@ -396,8 +418,13 @@ export class WorldRevisionWorkspace {
   view(
     epoch: StoredWorldRevisionEpoch,
     locked: boolean,
+    mediaAssets?: readonly MediaReference[],
   ): WorldRevisionEpochView {
-    const inspection = inspectWorldRevisionFiles(epoch.files, epoch.baseFiles);
+    const inspection = inspectWorldRevisionFiles(
+      epoch.files,
+      epoch.baseFiles,
+      mediaAssets,
+    );
     return {
       epochId: epoch.epochId,
       worldId: epoch.worldId,
@@ -426,7 +453,7 @@ export class WorldRevisionWorkspace {
       const files = Object.entries(binding.files)
         .map(([path, contents]) => ({ path, contents }))
         .sort((left, right) => left.path.localeCompare(right.path));
-      assertUsableWorldRevisionFiles(files, files);
+      assertUsableWorldRevisionFiles(files, files, binding.mediaAssets);
       const now = Date.now();
       epoch = {
         schemaVersion: 1,
@@ -489,7 +516,11 @@ export class WorldRevisionWorkspace {
           "World-revision epoch is no longer applicable",
         );
       assertExpectedRevision(epoch, expectedRevision);
-      assertUsableWorldRevisionFiles(epoch.files, epoch.baseFiles);
+      assertUsableWorldRevisionFiles(
+        epoch.files,
+        epoch.baseFiles,
+        await this.#worlds.readMediaAssets(epoch.worldId),
+      );
       epoch.lifecycle = "applying";
       epoch.apply = {
         operationId: `world-revision-${epoch.epochId}`,
@@ -600,6 +631,7 @@ function assertExpectedRevision(
 function stateChanges(
   baseFiles: readonly ContentTreeFile[],
   files: readonly ContentTreeFile[],
+  mediaAssets?: readonly MediaReference[],
 ): FileNativeStateChange[] {
   const baseStateFiles = baseFiles.filter(({ path }) =>
     path.startsWith("state/"),
@@ -612,6 +644,7 @@ function stateChanges(
   );
   const snapshot = WorldDocumentStore.open({
     layout: "world_state",
+    mediaAssets,
     files: candidateStateFiles,
   });
   if (snapshot.status !== "usable")
@@ -620,6 +653,7 @@ function stateChanges(
     );
   const baseSnapshot = WorldDocumentStore.open({
     layout: "world_state",
+    mediaAssets,
     files: baseStateFiles,
   });
   const candidatePaths = new Set(candidateStateFiles.map(({ path }) => path));

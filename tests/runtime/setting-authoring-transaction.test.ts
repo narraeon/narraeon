@@ -2501,3 +2501,78 @@ test.each([
     expect(mixed.markdown.split(missingMessage("missing-two"))).toHaveLength(2);
   },
 );
+
+test("authoring reads media as a reference leaf without granting write authority", () => {
+  const transaction = new SettingAuthoringTransaction({
+    baseFiles: minimalFileNativeContentScaffold("en"),
+    mediaAssets: [
+      {
+        id: "image-night",
+        ref: "night-photo",
+        title: "Night photo",
+        description: "Silvery moonlight",
+        retired: false,
+      },
+    ],
+    locale: "en",
+    preview: () => preview,
+  });
+  const before = transaction.files();
+  const results = transaction.execute([
+    {
+      id: "read",
+      name: "setting_read",
+      arguments: { documents: ["@night-photo"] },
+    },
+    { id: "search", name: "setting_search", arguments: { query: "moonlight" } },
+    {
+      id: "patch",
+      name: "setting_patch",
+      arguments: {
+        documents: [
+          {
+            target: "@night-photo",
+            edits: [{ op: "set_metadata", title: "Changed" }],
+          },
+        ],
+      },
+    },
+    {
+      id: "delete",
+      name: "setting_delete",
+      arguments: { documents: ["@night-photo"] },
+    },
+    {
+      id: "create",
+      name: "setting_create",
+      arguments: {
+        documents: [
+          {
+            path: "world/place.yaml",
+            ref: "new-place",
+            title: "A place",
+            summary: "A place",
+            aliases: [],
+            body: 'Picture: { $ref: "@night-photo" }',
+          },
+        ],
+      },
+    },
+  ]);
+  expect(results[0]).toMatchObject({ isError: false, changes: [] });
+  expect(results[0]?.markdown).toContain("Image resource (read-only)");
+  expect(results[0]?.markdown).toContain("Silvery moonlight");
+  expect(results[1]?.markdown).toContain("@night-photo (read-only image)");
+  for (const result of results.slice(2, 4))
+    expect(result).toMatchObject({ isError: true, changes: [] });
+  expect(results[4]).toMatchObject({ isError: false });
+  expect(transaction.files()).toHaveLength(before.length + 1);
+  expect(
+    transaction.files().find((file) => file.path === "world/place.yaml")
+      ?.contents,
+  ).toContain("$ref: image-night");
+  expect(
+    transaction.authorization("revision").readWorldDocumentIds,
+  ).not.toContain("image-night");
+  expect(transaction.review().status).toBe("usable");
+});

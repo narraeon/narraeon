@@ -30,7 +30,12 @@ import {
   useState,
 } from "react";
 
-import { maxPortableContentArchiveBytes } from "../protocol/contentTree.ts";
+import { maxContentStreamArchiveBytes } from "../protocol/media.ts";
+import {
+  httpResponseError,
+  isResponseRecord,
+  unreadableResponse,
+} from "./RuntimeResponse.ts";
 import type { SampleContentPackageId } from "../protocol/sampleContentPackages.ts";
 import type { Gameplay, ResolutionScheme } from "../protocol/gameplay.ts";
 import type { ModelConnectionLibraryView } from "../protocol/modelConnections.ts";
@@ -1038,19 +1043,32 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
 
   async function importPackage(): Promise<void> {
     if (importArchive === null || importPending) return;
-    if (importArchive.size > maxPortableContentArchiveBytes) {
+    if (importArchive.size > maxContentStreamArchiveBytes) {
       setNotice(uiText("内容包 ZIP 自身大小超过安全上限。"), "warning");
       return;
     }
     setImportPending(true);
     try {
-      const archiveBase64 = await readFileAsBase64(importArchive);
-      const imported = await client.request<HomeContentPackage>({
-        type: "content.import",
-        receipt: "summary",
-        archiveBase64,
-        title: contentPackageTitleFromArchiveName(importArchive.name),
-      });
+      const response = await fetch(
+        `/api/runtime/v1/content-archives?title=${encodeURIComponent(contentPackageTitleFromArchiveName(importArchive.name))}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/zip" },
+          body: importArchive,
+        },
+      );
+      const payload: unknown = await response.json().catch(() => undefined);
+      if (!response.ok)
+        throw httpResponseError(response.status, payload, {
+          runtimeEnvelope: true,
+        });
+      if (
+        !isResponseRecord(payload) ||
+        typeof payload.localId !== "string" ||
+        typeof payload.title !== "string"
+      )
+        throw unreadableResponse(response.status);
+      const imported = payload as unknown as HomeContentPackage;
       setImportArchive(null);
       acceptPackage(imported);
       switchLocation({ screen: "content", packageId: imported.localId });
@@ -1070,14 +1088,17 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
     try {
       const exported = await client.request<{
         fileName: string;
-        base64: string;
-      }>({ type: "content.export", packageId: selected });
-      const bytes = Uint8Array.from(atob(exported.base64), (character) =>
-        character.charCodeAt(0),
-      );
-      await saveFile(exported.fileName, {
-        blob: new Blob([bytes], { type: "application/zip" }),
-      });
+        archiveId: string;
+      }>({ type: "content.archive.export", packageId: selected });
+      const path = `/api/runtime/v1/content-archives/${encodeURIComponent(exported.archiveId)}`;
+      const response = await fetch(`${path}/check`);
+      if (!response.ok)
+        throw httpResponseError(
+          response.status,
+          await response.json().catch(() => undefined),
+          { runtimeEnvelope: true },
+        );
+      await saveFile(exported.fileName, { path });
     } catch (error: unknown) {
       await Promise.all([recoverWorkspace(), authoringWorkspace.refresh()]);
       report(error);
@@ -2096,36 +2117,6 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
       </div>
     </div>
   );
-}
-
-async function readFileAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.addEventListener("error", () =>
-      reject(
-        reader.error ?? new Error("Unable to read the content package ZIP"),
-      ),
-    );
-    reader.addEventListener("abort", () =>
-      reject(new Error("Reading the content package ZIP was cancelled")),
-    );
-    reader.addEventListener("load", () => {
-      if (typeof reader.result !== "string") {
-        reject(new Error("The content package ZIP read result is invalid"));
-        return;
-      }
-      const marker = ";base64,";
-      const markerIndex = reader.result.indexOf(marker);
-      if (markerIndex < 0) {
-        reject(
-          new Error("The content package ZIP could not be encoded for upload"),
-        );
-        return;
-      }
-      resolve(reader.result.slice(markerIndex + marker.length));
-    });
-    reader.readAsDataURL(file);
-  });
 }
 
 function contentPackageTitleFromArchiveName(fileName: string): string {

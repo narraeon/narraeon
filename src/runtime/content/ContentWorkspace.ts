@@ -1,3 +1,5 @@
+import type { Readable } from "node:stream";
+import { ContentArchiveTransfer } from "./ContentArchiveTransfer.ts";
 import type { ObjectPreferences } from "../../protocol/objectPreferences.ts";
 import { RuntimeDomainError } from "../RuntimeDomainError.ts";
 import { isBuiltinOrchestrationKey } from "../../shared/builtin-orchestration-templates.ts";
@@ -34,6 +36,7 @@ import {
   CurrentTreeContentLibrary,
   type CurrentTreeContentPackageOperationLease,
   type CurrentTreeContentLibraryOptions,
+  type EditableContentPackageDetail,
   type CurrentTreeReplaceOptions,
   InvalidContentTreeError,
   normalizeCurrentContentTreeFiles,
@@ -115,6 +118,7 @@ interface PackageFile {
 
 export class ContentWorkspace {
   readonly #currentTreeLibrary: CurrentTreeContentLibrary;
+  readonly archives = new ContentArchiveTransfer();
   readonly #limits: ContentWorkspaceLimits;
   readonly #beforePortableContentExport:
     (() => void | Promise<void>) | undefined;
@@ -230,10 +234,17 @@ export class ContentWorkspace {
   }
 
   async readMediaAssets(packageId: string): Promise<MediaAsset[]> {
-    return this.#currentTreeLibrary.mediaOperation(
+    return this.#currentTreeLibrary.readMedia(
       packageId,
       async (store) => (await store.read()).assets,
     );
+  }
+
+  readMedia<T>(
+    packageId: string,
+    read: (store: MediaStore) => Promise<T>,
+  ): Promise<T> {
+    return this.#currentTreeLibrary.readMedia(packageId, read);
   }
 
   mediaOperation<T>(
@@ -241,6 +252,7 @@ export class ContentWorkspace {
     operation: (
       store: MediaStore,
       files: readonly ContentTreeFile[],
+      package_: EditableContentPackageDetail,
     ) => Promise<T>,
   ): Promise<T> {
     return this.#currentTreeLibrary.mediaOperation(packageId, operation);
@@ -283,6 +295,42 @@ export class ContentWorkspace {
     options: ContentWorkspaceOperationOptions = {},
   ) {
     return this.#currentTreeLibrary.setGameplayScheme(localId, scheme, options);
+  }
+
+  importPortableContentPackageStream(source: Readable, title?: string) {
+    return this.#mutate(() =>
+      this.archives.unpack(source, this.#limits, (files, mediaSource) =>
+        this.#currentTreeLibrary.importPackage({
+          title:
+            title ?? defaultContentPackageTitle(this.#locale(), "imported"),
+          files,
+          mediaSource,
+        }),
+      ),
+    );
+  }
+
+  preparePortableContentPackageArchive(localId: string) {
+    return this.mediaOperation(localId, async (store, files, package_) => {
+      if (package_.status !== "usable")
+        throw new InvalidContentTreeError(
+          "Only a complete, valid content package can be exported; fix every validation issue first",
+        );
+      await this.#beforePortableContentExport?.();
+      try {
+        return await this.archives.prepare(
+          `${portableArchiveBaseName(package_.title)}.zip`,
+          files,
+          store,
+        );
+      } catch (error) {
+        throw new InvalidContentTreeError(
+          error instanceof Error
+            ? error.message
+            : "Unable to export media assets",
+        );
+      }
+    });
   }
 
   importPortableContentPackageArchive(
@@ -344,30 +392,58 @@ export class ContentWorkspace {
     );
   }
 
+  /** Legacy JSON transport stays bounded; the UI uses streaming archive preparation. */
   exportCurrentTreeContentPackage(
     localId: string,
     options: ContentWorkspaceOperationOptions = {},
   ): Promise<PortableContentPackageExport> {
-    return this.#mutate(async () => {
-      options.signal?.throwIfAborted();
-      const package_ = await this.#currentTreeLibrary.readPackage(
-        localId,
-        true,
-      );
-      if (package_.status !== "usable") {
-        throw new InvalidContentTreeError(
-          "Only a complete, valid content package can be exported; fix every validation issue first",
+    return this.#mutate(() =>
+      this.mediaOperation(localId, async (store, files, package_) => {
+        options.signal?.throwIfAborted();
+        if (package_.status !== "usable")
+          throw new InvalidContentTreeError(
+            "Only a complete, valid content package can be exported; fix every validation issue first",
+          );
+        const index = await store.read();
+        const mediaBytes = new Map(
+          index.assets.map((a) => [a.blobId, a.byteLength]),
         );
-      }
-      await this.#beforePortableContentExport?.();
-      options.signal?.throwIfAborted();
-      const archive = createPortableContentArchive(package_.files);
-      options.signal?.throwIfAborted();
-      return {
-        fileName: `${portableArchiveBaseName(package_.title)}.zip`,
-        archive,
-      };
-    });
+        const textBytes = files.reduce(
+          (sum, f) =>
+            sum +
+            (f.encoding === "base64"
+              ? Buffer.byteLength(f.contents, "base64")
+              : Buffer.byteLength(f.contents, "utf8")),
+          0,
+        );
+        if (
+          textBytes +
+            [...mediaBytes.values()].reduce((a, b) => a + b, 0) +
+            Buffer.byteLength(JSON.stringify(index), "utf8") >
+          this.#limits.maxTotalBytes
+        )
+          throw new InvalidContentTreeError(
+            "Use the streaming content package export for large media libraries",
+          );
+        await this.#beforePortableContentExport?.();
+        options.signal?.throwIfAborted();
+        const archive = createPortableContentArchive([
+          ...files,
+          ...(await store.exportFiles()),
+        ]);
+        if (
+          archive.byteLength > maximumPortableContentArchiveBytes(this.#limits)
+        )
+          throw new InvalidContentTreeError(
+            "Use the streaming content package export for large media libraries",
+          );
+        options.signal?.throwIfAborted();
+        return {
+          fileName: `${portableArchiveBaseName(package_.title)}.zip`,
+          archive,
+        };
+      }),
+    );
   }
 
   async #mutate<T>(operation: () => Promise<T>): Promise<T> {
