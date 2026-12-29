@@ -2585,6 +2585,7 @@ function resolveContext(
         // The only traversal sources are the exact, explicitly marked slots.
         // Non-document targets (such as separately indexed media) are leaves.
         if (
+          target.mediaAsset === true ||
           !target.logicalPath.startsWith(`${snapshot.logicalRoot}/`) ||
           directTargets.has(target.documentId)
         )
@@ -2598,16 +2599,20 @@ function resolveContext(
   // Validate the hand-authored selections before adding inferred targets:
   // an explicit full-body + node overlap remains an authoring error.
   assertNoOverlap(selected);
+  // Keep the runtime tail available for additional-history deduplication,
+  // but leave room for inferred documents alongside the world materials.
+  const runtimeTail: SelectedMaterial[] = [];
+  const runtimeCoverage: PromptCompilation["coverage"] = [];
   const bindings = renderPlayerViewBindings(snapshot, undefined, locale);
   if (bindings.length > 0)
-    selected.push({
+    runtimeTail.push({
       key: "runtime:player-view-bindings",
       source: "runtime:player-view-bindings",
       markdown: bindings,
     });
   if (historyToReplay.length > 0) {
     const entries = historyToReplay.filter(({ id }) => !excluded.has(id));
-    selected.push(
+    runtimeTail.push(
       ...checkpointReplayBlocks(
         history.messages.length,
         entries,
@@ -2615,7 +2620,7 @@ function resolveContext(
         locale,
       ),
     );
-    coverage.push({
+    runtimeCoverage.push({
       slot: "checkpoint_history",
       source:
         checkpoint === undefined
@@ -2631,7 +2636,8 @@ function resolveContext(
     });
   }
   if (additionalMaterialsAt !== null) {
-    const withMaterials = [...selected];
+    const withMaterials = [...selected, ...runtimeTail];
+    const existingMaterialCount = withMaterials.length;
     const materialCoverage: PromptCompilation["coverage"] = [];
     resolveAdditionalMaterials(
       input.world.additionalMaterials,
@@ -2646,7 +2652,7 @@ function resolveContext(
     selected.splice(
       additionalMaterialsAt.selected,
       0,
-      ...withMaterials.slice(selected.length).map((material) => ({
+      ...withMaterials.slice(existingMaterialCount).map((material) => ({
         ...material,
         ...(additionalMaterialsAt?.slotId === undefined
           ? {}
@@ -2657,7 +2663,8 @@ function resolveContext(
   }
   for (const { target, slotId } of directTargets.values())
     addExpandedReference(target, slotId, snapshot, selected, coverage, locale);
-  return selected;
+  coverage.push(...runtimeCoverage);
+  return [...selected, ...runtimeTail];
 }
 
 /** Add one already-resolved direct target, without visiting its own edges. */
@@ -2676,7 +2683,7 @@ function addExpandedReference(
   const extraCoverage: PromptCompilation["coverage"] = [];
   addDocumentSelection(
     descriptorQueryTarget(target),
-    "reference_targets",
+    "expanded_reference",
     false,
     snapshot,
     extra,
@@ -2685,7 +2692,8 @@ function addExpandedReference(
     locale,
   );
   const whole = extra[0];
-  const read = extraCoverage[0]!;
+  const read = extraCoverage[0];
+  if (read === undefined) return;
   if (whole === undefined) {
     // A target that could not be read must not replace already loaded nodes.
     coverage.push(read);

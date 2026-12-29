@@ -3116,6 +3116,104 @@ describe("frame 显式展开一层直接引用", () => {
     },
   );
 
+  test("普通与媒体直接引用共存：全文位于世界材料区，媒体只作为索引叶子", () => {
+    const request =
+      directReferenceInput(`  - slot: { kind: current_situation, id: "actual-source", expandReferences: true }
+  - slot: { kind: document, document: "@cultivation" }`);
+    const files = snapshotRecord(request);
+    files["state/current-situation.yaml"] += "图片: { $ref: image-a }\n";
+    files["control/player-views.yaml"] = `format: narraeon.player-views/v1
+views:
+  - id: status
+    title: 状态
+    items:
+      - id: clothes
+        label: 衣着
+        select: { document: "@alex", locator: { yaml: [衣着] } }
+`;
+    const documents = new FileNativePlayDocuments(files, [
+      {
+        id: "image-a",
+        ref: "photo-a",
+        title: "Photo A",
+        description: "moonlight ".repeat(30) + "FULL-MEDIA-DESCRIPTION-TAIL",
+        retired: false,
+      },
+    ]);
+    request.world.documentSnapshot = documents.snapshot;
+    request.world.replayHistory = true;
+    request.world.history = {
+      "message.genesis.narrator": "already opened",
+      "message.1.1.player": "past input",
+      "message.1.2.narrator": "past narrative",
+    };
+    request.world.additionalMaterials = [
+      { kind: "document", document: "@cultivation" },
+      { kind: "history_message", message: "message.1.2.narrator" },
+    ];
+
+    const compiler = new FileNativePromptCompiler();
+    const materials = compiler.inspectWorldMaterials(request.world);
+    const sources = materials.blocks.map(({ source }) => source);
+    expect(sources).toEqual([
+      "slot:current_situation:@current-situation",
+      "slot:document:@cultivation",
+      "slot:expanded_reference:@alex",
+      "runtime:player-view-bindings",
+      "runtime:checkpoint-history:notice",
+      "runtime:checkpoint-history:message.genesis.narrator",
+      "runtime:checkpoint-history:message.1.1.player",
+      "runtime:checkpoint-history:message.1.2.narrator",
+    ]);
+    expect(materials.coverage.map(({ slot }) => slot)).toEqual([
+      "current_situation",
+      "document",
+      "expanded_reference",
+      "checkpoint_history",
+    ]);
+    expect(
+      materials.coverage.flatMap(({ readAuthorization }) =>
+        readAuthorization === undefined ? [] : [readAuthorization.shortRef],
+      ),
+    ).toEqual(["current-situation", "cultivation", "alex"]);
+    expect(materials.maintenance.slots).toContainEqual(
+      expect.objectContaining({
+        id: "actual-source",
+        documents: ["current-situation", "alex"],
+      }),
+    );
+
+    const { compilation } = compiler.preview(
+      request,
+      builtinDefaultPlayPresetBinding(),
+    );
+    const preload = compilation.provider.preload?.markdown ?? "";
+    expect(preload.match(/@photo-a｜Photo A｜/gu)).toHaveLength(1);
+    expect(preload).not.toContain("FULL-MEDIA-DESCRIPTION-TAIL");
+    expect(preload).not.toContain("[ref: @photo-a · Markdown]");
+    expect(preload).not.toContain("CAFETERIA-BODY");
+    expect(preload).not.toContain("OTHER-BODY");
+    expect(preload.match(/past narrative/gu)).toHaveLength(1);
+    documents.bindBootstrap(compilation);
+    expect(
+      documents.execute(
+        {
+          id: "media-edit",
+          name: "world_patch",
+          arguments: {
+            documents: [
+              {
+                target: "@photo-a",
+                edits: [{ op: "set_metadata", summary: "Modified" }],
+              },
+            ],
+          },
+        },
+        [],
+      ),
+    ).toMatchObject({ ok: false });
+  });
+
   test("独立标记人物时才扩展其直接引用；重复来源和双向关系不重复", () => {
     const request =
       directReferenceInput(`  - slot: { kind: current_situation, expandReferences: true }
