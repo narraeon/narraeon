@@ -1,3 +1,9 @@
+import { storyNarrativeMessageId } from "../protocol/storyImages.ts";
+import {
+  StoryImageProvider,
+  StoryIllustrateMenuItem,
+  StoryWithImages,
+} from "./StoryImageWorkspace.tsx";
 import type { V1PlayerActionInput } from "../protocol/v1.ts";
 import {
   defaultPlayerAction,
@@ -31,7 +37,6 @@ import {
 import { PlayTurnCallDetails } from "./PlayTurnCallDetails.tsx";
 import { ResolutionCard } from "./ResolutionCard.tsx";
 import {
-  StoryDialogue,
   PlayerStoryInput,
   defaultStorySkin,
   playerStoryArrangement,
@@ -156,193 +161,209 @@ export function PlayTimeline({
       item.kind === "event" && item.chainId === failureRecovery?.chainId,
   );
   return (
-    <ol
-      className={`call-chain-events play-timeline-events ${styles.events}`}
-      aria-label={uiText("模型调用链")}
+    <StoryImageProvider
+      client={client}
+      worldId={worldId}
+      revision={
+        latestNarrative?.kind === "event" &&
+        latestNarrative.event.kind === "assistant"
+          ? (latestNarrative.event.committedHead ?? "genesis")
+          : "genesis"
+      }
     >
-      {groups.map((group) => {
-        if (group.kind === "turn") {
-          return (
-            <Fragment key={group.key}>
-              {group.items.map((item) =>
-                item.event.kind !== "followup" &&
-                timelineEventBelongsInStory(item.event) &&
-                (item.event.kind !== "failure" ||
-                  (activeFailure?.chainId === item.chainId &&
-                    activeFailure.eventId === item.event.id)) ? (
-                  <TimelineEvent
-                    key={`${item.chainId}:${item.event.id}`}
-                    client={client}
-                    worldId={worldId}
-                    chainId={item.chainId}
-                    event={item.event}
-                    skin={skin}
-                    avatars={avatars}
-                    requiresFreshContext={item.requiresFreshContext}
-                    toolProtocolChanged={
-                      item.freshContextReason === "play_tool_protocol_changed"
-                    }
-                    restartDisabled={restartDisabled}
-                    freshContextDisabled={freshContextDisabled}
-                    showTechnicalInfo={showTechnicalInfo}
-                    actionsTriggerRef={
-                      item === latestNarrative
-                        ? regenerationTriggerRef
-                        : undefined
-                    }
-                    onRestartFrom={onRestartFrom}
-                    onEditPlayer={onEditPlayer}
-                    readActorChoices={readActorChoices}
-                    onRegenerateNarrative={
-                      !hideRegeneration &&
-                      item === latestNarrative &&
-                      item.freshContextReason !== "play_tool_protocol_changed"
-                        ? () =>
-                            onRegenerateNarrative(item.chainId, item.event.id)
-                        : undefined
-                    }
-                    onReplay={
-                      isReplayableNarrative(item.event)
-                        ? (event, opener) =>
-                            onReplayGeneration(item.chainId, event, opener)
-                        : undefined
-                    }
-                    failureRecovery={
-                      lastActiveItem === item ? failureRecovery : undefined
-                    }
-                  />
-                ) : null,
-              )}
-              {Array.from(
-                new Set(
-                  group.items
-                    .filter(
-                      (item) =>
-                        item.event.kind === "followup" && item.event.failed,
-                    )
-                    .map((item) =>
-                      item.event.kind === "followup"
-                        ? `${item.chainId}:${item.event.replyEventId ?? "legacy"}`
-                        : "",
-                    ),
-                ),
-              ).map((key) => {
-                const failed = group.items.filter(
-                  (item) =>
-                    item.event.kind === "followup" &&
-                    item.event.failed &&
-                    `${item.chainId}:${item.event.replyEventId ?? "legacy"}` ===
-                      key,
-                );
-                return (
-                  <li
-                    key={`failed-followups:${key}`}
-                    className="call-chain-followup-summary"
-                  >
-                    <details>
-                      <summary>
-                        {uiText("{count} 个后置请求未完成", {
-                          count: failed.length,
-                        })}
-                      </summary>
-                      <ol>
-                        {failed.map((item) => (
-                          <TimelineEvent
-                            key={`${item.chainId}:${item.event.id}`}
-                            client={client}
-                            worldId={worldId}
-                            chainId={item.chainId}
-                            event={item.event}
-                            skin={skin}
-                            avatars={avatars}
-                            restartDisabled={restartDisabled}
-                            freshContextDisabled={freshContextDisabled}
-                            showTechnicalInfo={showTechnicalInfo}
-                            onRestartFrom={onRestartFrom}
-                            onEditPlayer={onEditPlayer}
-                            readActorChoices={readActorChoices}
-                          />
-                        ))}
-                      </ol>
-                    </details>
-                  </li>
-                );
-              })}
-              {showTechnicalInfo ? (
-                <PlayTurnCallDetails
-                  items={group.items}
-                  worldId={worldId}
-                  liveChain={liveChain}
-                  request={(request) => requestRuntime(client, request)}
-                />
-              ) : null}
-            </Fragment>
-          );
-        }
-        const item = group.item;
-        if (item.kind === "context_boundary")
-          return (
-            <li
-              key={group.key}
-              data-timeline-item={group.key}
-              className="story-context-boundary"
-              role="separator"
-              aria-label={uiText("全新上下文从这里开始")}
-            >
-              {showTechnicalInfo ? (
-                <>
-                  <span>{uiText("全新上下文从这里开始")}</span>
-                  <small>{item.playPreset.name}</small>
-                  <details className="call-chain-summary">
-                    <summary>{uiText("本上下文已提交的世界变化")}</summary>
-                    {item.changedDocuments.length === 0 ? (
-                      <span>{uiText("没有文档变化")}</span>
-                    ) : (
-                      <ul>
-                        {item.changedDocuments.map((change) => (
-                          <li key={`${change.kind}:${change.path}`}>
-                            {change.kind === "create"
-                              ? uiText("新建")
-                              : uiText("更新")}{" "}
-                            {change.ref} · {change.path}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </details>
-                </>
-              ) : null}
-            </li>
-          );
-        if (item.kind === "genesis")
-          return (
-            <li
-              key={group.key}
-              data-timeline-item={group.key}
-              className={`${item.role}-message`}
-            >
-              <article>
-                <header>
-                  <strong>
-                    {item.role === "player" ? uiText("你") : uiText("主持")}
-                  </strong>
-                  {item.role === "narrator" ? (
-                    <TimelineMessageMenu label={uiText("主持消息操作")}>
-                      <StorySourceCopy text={item.exactText} />
-                    </TimelineMessageMenu>
-                  ) : null}
-                </header>
-                {item.role === "narrator" ? (
-                  <StoryDialogue text={item.exactText} skin={skin} />
-                ) : (
-                  <p>{item.exactText}</p>
+      <ol
+        className={`call-chain-events play-timeline-events ${styles.events}`}
+        aria-label={uiText("模型调用链")}
+      >
+        {groups.map((group) => {
+          if (group.kind === "turn") {
+            return (
+              <Fragment key={group.key}>
+                {group.items.map((item) =>
+                  item.event.kind !== "followup" &&
+                  timelineEventBelongsInStory(item.event) &&
+                  (item.event.kind !== "failure" ||
+                    (activeFailure?.chainId === item.chainId &&
+                      activeFailure.eventId === item.event.id)) ? (
+                    <TimelineEvent
+                      key={`${item.chainId}:${item.event.id}`}
+                      client={client}
+                      worldId={worldId}
+                      chainId={item.chainId}
+                      event={item.event}
+                      skin={skin}
+                      avatars={avatars}
+                      requiresFreshContext={item.requiresFreshContext}
+                      toolProtocolChanged={
+                        item.freshContextReason === "play_tool_protocol_changed"
+                      }
+                      restartDisabled={restartDisabled}
+                      freshContextDisabled={freshContextDisabled}
+                      showTechnicalInfo={showTechnicalInfo}
+                      actionsTriggerRef={
+                        item === latestNarrative
+                          ? regenerationTriggerRef
+                          : undefined
+                      }
+                      onRestartFrom={onRestartFrom}
+                      onEditPlayer={onEditPlayer}
+                      readActorChoices={readActorChoices}
+                      onRegenerateNarrative={
+                        !hideRegeneration &&
+                        item === latestNarrative &&
+                        item.freshContextReason !== "play_tool_protocol_changed"
+                          ? () =>
+                              onRegenerateNarrative(item.chainId, item.event.id)
+                          : undefined
+                      }
+                      onReplay={
+                        isReplayableNarrative(item.event)
+                          ? (event, opener) =>
+                              onReplayGeneration(item.chainId, event, opener)
+                          : undefined
+                      }
+                      failureRecovery={
+                        lastActiveItem === item ? failureRecovery : undefined
+                      }
+                    />
+                  ) : null,
                 )}
-              </article>
-            </li>
-          );
-        return null;
-      })}
-    </ol>
+                {Array.from(
+                  new Set(
+                    group.items
+                      .filter(
+                        (item) =>
+                          item.event.kind === "followup" && item.event.failed,
+                      )
+                      .map((item) =>
+                        item.event.kind === "followup"
+                          ? `${item.chainId}:${item.event.replyEventId ?? "legacy"}`
+                          : "",
+                      ),
+                  ),
+                ).map((key) => {
+                  const failed = group.items.filter(
+                    (item) =>
+                      item.event.kind === "followup" &&
+                      item.event.failed &&
+                      `${item.chainId}:${item.event.replyEventId ?? "legacy"}` ===
+                        key,
+                  );
+                  return (
+                    <li
+                      key={`failed-followups:${key}`}
+                      className="call-chain-followup-summary"
+                    >
+                      <details>
+                        <summary>
+                          {uiText("{count} 个后置请求未完成", {
+                            count: failed.length,
+                          })}
+                        </summary>
+                        <ol>
+                          {failed.map((item) => (
+                            <TimelineEvent
+                              key={`${item.chainId}:${item.event.id}`}
+                              client={client}
+                              worldId={worldId}
+                              chainId={item.chainId}
+                              event={item.event}
+                              skin={skin}
+                              avatars={avatars}
+                              restartDisabled={restartDisabled}
+                              freshContextDisabled={freshContextDisabled}
+                              showTechnicalInfo={showTechnicalInfo}
+                              onRestartFrom={onRestartFrom}
+                              onEditPlayer={onEditPlayer}
+                              readActorChoices={readActorChoices}
+                            />
+                          ))}
+                        </ol>
+                      </details>
+                    </li>
+                  );
+                })}
+                {showTechnicalInfo ? (
+                  <PlayTurnCallDetails
+                    items={group.items}
+                    worldId={worldId}
+                    liveChain={liveChain}
+                    request={(request) => requestRuntime(client, request)}
+                  />
+                ) : null}
+              </Fragment>
+            );
+          }
+          const item = group.item;
+          if (item.kind === "context_boundary")
+            return (
+              <li
+                key={group.key}
+                data-timeline-item={group.key}
+                className="story-context-boundary"
+                role="separator"
+                aria-label={uiText("全新上下文从这里开始")}
+              >
+                {showTechnicalInfo ? (
+                  <>
+                    <span>{uiText("全新上下文从这里开始")}</span>
+                    <small>{item.playPreset.name}</small>
+                    <details className="call-chain-summary">
+                      <summary>{uiText("本上下文已提交的世界变化")}</summary>
+                      {item.changedDocuments.length === 0 ? (
+                        <span>{uiText("没有文档变化")}</span>
+                      ) : (
+                        <ul>
+                          {item.changedDocuments.map((change) => (
+                            <li key={`${change.kind}:${change.path}`}>
+                              {change.kind === "create"
+                                ? uiText("新建")
+                                : uiText("更新")}{" "}
+                              {change.ref} · {change.path}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </details>
+                  </>
+                ) : null}
+              </li>
+            );
+          if (item.kind === "genesis")
+            return (
+              <li
+                key={group.key}
+                data-timeline-item={group.key}
+                className={`${item.role}-message`}
+              >
+                <article>
+                  <header>
+                    <strong>
+                      {item.role === "player" ? uiText("你") : uiText("主持")}
+                    </strong>
+                    {item.role === "narrator" ? (
+                      <TimelineMessageMenu label={uiText("主持消息操作")}>
+                        <StorySourceCopy text={item.exactText} />
+                        <StoryIllustrateMenuItem messageId={item.messageId} />
+                      </TimelineMessageMenu>
+                    ) : null}
+                  </header>
+                  {item.role === "narrator" ? (
+                    <StoryWithImages
+                      text={item.exactText}
+                      skin={skin}
+                      messageId={item.messageId}
+                    />
+                  ) : (
+                    <p>{item.exactText}</p>
+                  )}
+                </article>
+              </li>
+            );
+          return null;
+        })}
+      </ol>
+    </StoryImageProvider>
   );
 }
 
@@ -822,7 +843,12 @@ function TimelineEvent({
           triggerRef={availableActionsTriggerRef}
         >
           {responseKind === "narrative" && event.text.length > 0 ? (
-            <StorySourceCopy text={event.text} />
+            <>
+              <StorySourceCopy text={event.text} />
+              <StoryIllustrateMenuItem
+                messageId={storyNarrativeMessageId(committedHead)}
+              />
+            </>
           ) : null}
           <button
             type="button"
@@ -886,7 +912,12 @@ function TimelineEvent({
               <p>{event.text}</p>
             </details>
           ) : event.text.length > 0 ? (
-            <StoryDialogue
+            <StoryWithImages
+              messageId={
+                responseKind === "narrative" && event.status === "completed"
+                  ? storyNarrativeMessageId(committedHead)
+                  : undefined
+              }
               text={event.text}
               textFormat={event.textFormat}
               skin={skin}
@@ -1026,76 +1057,90 @@ export function Transcript({
       messages.some((message) => message.textFormat === dialogueTextFormat),
   );
   return (
-    <ol className={`narrative-list ${styles.transcript}`}>
-      {messages.map((message, index) => (
-        <li
-          key={message.messageId ?? `${index}-${message.role}`}
-          className={`${message.role}-message ${message.pending ? "pending-message" : ""}`}
-          data-player-arrangement={
-            message.role === "player"
-              ? playerStoryArrangement(message.action, message.textFormat)
-              : undefined
-          }
-        >
-          <article>
-            <header
-              className={
-                message.role === "player" ? styles.playerHeading : undefined
-              }
-            >
-              <strong>
-                {message.role === "player"
-                  ? playerStoryLabel(message.action, uiText("你"))
-                  : uiText("主持")}
-              </strong>
-              {message.pending ? <span>{uiText("未结算")}</span> : null}
-              {(message.role === "narrator" && !message.pending) ||
-              (message.head !== undefined && onRestartFrom !== undefined) ? (
-                <TimelineMessageMenu
-                  label={
-                    message.role === "player"
-                      ? uiText("玩家消息操作")
-                      : uiText("主持消息操作")
-                  }
-                >
-                  {message.role === "narrator" && !message.pending ? (
-                    <StorySourceCopy text={message.exactText} />
-                  ) : null}
-                  {message.head === undefined ||
-                  onRestartFrom === undefined ? null : (
-                    <button
-                      type="button"
-                      disabled={restartDisabled}
-                      data-close-message-menu
-                      onClick={() => onRestartFrom(message.head!)}
-                    >
-                      {uiText("创建分叉")}
-                    </button>
-                  )}
-                </TimelineMessageMenu>
-              ) : null}
-            </header>
-            {message.role === "narrator" ? (
-              <StoryDialogue
-                text={message.exactText}
-                textFormat={message.textFormat}
-                skin={skin}
-                avatars={avatars}
-                incomplete={message.pending}
-              />
-            ) : (
-              <PlayerStoryInput
-                text={message.exactText}
-                action={message.action}
-                textFormat={message.textFormat}
-                skin={skin}
-                avatars={avatars}
-              />
-            )}
-          </article>
-        </li>
-      ))}
-    </ol>
+    <StoryImageProvider
+      client={client}
+      worldId={worldId}
+      revision={
+        messages.at(-1)?.messageId ?? messages.at(-1)?.head ?? "genesis"
+      }
+    >
+      <ol className={`narrative-list ${styles.transcript}`}>
+        {messages.map((message, index) => (
+          <li
+            key={message.messageId ?? `${index}-${message.role}`}
+            className={`${message.role}-message ${message.pending ? "pending-message" : ""}`}
+            data-player-arrangement={
+              message.role === "player"
+                ? playerStoryArrangement(message.action, message.textFormat)
+                : undefined
+            }
+          >
+            <article>
+              <header
+                className={
+                  message.role === "player" ? styles.playerHeading : undefined
+                }
+              >
+                <strong>
+                  {message.role === "player"
+                    ? playerStoryLabel(message.action, uiText("你"))
+                    : uiText("主持")}
+                </strong>
+                {message.pending ? <span>{uiText("未结算")}</span> : null}
+                {(message.role === "narrator" && !message.pending) ||
+                (message.head !== undefined && onRestartFrom !== undefined) ? (
+                  <TimelineMessageMenu
+                    label={
+                      message.role === "player"
+                        ? uiText("玩家消息操作")
+                        : uiText("主持消息操作")
+                    }
+                  >
+                    {message.role === "narrator" && !message.pending ? (
+                      <>
+                        <StorySourceCopy text={message.exactText} />
+                        <StoryIllustrateMenuItem
+                          messageId={message.messageId}
+                        />
+                      </>
+                    ) : null}
+                    {message.head === undefined ||
+                    onRestartFrom === undefined ? null : (
+                      <button
+                        type="button"
+                        disabled={restartDisabled}
+                        data-close-message-menu
+                        onClick={() => onRestartFrom(message.head!)}
+                      >
+                        {uiText("创建分叉")}
+                      </button>
+                    )}
+                  </TimelineMessageMenu>
+                ) : null}
+              </header>
+              {message.role === "narrator" ? (
+                <StoryWithImages
+                  messageId={message.pending ? undefined : message.messageId}
+                  text={message.exactText}
+                  textFormat={message.textFormat}
+                  skin={skin}
+                  avatars={avatars}
+                  incomplete={message.pending}
+                />
+              ) : (
+                <PlayerStoryInput
+                  text={message.exactText}
+                  action={message.action}
+                  textFormat={message.textFormat}
+                  skin={skin}
+                  avatars={avatars}
+                />
+              )}
+            </article>
+          </li>
+        ))}
+      </ol>
+    </StoryImageProvider>
   );
 }
 

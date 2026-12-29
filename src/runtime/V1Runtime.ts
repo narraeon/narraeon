@@ -1,5 +1,7 @@
+import { renderHistoryMessage } from "./history/HistoryRendering.ts";
 import type { Readable } from "node:stream";
 import { summarizeContentPackage } from "./content/CurrentTreeContentLibrary.ts";
+import { StoryIllustrations } from "./image/StoryIllustrations.ts";
 import type { MediaRequest } from "../protocol/media.ts";
 import { MediaLibrary } from "./image/MediaLibrary.ts";
 import { WorldDocumentStore } from "./world/WorldDocumentStore.ts";
@@ -98,6 +100,7 @@ export class V1Runtime {
   readonly images: ImageGeneration;
   readonly backgrounds: BackgroundLibrary;
   readonly media: MediaLibrary;
+  readonly #storyIllustrations: StoryIllustrations;
   readonly #generationActivity: GenerationActivity | undefined;
   readonly #chatGptAccess = new AsyncLocalStorage<boolean>();
   readonly #modelFetch: typeof fetch;
@@ -181,6 +184,7 @@ export class V1Runtime {
         } else this.#conversationChanges.publish(`setting:${owner.id}`);
       },
     );
+    this.#storyIllustrations = new StoryIllustrations(this.#worlds);
     this.backgrounds = new BackgroundLibrary(
       this.#content,
       this.#worlds,
@@ -780,6 +784,8 @@ export class V1Runtime {
     request: V1Request,
     playCallChainObserver?: PlayCallChainObserver,
   ): Promise<unknown> {
+    if (hasCommandPrefix(request, "story-image"))
+      return this.#storyIllustrations.handle(request);
     if (hasCommandPrefix(request, "media")) return this.#mediaCommand(request);
     if (
       hasCommandPrefix(request, "content.backgrounds") ||
@@ -922,26 +928,49 @@ export class V1Runtime {
           this.media.list(owner),
           this.#objectConfiguration.preferences(owner),
         ]);
-        let snapshot: WorldDocumentStore;
-        if (owner.kind === "package") {
-          const p = await this.#content.readCurrentTreeContentPackage(owner.id);
-          snapshot = WorldDocumentStore.open({
-            layout: "content_package",
-            mediaAssets: gallery.assets,
-            files: p.files,
-          });
-        } else {
-          const b = await this.#worlds.bindPlayCallChain(owner.id);
-          snapshot = WorldDocumentStore.open({
-            layout: "world_state",
-            mediaAssets: gallery.assets,
-            files: Object.entries(b.files)
-              .filter(([path]) => path.startsWith("state/"))
-              .map(([path, contents]) => ({ path, contents })),
-          });
-        }
         let target = "";
-        if (request.documentRef) {
+        if (request.storyMessageId !== undefined) {
+          if (owner.kind !== "world" || request.documentRef !== undefined)
+            throw new V1ProtocolError(
+              "invalid_request",
+              "Select one committed story passage or document.",
+            );
+          const message = (
+            await this.#worlds.openHistoryQuery(owner.id)
+          ).messages.find(
+            (entry) =>
+              entry.id === request.storyMessageId && entry.role === "narrator",
+          );
+          if (message === undefined)
+            throw new V1ProtocolError(
+              "invalid_request",
+              "The selected story passage is unavailable.",
+            );
+          // ADR-0041 captured the public background on this original message.
+          // It is never reconstructed from the world's current documents or
+          // private state; absent annotations remain absent.
+          target = renderHistoryMessage(message, this.#locale);
+        } else if (request.documentRef) {
+          let snapshot: WorldDocumentStore;
+          if (owner.kind === "package") {
+            const p = await this.#content.readCurrentTreeContentPackage(
+              owner.id,
+            );
+            snapshot = WorldDocumentStore.open({
+              layout: "content_package",
+              mediaAssets: gallery.assets,
+              files: p.files,
+            });
+          } else {
+            const b = await this.#worlds.bindPlayCallChain(owner.id);
+            snapshot = WorldDocumentStore.open({
+              layout: "world_state",
+              mediaAssets: gallery.assets,
+              files: Object.entries(b.files)
+                .filter(([path]) => path.startsWith("state/"))
+                .map(([path, contents]) => ({ path, contents })),
+            });
+          }
           const result = snapshot.query({
             kind: "read_document",
             document: { shortRef: request.documentRef.replace(/^@/u, "") },

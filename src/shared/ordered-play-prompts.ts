@@ -1,3 +1,4 @@
+import { storyVisualGuidance } from "./story-visual-guidance.ts";
 import { historyUseGuidance } from "./history-use-guidance.ts";
 import type { AppLocale } from "../protocol/appPreferences.ts";
 import type { Gameplay } from "../protocol/gameplay.ts";
@@ -376,7 +377,9 @@ export function builtinPlayPrompts(locale: AppLocale): BuiltinPlayPrompt[] {
 
 包含工具调用的响应属于中间步，其中的文字尚未展示或提交为最终叙事；后续仍属同一次玩家提交，可继续调用工具但勿重复已成功写入。结束时根据成功回执，用非空且无工具调用的最终正文呈现本轮尚未展示的内容并与已提交状态一致；工具结算不扩大叙事范围。Runtime 提交最终正文并结束循环。world_checkpoint 登记历史重放边界并向玩家建议从此开始全新上下文；在随后非空且无工具调用的最终正文成功提交后生效，边界包含该正文；登记后仍可继续工具调用。登记不结束世界内事件，也不自动切换上下文；界面预选下一次全新上下文，玩家可以取消预选。全新上下文按顺序完整补入最近生效检查点后的已提交玩家原文与最终叙事；没有生效检查点时从世界起点补入，包含玩家已读的开场白。首次游玩只提供一次已读的开场白。有可补入的历史时替代 frame 的 recent；补入的历史为空时沿用 frame 的 recent 声明，可以带入检查点所在正文。重放不含工具和推理。何时登记由检查点政策块规定。
 
-${historyUseGuidance(locale)}`
+${historyUseGuidance(locale)}
+
+${storyVisualGuidance(locale)}`
         : `# Tools and response settlement
 
 Use only attached tools, using available material first and reading only for missing evidence or required write authorization. The main call chain may not call artifact_emit or artifact_clear; those tools are reserved for follow-up requests. Directories use @dir-* handles from the preload or tool results; documents and history use returned @handles. Results identify read scope, completeness and cursor; directory summaries are not document bodies. Complete injected bodies and exact reads obtain write authorization within their corresponding scopes; player-view annotations do not widen it. Initial world materials load once per fresh context. Later successful tool calls and receipts update current values and read scopes. A fresh context does not inherit an old conversation's read or write authorization.
@@ -385,7 +388,9 @@ Successful tool state changes and later final narrative commit separately; later
 
 Responses containing tool calls are intermediate steps whose text is neither displayed nor committed as final narrative; subsequent steps remain in the same player submission, and you may keep calling tools without repeating succeeded writes. To finish, use the receipts to present this turn's still-unshown content in nonempty tool-free final prose consistent with committed state; settlement does not expand narrative scope. Runtime commits the final prose and ends the loop. world_checkpoint registers the history-replay boundary and suggests a fresh context from that point to the player; it takes effect after the subsequent nonempty tool-free final prose successfully commits, including that prose, and further tool calls may follow registration. Registration neither ends an in-world event nor switches context; the interface preselects a fresh context for the next send, and the player can cancel the preselection. A fresh context replays all committed player originals and final narratives in order after the last effective checkpoint. With no effective checkpoint, replay starts at the world origin and includes the opening already seen by the player. First play supplies that opening once. Nonempty replay replaces the frame's recent selection. When it is empty, the frame's recent declaration applies and may include the checkpoint narrative. Replay excludes tools and reasoning. The checkpoint policy block decides when to register.
 
-${historyUseGuidance(locale)}`,
+${historyUseGuidance(locale)}
+
+${storyVisualGuidance(locale)}`,
     },
     // Exclusive choice groups: the first member of each ships enabled.
     modelPromptBuiltin("play", locale),
@@ -583,8 +588,8 @@ ${historyUseGuidance(locale)}`,
       category: "choice",
       group: "format",
       authorSummary: zh
-        ? "自然段散文，不加标题或列表；细节服务当下变化，多人对话以句长、用词与接话方向自然区分；篇幅随分量调节。设定文档无需仿写叙事腔调。"
-        : "Uses natural paragraphs without headings or bullet lists, details active changes, separates speakers by cadence and diction, and matches length to the moment; setting documents need not imitate narrative prose.",
+        ? "普通叙述用自然段，不加标题或列表；细节服务当下变化，多人对话以句长、用词与接话方向自然区分；篇幅随分量调节。设定文档无需仿写叙事腔调。"
+        : "Uses natural paragraphs for ordinary narration without headings or bullet lists, details active changes, separates speakers by cadence and diction, and matches length to the moment; setting documents need not imitate narrative prose.",
     }),
     block("format-dialogue", {
       category: "choice",
@@ -592,8 +597,8 @@ ${historyUseGuidance(locale)}`,
       group: "format",
       textFormat: "dialogue-v1",
       authorSummary: zh
-        ? "对白用 “[角色名]：台词”，人物纯动作写 “[角色名]：（动作）”；无归属的动作或短旁白不标人，实际结果写清；可加世界时间与独立频道／事件标记。"
-        : "Use “[Speaker]: speech” or “[Speaker]: (action)” on separate lines; unowned actions or narration stay unmarked; clear outcomes and optional world time and channel/event markers.",
+        ? "普通对白用 “[角色名]：台词”，人物纯动作写 “[角色名]：（动作）”；无归属的动作或短旁白不标人，实际结果写清；可加世界时间与独立频道／事件标记。"
+        : "Use “[Speaker]: speech” or “[Speaker]: (action)” on separate lines in ordinary dialogue; unowned actions or narration stay unmarked; clear outcomes and optional world time and channel/event markers.",
       turnGuide: zh
         ? "对白逐行 “[角色名]：台词”，人物纯动作写 “[角色名]：（动作）”，无归属动作或短旁白不标人；频道切换另行 “[频道：名称]”。实际变化写清。"
         : "“[Speaker]: speech” or “[Speaker]: (action)”; unowned action/narration is bare; [Channel: name] changes; show outcomes.",
@@ -617,11 +622,11 @@ ${historyUseGuidance(locale)}`,
     block("output", {
       category: "policy",
       authorSummary: zh
-        ? "故事内容保留原话，不混入技术或幕后过程。纯场外查询或维护简答不推进；明确导演推进、旁观推演或事件指令按其意图推进。"
-        : "Preserve story wording and quotes without system internals. Pure out-of-world queries or maintenance do not advance events; explicit direction, observation for progress or event instructions do.",
+        ? "普通叙述和台词中，故事内容保留原话，不混入技术或幕后过程。独立视觉段可呈现图片与富文本。纯场外查询或维护简答不推进；明确导演推进、旁观推演或事件指令按其意图推进。"
+        : "Preserve story wording and quotes in ordinary narration and dialogue without system internals. Independent visual paragraphs show images and rich text. Pure out-of-world queries or maintenance do not advance events; explicit direction, observation for progress or event instructions do.",
       turnGuide: zh
-        ? "故事内容隐藏技术细节；纯场外查询或维护简答不推进，明确导演推进、旁观推演或事件指令按其意图推进。"
-        : "Hide system internals. Pure OOC/maintenance does not advance; explicit direction, observation or events do.",
+        ? "普通叙述和台词隐藏技术细节；纯场外查询或维护简答不推进，明确导演推进、旁观推演或事件指令按其意图推进。"
+        : "Hide system internals in narration/dialogue. Pure OOC/maintenance does not advance; direction/observation/events do.",
     }),
     block("facts", {
       category: "policy",

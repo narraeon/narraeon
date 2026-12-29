@@ -7,6 +7,9 @@ import {
 let activeLocale: AppLocale = defaultAppLocale;
 
 const englishMessages: Record<string, string> = {
+  富文本: "Rich text",
+  为此段配图: "Illustrate this passage",
+  本段配图: "Passage illustration",
   玩家视图呈现: "Player view presentation",
   跟随通用显示: "Use shared presentation",
   普通卡片: "Ordinary card",

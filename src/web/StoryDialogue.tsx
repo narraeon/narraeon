@@ -9,6 +9,11 @@ import {
   type DialogueNode,
 } from "../shared/dialogue-format.ts";
 import { uiText } from "./i18n.ts";
+import { storyVisualSections } from "../shared/story-visual-blocks.ts";
+import {
+  StoryVisualBlock,
+  type StoryVisualEnvironment,
+} from "./StoryVisualBlocks.tsx";
 import { StoryMarkdown } from "./StoryMarkdown.tsx";
 import styles from "./StoryDialogue.module.css";
 
@@ -164,37 +169,66 @@ export const StoryDialogue = memo(function StoryDialogue({
   streaming = false,
   incomplete = false,
   avatars,
+  visuals,
 }: {
   text: string;
   textFormat?: V1NarrativeTextFormat | undefined;
-  skin?: StorySkin;
-  streaming?: boolean;
-  incomplete?: boolean;
+  skin?: StorySkin | undefined;
+  streaming?: boolean | undefined;
+  incomplete?: boolean | undefined;
   avatars?: StoryAvatars | undefined;
+  visuals?: StoryVisualEnvironment | undefined;
 }) {
   const deferred = useDeferredValue(
     streaming && text.length >= 2048 ? text : null,
   );
-  if (textFormat !== dialogueTextFormat)
-    return <StoryMarkdown text={text} streaming={streaming} />;
+  const dialogue = textFormat === dialogueTextFormat;
   const visible = streaming && text.length >= 2048 ? (deferred ?? text) : text;
-  if (skin === "raw")
+  if (dialogue && skin === "raw")
     return (
       <div className={styles.raw} data-dialogue-skin="raw">
         {visible}
       </div>
     );
-  const nodes = parseNarrative(visible, textFormat, streaming || incomplete);
+  const sections = storyVisualSections(visible, streaming || incomplete);
+  if (!dialogue && sections.every((section) => section.kind === "text"))
+    return <StoryMarkdown text={text} streaming={streaming} />;
   return (
-    <div className={styles.dialogue} data-dialogue-skin={skin}>
-      {nodes.map((node) => (
-        <DialogueRow
-          key={node.start}
-          node={node}
-          skin={skin}
-          avatars={avatars}
-        />
-      ))}
+    <div
+      className={dialogue ? styles.dialogue : undefined}
+      data-dialogue-skin={dialogue ? skin : undefined}
+    >
+      {sections.map((section) => {
+        if (section.kind !== "text")
+          return (
+            <StoryVisualBlock
+              key={section.start}
+              section={section}
+              visuals={visuals}
+            />
+          );
+        if (!dialogue)
+          return section.source.trim() ? (
+            <StoryMarkdown
+              key={section.start}
+              text={section.source}
+              streaming={streaming}
+            />
+          ) : null;
+        return parseNarrative(
+          section.source,
+          textFormat,
+          (streaming || incomplete) &&
+            section.start + section.source.length === visible.length,
+        ).map((node) => (
+          <DialogueRow
+            key={section.start + node.start}
+            node={node}
+            skin={skin === "raw" ? "stage" : skin}
+            avatars={avatars}
+          />
+        ));
+      })}
     </div>
   );
 });

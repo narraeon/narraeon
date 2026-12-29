@@ -7,6 +7,7 @@ import type {
   OrchestrationSurface,
 } from "./orchestrationSession.ts";
 import { maxPortableContentArchiveBase64Characters } from "./contentTree.ts";
+import type { StoryImageRequest } from "./storyImages.ts";
 import type { MediaRequest } from "./media.ts";
 import type { BackgroundRequest } from "./backgrounds.ts";
 import type { ModelRetryEvidence } from "./modelRetry.ts";
@@ -76,6 +77,7 @@ export type V1Request =
   | ImageRequest
   | BackgroundRequest
   | MediaRequest
+  | StoryImageRequest
   | { type: "object-preferences.read"; target: ObjectTarget }
   | {
       type: "object-preferences.set";

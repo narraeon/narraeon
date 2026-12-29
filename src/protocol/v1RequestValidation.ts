@@ -104,6 +104,8 @@ const requiredFields = {
   "preferences.read": {},
   "protagonist-templates.read": {},
   "model.read": {},
+  "story-image.list": { worldId: text },
+  "story-image.attach": { worldId: text, messageId: text, assetId: text },
   "media.list": { owner: preferenceTarget },
   "media.add": {
     owner: preferenceTarget,
@@ -1058,6 +1060,12 @@ const afterTurnNote: Partial<Record<Command, readonly Check[]>> = {
 };
 
 const afterRequired: Partial<Record<Command, readonly Check[]>> = {
+  "story-image.attach": [
+    check(
+      exactFields({ worldId: text, messageId: text, assetId: text }),
+      "Invalid illustration association fields",
+    ),
+  ],
   "media.add": [
     check(
       exactFields({
@@ -1144,6 +1152,7 @@ const afterRequired: Partial<Record<Command, readonly Check[]>> = {
       exactFields({
         owner: preferenceTarget,
         documentRef: text,
+        storyMessageId: text,
         intent: string,
       }),
       "Invalid media prompt fields",

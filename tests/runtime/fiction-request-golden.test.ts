@@ -158,6 +158,13 @@ import { worldRevisionToolDefinitions } from "../../src/runtime/world-revision/W
  * host fixtures seeded with current application bodies change their chain/
  * preview digests; saved historic requests and user-owned copies do not.
  * All preset-free bootstrap digests remain unchanged for the prose changes.
+ * #609 adds story visual syntax/presentation guidance and scopes the ordinary
+ * format/output author references accordingly. Fresh compiles change;
+ * already frozen requests and transcripts are not recompiled or rewritten.
+ * The unified planned-asset contract (#607/#609) adds media_propose to all
+ * actual document-tool registries and replaces paragraph-based proposals with
+ * normal media references. All 76 fresh fixture digests change, including
+ * preset-free bootstraps and authoring; no frozen request is rewritten.
  * #596 clarifies that default/strict agency permits world progression but not
  * extra player choices. The new co-play templates have their own golden file.
  */
@@ -307,155 +314,155 @@ test.each([
 
 const expectedDigests: Record<string, string> = {
   "bootstrap/en/legacy-v1/anthropic_messages/append":
-    "5257dba5df44a8d90fe27813b0221f7d3e8a7398f19960e37e8e60f06f7fb62f",
+    "0be592466d0801bf80bd1eef874506af149a99dcaf4f62d9b27ca39ef7049b45",
   "bootstrap/en/legacy-v1/anthropic_messages/bootstrap":
-    "5cb8a54a0bfcc473e5da6ac52645fd98acb8d76e7f3883e76287416bf0f5b898",
+    "78a10ad2759978109c671429898a095146dd0689ae344303d5cc1c57a7c23365",
   "bootstrap/en/legacy-v1/chat_completions/append":
-    "d71005c1183d056af4477da808105d181dca269846aaa13c75f712b72315c16f",
+    "671bc0766916897ab34eac05b5a7713a14df5409673abb2c8191c38f764e4d4c",
   "bootstrap/en/legacy-v1/chat_completions/bootstrap":
-    "fd5d920d3d23214f18a5eae37957ddf06ae1996c8f635671ac70212dd85f8c57",
+    "c284293dd750070cf443efa398432fbd10aec0de00e4b762455265d6b2015e5a",
   "bootstrap/en/legacy-v1/openai_responses/append":
-    "d65ca3f6ae5b547d41b087e095440823ad659fc79ffc368b5f5f515cf7bbd9a8",
+    "b0a67544205bfb9b76f6e9e6470106714ce83b90614d1004bf7b92e874919d61",
   "bootstrap/en/legacy-v1/openai_responses/bootstrap":
-    "40168599fa4938c3ff230a6f0ca02729048144ca17b64cfaa58e240d2c330e66",
+    "90c11e9ad003b64fb06a2d87b4ad4170ab27f7894b6b08ce4f6f52e39193e1f9",
   "bootstrap/en/ordered-default/anthropic_messages/append":
-    "5257dba5df44a8d90fe27813b0221f7d3e8a7398f19960e37e8e60f06f7fb62f",
+    "0be592466d0801bf80bd1eef874506af149a99dcaf4f62d9b27ca39ef7049b45",
   "bootstrap/en/ordered-default/anthropic_messages/bootstrap":
-    "5cb8a54a0bfcc473e5da6ac52645fd98acb8d76e7f3883e76287416bf0f5b898",
+    "78a10ad2759978109c671429898a095146dd0689ae344303d5cc1c57a7c23365",
   "bootstrap/en/ordered-default/chat_completions/append":
-    "d71005c1183d056af4477da808105d181dca269846aaa13c75f712b72315c16f",
+    "671bc0766916897ab34eac05b5a7713a14df5409673abb2c8191c38f764e4d4c",
   "bootstrap/en/ordered-default/chat_completions/bootstrap":
-    "fd5d920d3d23214f18a5eae37957ddf06ae1996c8f635671ac70212dd85f8c57",
+    "c284293dd750070cf443efa398432fbd10aec0de00e4b762455265d6b2015e5a",
   "bootstrap/en/ordered-default/openai_responses/append":
-    "d65ca3f6ae5b547d41b087e095440823ad659fc79ffc368b5f5f515cf7bbd9a8",
+    "b0a67544205bfb9b76f6e9e6470106714ce83b90614d1004bf7b92e874919d61",
   "bootstrap/en/ordered-default/openai_responses/bootstrap":
-    "40168599fa4938c3ff230a6f0ca02729048144ca17b64cfaa58e240d2c330e66",
+    "90c11e9ad003b64fb06a2d87b4ad4170ab27f7894b6b08ce4f6f52e39193e1f9",
   "bootstrap/zh-CN/legacy-v1/anthropic_messages/append":
-    "ad60704f8e990ba3be5b615d5e55652cf278663c78876e769f82a8af1373889c",
+    "ee032d713f69dd0a38b1ff43f54575714b49d794cd3c395b8813f09b6b70cc19",
   "bootstrap/zh-CN/legacy-v1/anthropic_messages/bootstrap":
-    "0e4b8e1c243337fdc9c6c73e21f6fd4b32b886ccc129e6857e27345c1d78b7b8",
+    "f5d793a12957f50af23186396b27075f6f01c083e78518158e26448d07575174",
   "bootstrap/zh-CN/legacy-v1/chat_completions/append":
-    "1af9b39d5dc2c04e72a86223544c04eca2f31337b2ba5389e50443d3613f6619",
+    "a02a52cbc0230e1113ce5636539c8c7758082042462b1797258dbc6df9c4c3af",
   "bootstrap/zh-CN/legacy-v1/chat_completions/bootstrap":
-    "f0cd31dbdac678189db1846e20330e728410accdc155dc61df90ffa66c5838ca",
+    "549873ef02ff50f87038af8a984211300297832520a567a782a3324684eb690b",
   "bootstrap/zh-CN/legacy-v1/openai_responses/append":
-    "35bf87f8ece77591a27cde1885291f6e3b7f41f647edac3050d20bf964c4c8b8",
+    "1f397efea8f2576ea44c9e87b3899124731a63a25e6c4340b547267e32a6cd59",
   "bootstrap/zh-CN/legacy-v1/openai_responses/bootstrap":
-    "b8508a9ce641a79a4296d1a9dd57bf09f2b4bf1d2adfd4c24910cd3d400eaf9f",
+    "f84673057b68c7f51728a18f2557c4aa6e08dedf21a07fcc4344a5f595045794",
   "bootstrap/zh-CN/ordered-default/anthropic_messages/append":
-    "ad60704f8e990ba3be5b615d5e55652cf278663c78876e769f82a8af1373889c",
+    "ee032d713f69dd0a38b1ff43f54575714b49d794cd3c395b8813f09b6b70cc19",
   "bootstrap/zh-CN/ordered-default/anthropic_messages/bootstrap":
-    "0e4b8e1c243337fdc9c6c73e21f6fd4b32b886ccc129e6857e27345c1d78b7b8",
+    "f5d793a12957f50af23186396b27075f6f01c083e78518158e26448d07575174",
   "bootstrap/zh-CN/ordered-default/chat_completions/append":
-    "1af9b39d5dc2c04e72a86223544c04eca2f31337b2ba5389e50443d3613f6619",
+    "a02a52cbc0230e1113ce5636539c8c7758082042462b1797258dbc6df9c4c3af",
   "bootstrap/zh-CN/ordered-default/chat_completions/bootstrap":
-    "f0cd31dbdac678189db1846e20330e728410accdc155dc61df90ffa66c5838ca",
+    "549873ef02ff50f87038af8a984211300297832520a567a782a3324684eb690b",
   "bootstrap/zh-CN/ordered-default/openai_responses/append":
-    "35bf87f8ece77591a27cde1885291f6e3b7f41f647edac3050d20bf964c4c8b8",
+    "1f397efea8f2576ea44c9e87b3899124731a63a25e6c4340b547267e32a6cd59",
   "bootstrap/zh-CN/ordered-default/openai_responses/bootstrap":
-    "b8508a9ce641a79a4296d1a9dd57bf09f2b4bf1d2adfd4c24910cd3d400eaf9f",
+    "f84673057b68c7f51728a18f2557c4aa6e08dedf21a07fcc4344a5f595045794",
   "chain/en/legacy-v1/anthropic_messages/append":
-    "2beb4f84ccda57017793c869ed3d928398131ff116ddf1df20e9e27e2bc5a02b",
+    "ed0bef4f8b41acab2648872a800ea9717a1ee4bd47e5dd408af85e78556de2a2",
   "chain/en/legacy-v1/anthropic_messages/bootstrap":
-    "ca462a41bff8cb5142628d80a5283f95a719dbc366ef20f4ed245f54e0a10d78",
+    "96d35d6e14a53f19626c1755f6b44439d4281a88c0140f53e40aca3562b18772",
   "chain/en/legacy-v1/chat_completions/append":
-    "3bf96f4ce02418e00e50f53f62162075afbaa18c738d7ffd86df301f664e6a47",
+    "93702c9d0b63dbe0f5058e4d5b3d54134903eb525d83740be8880cc3a5932433",
   "chain/en/legacy-v1/chat_completions/bootstrap":
-    "353bb5d7086ffd52c6da0c7f1c936b8b8931822d54804eb0eb1503d8db79a30a",
+    "71b95a2061a68a54152bc2c9965757053f081353fa65d721a2432e3c1b4be29f",
   "chain/en/legacy-v1/openai_responses/append":
-    "b8f5e88b2e907b5e1915a0b1ab2191087c6c3da2d9dcb6a8561fd52273a769b4",
+    "6fc3dc7102d7570d397a753421beb329660d3aea790192123d0d6ea7d3c3141e",
   "chain/en/legacy-v1/openai_responses/bootstrap":
-    "17b48234efa05cde5999d67473d806c7436b8272a4fb2e029f0e508bdab35867",
+    "8e12ab8ee15b316747198c6188e048fecfe37253ce0fed8d59d671b0289fa836",
   "chain/en/ordered-default/anthropic_messages/append":
-    "a61e13bcf021410067a47e21b06507b33edaec3e041b07d3ce87661954237fa5",
+    "9488e7f60e9ed2ddc5325e0e4fcc509544a4b52c6e1c6ab2585ff954759d8d62",
   "chain/en/ordered-default/anthropic_messages/bootstrap":
-    "8e6972bb327258ae79fd1eff5710161139b039435c9487d6d222b53b9d80752e",
+    "36ec9b57ede3ba0f01f3f2a8de87b000d0a7e0695bb527f9207a6e71952bb2c0",
   "chain/en/ordered-default/chat_completions/append":
-    "bab26f63477d26c30e10cb096be6dc7515cab29c0a65206e24cf35a94e313699",
+    "7bfc688c911a35ea020ccc9575187ad5253541af3bec196b048b486a4231fd61",
   "chain/en/ordered-default/chat_completions/bootstrap":
-    "116eb98b5c5b372276f6dad417567a101d849a80958bee2e01684116e4ae4f3c",
+    "331157b2d4df0c19dd40f476a30b436c5011b1ec9c939b75a4ed23d25c989b77",
   "chain/en/ordered-default/openai_responses/append":
-    "ecb6c88bb91e1d08705efd3daa9df853a76114135698258298f708bb2ddbcb10",
+    "dac07a6a7289ac743963a63b112bd3c54c24adde9650e3ff5f2a8925e1efc2e1",
   "chain/en/ordered-default/openai_responses/bootstrap":
-    "955b092195e398c2a85a8149242079d96e9c7cbf1d6b32e5d0376caa0d205cef",
+    "3861d19f3ec7649adde416f5ab0f3f99fb0cd0ce2f8290945c9b51801aa0cb41",
   "chain/zh-CN/legacy-v1/anthropic_messages/append":
-    "9cf9d094e8146fa8c8c317163b0b67ddcb21db5aa429ebbfbb8b83743daaba0d",
+    "6f84d211594a9855a0b612a8e36faa1c6f93c299f282e6931297742dcd5d798c",
   "chain/zh-CN/legacy-v1/anthropic_messages/bootstrap":
-    "fa605c7275c9474514631692b3de253610f19b217efa78d6325af5f649baea1f",
+    "4a245414e37b6ccdf50c51d8002a2c2aa5b34bd361ac439f02b73d531f791021",
   "chain/zh-CN/legacy-v1/chat_completions/append":
-    "3d5fb306efd6ff5faa02290c62db6cc98a2708eeda54bcb91e0ea43a847c4ddb",
+    "34e3f1e778ec2a472db2e163cf0e4a3acde096998adc78ceb1b190094b873c94",
   "chain/zh-CN/legacy-v1/chat_completions/bootstrap":
-    "6a86f6c9d8ec9e19ddd3305f4044de41832878e0d6d4c2b9ab7791934746fca9",
+    "0d7725c8ac716be491f9d6dcc7652f753e2bc4cca5ed1fc7415db5664211f255",
   "chain/zh-CN/legacy-v1/openai_responses/append":
-    "df2f0c24186f1478f89463d88c222d4c3c6b92d1840fe5af575088ce1d33adb8",
+    "21ea73558056bdab17e98fdea7d3e71b391f60957dfa728184b82aba381269bc",
   "chain/zh-CN/legacy-v1/openai_responses/bootstrap":
-    "0fa87a15798e534f743b4d634a380e5d2b1e3562081ccddfa927963e4a2b42c2",
+    "89e018b9b5789f79960f3c9408135076f98c8959373fae7368d8dbefafe30a7b",
   "chain/zh-CN/ordered-default/anthropic_messages/append":
-    "ed0f742280b49d738328decbf819828405c381055da24ab7b2a1210177148519",
+    "0bd3ea41d95a3cb0b4d6f69bb1847097c044415f9a67a3ad8f4d4d4b48754360",
   "chain/zh-CN/ordered-default/anthropic_messages/bootstrap":
-    "e9f626ea4e389db44458e93709340209c5ec1fc9db5816765591a8b22c71332f",
+    "7f0922b21b3ee145c5874c43ce73385e5ad754cf85e3e5a23047b1b078cb3793",
   "chain/zh-CN/ordered-default/chat_completions/append":
-    "9a06672839980ccd18d4236b400355cb50c2dd54b326f218abd864f77de93b41",
+    "f680571cda4cc81f11a2e58e3b55710caa22b91c8ecc5ff890acb2835f20d21e",
   "chain/zh-CN/ordered-default/chat_completions/bootstrap":
-    "d2b471126972ba7155dd8ebd8b55648a68062e94e7595d1cb3a2b2eca9c2e0ec",
+    "0fc76cf6936557e195b523b7254c4f08e156a5f785b5b7942a5ab8857cbda8a4",
   "chain/zh-CN/ordered-default/openai_responses/append":
-    "f2b613dedef7a767ee41674affd82d7b4ba66e71816e831359e083983e63bebc",
+    "2af94bc8bc616636df0ed39371f5c3a215295a4bd9d173f3943ffab8742bda8b",
   "chain/zh-CN/ordered-default/openai_responses/bootstrap":
-    "657dc93dd6e89258c65a24b793fd1487b06c1b9e89deedb88f919670a47f1e3d",
+    "52858266d2091ba93a09b61da455fb5f736e755cdb38f2bf9527869359a6ea9c",
   "preview/en/legacy-v1/anthropic_messages/append":
-    "e93b59422b45117240145f4de5a57f9b894f5e27cd8f3b6d9c0941c0ceccfa86",
+    "dc15abc4766a7d1343e273e00b348f451406e1b7a9ea2e79ed6283d17826e9ee",
   "preview/en/legacy-v1/anthropic_messages/bootstrap":
-    "84d2aa99e5c1ef182bb8a8f753f75a920108dc57f8a55dca68e8c48bce1b9ebd",
+    "7cd060d1aefc26c53ba8e6523fe46dbd2808fe4421224c62b50da097e2772253",
   "preview/en/legacy-v1/chat_completions/append":
-    "3e3623d499793b3ba0d315d501b867fd332fc2061e95cd8c4e49166d58e0d504",
+    "5010e94a2d0e4c6aaed84aae0f9d122a81698905d5615e4223c2d22b2d5a33d6",
   "preview/en/legacy-v1/chat_completions/bootstrap":
-    "b19fab00cba67676d81e0ab2b617009f0aa59546332a387f7154820d82b934ca",
+    "94a3c820f5c863d3a626eac805ff29d5fc01edbc72cffb06f6dd3e2a961623e2",
   "preview/en/legacy-v1/openai_responses/append":
-    "236c830fa9a86ab5347f1399a3791b8fae3454411be279b90b8a07ee145de85d",
+    "6dfb2c7c7d828e07b65d1b66c46bf7d1e350071dbcf9eee46fc929e4e965cfc6",
   "preview/en/legacy-v1/openai_responses/bootstrap":
-    "840aea1da6d0291fd71721b48c3304f270d3ae085eac06df16eacc25f097bbb3",
+    "5581a7b7584ce81462cba643009d8721d2bf52885fe322ef46c444477f58c9cb",
   "preview/en/ordered-default/anthropic_messages/append":
-    "7ba1793c59f9feb8891bc9fb311c815bd63364b10d95c74911d38552b743d7b5",
+    "b555a1299946048617118391c0574f1c5f2f4d85230271ce0e184dfa368c4c1a",
   "preview/en/ordered-default/anthropic_messages/bootstrap":
-    "086adca196e2957c63073f104a5a53d4ed2f14b46540f370d233d3695071a2ad",
+    "d71caf9f9452d32a6356d6e6af086cbc8911d16c54c4cee3ff14977db660a99b",
   "preview/en/ordered-default/chat_completions/append":
-    "6c7afadaf2cc58dee64b7b29377918f95b8fe183a3be7021c01b5095b43e985a",
+    "5e7dbcbceb2b9fc56fb3d83ecf06fdad5e57c6d92ba37d43e8049c3c69a29f4d",
   "preview/en/ordered-default/chat_completions/bootstrap":
-    "6b859816b41f607315cba3523f484ce260ab8250d9dd9497500c7fda93e7b4ff",
+    "75a6fcd16f14efba1912ed15a30ccffb8629f8f6b073723e8f125639cf62bce7",
   "preview/en/ordered-default/openai_responses/append":
-    "4c40c1aaa9d6a48869d0d04e74eaff5a317c4976870096cdce51644e183c2d62",
+    "4ea406362509ea3630dc88818c4d7dc0ff54e18c1c1b28503c86f183971d5a95",
   "preview/en/ordered-default/openai_responses/bootstrap":
-    "fbe3c0876fe612efb6d62e32732bc208932f94a15d205f85465b57b7d76418c6",
+    "e0aa61219a7666e48d9febe10000141933fda3af7dfcee1039999fdcecbc4481",
   "preview/zh-CN/legacy-v1/anthropic_messages/append":
-    "a847f21ce5dcf55f163fb1b3f679a8429e3c6ff65462f908e178ebd875201dfe",
+    "11eb150896d44bd1b51fd75088e56b7f591a8506ac36150238177a23021a5e43",
   "preview/zh-CN/legacy-v1/anthropic_messages/bootstrap":
-    "b4545cc92c98bb39d3a27148385e97353482efb56a9c63e6395aef101640e462",
+    "7f1eb161022491bb46b7d2d1a39114701fad4d6e59adb04b1c2bec373b4dcfd1",
   "preview/zh-CN/legacy-v1/chat_completions/append":
-    "eb7fa5107ade7ebcc7714581ed12f2273bea68e888604f64e6eeb52a2d2d566f",
+    "5d9f06e485bf88db95d78d27dfd6675d40ec8b2ecfbb6d0f124d9a89f5489a16",
   "preview/zh-CN/legacy-v1/chat_completions/bootstrap":
-    "704a0ba92850b97f2f603681210d261fb5124b74c26002f91b441dba48e2331b",
+    "0ff8ebfea73b8e3cf6a9f5a9172fd27eb436e3dd2a2e207b07a6e9261c28fcef",
   "preview/zh-CN/legacy-v1/openai_responses/append":
-    "c42f6beab934c66ff07a76c15be6e6b17f79b3034af52144d210b784ef9d2689",
+    "e39ae8876aaeec1d092cdaaf014926d030b1aee133822dbf32df412e921af0ec",
   "preview/zh-CN/legacy-v1/openai_responses/bootstrap":
-    "22b2fa706d84ec6025df186778a8957b05b234ffd5497cd453e7f92ce28a2982",
+    "5ad092c79ff1301635087b2807eefdcbf15b377b546c12225e28244fae663cac",
   "preview/zh-CN/ordered-default/anthropic_messages/append":
-    "89434dc50e1200cccee9973410024a3cf7c40faa83fe8cf4229321c2709d9cb0",
+    "68515a61865fead308c16ed4ae3a38b90736ecaf553f50b0a9ca9d6e3bd9a682",
   "preview/zh-CN/ordered-default/anthropic_messages/bootstrap":
-    "264532e703f458eb7f4a58db52e6396bae129fef8f491821bc9606f5bf251e2c",
+    "4a2df99639543d30d4fd68849aeabe81fb457f954c1d44f8bfdc776dc761ef58",
   "preview/zh-CN/ordered-default/chat_completions/append":
-    "b141b0558dc5e601bc2eb822174a3e3b4cd7487103a2311afbd95dd5bb46907a",
+    "7fb90610294c1b446c0af423ab4a9792e6a8f81e96c895349c99f11a12187512",
   "preview/zh-CN/ordered-default/chat_completions/bootstrap":
-    "f8b10bb6f44cd719091eac0a79c056ee0360b65dcbe16008e92c839fe90a1602",
+    "198a60748a59dddaddd4ebc71a79cf1354f3a46ec24df82b2874151e77ca1d44",
   "preview/zh-CN/ordered-default/openai_responses/append":
-    "1121d844db5a21683d7000c391f193c0c9bc402becc947fdb4d973abd3aeb41a",
+    "35e8b6fa95578641c65f141906375d82028d7162c82e38ebf5c7731077be52d2",
   "preview/zh-CN/ordered-default/openai_responses/bootstrap":
-    "45ad590fe671471cb788d524952cf4abbe17dc576f9e441f1d193e98069954f8",
+    "2b773f7333ffffaf20ed45878b7ab4377f439c4591a0f816d4be83aa3d722546",
   "revision/en":
-    "c21b6732384dea9627a66e4f0e823e501472f57b3b677cf9b7adb49c5837f4e5",
+    "c50d6b2a6acc333962e3aaf9ee020394c49810b020359b56441ea2cbccac89d1",
   "revision/zh-CN":
-    "1ee6945de5cbe4534fdf4e1163fb8f69eecf99971a582f33e8fc866cf9598a56",
+    "19baa713046669f683fdff1217fad645085ff1757e35f8a679fc96502dcf31f4",
   "setting/en":
-    "c714e96967c0b68e64a036470b5fec5486c50b5484a18eda11459a4dd1093bd0",
+    "1f25cd6ad0b0dc582ab4674f6819610f33a55528d037e45a66d12ac25c443327",
   "setting/zh-CN":
-    "e70587ae354076c9da4071f1a583d464b0b48efcae7041770bf53d62fd6a0ba9",
+    "e03c45ac972abcaf18e51ea43a12a4f44c9f665d452a014c424b23344eae73fd",
 };

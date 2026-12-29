@@ -28,18 +28,19 @@ const cases = [
   Gameplay,
 ][];
 
-// #596: the actual co-play prompt, tail, behavior and author projection are
+// #596/#607/#609: actual co-play prompt (including reusable media references and tools),
+// tail, behavior and author projection are
 // golden on both locales using the ordinary fictional and d20 world fixtures.
 // This is compiler evidence, not a claim that every model obeys the prose.
 const expected: Record<string, string> = {
   "en/interactive-fiction-coplay":
-    "dfb8c29de700add85378b1175df2858d10d3bfe4c2d5fe214aa67427eb0a10f3",
+    "da6e3433d3a170c83007e61a5c2d53c435de658a5008a7c9a25feaaeb55ee5ff",
   "zh-CN/interactive-fiction-coplay":
-    "51a4742abcf07336dcd2632f1034abcdb44c214e0bb7e9d92f5631f781ed8bf4",
+    "902421662f764f5fb9c38bcb05b10ee06bbffc54d12f7bb18373ece2e8603e45",
   "en/tabletop-coplay":
-    "db7497d8f5002f10e8dce3f9ce145115fed3f433d447bf3f96627a4ebf7b9101",
+    "c0a1233437e0ea9dfa3a47ce03c00a068059017bfe923a731cb46d2b27e52690",
   "zh-CN/tabletop-coplay":
-    "6a9453098c175be425acae3988de5b6ef8d5b305a6f664bcb121cffb012e1723",
+    "b12af72bc5019a8b09cc23d5a0704e6f0a28a549d24cdfab33874010763781a6",
 };
 
 test.each(cases)(

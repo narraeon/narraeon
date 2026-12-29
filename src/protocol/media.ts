@@ -142,6 +142,8 @@ export type MediaRequest =
       type: "media.suggest";
       owner: MediaOwner;
       documentRef?: string;
+      /** Frozen committed narrator target, exclusive with documentRef. */
+      storyMessageId?: string;
       intent?: string;
     };
 

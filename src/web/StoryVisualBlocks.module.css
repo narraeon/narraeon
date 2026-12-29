@@ -1,0 +1,58 @@
+.richContainer {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  contain: inline-size layout paint style;
+  overflow: clip;
+  margin-block: 0.6em;
+  isolation: isolate;
+}
+
+.imageFigure {
+  margin: 0.6em auto;
+  max-width: 100%;
+  text-align: center;
+}
+
+.imageFigure button {
+  padding: 0;
+  background: none;
+  border: 0;
+  display: block;
+  width: 100%;
+  cursor: zoom-in;
+}
+
+.imageFigure img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: min(48vh, 28rem);
+  margin: 0 auto;
+  object-fit: contain;
+  border-radius: 0.3rem;
+}
+
+.imageFigure figcaption {
+  margin-block-start: 0.25em;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.pending {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+.imageFigure .placeholder {
+  cursor: pointer;
+  padding: 0.65em 1em;
+  width: auto;
+  max-width: 100%;
+  margin-inline: auto;
+  border: 1px dashed var(--border);
+  border-radius: 0.3rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

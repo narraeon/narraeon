@@ -1,3 +1,4 @@
+import { pruneStoryImageAttachments } from "../image/StoryImageAttachments.ts";
 import { publicDisplayImage } from "../../protocol/playerImages.ts";
 import type { MediaAsset } from "../../protocol/media.ts";
 import {
@@ -1200,6 +1201,7 @@ export class FileNativeWorldStore {
               assertWorldMediaIdentities(current.state, assets),
             );
           }
+          await pruneStoryImageAttachments(root);
           this.#mediaInitialized.add(worldId);
         },
       );
@@ -2046,6 +2048,7 @@ export class FileNativeWorldStore {
         });
         const stagedAuthority = new WorldLedgerAuthority(staging);
         const selected = await stagedAuthority.reconcileCurrentFiles();
+        await pruneStoryImageAttachments(staging);
         const selectedControl = await stagedAuthority.recoverControl(
           selected.head,
         );
@@ -2250,8 +2253,13 @@ export class FileNativeWorldStore {
       throw new TypeError("Player-revision endpoint is invalid");
     await this.ensureCurrentStorage(worldId);
     try {
-      await this.operations.withExclusiveWorldStateMutation(worldId, () =>
-        rewindTo(join(this.#worldsRoot, worldId), headPosition(restoresHead)),
+      await this.operations.withExclusiveWorldStateMutation(
+        worldId,
+        async () => {
+          const root = join(this.#worldsRoot, worldId);
+          await rewindTo(root, headPosition(restoresHead));
+          await pruneStoryImageAttachments(root);
+        },
       );
     } catch (error: unknown) {
       if (error instanceof WorldOperationBusyError)
