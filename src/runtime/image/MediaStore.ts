@@ -2,11 +2,15 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, readdir, mkdir } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { join } from "node:path";
-import type {
-  MediaAsset,
-  MediaFocalPoint,
-  MediaUpdateInput,
+import {
+  maxMediaBytes,
+  maxMediaAssets,
+  maxMediaIndexBytes,
+  type MediaAsset,
+  type MediaFocalPoint,
+  type MediaUpdateInput,
 } from "../../protocol/media.ts";
+export { maxMediaBytes, maxMediaAssets } from "../../protocol/media.ts";
 import type { ContentTreeFile } from "../content/ContentTreeFile.ts";
 import {
   documentIdPattern,
@@ -28,9 +32,7 @@ import {
 
 export const mediaIndexPath = "media/index.json";
 const mediaBlobPrefix = "media/blobs/";
-export const maxMediaBytes = 512 * 1024 * 1024;
 export const maxMediaPixels = 64 * 1024 * 1024;
-export const maxMediaAssets = 4096;
 const hashPattern = /^[a-f0-9]{64}$/u;
 const avatarPath =
   /^control\/assets\/avatars\/([^/\\]+)\.(png|jpg|jpeg|webp|gif)$/iu;
@@ -63,7 +65,7 @@ function cleanText(
     value.isWellFormed() &&
     (empty || value.trim().length > 0) &&
     Buffer.byteLength(value, "utf8") <= max &&
-    !/\x00/u.test(value)
+    !value.includes(String.fromCharCode(0))
   );
 }
 function focalPoint(value: unknown): value is MediaFocalPoint {
@@ -318,7 +320,7 @@ export class MediaStore {
       if (hasImageFileError(e, "ENOENT")) return undefined;
       throw e;
     });
-    if (file && (!file.isFile() || file.size > 80 * 1024 * 1024))
+    if (file && (!file.isFile() || file.size > maxMediaIndexBytes))
       throw new Error("Invalid media index file");
     return parseMediaIndex(await readImageJson(index));
   }
@@ -397,7 +399,10 @@ export class MediaStore {
       return previous;
     }
     const id = `image-${randomUUID()}`;
-    const ref = input.ref?.replace(/^@/u, "") || id;
+    const ref =
+      input.ref === undefined
+        ? `img-${id.slice(-12)}`
+        : input.ref.replace(/^@/u, "");
     const a = newAsset({ ...input, id, ref });
     const next = parseMediaIndex({ ...index, assets: [...index.assets, a] });
     check(next.assets);
@@ -466,6 +471,31 @@ export class MediaStore {
       throw new Error("Unreferenced imported media blob");
     await this.#publish(index);
   }
+  /** Build an independently owned library without accumulating binary blobs in JSON. */
+  async copyTo(ownerRoot: string) {
+    const index = await this.read();
+    const destination = new MediaStore(ownerRoot);
+    for (const a of index.assets)
+      await destination.#writeBlob(a, await this.#bytes(a));
+    if (index.assets.length || index.visualStyle)
+      await destination.#publish(index);
+    return index;
+  }
+  async archiveEntries(): Promise<{
+    index: MediaIndex;
+    blobs: { path: string; absolutePath: string }[];
+  }> {
+    const index = await this.validate();
+    const used = new Set<string>();
+    const blobs: { path: string; absolutePath: string }[] = [];
+    for (const a of index.assets)
+      if (!used.has(a.blobId)) {
+        used.add(a.blobId);
+        const path = mediaBlobPrefix + a.blobId;
+        blobs.push({ path, absolutePath: join(this.#root, path) });
+      }
+    return { index, blobs };
+  }
   async exportFiles(): Promise<ContentTreeFile[]> {
     const index = await this.read();
     if (!index.assets.length && !index.visualStyle) return [];
@@ -487,7 +517,7 @@ export class MediaStore {
   /** Deterministic migration, in the owning package/world's operation. Existing aliases are retained. */
   async migrateLegacy(
     files: readonly ContentTreeFile[],
-    check: (assets: readonly MediaAsset[]) => void = () => {},
+    check?: (assets: readonly MediaAsset[]) => void,
   ) {
     const current = await this.read();
     const assets = [...current.assets];
@@ -517,7 +547,7 @@ export class MediaStore {
         validateBackgroundBytes(describeBackground(f.path), bytes);
       const key = createHash("sha256").update(f.path).digest("hex");
       const id = `image-${key}`;
-      const ref = id;
+      const ref = `img-${key.slice(0, 12)}`;
       const asset = newAsset({
         id,
         ref,
@@ -531,7 +561,7 @@ export class MediaStore {
     }
     if (!writes.length) return current;
     const next = parseMediaIndex({ ...current, assets });
-    check(next.assets);
+    check?.(next.assets);
     for (const w of writes) await this.#writeBlob(w.asset, w.bytes);
     await this.#publish(next);
     return next;
@@ -549,7 +579,7 @@ export async function legacyWorldMedia(
       if (hasImageFileError(e, "ENOENT")) return undefined;
       throw e;
     });
-    if (!info || !info.isDirectory()) return;
+    if (!info?.isDirectory()) return;
     for (const e of await readdir(directory, { withFileTypes: true })) {
       const name = `${path}/${e.name}`;
       if (e.isDirectory() && depth > 0) await walk(name, depth - 1);

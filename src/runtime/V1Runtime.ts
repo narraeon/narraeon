@@ -1,3 +1,5 @@
+import type { Readable } from "node:stream";
+import { summarizeContentPackage } from "./content/CurrentTreeContentLibrary.ts";
 import type { MediaRequest } from "../protocol/media.ts";
 import { MediaLibrary } from "./image/MediaLibrary.ts";
 import { WorldDocumentStore } from "./world/WorldDocumentStore.ts";
@@ -852,6 +854,15 @@ export class V1Runtime {
     }
   }
 
+  get contentArchives() {
+    return this.#content.archives;
+  }
+  async importContentArchive(source: Readable, title?: string) {
+    return summarizeContentPackage(
+      await this.#content.importPortableContentPackageStream(source, title),
+    );
+  }
+
   async #mediaCommand(request: MediaRequest): Promise<unknown> {
     switch (request.type) {
       case "media.list":
@@ -873,12 +884,14 @@ export class V1Runtime {
           const p = await this.#content.readCurrentTreeContentPackage(owner.id);
           snapshot = WorldDocumentStore.open({
             layout: "content_package",
+            mediaAssets: gallery.assets,
             files: p.files,
           });
         } else {
           const b = await this.#worlds.bindPlayCallChain(owner.id);
           snapshot = WorldDocumentStore.open({
             layout: "world_state",
+            mediaAssets: gallery.assets,
             files: Object.entries(b.files)
               .filter(([path]) => path.startsWith("state/"))
               .map(([path, contents]) => ({ path, contents })),

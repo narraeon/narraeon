@@ -75,7 +75,7 @@ export class BackgroundLibrary {
     if (!validBackgroundId(id)) return undefined;
     try {
       const a = (await this.#media.list({ kind, id: ownerId })).assets.find(
-        (a) => a.legacyBackgroundId === id,
+        (a) => !a.retired && a.legacyBackgroundId === id,
       );
       if (!a) return;
       const opened = await this.#media.open(kind, ownerId, a.id);

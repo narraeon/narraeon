@@ -130,57 +130,62 @@ export class WorldCommands {
           request.enabled,
         );
       case "world.create": {
-        const [package_, packageScriptGrants] = await Promise.all([
-          this.#services.content.readCurrentTreeContentPackage(
+        const packageScriptGrants =
+          await this.#services.content.readPackageScriptGrants(
             request.packageId,
-            true,
-          ),
-          this.#services.content.readPackageScriptGrants(request.packageId),
-        ]);
-        const recommended = readPackageOrchestrationRecommendation(
-          package_.files,
-        );
-        const { preferences, effective } =
-          await this.#services.objectConfiguration.newWorldPreferences(
-            request.packageId,
-            {
-              gameplay: package_.gameplay,
-              ...(recommended === undefined ? {} : { recommended }),
-            },
           );
-        const connection =
-          request.model === undefined
-            ? null
-            : await this.#services.models.bindActiveIfPresent(
-                preferences.connectionId,
-              );
-        const preset =
-          connection === null
-            ? undefined
-            : await this.#services.objectConfiguration
-                .bindPreset(effective)
-                .catch((error: unknown) => {
-                  if (!(error instanceof FileNativePlayPresetError))
-                    throw error;
-                });
-        return this.#services.worlds.createFromContentPackage({
-          operationId: request.operationId,
-          sourcePackageId: request.packageId,
-          sourcePackageTitle: package_.title,
-          packageScriptGrants,
-          packageFiles: package_.files,
-          preferences,
-          ...(connection === null || preset === undefined
-            ? {}
-            : {
-                prompt: {
-                  hostBinding: presetHostBinding(preset),
-                  playPreset: preset,
-                  modelBinding: new FileNativeModelHost(connection).binding(),
-                  modelPrompt: connection.modelPrompt,
+        return this.#services.content.mediaOperation(
+          request.packageId,
+          async (mediaSource, _files, package_) => {
+            const recommended = readPackageOrchestrationRecommendation(
+              package_.files,
+            );
+            const { preferences, effective } =
+              await this.#services.objectConfiguration.newWorldPreferences(
+                request.packageId,
+                {
+                  gameplay: package_.gameplay,
+                  ...(recommended === undefined ? {} : { recommended }),
                 },
-              }),
-        });
+              );
+            const connection =
+              request.model === undefined
+                ? null
+                : await this.#services.models.bindActiveIfPresent(
+                    preferences.connectionId,
+                  );
+            const preset =
+              connection === null
+                ? undefined
+                : await this.#services.objectConfiguration
+                    .bindPreset(effective)
+                    .catch((error: unknown) => {
+                      if (!(error instanceof FileNativePlayPresetError))
+                        throw error;
+                    });
+            return this.#services.worlds.createFromContentPackage({
+              operationId: request.operationId,
+              sourcePackageId: request.packageId,
+              sourcePackageTitle: package_.title,
+              packageScriptGrants,
+              packageFiles: package_.files,
+              mediaSource,
+              preferences,
+              ...(connection === null || preset === undefined
+                ? {}
+                : {
+                    prompt: {
+                      hostBinding: presetHostBinding(preset),
+                      playPreset: preset,
+                      modelBinding: new FileNativeModelHost(
+                        connection,
+                      ).binding(),
+                      modelPrompt: connection.modelPrompt,
+                    },
+                  }),
+            });
+          },
+        );
       }
       case "world.creation-outcome":
         return this.#services.worlds.getCreationOutcome(request.operationId);
