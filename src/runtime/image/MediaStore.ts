@@ -522,7 +522,12 @@ export class MediaStore {
     const current = await this.read();
     const assets = [...current.assets];
     const writes: { asset: MediaAsset; bytes: Buffer }[] = [];
-    for (const f of files) {
+    for (const f of [...files].sort((a, b) =>
+      a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+    )) {
+      const key = createHash("sha256").update(f.path).digest("hex");
+      const id = `image-${key}`;
+      if (assets.some((a) => a.id === id)) continue;
       let legacyBackgroundId: string | undefined,
         legacyAvatarName: string | undefined,
         title: string;
@@ -537,16 +542,26 @@ export class MediaStore {
         legacyAvatarName = avatarPath.exec(f.path)![1]!;
         title = legacyAvatarName;
         if (!f.encoding) throw new Error("Legacy avatar must be binary");
+        // The former renderer picked the first exact filename stem. Preserve
+        // that mapping and retain further files as ordinary gallery assets.
         if (assets.some((a) => a.legacyAvatarName === legacyAvatarName))
-          continue;
+          legacyAvatarName = undefined;
       } else continue;
       const bytes = Buffer.from(f.contents, "base64");
       if (bytes.toString("base64") !== f.contents)
         throw new Error("Invalid legacy media encoding");
       if (legacyBackgroundId)
         validateBackgroundBytes(describeBackground(f.path), bytes);
-      const key = createHash("sha256").update(f.path).digest("hex");
-      const id = `image-${key}`;
+      else {
+        const extension = avatarPath.exec(f.path)?.[2]?.toLowerCase();
+        if (extension)
+          checkedImage(
+            bytes,
+            extension === "jpg" || extension === "jpeg"
+              ? "image/jpeg"
+              : `image/${extension}`,
+          );
+      }
       const ref = `img-${key.slice(0, 12)}`;
       const asset = newAsset({
         id,
