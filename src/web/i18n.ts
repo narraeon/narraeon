@@ -3810,6 +3810,7 @@ Object.assign(englishMessages, {
   全部图片: "All images",
   创建图片占位: "Create image placeholder",
   创建占位并选用: "Create and select placeholder",
+  生成并选用: "Generate and select",
   "生成图片：{title}": "Generate image: {title}",
   已锁定背景: "Locked background",
   完成入库: "Finish adding image",

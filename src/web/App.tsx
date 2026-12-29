@@ -1854,6 +1854,11 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
           <MediaWorkspaceProvider
             key={selected}
             owner={{ kind: "package", id: selected }}
+            observationStamp={
+              authoring.configuration?.stamp
+                ? `${authoring.configuration.stamp.instance}:${authoring.configuration.stamp.coreRevision}`
+                : undefined
+            }
             client={client}
             modelConfigured={objectModelConfigured}
             onConfigureImages={() => navigate("images")}

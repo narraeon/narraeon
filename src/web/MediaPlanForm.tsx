@@ -120,7 +120,7 @@ export function MediaPlanForm({
             disabled={disabled || !valid}
             onClick={() => void onCreate(draft, true)}
           >
-            {uiText("生成一张图")}
+            {uiText(selecting ? "生成并选用" : "生成一张图")}
           </button>
         ) : (
           <button type="button" disabled={disabled} onClick={onConfigureImages}>

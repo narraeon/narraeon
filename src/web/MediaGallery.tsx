@@ -289,7 +289,7 @@ export function MediaGallery({
       setSource(undefined);
       if (draw) {
         const next = await generate(asset, generationPrompt(draft.prompt));
-        if (onPick && next.state === "ready") onPick(next);
+        if (onPick) onPick(next);
       } else if (onPick) onPick(asset);
     });
     if (!ok) await read().catch(report);
@@ -537,45 +537,49 @@ export function MediaGallery({
                         {uiText(asset.retired ? "重新启用" : "退役")}
                       </button>
                     </div>
-                    {asset.state === "planned" && focused === asset.id && (
-                      <PlannedAssetControls
-                        key={asset.id}
-                        asset={asset}
-                        busy={busy}
-                        initialPrompt={generationPrompt(
-                          asset.prompt,
-                          asset.aspect,
-                        )}
-                        connectionName={selected?.name}
-                        onConfigureImages={onConfigureImages}
-                        onGenerate={(prompt, resume) =>
-                          write(async () => {
-                            await generate(asset, prompt, resume);
-                          }).then(async (ok) => {
-                            if (!ok) await read().catch(report);
-                            return ok;
-                          })
-                        }
-                        onFinish={() =>
-                          write(async () => {
-                            await finish(asset);
-                          })
-                        }
-                        onRetryRead={() => void read().catch(report)}
-                        onUpload={() =>
-                          setFillUpload(
-                            fillUpload === asset.id ? undefined : asset.id,
-                          )
-                        }
-                      />
-                    )}
-                    {fillUpload === asset.id && asset.state === "planned" && (
-                      <UploadImage
-                        busy={busy}
-                        existing={asset.title}
-                        onAdd={(input) => fill(asset, input.source)}
-                      />
-                    )}
+                    {asset.state === "planned" &&
+                      focused === asset.id &&
+                      edited !== asset.id && (
+                        <PlannedAssetControls
+                          key={asset.id}
+                          asset={asset}
+                          busy={busy}
+                          initialPrompt={generationPrompt(
+                            asset.prompt,
+                            asset.aspect,
+                          )}
+                          connectionName={selected?.name}
+                          onConfigureImages={onConfigureImages}
+                          onGenerate={(prompt, resume) =>
+                            write(async () => {
+                              await generate(asset, prompt, resume);
+                            }).then(async (ok) => {
+                              if (!ok) await read().catch(report);
+                              return ok;
+                            })
+                          }
+                          onFinish={() =>
+                            write(async () => {
+                              await finish(asset);
+                            })
+                          }
+                          onRetryRead={() => void read().catch(report)}
+                          onUpload={() =>
+                            setFillUpload(
+                              fillUpload === asset.id ? undefined : asset.id,
+                            )
+                          }
+                        />
+                      )}
+                    {fillUpload === asset.id &&
+                      asset.state === "planned" &&
+                      edited !== asset.id && (
+                        <UploadImage
+                          busy={busy}
+                          existing={asset.title}
+                          onAdd={(input) => fill(asset, input.source)}
+                        />
+                      )}
                     {edited === asset.id && (
                       <EditAsset
                         key={asset.id}
@@ -682,38 +686,43 @@ function EditAsset({
           />
         </label>
       )}
-      <label>
-        {uiText("构图焦点：水平")}
-        <input
-          type="range"
-          min={0}
-          max={100}
-          disabled={busy}
-          value={Math.round((point?.x ?? 0.5) * 100)}
-          onChange={(event) =>
-            setPoint({
-              x: Number(event.currentTarget.value) / 100,
-              y: point?.y ?? 0.5,
-            })
-          }
-        />
-      </label>
-      <label>
-        {uiText("构图焦点：垂直")}
-        <input
-          type="range"
-          min={0}
-          max={100}
-          disabled={busy}
-          value={Math.round((point?.y ?? 0.5) * 100)}
-          onChange={(event) =>
-            setPoint({
-              x: point?.x ?? 0.5,
-              y: Number(event.currentTarget.value) / 100,
-            })
-          }
-        />
-      </label>
+      {asset.state === "ready" && (
+        <>
+          <label>
+            {uiText("构图焦点：水平")}
+            <input
+              type="range"
+              min={0}
+              max={100}
+              disabled={busy}
+              value={Math.round((point?.x ?? 0.5) * 100)}
+              onChange={(event) =>
+                setPoint({
+                  x: Number(event.currentTarget.value) / 100,
+                  y: point?.y ?? 0.5,
+                })
+              }
+            />
+          </label>
+          <label>
+            {uiText("构图焦点：垂直")}
+            <input
+              type="range"
+              min={0}
+              max={100}
+              disabled={busy}
+              value={Math.round((point?.y ?? 0.5) * 100)}
+              onChange={(event) =>
+                setPoint({
+                  x: point?.x ?? 0.5,
+                  y: Number(event.currentTarget.value) / 100,
+                })
+              }
+            />
+          </label>
+        </>
+      )}
+
       <button
         type="button"
         disabled={busy || !name.trim()}
@@ -721,8 +730,9 @@ function EditAsset({
           void onSubmit({
             title: name.trim(),
             description,
-            focalPoint: point ?? null,
-            ...(asset.state === "planned" ? { prompt } : {}),
+            ...(asset.state === "planned"
+              ? { prompt }
+              : { focalPoint: point ?? null }),
           })
         }
       >
