@@ -159,6 +159,7 @@ test("world-revision tool definitions never name the content package or setting 
         "world_revision_patch",
         "world_revision_move",
         "world_revision_delete",
+        "media_propose",
         "history_list",
         "history_search",
         "history_read",

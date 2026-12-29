@@ -160,6 +160,8 @@ export type ModelHostAppendItem =
       isError?: boolean;
       /** Runtime-only provenance for originals sent in a history-read receipt. */
       completeHistoryRefs?: string[];
+      /** Runtime-only index entry already communicated in a media_propose receipt. */
+      mediaIndexUpdate?: MediaIndexUpdate;
     };
 
 /** Credential-free encoding settings frozen per request, not per context. */

@@ -1,5 +1,14 @@
+import {
+  mediaProposalToolDefinition,
+  mediaProposalGuidance,
+  mediaProposalToolName,
+  type MediaProposalResult,
+} from "../image/MediaProposalTools.ts";
 import { initialMediaIndexBlock, mediaIndex } from "../prompt/MediaIndex.ts";
-import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
+import {
+  mediaDirectoryScope,
+  type MediaReference,
+} from "../../shared/world-documents/MediaReference.ts";
 import { packageOrchestrationPath } from "../../shared/package-orchestration.ts";
 import { PlayerViewRenderer } from "../../shared/PlayerViewRenderer.ts";
 import { createHash } from "node:crypto";
@@ -66,6 +75,7 @@ export const settingImprovementToolNames = [
   "setting_move",
   "setting_delete",
   suggestTitleToolName,
+  mediaProposalToolName,
 ] as const;
 
 export type SettingImprovementToolName =
@@ -265,9 +275,10 @@ export function settingImprovementRuntimeContract(
     ? `# Runtime 设定完善对话契约
 
 - 每条用户消息都追加到所选设定完善对话。默认沿该对话的 Provider 上下文继续；用户显式选择“全新上下文”时，Runtime 才从内容包当前树编译一段新对话。根据用户当前要求决定直接回复、提出问题、读取当前树或修改当前树。
-- 当前请求随附八个文件读写工具和一个书名建议工具。不调用工具的完整响应会作为普通助手消息显示，并结束本次用户调用。含有工具调用的响应是内部工具步骤；收到全部工具结果后继续处理，最终用一个不调用工具的完整响应答复用户。
-- 工具写入直接修改内容包当前树。每个完整 Provider 工具响应中的调用按顺序执行，成功改动在该响应结算时原子发布，发布后立即成为内容包权威，无需另一步确认。
-- 每个写工具调用独立结算，并按本响应中的调用顺序读取之前已接受的结果。失败只在对应工具结果中返回精确原因，不回滚同一响应内其他成功调用，也不阻止后续调用。读、创建、修改、移动、删除都传 documents 数组（单份也用长度为 1 的数组）；create 和 delete 整组原子结算，其他工具按项顺序结算。patch 按文档组 target 和组内 edits 包含的编辑顺序执行，整次最多 32 条编辑。部分成功时只重发失败项。Runtime 在写调用结算后自动运行内容树检查和真实 Prompt Preview，并把检查结果附在最后一个成功写调用的结果中。
+- 当前请求随附文件读写、图片登记和书名建议工具。不调用工具的完整响应会作为普通助手消息显示，并结束本次用户调用。含有工具调用的响应是内部工具步骤；收到全部工具结果后继续处理，最终用一个不调用工具的完整响应答复用户。
+- 图片登记独立于文件写入。${mediaProposalGuidance("zh-CN")}
+- 工具写入直接修改内容包当前树。每个完整 Provider 工具响应先登记本批图片（不改变世界文档），其他调用按顺序执行，成功改动在该响应结算时原子发布，发布后立即成为内容包权威，无需另一步确认。
+- 每个文档写工具调用独立结算，读取本批已登记图片和此前按顺序接受的文档操作结果。失败只在对应工具结果中返回精确原因，不回滚同一响应内其他成功调用，也不阻止后续调用。读、创建、修改、移动、删除都传 documents 数组（单份也用长度为 1 的数组）；create 和 delete 整组原子结算，其他工具按项顺序结算。patch 按文档组 target 和组内 edits 包含的编辑顺序执行，整次最多 32 条编辑。部分成功时只重发失败项。Runtime 在写调用结算后自动运行内容树检查和真实 Prompt Preview，并把检查结果附在最后一个成功写调用的结果中。
 - 修改既有文件前必须完整读取它。setting_search 的 cursor，以及 setting_read 的读取授权，只属于产生它们的当前树 revision；任何其他对话或手动编辑改变当前树后，必须重新读取再写。setting_read 总是完整返回精确文件，不截断、不分页。工具只暴露逻辑路径，不暴露宿主路径。
 - world/ 下只写 .yaml 或 .md 世界文档；专用文件只允许 opening.md、control/frame.yaml、control/player-views.yaml${gameplayFileZh(tabletop)}，以及 control/followups.yaml 和后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。人物、地点、规则与当前情境放在 world/，本世界特有的主持要求放在 control/。
 - opening.md 是玩家看见的第一页，不得替玩家决定行动、台词或内心。会继续约束首次行动的事实也必须写入自然承载它的世界文档。
@@ -303,9 +314,10 @@ ${settingTitleMechanics(locale)}
     : `# Runtime setting-improvement conversation contract
 
 - Every user message is appended to the selected setting-improvement conversation. Continue its Provider context by default; only an explicit Fresh context choice compiles a new conversation from the content package's current tree. Decide whether to reply, ask, read the current tree, or change it from the user's current request.
-- The current request includes eight file read/write tools and one title suggestion tool. A complete response with no tool calls is shown as an ordinary assistant message and settles this user invocation. A response containing tool calls is an internal tool step; continue after all results and eventually answer with a complete tool-free response.
-- Tool writes directly modify the content package's current tree. Calls in one complete Provider tool response execute in order; its successful changes publish atomically when that response settles, immediately become authoritative, and require no second confirmation.
-- Every write tool call settles independently and sees earlier accepted calls in response order. A failure returns its precise cause only in that call's result, does not roll back successful siblings, and does not stop later calls. Read, create, write, patch, move and delete use documents arrays (even for one entry). Create and delete settle atomically as a batch; other tools settle entries in order. Group patch edits by target, with at most 32 edits in total. Resend only failed items after partial success. Runtime automatically runs content-tree checks and a real Prompt Preview after writes and appends that review to the last successful write result.
+- The current request includes document tools, an image registration tool, and a title suggestion tool. A complete response with no tool calls is shown as an ordinary assistant message and settles this user invocation. A response containing tool calls is an internal tool step; continue after all results and eventually answer with a complete tool-free response.
+- Image registration is independent of document writes. ${mediaProposalGuidance("en")}
+- Tool writes directly modify the content package's current tree. Image resources are registered first in a complete Provider tool response; other calls execute in order; its successful changes publish atomically when that response settles, immediately become authoritative, and require no second confirmation.
+- Every document write call settles independently and sees the images registered in this response and earlier accepted document calls in response order. A failure returns its precise cause only in that call's result, does not roll back successful siblings, and does not stop later calls. Read, create, write, patch, move and delete use documents arrays (even for one entry). Create and delete settle atomically as a batch; other tools settle entries in order. Group patch edits by target, with at most 32 edits in total. Resend only failed items after partial success. Runtime automatically runs content-tree checks and a real Prompt Preview after writes and appends that review to the last successful write result.
 - Read an existing file completely before changing it. Cursors from setting_search, and read authorization from setting_read, belong only to the current-tree revision that produced them. setting_read always returns the complete exact file without truncation or pagination. Re-read after another conversation or a manual edit changes the current tree. Tools expose logical paths, never host paths.
 - World documents are .yaml or .md files under world/. Special writes are limited to opening.md, control/frame.yaml, control/player-views.yaml${gameplayFileEn(tabletop)}, plus control/followups.yaml and referenced prompts/*.md, renderers/*.html, scripts/*.js, regex/*.yaml and assets/* text resources for follow-ups or player-view presentations. Put characters, places, rules, and the current situation under world/, and world-specific hosting guidance under control/.
 - opening.md is the first page shown to the player. Never decide the player's action, dialogue, or inner thoughts. Facts that constrain the first action must also live in the world document that naturally owns them.
@@ -404,7 +416,7 @@ export function authoringToolDefinitions(
         {
           directory: {
             type: "string",
-            pattern: `^${surface.root}(?:/[^\\\\]+)?$`,
+            pattern: `^(?:media|${surface.root}(?:/[^\\\\]+)?)$`,
           },
         },
         [],
@@ -581,6 +593,7 @@ export function authoringToolDefinitions(
       description: descriptions.delete,
       inputSchema: documents(text),
     },
+    mediaProposalToolDefinition(locale),
     ...(surface.layout === "content_package"
       ? [
           {
@@ -609,9 +622,9 @@ const patchDescription: Record<AppLocale, string> = {
 const toolDescriptionsEn = (
   tabletop: boolean,
 ): Record<SettingAuthoringOperation, string> => ({
-  list: "List the world root or a world/ subdirectory from the content package's current tree. The root also lists opening and control files. Each call returns the whole directory.",
+  list: "List the world root or a world/ subdirectory from the content package's current tree. Use media to list read-only image resources. The root also lists opening and control files. Each call returns the whole directory.",
   search:
-    "Search literal source text in world documents in the content package's current tree. within may be world, a world/ directory or path, or @ref.",
+    "Search literal source text in world documents in the content package's current tree. within may be world, a world/ directory or path, media, or @ref.",
   read: "Read world documents by world/ path or @ref, or read opening/control files and supported resources by exact path. Send a documents array of selectors; every successful item is complete and unpaginated. Existing document selectors are projected to @refs.",
   create:
     "Create a batch of world/ .yaml or .md documents atomically. For each entry supply a unique lowercase ASCII ref, path, title, summary, aliases, and body without a technical header. New documents in the same batch can reference one another in any order, including self-references. Runtime completes the storage envelopes. Created documents are already fully read.",
@@ -625,9 +638,9 @@ const toolDescriptionsEn = (
 const toolDescriptionsZhCN = (
   tabletop: boolean,
 ): Record<SettingAuthoringOperation, string> => ({
-  list: "列出内容包当前树的 world 根目录或 world/ 子目录；根目录同时列出 opening 和 control 专用文件，每次整份返回。",
+  list: "列出内容包当前树的 world 根目录或 world/ 子目录；media 列出只读图片素材；根目录同时列出 opening 和 control 专用文件，每次整份返回。",
   search:
-    "在内容包当前树的 world 文档中按原文字面搜索；within 可为 world、world/ 目录或路径或 @ref。",
+    "在内容包当前树的 world 文档中按原文字面搜索；within 可为 world、world/ 目录或路径、media 或 @ref。",
   read: "按 world/ 路径或 @ref 读取世界文档，或按精确路径读取 opening/control 及受支持的资源；documents 传选择值数组，每个成功项完整返回，不截断或分页。既有文档选择值自动投影为 @ref。",
   create:
     "原子创建一批 world/ 下的 .yaml 或 .md 文档；每项提供唯一的小写 ASCII ref、路径、标题、摘要、别名和不含技术头的正文。同批文档可不论顺序互相引用或自引用。Runtime 自行完成存储封装；创建成功的文档视为已经完整读取。",
@@ -641,9 +654,9 @@ const toolDescriptionsZhCN = (
 const worldRevisionDescriptionsEn = (
   tabletop: boolean,
 ): Record<SettingAuthoringOperation, string> => ({
-  list: "List the state root or a state/ subdirectory from the world revision worktree. The root also lists control files. Each call returns the whole directory.",
+  list: "List the state root or a state/ subdirectory from the world revision worktree. Use media to list read-only image resources. The root also lists control files. Each call returns the whole directory.",
   search:
-    "Search literal source text in world documents in the world revision worktree. within may be state, a state/ directory or path, or @ref.",
+    "Search literal source text in world documents in the world revision worktree. within may be state, a state/ directory or path, media, or @ref.",
   read: "Read world documents by state/ path or @ref, or read control files and supported resources by exact path. Send a documents array of selectors; every successful item is complete and unpaginated. Existing document selectors are projected to @refs. opening.md is unavailable.",
   create:
     "Create a batch of state/ .yaml or .md documents atomically. For each entry supply a unique lowercase ASCII ref, path, title, summary, aliases, and body without a technical header. New documents in the same batch can reference one another in any order, including self-references. Runtime completes the storage envelopes. Created documents are already fully read.",
@@ -657,9 +670,9 @@ const worldRevisionDescriptionsEn = (
 const worldRevisionDescriptionsZhCN = (
   tabletop: boolean,
 ): Record<SettingAuthoringOperation, string> => ({
-  list: "列出世界修订工作树的 state 根目录或 state/ 子目录；根目录同时列出 control 文件，每次整份返回。",
+  list: "列出世界修订工作树的 state 根目录或 state/ 子目录；media 列出只读图片素材；根目录同时列出 control 文件，每次整份返回。",
   search:
-    "在世界修订工作树的 state 文档中按原文字面搜索；within 可为 state、state/ 目录或路径或 @ref。",
+    "在世界修订工作树的 state 文档中按原文字面搜索；within 可为 state、state/ 目录或路径、media 或 @ref。",
   read: "按 state/ 路径或 @ref 读取世界文档，或按精确路径读取 control 文件及受支持资源；documents 传选择值数组，每个成功项完整返回，不截断或分页。既有文档选择值自动投影为 @ref。不提供 opening.md。",
   create:
     "原子创建一批 state/ 下的 .yaml 或 .md 文档；每项提供唯一的小写 ASCII ref、路径、标题、摘要、别名和不含技术头的正文。同批文档可不论顺序互相引用或自引用。Runtime 自行完成存储封装；创建成功的文档视为已经完整读取。",
@@ -846,7 +859,10 @@ export class SettingAuthoringTransaction {
     };
   }
 
-  execute(calls: readonly ModelHostToolCall[]): SettingAuthoringToolResult[] {
+  execute(
+    calls: readonly ModelHostToolCall[],
+    proposals: ReadonlyMap<string, MediaProposalResult> = new Map(),
+  ): SettingAuthoringToolResult[] {
     const normalized = calls.map((call) =>
       normalizeCall(
         call,
@@ -865,6 +881,22 @@ export class SettingAuthoringTransaction {
           toolCallId: call.id,
           markdown: `# Runtime tool rejected\n\n${call.rejection}`,
           isError: true,
+          changes: [],
+        });
+        continue;
+      }
+      if (call.name === mediaProposalToolName) {
+        const result = proposals.get(call.id);
+        results.push({
+          toolCallId: call.id,
+          markdown:
+            result?.markdown ??
+            localized(
+              this.#locale,
+              "Image registration was not available in this response.",
+              "本次请求不能登记图片。",
+            ),
+          isError: result?.ok !== true,
           changes: [],
         });
         continue;
@@ -2671,16 +2703,24 @@ function listDocuments(
   const directory = args.directory ?? root;
   if (
     typeof directory !== "string" ||
-    (directory !== root && !directory.startsWith(`${root}/`))
+    (directory !== "media" &&
+      directory !== root &&
+      !directory.startsWith(`${root}/`))
   )
     return failure(`Invalid ${tool} directory`, locale);
-  const relative = directory === root ? "" : directory.slice(root.length + 1);
+  const relative =
+    directory === "media"
+      ? mediaDirectoryScope
+      : directory === root
+        ? ""
+        : directory.slice(root.length + 1);
   const entries: string[] = [];
   let cursor: string | null = null;
   do {
     const result = snapshot.query({
       kind: "catalog",
       directory: relative,
+      includeMedia: true,
       limit: 100,
       ...(cursor === null ? {} : { cursor }),
     });
@@ -2704,6 +2744,8 @@ function catalogEntryLine(
   if (entry.kind === "directory") return `- [dir] ${entry.logicalPath}/`;
   if (entry.document === undefined)
     return `- [damaged] ${entry.logicalPath} · ${entry.diagnostics.map(({ code }) => code).join(", ")}`;
+  if (entry.document.mediaAsset)
+    return `- @${entry.document.shortRef} · ${entry.document.title} · ${entry.document.mediaState} · ${entry.document.summary}${entry.document.retired ? " · retired" : ""}`;
   return `- @${entry.document.shortRef} · ${entry.document.title} · ${entry.logicalPath} · ${scope.describe(entry.document)}`;
 }
 
@@ -2870,6 +2912,7 @@ function searchScope(
   if (value === undefined) return undefined;
   if (typeof value !== "string" || value.length === 0) return invalidScope;
   if (value === surface.root) return { directory: "" };
+  if (value === "media") return { directory: mediaDirectoryScope };
   if (value.startsWith("@"))
     return value.length > 1
       ? { document: { shortRef: value.slice(1) } }
@@ -3612,6 +3655,7 @@ function preloadCatalogLines(
         lines.push(catalogEntryLine(entry, scope));
         continue;
       }
+      if (entry.logicalPath === "media") continue;
       const child = entry.logicalPath.slice(`${root}/`.length);
       const childLines = preloadCatalogLines(snapshot, root, child, scope);
       lines.push(

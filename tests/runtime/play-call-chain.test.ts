@@ -7816,6 +7816,7 @@ test("工具中间步文本不进入叙事，状态与终态叙事分别推进�
     "world_create",
     "world_retire",
     "world_checkpoint",
+    "media_propose",
   ]);
   expect(modelHost.requests[0]?.maxOutputTokens).toBe(
     modelBinding().maxOutputTokens,
@@ -13833,6 +13834,7 @@ const fictionPlayToolNames = [
   "world_create",
   "world_retire",
   "world_checkpoint",
+  "media_propose",
 ];
 
 /** Resolution scenarios run in a tabletop d20 world, so its universe carries the check. */
@@ -14182,7 +14184,7 @@ test("判定工具不在冻结宇宙中时被拒绝，非法参数只产生工�
   });
 });
 
-test("普通虚构请求的工具列表保持不变，判定工具只存在于注册表词汇中", () => {
+test("普通虚构请求包含图片登记，判定工具只存在于注册表词汇中", () => {
   expect([...baseRuntimeToolNames]).toEqual([
     ...fictionPlayToolNames,
     "artifact_emit",
@@ -14201,7 +14203,7 @@ test("普通虚构请求的工具列表保持不变，判定工具只存在于�
   expect(baseRuntimeToolNames).not.toContain("d20_check");
 });
 
-test("普通虚构请求编译出的游玩工具与改动前完全一致", async () => {
+test("普通虚构请求编译出当前固定游玩工具", async () => {
   const label = "play-chain-fiction-tool-list";
   const { worlds, worldId } = await createWorld(label);
   const modelHost = new ScriptedModelHost({
@@ -21451,5 +21453,169 @@ test.each([
     expect(nextWire).not.toContain(original.id);
     expect(nextWire).not.toContain("old detail");
     expect(nextWire).not.toContain("new detail");
+  },
+);
+
+test.each([false, true])(
+  "planned images register before all ordinary document calls in one response (proposal first: %s)",
+  async (proposalFirst) => {
+    const { worlds, root, worldId } = await createWorld("media-proposal");
+    const preset = playPreset();
+    const proposal = {
+      id: "propose-night",
+      name: "media_propose",
+      arguments: {
+        ref: "rainy-inn",
+        title: "Rainy inn",
+        description: "Warm window on a rainy night",
+        prompt: "Paint the inn",
+        aspect: "3:2",
+      },
+    };
+    const create = {
+      id: "create-inn",
+      name: "world_create",
+      arguments: {
+        documents: [
+          {
+            parent: "@dir-/",
+            codec: "yaml",
+            ref: "inn",
+            title: "Inn",
+            summary: "An inn",
+            aliases: [],
+            body: 'Picture: {$ref: "@rainy-inn"}',
+          },
+        ],
+      },
+    };
+    const patch = {
+      id: "patch-scene",
+      name: "world_patch",
+      arguments: {
+        documents: [
+          {
+            target: "@current-situation",
+            edits: [
+              { op: "set", path: ["场景图"], value: { $ref: "@rainy-inn" } },
+            ],
+          },
+        ],
+      },
+    };
+    const host = new ScriptedModelHost({
+      binding: modelBinding(),
+      steps: [
+        {
+          outcome: "response",
+          toolCalls: proposalFirst
+            ? [proposal, create, patch]
+            : [create, patch, proposal],
+        },
+        { outcome: "response", text: "![The inn](@rainy-inn)" },
+        {
+          outcome: "response",
+          toolCalls: [
+            { id: "root", name: "state_list", arguments: { parent: "@dir-/" } },
+            {
+              id: "media",
+              name: "state_list",
+              arguments: { parent: "@dir-media" },
+            },
+            {
+              id: "search",
+              name: "context_search",
+              arguments: {
+                source: "state",
+                query: "rainy night",
+                within: "@dir-media",
+              },
+            },
+            {
+              id: "duplicate",
+              name: "media_propose",
+              arguments: { ...proposal.arguments, title: "Different image" },
+            },
+          ],
+        },
+        { outcome: "response", text: "The inn waits." },
+      ],
+    });
+    let chain = new PlayCallChain(worlds);
+    const first = await chain.start({
+      worldId,
+      chainId: "proposal-chain",
+      exchangeId: "first",
+      playerText: "Describe the inn",
+      hostBinding: hostBinding(),
+      playPreset: preset,
+      modelBinding: host.binding(),
+      modelHost: host,
+    });
+    expect(first.status).toBe("ready");
+    expect(host.requests[0]?.tools.map(({ name }) => name)).toContain(
+      "media_propose",
+    );
+    const receipts = host.requests[1]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual(
+      proposalFirst
+        ? ["propose-night", "create-inn", "patch-scene"]
+        : ["create-inn", "patch-scene", "propose-night"],
+    );
+    expect(receipts.every(({ isError }) => isError !== true)).toBe(true);
+    expect(
+      receipts.find(({ toolCallId }) => toolCallId === "propose-night"),
+    ).toMatchObject({
+      mediaIndexUpdate: {
+        upsert: [{ ref: "rainy-inn", state: "planned" }],
+        remove: [],
+      },
+    });
+    const images = await worlds.readMediaAssets(worldId);
+    expect(images).toHaveLength(1);
+    expect(images[0]).toMatchObject({
+      ref: "rainy-inn",
+      state: "planned",
+      prompt: "Paint the inn",
+    });
+    expect(JSON.stringify(host.requests[1])).not.toContain(images[0]!.id);
+    expect(
+      (await worlds.bindPlayCallChain(worldId)).files["state/inn.yaml"],
+    ).toContain(images[0]!.id);
+    // Restart from durable transcript; model should not receive its own receipt again as an index delta.
+    chain = new PlayCallChain(new FileNativeWorldStore(root));
+    const continued = await chain.append({
+      worldId,
+      chainId: "proposal-chain",
+      exchangeId: "second",
+      playerText: "Continue",
+      modelHost: host,
+    });
+    expect(continued.status).toBe("ready");
+    expect(
+      host.requests[2]!.appended.filter(
+        (item) =>
+          item.kind === "runtime_notice" && item.notice === "media_index",
+      ),
+    ).toHaveLength(0);
+    const nextReceipts = host.requests[3]!.appended.filter(
+      (item) => item.kind === "tool",
+    );
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "root")?.markdown,
+    ).toContain("@dir-media");
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "media")?.markdown,
+    ).toContain("@rainy-inn");
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "search")?.markdown,
+    ).toContain("@rainy-inn");
+    expect(
+      nextReceipts.find(({ toolCallId }) => toolCallId === "duplicate")
+        ?.isError,
+    ).toBe(true);
+    expect(await worlds.readMediaAssets(worldId)).toHaveLength(1);
   },
 );

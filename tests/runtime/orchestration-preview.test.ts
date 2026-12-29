@@ -432,6 +432,7 @@ test.each(["en", "zh-CN"] as const)(
             "world_create",
             "world_retire",
             "world_checkpoint",
+            "media_propose",
           ])
             expect(target).toContain(name);
           for (const name of Object.values(schemes))

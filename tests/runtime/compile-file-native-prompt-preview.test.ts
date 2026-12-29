@@ -1390,6 +1390,7 @@ context:
       "world_create",
       "world_retire",
       "world_checkpoint",
+      "media_propose",
       "artifact_emit",
       "artifact_clear",
     ]);
