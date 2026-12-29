@@ -38,6 +38,7 @@ export function MediaLightboxProvider({ children }: { children: ReactNode }) {
       {image &&
         createPortal(
           <Lightbox
+            key={image.assetUrl}
             image={image}
             opener={opener}
             close={() => setImage(null)}

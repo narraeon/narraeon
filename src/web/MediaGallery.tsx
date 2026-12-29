@@ -21,6 +21,7 @@ import { MediaImage } from "./MediaLightbox.tsx";
 import { ImageGenerationPreview } from "./ImageGenerationPreview.tsx";
 import { useModalDialog } from "./useModalDialog.ts";
 import { uiText } from "./i18n.ts";
+import { optionalWebp } from "./media-upload.ts";
 import { runtimeErrorText } from "./RuntimeErrorText.ts";
 import styles from "./MediaGallery.module.css";
 
@@ -675,35 +676,4 @@ async function encodeBlob(file: Blob): Promise<string> {
       reject(new Error(uiText("无法读取这张图片，请重新选择。")));
     reader.readAsDataURL(file);
   });
-}
-async function optionalWebp(file: File): Promise<Blob> {
-  // GIF/animated WebP never enter the encoder. APNG has an acTL chunk; do not
-  // turn an animation into the first frame simply because its MIME is PNG.
-  if (file.type === "image/png") {
-    const bytes = new DataView(await file.arrayBuffer());
-    for (let index = 8; index + 12 <= bytes.byteLength;) {
-      const count = bytes.getUint32(index);
-      const type = bytes.getUint32(index + 4);
-      if (type === 0x6163544c) return file;
-      if (count > bytes.byteLength - index - 12) return file;
-      index += count + 12;
-    }
-  } else if (file.type !== "image/jpeg") return file;
-  const bitmap = await createImageBitmap(file, {
-    imageOrientation: "from-image",
-  });
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext("2d");
-    if (!context) return file;
-    context.drawImage(bitmap, 0, 0);
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/webp", 0.95),
-    );
-    return blob?.type === "image/webp" && blob.size < file.size ? blob : file;
-  } finally {
-    bitmap.close();
-  }
 }
