@@ -120,14 +120,21 @@ export class MediaLibrary {
   readonly #content: ContentWorkspace;
   readonly #worlds: FileNativeWorldStore;
   readonly #images: ImageGeneration;
+  readonly #draftFiles:
+    | ((worldId: string) => Promise<readonly ContentTreeFile[] | undefined>)
+    | undefined;
   constructor(
     content: ContentWorkspace,
     worlds: FileNativeWorldStore,
     images: ImageGeneration,
+    draftFiles?: (
+      worldId: string,
+    ) => Promise<readonly ContentTreeFile[] | undefined>,
   ) {
     this.#content = content;
     this.#worlds = worlds;
     this.#images = images;
+    this.#draftFiles = draftFiles;
   }
   #operation<T>(
     owner: MediaOwner,
@@ -203,6 +210,10 @@ export class MediaLibrary {
           image.bytes.byteLength,
         );
         if (input.ref !== undefined) validateRef(input.ref);
+        const draftFiles =
+          owner.kind === "world"
+            ? await this.#draftFiles?.(owner.id)
+            : undefined;
         const a = await store.add(
           {
             title: input.title.trim(),
@@ -210,13 +221,22 @@ export class MediaLibrary {
             ...(input.description === undefined
               ? {}
               : { description: input.description }),
-            ...(input.ref === undefined ? {} : { ref: input.ref }),
+            ref:
+              input.ref ??
+              automaticRef(
+                owner,
+                draftFiles ? [...files, ...draftFiles] : files,
+                (await store.read()).assets,
+              ),
             ...(input.source.kind === "generated"
               ? { generatedOperationId: input.source.operationId }
               : {}),
             ...(legacyBackground ? { legacyBackgroundId: imageId(bytes) } : {}),
           },
-          (assets) => validateIdentity(owner, files, assets),
+          (assets) => {
+            validateIdentity(owner, files, assets);
+            if (draftFiles) validateIdentity(owner, draftFiles, assets);
+          },
         );
         return mediaAssetView(a, owner);
       });
@@ -239,7 +259,10 @@ export class MediaLibrary {
             files,
             input,
             creationOperationId,
-            draftFiles,
+            draftFiles ??
+              (owner.kind === "world"
+                ? await this.#draftFiles?.(owner.id)
+                : undefined),
           ),
           owner,
         ),

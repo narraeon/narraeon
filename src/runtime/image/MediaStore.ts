@@ -581,7 +581,7 @@ export class MediaStore {
   ): Promise<MediaAsset> {
     const index = await this.read();
     const asset = index.assets.find((a) => a.id === id);
-    if (!asset || asset.state !== "planned")
+    if (asset?.state !== "planned")
       throw new Error("Image is not awaiting its first binary");
     const next = { ...asset };
     if (binding === undefined) delete next.generationBinding;
