@@ -20,7 +20,7 @@ import {
   parseRestrictedYaml,
   scanMarkdownHeadings,
 } from "../../../shared/world-documents/WorldDocumentCodec.ts";
-import { WorldDocumentIndex } from "./WorldDocumentIndex.ts";
+import type { WorldDocumentIndex } from "./WorldDocumentIndex.ts";
 import {
   copyLocator,
   diagnostic,
@@ -97,10 +97,7 @@ export class WorldDocumentRevision {
             code: "query_invalid",
             message: "A revise command must be a closed object with kind",
           });
-        const current = new WorldDocumentIndex(
-          this.#source.layout,
-          working.map(({ file }) => file),
-        );
+        const current = this.#source.withFiles(working.map(({ file }) => file));
         let touchedPath: string;
         if (command.kind === "create") {
           // A contiguous creation group is one declaration set. Other commands
@@ -192,8 +189,7 @@ export class WorldDocumentRevision {
           delete target.working.file.encoding;
           target.working.lastCommandIndex = commandIndex;
           touchedPath = target.working.file.path;
-          const candidate = new WorldDocumentIndex(
-            this.#source.layout,
+          const candidate = this.#source.withFiles(
             working.map(({ file }) => file),
           );
           const localProblems = this.#localRevisionDiagnostics(
@@ -405,8 +401,7 @@ export class WorldDocumentRevision {
           const logicalPath = target.working.file.path;
           const probe = (contents: string) =>
             this.#localRevisionDiagnostics(
-              new WorldDocumentIndex(
-                this.#source.layout,
+              this.#source.withFiles(
                 working.map(({ file }) =>
                   file.path === logicalPath
                     ? { path: logicalPath, contents }
@@ -490,8 +485,7 @@ export class WorldDocumentRevision {
               "World-document candidate batch does not support this command kind",
           });
 
-        const candidate = new WorldDocumentIndex(
-          this.#source.layout,
+        const candidate = this.#source.withFiles(
           working.map(({ file }) => file),
         );
         const localProblems = this.#localRevisionDiagnostics(
@@ -502,10 +496,7 @@ export class WorldDocumentRevision {
           return this.#revisionFailure(commandIndex, localProblems);
       }
 
-      const snapshot = new WorldDocumentIndex(
-        this.#source.layout,
-        working.map(({ file }) => file),
-      );
+      const snapshot = this.#source.withFiles(working.map(({ file }) => file));
       if (snapshot.status !== "usable")
         return freeze({
           kind: "error" as const,
@@ -730,8 +721,7 @@ export class WorldDocumentRevision {
         lastCommandIndex: commandIndex,
       });
     }
-    const candidate = new WorldDocumentIndex(
-      this.#source.layout,
+    const candidate = this.#source.withFiles(
       [...working, ...created].map(({ file }) => file),
     );
     for (const { file, lastCommandIndex } of created) {
@@ -819,6 +809,17 @@ export class WorldDocumentRevision {
             message: "Candidate-batch target has no usable document identity",
           }),
         ]),
+      };
+    if (resolved.entry.descriptor.mediaAsset)
+      return {
+        diagnostics: [
+          diagnostic({
+            code: "query_invalid",
+            logicalPath: resolved.entry.file.path,
+            message:
+              "Image assets are read-only; use the image library to edit them",
+          }),
+        ],
       };
     const matches = working.filter(
       ({ file }) => file.path === resolved.entry.file.path,
@@ -985,7 +986,7 @@ export class WorldDocumentRevision {
           seen.delete(value);
           return { value: { $ref: allocated } };
         }
-        const target = this.#resolveRevisionTarget(snapshot, working, selector);
+        const target = snapshot.resolveSelector(selector);
         if ("diagnostics" in target)
           return {
             diagnostics: freeze(
@@ -1004,14 +1005,17 @@ export class WorldDocumentRevision {
             ),
           };
         seen.delete(value);
-        return { value: { $ref: target.entry.descriptor.documentId } };
+        return { value: { $ref: target.entry.descriptor!.documentId } };
       }
       const allocated = allocatedCreationId(options.allocated, value.$ref);
       if (allocated !== undefined) {
         seen.delete(value);
         return { value: { $ref: allocated } };
       }
-      const target = this.#resolveRevisionTarget(snapshot, working, value.$ref);
+      const target =
+        isRecord(value.$ref) && typeof value.$ref.temporaryName === "string"
+          ? this.#resolveRevisionTarget(snapshot, working, value.$ref)
+          : snapshot.resolveSelector(value.$ref);
       if ("diagnostics" in target)
         return {
           diagnostics: freeze(
@@ -1024,7 +1028,7 @@ export class WorldDocumentRevision {
           ),
         };
       seen.delete(value);
-      return { value: { $ref: target.entry.descriptor.documentId } };
+      return { value: { $ref: target.entry.descriptor!.documentId } };
     }
     const result = Object.create(null) as Record<string, unknown>;
     for (const [key, item] of Object.entries(value)) {
