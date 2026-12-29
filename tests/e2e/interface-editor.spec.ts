@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { createServer } from "node:http";
 import { firstPartyStatusPanelAssetsForLocale } from "../../src/shared/first-party-player-view.ts";
 import { parse, stringify } from "yaml";
@@ -198,7 +198,7 @@ test("纯界面编辑、草稿预览和游玩显示不增加模型调用，字�
     // Another gallery mutation invalidates the preview, but does not execute
     // custom presentation again until the author explicitly requests it.
     let previewCalls = 0;
-    const countPreview = (request: import("@playwright/test").Request) => {
+    const countPreview = (request: Request) => {
       if (
         request.method() !== "POST" ||
         !request.url().endsWith("/api/runtime/v1")
