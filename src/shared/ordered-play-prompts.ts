@@ -626,7 +626,7 @@ ${storyVisualGuidance(locale)}`,
         : "Preserve story wording and quotes in ordinary narration and dialogue without system internals. Independent visual paragraphs show images and rich text, and image proposals await player confirmation. Pure out-of-world queries or maintenance do not advance events; explicit direction, observation for progress or event instructions do.",
       turnGuide: zh
         ? "普通叙述和台词隐藏技术细节；纯场外查询或维护简答不推进，明确导演推进、旁观推演或事件指令按其意图推进。"
-        : "Hide system internals in ordinary narration and dialogue. Pure OOC/maintenance does not advance; explicit direction, observation or events do.",
+        : "Hide system internals in narration/dialogue. Pure OOC/maintenance does not advance; direction/observation/events do.",
     }),
     block("facts", {
       category: "policy",

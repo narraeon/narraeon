@@ -90,7 +90,7 @@ const attributes = [
 // CSS images go through the resolved <img> route exclusively. Gradient backgrounds
 // are allowed. The enclosing (light-DOM) container remains controlled by Narraeon.
 const visualProperty =
-  /^(?:align-(?:content|items|self)|justify-(?:content|items|self)|place-(?:content|items|self)|background(?:-(?:color|image|clip|origin|position|repeat|size))?|border(?:-[a-z-]+)?|box-(?:shadow|sizing)|color|column-(?:count|gap|rule(?:-(?:color|style|width))?|width)|display|flex(?:-(?:basis|direction|flow|grow|shrink|wrap))?|(?:row-|column-)?gap|grid(?:-[a-z-]+)?|font(?:-[a-z-]+)?|inline-size|block-size|(?:min-|max-)?(?:width|height|inline-size|block-size)|letter-spacing|line-height|list-style(?:-(?:position|type))?|margin(?:-[a-z-]+)?|padding(?:-[a-z-]+)?|object-(?:fit|position)|opacity|order|outline(?:-[a-z-]+)?|overflow-wrap|text-(?:align|decoration(?:-[a-z-]+)?|indent|shadow|transform|underline-offset|wrap)|vertical-align|white-space|word-(?:break|spacing|wrap)|writing-mode|float|clear|aspect-ratio|table-layout|caption-side|empty-cells|border-collapse|border-spacing)$/u;
+  /^(?:align-(?:content|items|self)|justify-(?:content|items|self)|place-(?:content|items|self)|background(?:-(?:color|image|clip|origin|position|repeat|size))?|border(?:-[a-z-]+)?|box-(?:shadow|sizing)|color|column-(?:count|gap|rule(?:-(?:color|style|width))?|width)|display|flex(?:-(?:basis|direction|flow|grow|shrink|wrap))?|(?:row-|column-)?gap|grid(?:-[a-z-]+)?|font(?:-[a-z-]+)?|inline-size|block-size|(?:min-|max-)?(?:width|height|inline-size|block-size)|letter-spacing|line-height|list-style(?:-(?:position|type))?|margin(?:-[a-z-]+)?|padding(?:-[a-z-]+)?|object-(?:fit|position)|opacity|order|position|inset(?:-[a-z-]+)?|top|right|bottom|left|z-index|outline(?:-[a-z-]+)?|overflow-wrap|text-(?:align|decoration(?:-[a-z-]+)?|indent|shadow|transform|underline-offset|wrap)|vertical-align|white-space|word-(?:break|spacing|wrap)|writing-mode|float|clear|aspect-ratio|table-layout|caption-side|empty-cells|border-collapse|border-spacing)$/u;
 const themeVariable =
   /^--(?:text|muted|accent|border|surface|surface-muted|surface-inset)$/u;
 
@@ -112,6 +112,11 @@ function safeDeclarations(style: CSSStyleDeclaration): string {
     .flatMap((property) => {
       const value = style.getPropertyValue(property);
       if (!visualProperty.test(property) || !safeValue(value)) return [];
+      if (
+        property === "position" &&
+        !/^(?:static|relative|absolute)$/u.test(value)
+      )
+        return [];
       return [
         property +
           ":" +
@@ -182,14 +187,14 @@ const defaults = [
   ":where(pre){white-space:pre-wrap;overflow-wrap:anywhere}",
   ":where(figure){margin:0}",
   ":where(article,section,aside,div,table,p,header,footer){min-width:0;max-width:100%}",
-  // These final host constraints cannot be changed by generated CSS (own
-  // !important origin lives after the fragment's stylesheet).
-  "*{position:static!important;max-width:100%!important;overflow-wrap:anywhere!important}",
+  // The light-DOM paint/layout containment owns the hard boundary. These
+  // fallback styles keep ordinary model-authored layouts responsive.
+  "*{max-width:100%;overflow-wrap:anywhere}",
 ].join("\n");
 
 /** Parse in an inert template before sanitizing so that the unapproved original
  * img/srcset or other resource loaders never enter an active document. */
-export function sanitizedStoryRichText(
+function sanitizedStoryRichText(
   source: string,
   resolveImage: StoryImageResolver,
 ): {

@@ -8,6 +8,8 @@ let activeLocale: AppLocale = defaultAppLocale;
 
 const englishMessages: Record<string, string> = {
   富文本: "Rich text",
+  配置生图连接: "Configure image connection",
+  原生图连接不可用: "Original image connection unavailable",
   为此段配图: "Illustrate this passage",
   本段配图: "Passage illustration",
   "图片已生成，等待保存。": "Image generated; waiting for local save.",

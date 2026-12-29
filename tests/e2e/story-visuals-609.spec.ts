@@ -265,9 +265,48 @@ test("visual paragraphs render independently in prose and dialogue, and only an 
     await expect(form).toHaveValue(/雨水落下/u);
     expect(await form.inputValue()).not.toContain("新的场面私语");
     expect(requests).toEqual([]);
+    expect(await page.evaluate(() => "visualAttack" in window)).toBe(false);
+    expect(imageRequests).toHaveLength(1);
+    // Raw dialogue is still the original, never rebuilt from display sections.
+    await page.getByRole("button", { name: "阅读设置", exact: true }).click();
+    const reading = page.getByRole("complementary", { name: "阅读设置" });
+    await reading.getByLabel("对话呈现", { exact: true }).selectOption("raw");
+    await reading.getByRole("button", { name: "关闭", exact: true }).click();
+    expect(await latest.locator("[data-dialogue-skin=raw]").textContent()).toBe(
+      second,
+    );
+
+    // A new independent world copied from this package has no media assets.
+    const {
+      world: { worldId: emptyId },
+    } = await rpc<{ world: { worldId: string } }>(page, {
+      type: "world.create",
+      packageId,
+      operationId: crypto.randomUUID(),
+    });
+    await rpc(page, {
+      type: "play.chain.start",
+      worldId: emptyId,
+      chainId: crypto.randomUUID(),
+      exchangeId: crypto.randomUUID(),
+      playerText: "看看新地方。",
+    });
+    await page.goto("/#/world/" + emptyId);
+    await expect(
+      page
+        .locator(".call-chain-assistant")
+        .last()
+        .locator("[data-story-richtext]")
+        .getByText("无图信件"),
+    ).toBeVisible();
     expect(
-      await page.evaluate(() => Reflect.get(window, "visualAttack")),
-    ).toBeUndefined();
+      (
+        await rpc<{ assets: MediaAssetView[] }>(page, {
+          type: "media.list",
+          owner: { kind: "world", id: emptyId },
+        })
+      ).assets,
+    ).toEqual([]);
     expect(imageRequests).toHaveLength(1);
   } finally {
     release.resolve();

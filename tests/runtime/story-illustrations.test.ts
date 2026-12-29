@@ -147,7 +147,7 @@ test("a paid proposal is recoverable after restart/local storage failure; fork a
   let submissions = 0;
   const secondGate = Promise.withResolvers<void>();
   const fetch: typeof globalThis.fetch = async (url) => {
-    if (String(url).includes("text.invalid")) return textResponse();
+    if (new Request(url).url.includes("text.invalid")) return textResponse();
     submissions++;
     if (submissions === 2) await secondGate.promise;
     return Response.json({ data: [{ b64_json: png }] });
@@ -254,7 +254,7 @@ test("a paid proposal is recoverable after restart/local storage failure; fork a
       "illustration-export",
       "archive.zip",
     );
-    const targetRuntime = await setup(async () => {
+    const targetRuntime = await setup(() => {
       throw new Error("Portable archive must not call a model");
     });
     const upload = await targetRuntime.runtime.worldArchives.upload(
@@ -283,7 +283,8 @@ test("a paid proposal is recoverable after restart/local storage failure; fork a
     );
     expect(opened).toBeDefined();
     const parts: Buffer[] = [];
-    for await (const bytes of opened!.stream) parts.push(Buffer.from(bytes));
+    for await (const bytes of opened!.stream as AsyncIterable<Uint8Array>)
+      parts.push(Buffer.from(bytes));
     expect(Buffer.concat(parts).toString("base64")).toBe(png);
 
     const worlds = new FileNativeWorldStore(first.root);
@@ -329,12 +330,15 @@ test("a paid proposal is recoverable after restart/local storage failure; fork a
 });
 test("an unknown provider outcome never dispatches again until explicit replacement; uncommitted proposal is rejected", async () => {
   let submissions = 0;
-  const fetch: typeof globalThis.fetch = async (url) => {
-    if (String(url).includes("text.invalid")) return textResponse();
+  const fetch: typeof globalThis.fetch = (url) => {
+    if (new Request(url).url.includes("text.invalid"))
+      return Promise.resolve(textResponse());
     submissions++;
-    return submissions === 1
-      ? new Response(null, { status: 503 })
-      : Response.json({ data: [{ b64_json: png }] });
+    return Promise.resolve(
+      submissions === 1
+        ? new Response(null, { status: 503 })
+        : Response.json({ data: [{ b64_json: png }] }),
+    );
   };
   const { command } = await setup(fetch);
   const { worldId, connectionId } = await prepare(command);

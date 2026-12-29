@@ -63,7 +63,7 @@ export function StoryImageProvider({
   children: ReactNode;
 }) {
   // Shared metadata view; even retired references remain resolvable in history.
-  const media = useMediaWorkspace();
+  const notifyMediaChanged = useMediaWorkspace()?.notifyChanged;
   const library = useMediaLibrary(
     client !== undefined && worldId !== undefined,
   );
@@ -102,13 +102,13 @@ export function StoryImageProvider({
           ),
           view,
         ]);
-        if ("assetId" in view) media?.notifyChanged();
+        if ("assetId" in view) notifyMediaChanged?.();
       } catch (error) {
         await target.recover();
         throw error;
       }
     },
-    [client, target, media],
+    [client, target, notifyMediaChanged],
   );
   const running = records.some(
     (entry) => "status" in entry && entry.status === "running",
@@ -278,14 +278,15 @@ export function StoryWithImages({
         incomplete={incomplete}
         visuals={visuals}
       />
-      {manualTarget && (manualRecord || workspace?.manual === messageId) && (
-        <StoryImageCard
-          key={storyImageKey(manualTarget)}
-          target={manualTarget}
-          description={text}
-          manual
-        />
-      )}
+      {manualTarget &&
+        (manualRecord !== undefined || workspace?.manual === messageId) && (
+          <StoryImageCard
+            key={storyImageKey(manualTarget)}
+            target={manualTarget}
+            description={text}
+            manual
+          />
+        )}
     </>
   );
 }
@@ -312,6 +313,11 @@ function StoryImageCard({
 }) {
   const workspace = useContext(Workspace)!;
   const [expanded, setExpanded] = useState(manual);
+  const detail = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (manual && workspace.manual === target.messageId)
+      detail.current?.scrollIntoView({ block: "nearest" });
+  }, [manual, workspace.manual, target.messageId]);
   const entry = workspace.records.get(storyImageKey(target));
   const saved = entry && "assetId" in entry;
   const pending = entry && "status" in entry ? entry : undefined;
@@ -329,6 +335,7 @@ function StoryImageCard({
     )
   ) : (
     <details
+      ref={detail}
       className={styles.proposal}
       data-story-image-proposal={storyImageKey(target)}
       open={expanded}
@@ -466,6 +473,14 @@ function StoryImageForm({
     pending?.status === "recoverable" || pending?.status === "not_recorded";
   const canStart = !pending || (!running && !succeeded);
   const disabled = busy || !workspace.ready;
+  const effectivePrompt =
+    visualStyle.trim() && !prompt.includes(visualStyle.trim())
+      ? prompt.trim() +
+        "\n\n" +
+        uiText("视觉画风说明") +
+        ": " +
+        visualStyle.trim()
+      : prompt.trim();
   return (
     <div className={styles.proposalForm}>
       {manual && (
@@ -515,6 +530,19 @@ function StoryImageForm({
           )}
         </>
       )}
+      {canStart && visualStyle.trim() && (
+        <p className="field-note">{uiText("生图时也会带入视觉画风说明。")}</p>
+      )}
+      {pending && connectionLibrary && !canStart && (
+        <p className="field-note">
+          {uiText("生图连接：{name}", {
+            name:
+              connectionLibrary.connections.find(
+                (item) => item.connectionId === pending.connectionId,
+              )?.name ?? uiText("原生图连接不可用"),
+          })}
+        </p>
+      )}
       {pending && <p role="status">{uiText(statusText[pending.status])}</p>}
       {pending?.error && <p role="status">{runtimeErrorText(pending.error)}</p>}
       {pending?.attachmentError && (
@@ -561,7 +589,7 @@ function StoryImageForm({
               disabled ||
               !connectionId ||
               !prompt.trim() ||
-              prompt.length > 65_536
+              effectivePrompt.length > 65_536
             }
             onClick={() =>
               void write({
@@ -570,7 +598,7 @@ function StoryImageForm({
                 target,
                 operationId: browserUUID(),
                 connectionId,
-                prompt: prompt.trim(),
+                prompt: effectivePrompt,
                 ...(pending ? { replaceOperationId: pending.operationId } : {}),
               })
             }

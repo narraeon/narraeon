@@ -120,10 +120,7 @@ export class StoryIllustrations {
           const operation = await this.#generate(next);
           return this.#view(next, operation);
         }
-        if (
-          previous === undefined ||
-          previous.operationId !== request.operationId
-        )
+        if (previous?.operationId !== request.operationId)
           invalid("The illustration operation is no longer available.");
         const operation = await this.#read(previous.operationId);
         if (request.type === "story-image.resume") {
@@ -168,7 +165,7 @@ export class StoryIllustrations {
         {
           title: Array.from(
             pending.prompt
-              .replace(/\x00/gu, "")
+              .replaceAll("\0", "")
               .toWellFormed()
               .trim()
               .replace(/\s+/gu, " ") || "Illustration",
@@ -176,7 +173,7 @@ export class StoryIllustrations {
             .slice(0, 64)
             .join(""),
           description: Array.from(
-            pending.prompt.replace(/\x00/gu, "").toWellFormed(),
+            pending.prompt.replaceAll("\0", "").toWellFormed(),
           )
             .slice(0, 4000)
             .join(""),
