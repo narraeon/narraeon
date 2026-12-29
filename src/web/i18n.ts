@@ -2387,6 +2387,10 @@ const worldFrameEnglishMessages: Record<string, string> = {
   新增材料类型: "Add material type",
   新增材料插槽: "Add material slot",
   调整注入顺序: "Change injection order",
+  展开直接引用: "Include direct references",
+  "展开直接引用 {index}": "Include direct references {index}",
+  "同时提供所选 YAML 正文中直接引用的文档，不继续展开。":
+    "Also include documents directly referenced by the selected YAML content, without following further references.",
   "YAML 路径": "YAML path",
   "Markdown 标题路径": "Markdown heading path",
   "选择 YAML 节点（插槽 {index}）": "Choose YAML node (slot {index})",

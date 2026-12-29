@@ -238,6 +238,7 @@ describe("提示词预览界面", () => {
       screen.getByRole("heading", { name: "材料覆盖与调用链工具" }),
     ).toBeTruthy();
     expect(screen.getByText("当前情境")).toBeTruthy();
+    expect(screen.getByText("展开直接引用")).toBeTruthy();
     expect(screen.getByText("可选未证明完整")).toBeTruthy();
     expect(screen.getByText("state_list", { exact: true })).toBeTruthy();
     expect(screen.getByText("history_list", { exact: true })).toBeTruthy();
@@ -653,6 +654,13 @@ function previewFixture(): PromptPreviewData {
         {
           slot: "current_situation",
           source: "@current-situation",
+          status: "resolved",
+          complete: true,
+          continuation: "context_read",
+        },
+        {
+          slot: "expanded_reference",
+          source: "@alex",
           status: "resolved",
           complete: true,
           continuation: "context_read",

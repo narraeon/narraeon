@@ -11,7 +11,7 @@ test("slot 多带参数时报出参数名而不是 kind，避免作者去删整�
   });
 
   expect(messages).toContain(
-    "Slot document does not accept parameters maxEntries; it accepts only kind, document, required",
+    "Slot document does not accept parameters maxEntries; it accepts only kind, document, required, expandReferences",
   );
   // The old message named the kind, which made a valid slot look nonexistent.
   expect(messages.join("\n")).not.toContain(
@@ -270,4 +270,28 @@ test("控制文件按 YAML 结构区分字符串、注释和别名", () => {
       message: "YAML aliases are not supported",
     }),
   );
+});
+
+test("frame 只接受三种预载项上的布尔 expandReferences", () => {
+  for (const slot of [
+    '  - slot: { kind: document, document: "@alex", expandReferences: true }',
+    '  - slot: { kind: node, document: "@alex", locator: { yaml: [relationships] }, expandReferences: false }',
+  ])
+    expect(controlIssues({ "control/frame.yaml": frame(slot) })).toEqual([]);
+  expect(
+    controlIssues({
+      "control/frame.yaml": frame("").replace(
+        "kind: current_situation",
+        "kind: current_situation, expandReferences: true",
+      ),
+    }),
+  ).toEqual([]);
+  for (const slot of [
+    '  - slot: { kind: document, document: "@alex", expandReferences: "yes" }',
+    "  - slot: { kind: history, expandReferences: true }",
+    "  - slot: { kind: catalog, directory: characters, maxEntries: 24, expandReferences: true }",
+  ])
+    expect(controlIssues({ "control/frame.yaml": frame(slot) })).not.toEqual(
+      [],
+    );
 });

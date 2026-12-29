@@ -18,6 +18,10 @@ import {
 } from "../../src/runtime/prompt/FileNativePromptCompiler.ts";
 import { worldRevisionToolDefinitions } from "../../src/runtime/world-revision/WorldRevisionAuthoringTransaction.ts";
 import { WorldDocumentStore } from "../../src/runtime/world/WorldDocumentStore.ts";
+import {
+  buildAuthoringPreload,
+  contentPackageAuthoringSurface,
+} from "../../src/runtime/setting/SettingAuthoringTransaction.ts";
 
 test.each([
   ["en", "Read the [harbor chart](https://story.invalid/tide)."],
@@ -3039,4 +3043,391 @@ describe("Batch 2B mechanics, history and shared tool description contracts (#24
       );
     },
   );
+});
+
+function directReferenceInput(context: string) {
+  const request = input();
+  const files = snapshotRecord(request);
+  files["control/frame.yaml"] = `format: narraeon.world-frame/v1
+bindings: { currentSituation: "@current-situation" }
+instructions:
+  - markdown: blocks/world-style.md
+context:
+${context}
+  - slot: { kind: additional_materials }
+`;
+  files["state/current-situation.yaml"] += `自身: { $ref: situation.current }
+重复人物: { $ref: character.alex }
+传闻: "Only text @other, not a reference"
+`;
+  files["state/characters/alex.yaml"] += `关系:
+  - $ref: place.cafeteria
+  - $ref: situation.current
+额外: { $ref: place.other }
+`;
+  files["state/locations/cafeteria.yaml"] = `$document:
+  id: place.cafeteria
+  ref: cafeteria
+  title: 学生食堂
+  summary: 学生用餐的公共场所。
+  aliases: []
+状态: CAFETERIA-BODY
+`;
+  files["state/locations/other.yaml"] = `$document:
+  id: place.other
+  ref: other
+  title: 其他地点
+  summary: 另一处地点。
+  aliases: []
+状态: OTHER-BODY
+`;
+  request.world.additionalMaterials = [];
+  bindSnapshot(request, files);
+  return request;
+}
+
+describe("frame 显式展开一层直接引用", () => {
+  test.each([undefined, false, true])(
+    "只在标记为 true 的当前情境中展开，默认不改变（%s）",
+    (expand) => {
+      const request = directReferenceInput(
+        `  - slot: { kind: current_situation${expand === undefined ? "" : `, expandReferences: ${expand}`} }`,
+      );
+      const compiler = new FileNativePromptCompiler();
+      const preview = compiler.preview(
+        request,
+        builtinDefaultPlayPresetBinding(),
+      );
+      const source = preview.compilation.provider.preload?.markdown ?? "";
+      const refs = preview.compilation.coverage.flatMap(
+        ({ readAuthorization }) =>
+          readAuthorization === undefined ? [] : [readAuthorization.shortRef],
+      );
+      expect(refs).toEqual(
+        expand === true ? ["current-situation", "alex"] : ["current-situation"],
+      );
+      expect(source.includes("白色运动背心，运动短裤，拖鞋")).toBe(
+        expand === true,
+      );
+      expect(source).not.toContain("CAFETERIA-BODY");
+      expect(source).not.toContain("OTHER-BODY");
+      expect(source.match(/\[ref: @current-situation · YAML\]/gu)).toHaveLength(
+        1,
+      );
+    },
+  );
+
+  test("普通与媒体直接引用共存：全文位于世界材料区，媒体只作为索引叶子", () => {
+    const request =
+      directReferenceInput(`  - slot: { kind: current_situation, id: "actual-source", expandReferences: true }
+  - slot: { kind: document, document: "@cultivation" }`);
+    const files = snapshotRecord(request);
+    files["state/current-situation.yaml"] +=
+      "图片: { $ref: image-a }\n待生成插画: { $ref: image-b }\n";
+    files["control/player-views.yaml"] = `format: narraeon.player-views/v1
+views:
+  - id: status
+    title: 状态
+    items:
+      - id: clothes
+        label: 衣着
+        select: { document: "@alex", locator: { yaml: [衣着] } }
+`;
+    const documents = new FileNativePlayDocuments(files, [
+      {
+        id: "image-a",
+        ref: "photo-a",
+        title: "Photo A",
+        description: "moonlight ".repeat(30) + "FULL-MEDIA-DESCRIPTION-TAIL",
+        retired: false,
+        state: "ready",
+      },
+      {
+        id: "image-b",
+        ref: "photo-b",
+        title: "Planned B",
+        description:
+          "morning clouds ".repeat(30) + "PLANNED-MEDIA-DESCRIPTION-TAIL",
+        retired: false,
+        state: "planned",
+      },
+    ]);
+    request.world.documentSnapshot = documents.snapshot;
+    request.world.replayHistory = true;
+    request.world.history = {
+      "message.genesis.narrator": "already opened",
+      "message.1.1.player": "past input",
+      "message.1.2.narrator": "past narrative",
+    };
+    request.world.additionalMaterials = [
+      { kind: "document", document: "@cultivation" },
+      { kind: "history_message", message: "message.1.2.narrator" },
+    ];
+
+    const compiler = new FileNativePromptCompiler();
+    const materials = compiler.inspectWorldMaterials(request.world);
+    const sources = materials.blocks.map(({ source }) => source);
+    expect(sources).toEqual([
+      "slot:current_situation:@current-situation",
+      "slot:document:@cultivation",
+      "slot:expanded_reference:@alex",
+      "runtime:player-view-bindings",
+      "runtime:checkpoint-history:notice",
+      "runtime:checkpoint-history:message.genesis.narrator",
+      "runtime:checkpoint-history:message.1.1.player",
+      "runtime:checkpoint-history:message.1.2.narrator",
+    ]);
+    expect(materials.coverage.map(({ slot }) => slot)).toEqual([
+      "current_situation",
+      "document",
+      "expanded_reference",
+      "checkpoint_history",
+    ]);
+    expect(
+      materials.coverage.flatMap(({ readAuthorization }) =>
+        readAuthorization === undefined ? [] : [readAuthorization.shortRef],
+      ),
+    ).toEqual(["current-situation", "cultivation", "alex"]);
+    expect(materials.maintenance.slots).toContainEqual(
+      expect.objectContaining({
+        id: "actual-source",
+        documents: ["current-situation", "alex"],
+      }),
+    );
+
+    const { compilation } = compiler.preview(
+      request,
+      builtinDefaultPlayPresetBinding(),
+    );
+    const preload = compilation.provider.preload?.markdown ?? "";
+    expect(preload.match(/@photo-a｜Photo A｜[^\n]+｜ready/gu)).toHaveLength(1);
+    expect(
+      preload.match(/@photo-b｜Planned B｜[^\n]+｜planned/gu),
+    ).toHaveLength(1);
+    expect(preload).not.toContain("FULL-MEDIA-DESCRIPTION-TAIL");
+    expect(preload).not.toContain("PLANNED-MEDIA-DESCRIPTION-TAIL");
+    expect(preload).not.toContain("[ref: @photo-a · Markdown]");
+    expect(preload).not.toContain("[ref: @photo-b · Markdown]");
+    expect(preload).not.toContain("CAFETERIA-BODY");
+    expect(preload).not.toContain("OTHER-BODY");
+    expect(preload.match(/past narrative/gu)).toHaveLength(1);
+    documents.bindBootstrap(compilation);
+    expect(
+      documents.execute(
+        {
+          id: "media-edit",
+          name: "world_patch",
+          arguments: {
+            documents: [
+              {
+                target: "@photo-a",
+                edits: [{ op: "set_metadata", summary: "Modified" }],
+              },
+              {
+                target: "@photo-b",
+                edits: [{ op: "set_metadata", summary: "Modified" }],
+              },
+            ],
+          },
+        },
+        [],
+      ),
+    ).toMatchObject({ ok: false });
+  });
+
+  test("独立标记人物时才扩展其直接引用；重复来源和双向关系不重复", () => {
+    const request =
+      directReferenceInput(`  - slot: { kind: current_situation, expandReferences: true }
+  - slot: { kind: document, document: "@alex", expandReferences: true }`);
+    const materials = new FileNativePromptCompiler().inspectWorldMaterials(
+      request.world,
+    );
+    expect(
+      materials.coverage.flatMap(({ readAuthorization }) =>
+        readAuthorization === undefined ? [] : [readAuthorization.shortRef],
+      ),
+    ).toEqual(["current-situation", "alex", "cafeteria", "other"]);
+    const body = materials.blocks.map(({ markdown }) => markdown).join("\n");
+    expect(body.match(/白色运动背心，运动短裤，拖鞋/gu)).toHaveLength(1);
+    expect(body).toContain("CAFETERIA-BODY");
+    expect(body).toContain("OTHER-BODY");
+  });
+
+  test("标记节点仅展开该节点的引用，普通文字与 Markdown 不展开", () => {
+    const request = directReferenceInput(`  - slot: { kind: current_situation }
+  - slot: { kind: node, document: "@alex", locator: { yaml: [关系] }, expandReferences: true }
+  - slot: { kind: document, document: "@cultivation", expandReferences: true }`);
+    const files = snapshotRecord(request);
+    files["state/rules/cultivation.md"] +=
+      '\nPlain @other and { $ref: "@other" }\n';
+    bindSnapshot(request, files);
+    const materials = new FileNativePromptCompiler().inspectWorldMaterials(
+      request.world,
+    );
+    const body = materials.blocks.map(({ markdown }) => markdown).join("\n");
+    expect(body).toContain("CAFETERIA-BODY");
+    expect(body).not.toContain("OTHER-BODY");
+    expect(body).not.toContain("白色运动背心，运动短裤，拖鞋");
+    expect(materials.coverage).toContainEqual(
+      expect.objectContaining({
+        readAuthorization: { shortRef: "alex", locator: { yaml: ["关系"] } },
+      }),
+    );
+  });
+
+  test("自动全文合并局部节点，保留最早位置并授予实际读取的全文写资格", () => {
+    const request =
+      directReferenceInput(`  - slot: { kind: node, document: "@alex", locator: { yaml: [衣着] } }
+  - slot: { kind: current_situation, expandReferences: true }
+  - slot: { kind: node, document: "@alex", locator: { yaml: [关系] }, expandReferences: false }`);
+    request.world.additionalMaterials = [
+      { kind: "node", document: "@alex", locator: { yaml: ["额外"] } },
+    ];
+    const compiler = new FileNativePromptCompiler();
+    const documents = new FileNativePlayDocuments(snapshotRecord(request));
+    request.world.documentSnapshot = documents.snapshot;
+    const compiled = compiler.compileBootstrap(request);
+    const material =
+      compiled.logicalMessages.find(({ role }) => role === "world_context")
+        ?.markdown ?? "";
+    expect(material.match(/\[ref: @alex · YAML\]/gu)).toHaveLength(1);
+    expect(material.indexOf("[ref: @alex · YAML]")).toBeLessThan(
+      material.indexOf("[ref: @current-situation · YAML]"),
+    );
+    expect(material).toContain("白色运动背心，运动短裤，拖鞋");
+    expect(material).toContain('$ref: "@other"');
+    expect(material).not.toContain("CAFETERIA-BODY");
+    expect(material).not.toContain("OTHER-BODY");
+    expect(
+      compiled.coverage.filter(
+        ({ readAuthorization }) => readAuthorization?.shortRef === "alex",
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        readAuthorization: { shortRef: "alex", locator: null },
+      }),
+    ]);
+    documents.bindBootstrap(compiled);
+    expect(
+      documents.execute(
+        {
+          id: "edit-injected",
+          name: "world_patch",
+          arguments: {
+            documents: [
+              {
+                target: "@alex",
+                edits: [{ op: "set_metadata", summary: "New summary" }],
+              },
+            ],
+          },
+        },
+        [],
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      documents.execute(
+        {
+          id: "edit-not-injected",
+          name: "world_patch",
+          arguments: {
+            documents: [
+              {
+                target: "@cafeteria",
+                edits: [{ op: "set", path: ["状态"], value: "Unknown" }],
+              },
+            ],
+          },
+        },
+        [],
+      ),
+    ).toMatchObject({ ok: false });
+  });
+
+  test("原始手工全文与局部重叠仍然拒绝", () => {
+    const request =
+      directReferenceInput(`  - slot: { kind: current_situation, expandReferences: true }
+  - slot: { kind: document, document: "@alex" }
+  - slot: { kind: node, document: "@alex", locator: { yaml: [衣着] } }`);
+    expect(() =>
+      new FileNativePromptCompiler().inspectWorldMaterials(request.world),
+    ).toThrow(
+      expect.objectContaining<Partial<PromptCompilationError>>({
+        code: "material_overlap",
+      }),
+    );
+  });
+
+  test("旧会话继续使用冻结材料，新上下文才展开当前引用", () => {
+    const request = directReferenceInput(
+      "  - slot: { kind: current_situation, expandReferences: true }",
+    );
+    const compiler = new FileNativePromptCompiler();
+    const preset = builtinDefaultPlayPresetBinding();
+    const initial = compiler.compilePlayCallChain(request, preset).bootstrap;
+    request.frozenWorldContext = initial;
+    const files = snapshotRecord(request);
+    files["state/current-situation.yaml"] = files[
+      "state/current-situation.yaml"
+    ]!.replaceAll("character.alex", "place.cafeteria");
+    bindSnapshot(request, files);
+    const continued = compiler.compilePlayCallChain(request, preset).bootstrap;
+    expect(continued.coverage).toEqual(initial.coverage);
+    expect(continued.provider.preload?.markdown).not.toContain(
+      "CAFETERIA-BODY",
+    );
+    delete request.frozenWorldContext;
+    const fresh = compiler.compilePlayCallChain(request, preset).bootstrap;
+    expect(fresh.provider.preload?.markdown).toContain("CAFETERIA-BODY");
+    expect(
+      fresh.coverage.some(
+        ({ readAuthorization }) => readAuthorization?.shortRef === "alex",
+      ),
+    ).toBe(false);
+  });
+
+  test("内容包作者预览和真实读取授权均覆盖自动注入的全文", () => {
+    const request = directReferenceInput(
+      "  - slot: { kind: current_situation, expandReferences: true }",
+    );
+    const files = Object.fromEntries(
+      Object.entries(snapshotRecord(request)).map(([path, contents]) => [
+        path.replace(/^state\//u, "world/"),
+        contents,
+      ]),
+    );
+    bindSnapshot(request, files, "content_package");
+    const preview = new FileNativePromptCompiler().preview(
+      request,
+      builtinDefaultPlayPresetBinding(),
+    );
+    const preload = buildAuthoringPreload({
+      snapshot: WorldDocumentStore.open({
+        layout: "content_package",
+        files: Object.entries(files).map(([path, contents]) => ({
+          path,
+          contents,
+        })),
+      }),
+      surface: contentPackageAuthoringSurface,
+      locale: "en",
+      revision: "test-revision",
+      sourcePrefix: "preload",
+      preview,
+    });
+    expect(preload.record.worldDocumentIds).toEqual([
+      "character.alex",
+      "situation.current",
+    ]);
+    expect(
+      preload.blocks.some(({ markdown }) =>
+        markdown.includes("白色运动背心，运动短裤，拖鞋"),
+      ),
+    ).toBe(true);
+    expect(
+      preload.blocks.some(({ markdown }) =>
+        markdown.includes("CAFETERIA-BODY"),
+      ),
+    ).toBe(false);
+  });
 });

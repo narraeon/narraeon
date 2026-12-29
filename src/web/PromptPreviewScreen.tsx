@@ -216,6 +216,7 @@ const slotLabels: Record<string, string> = {
   additional_materials: "附加材料",
   catalog: "材料目录",
   reference_targets: "引用目标",
+  expanded_reference: "展开直接引用",
   history: "最近叙事",
 };
 
