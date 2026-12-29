@@ -24,16 +24,16 @@ export function mediaProposalToolDefinition(locale: AppLocale) {
             ? "语义短引用，不带 @；冲突需另选，不自动改名。"
             : "Meaningful short ref without @; choose another on collision, never automatically renamed.",
         },
-        title: { type: "string", minLength: 1, maxLength: 120 },
+        title: { type: "string", minLength: 1, maxLength: 512 },
         description: {
           type: "string",
           minLength: 1,
-          maxLength: 4000,
+          maxLength: 16384,
           description: zh
             ? "实际生成前的预期画面；写清素材用途，不将其当作世界事实。"
             : "Intended visual content before generation; clarify the resource's use, not an established world fact.",
         },
-        prompt: { type: "string", minLength: 1, maxLength: 16000 },
+        prompt: { type: "string", minLength: 1, maxLength: 65536 },
         aspect: {
           type: "string",
           pattern: "^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$",
@@ -76,12 +76,6 @@ function proposalArguments(args: unknown): MediaProposalInput | undefined {
     (args.aspect !== undefined &&
       (typeof args.aspect !== "string" ||
         !/^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$/u.test(args.aspect)))
-  )
-    return undefined;
-  if (
-    [args.title, args.description, args.prompt].some((value) =>
-      /\\u[0-9a-f]{4}/iu.test(value),
-    )
   )
     return undefined;
   return {

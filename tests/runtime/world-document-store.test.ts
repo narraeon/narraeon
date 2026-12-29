@@ -1153,6 +1153,32 @@ test("media metadata is part of unified references and search but never an edita
     ok: true,
     matches: [{ document: { shortRef: "photo-a", mediaAsset: true } }],
   });
+  expect(snapshot.query({ kind: "catalog", includeMedia: true })).toMatchObject(
+    {
+      ok: true,
+      entries: expect.arrayContaining([
+        { kind: "directory", logicalPath: "media" },
+      ]),
+    },
+  );
+  expect(
+    snapshot.query({ kind: "catalog", directory: "/media" }),
+  ).toMatchObject({
+    ok: true,
+    entries: [
+      { kind: "document", document: { shortRef: "photo-a", mediaAsset: true } },
+    ],
+  });
+  expect(
+    snapshot.query({
+      kind: "literal_search",
+      query: "moonlight",
+      within: { directory: "/media" },
+    }),
+  ).toMatchObject({
+    ok: true,
+    matches: [{ document: { shortRef: "photo-a" } }],
+  });
   const revised = snapshot.revise({
     commands: [
       {
