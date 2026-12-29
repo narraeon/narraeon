@@ -174,6 +174,12 @@ export class V1Runtime {
         const epoch = await worldRevisionStore.readEpochIfPresent(lock.epochId);
         return epoch?.worldId === worldId ? epoch.files : undefined;
       },
+      (owner) => {
+        if (owner.kind === "world") {
+          this.#conversationChanges.publish(`play:${owner.id}`);
+          this.#conversationChanges.publish(`revision:${owner.id}`);
+        } else this.#conversationChanges.publish(`setting:${owner.id}`);
+      },
     );
     this.backgrounds = new BackgroundLibrary(
       this.#content,

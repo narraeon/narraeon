@@ -2,6 +2,7 @@ import { lookup } from "node:dns";
 import { isIP, type LookupFunction } from "node:net";
 import ipaddr from "ipaddr.js";
 import { Agent, Dispatcher1Wrapper } from "undici";
+import type { RequestInit as NodeRequestInit } from "undici-types";
 import type { ImageProviderCall } from "./ImageProvider.ts";
 
 function publicAddress(address: string) {
@@ -29,7 +30,7 @@ const publicLookup: LookupFunction = (host, options, callback) => {
 // handlers and newer handlers. Its package declares the newer signature only.
 const publicDispatcher = new Dispatcher1Wrapper(
   new Agent({ connect: { lookup: publicLookup } }),
-) as unknown as NonNullable<RequestInit["dispatcher"]>;
+) as unknown as NonNullable<NodeRequestInit["dispatcher"]>;
 
 export function validHttpUrl(raw: string, relativeTo?: URL): URL {
   let url: URL;

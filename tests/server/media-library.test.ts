@@ -12,7 +12,10 @@ import { dirname, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { afterEach, expect, test } from "vitest";
 import type { FastifyInstance } from "fastify";
-import type { ImageConnectionLibraryView } from "../../src/protocol/imageConnections.ts";
+import type {
+  ImageConnectionLibraryView,
+  ImageOperationView,
+} from "../../src/protocol/imageConnections.ts";
 import { MediaStore } from "../../src/runtime/image/MediaStore.ts";
 import type {
   MediaAssetView,
@@ -106,7 +109,7 @@ async function setup(root?: string, modelFetch?: typeof fetch) {
       source: { kind: "upload", base64: bytes.toString("base64") },
       ...(ref === undefined ? {} : { ref }),
     });
-  return { root, server, submit, command, get, add };
+  return { root, runtime, server, submit, command, get, add };
 }
 test("managed pictures persist immutable identities outside package JSON and world head, with retired historical bytes", async () => {
   const f = await setup();
@@ -672,21 +675,27 @@ test("one paid asset-bound generation survives a restart and copies forget the p
       })
     ).assets[0]!;
     expect(copied).toEqual(asset);
-    gate.resolve();
-    await expect
-      .poll(
-        async () => {
-          const list = await f.command<MediaLibraryView>({
-            type: "media.list",
-            owner,
-          });
-          return list.assets[0]?.state === "planned"
-            ? list.assets[0].generation?.status
-            : undefined;
-        },
-        { timeout: 6000 },
-      )
-      .toBe("succeeded");
+    const changes: boolean[] = [];
+    const unsubscribe = f.runtime.subscribeConversation(
+      { kind: "setting", id: localId },
+      (durable) => changes.push(durable),
+    );
+    try {
+      // Simulate closing the dialog: never call media.list or finish. Only
+      // inspect persisted data, so the server's completion must fill itself.
+      gate.resolve();
+      const persisted = new MediaStore(
+        join(f.root, "content/packages", localId),
+      );
+      await expect
+        .poll(async () => (await persisted.read()).assets[0]?.state, {
+          timeout: 6000,
+        })
+        .toBe("ready");
+      await expect.poll(() => changes, { timeout: 6000 }).toEqual([true]);
+    } finally {
+      unsubscribe();
+    }
     await f.server.close();
     const cold = await setup(f.root);
     const completed = await cold.command<MediaAssetView>({
@@ -923,4 +932,72 @@ test("unknown asset-bound order never starts another operation without explicit 
       })
     ).statusCode,
   ).toBe(400);
+});
+
+test("cold gallery lazily fills a durable succeeded paid image without provider calls", async () => {
+  let submissions = 0;
+  const f = await setup(undefined, () => {
+    submissions++;
+    return Promise.resolve(
+      Response.json({ data: [{ b64_json: png(2, 190).toString("base64") }] }),
+    );
+  });
+  const { localId } = await f.command<{ localId: string }>({
+    type: "content.create",
+  });
+  const owner = { kind: "package" as const, id: localId };
+  const planned = await f.command<MediaAssetView>({
+    type: "media.propose",
+    owner,
+    ref: "rain",
+    title: "Rain",
+    description: "Garden rain",
+    prompt: "Draw the rain",
+  });
+  const { selectedConnectionId } = await f.command<ImageConnectionLibraryView>({
+    type: "image.connections.save",
+    connection: {
+      name: "Mock",
+      provider: "openai_images",
+      model: "fixture",
+      baseUrl: "https://example.test/v1",
+      apiKey: "fixture",
+    },
+  });
+  const binding = {
+    operationId: "asset-cold-recovery",
+    connectionId: selectedConnectionId!,
+    prompt: "Draw the rain",
+  };
+  // Simulate a process stopping between a successfully paid provider result and
+  // Runtime's local first-fill callback. Persist exactly the same association.
+  const store = new MediaStore(join(f.root, "content/packages", localId));
+  await store.bindGeneration(planned.id, binding);
+  await f.command({ type: "image.generate", ...binding });
+  await expect
+    .poll(
+      async () =>
+        (
+          await f.command<ImageOperationView>({
+            type: "image.operation.read",
+            operationId: binding.operationId,
+          })
+        ).status,
+      { timeout: 6000 },
+    )
+    .toBe("succeeded");
+  expect((await store.read()).assets[0]?.state).toBe("planned");
+  await f.server.close();
+  const cold = await setup(f.root);
+  const ready = (
+    await cold.command<MediaLibraryView>({ type: "media.list", owner })
+  ).assets[0]!;
+  expect(ready).toMatchObject({
+    state: "ready",
+    id: planned.id,
+    ref: planned.ref,
+    generatedOperationId: binding.operationId,
+  });
+  expect((await cold.get(ready.assetUrl!)).rawPayload).toEqual(png(2, 190));
+  expect(submissions).toBe(1);
 });
