@@ -69,8 +69,8 @@ export class WorldDocumentIndex extends WorldDocumentReadIndex {
       mediaAssets,
     );
     this.mediaAssets = freeze(
-      mediaAssets.map(({ id, ref, title, description, retired }) =>
-        freeze({ id, ref, title, description, retired }),
+      mediaAssets.map(({ id, ref, title, description, retired, state }) =>
+        freeze({ id, ref, title, description, retired, state }),
       ),
     );
     this.#fileInspections = inspections;

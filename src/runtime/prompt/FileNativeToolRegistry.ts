@@ -1,3 +1,4 @@
+import { mediaProposalToolDefinition, mediaProposalToolName } from "../image/MediaProposalTools.ts";
 import type { ModelProviderKind } from "../../protocol/modelConnections.ts";
 import {
   defaultAppLocale,
@@ -41,6 +42,7 @@ export const baseRuntimeToolNames = [
   "world_create",
   "world_retire",
   "world_checkpoint",
+  mediaProposalToolName,
   "artifact_emit",
   "artifact_clear",
 ] as const;
@@ -69,7 +71,7 @@ export function runtimeToolNamesForGameplay(
 }
 
 /** Changes only when the executable Runtime tool universe or schemas change. */
-export const runtimeToolRegistryRevision = "runtime-tools-v12";
+export const runtimeToolRegistryRevision = "runtime-tools-v13";
 
 export type RegisteredRuntimeToolName =
   (typeof registeredRuntimeToolNames)[number];
@@ -679,6 +681,7 @@ function createToolDefinitions(
         ),
       ),
     },
+    [mediaProposalToolName]: mediaProposalToolDefinition(locale),
     artifact_emit: {
       description: descriptions.artifact_emit,
       inputSchema: object(
@@ -725,6 +728,7 @@ const toolDescriptions: Record<
   en: {
     world_checkpoint:
       "Register an event gap and suggest starting a fresh context here (empty object {}). Settlement and replay scope follow tools-and-settlement rules; timing follows checkpoint policy. Consolidation does not need this tool; never advance the story just to register.",
+    [mediaProposalToolName]: mediaProposalToolDefinition("en").description,
     state_list:
       "Discover unknown state directory or document handles. Use @dir-/ for the root or an @dir-* from the initial index or state_list. Use known handles directly. Empty catalog directories declared by the frozen frame stay usable. Returns the whole directory (Complete: yes). Directory entries do not grant write authorization. Never lists committed history.",
     history_list:
@@ -751,6 +755,7 @@ const toolDescriptions: Record<
   "zh-CN": {
     world_checkpoint:
       "登记事件间隙并向玩家建议从此开启全新上下文（参数为空对象 {}）。生效边界见“工具与响应结算”，登记时机见检查点政策。整理归并无需调用，勿为登记推进剧情。",
+    [mediaProposalToolName]: mediaProposalToolDefinition("zh-CN").description,
     state_list:
       "发现未知的状态目录或文档句柄。根目录用 @dir-/，下级用初始目录索引或 state_list 返回的 @dir-*。已有句柄直接使用。冻结 frame 声明的空 catalog 目录仍可用。每次整份返回（完整返回：是），目录条目不授予写入资格。不列出已提交历史。",
     history_list:

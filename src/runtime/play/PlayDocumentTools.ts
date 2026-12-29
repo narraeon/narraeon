@@ -92,6 +92,7 @@ export interface PlayDocumentToolItemResult extends DocumentToolResult {
 }
 
 export interface PlayDocumentToolResult extends DocumentToolResult {
+  mediaIndexUpdate?: import("../prompt/MediaIndex.ts").MediaIndexUpdate;
   completeHistoryRefs?: string[];
   nextMaterials?: MaterialSelection[];
   resolution?: ResolutionReceipt;
@@ -243,12 +244,13 @@ export class FileNativePlayDocuments {
   refreshMediaAssets(mediaAssets: readonly MediaReference[]): void {
     const current = this.#candidate.snapshot.mediaAssets;
     const projected = mediaAssets.map(
-      ({ id, ref, title, description, retired }) => ({
+      ({ id, ref, title, description, retired, state }) => ({
         id,
         ref,
         title,
         description,
         retired,
+        state,
       }),
     );
     if (JSON.stringify(current) === JSON.stringify(projected)) return;

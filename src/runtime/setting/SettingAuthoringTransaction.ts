@@ -1,3 +1,4 @@
+import { mediaProposalToolDefinition, mediaProposalGuidance, mediaProposalToolName, type MediaProposalResult } from "../image/MediaProposalTools.ts";
 import { initialMediaIndexBlock, mediaIndex } from "../prompt/MediaIndex.ts";
 import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import { packageOrchestrationPath } from "../../shared/package-orchestration.ts";
@@ -66,6 +67,7 @@ export const settingImprovementToolNames = [
   "setting_move",
   "setting_delete",
   suggestTitleToolName,
+  mediaProposalToolName,
 ] as const;
 
 export type SettingImprovementToolName =
@@ -265,7 +267,8 @@ export function settingImprovementRuntimeContract(
     ? `# Runtime 设定完善对话契约
 
 - 每条用户消息都追加到所选设定完善对话。默认沿该对话的 Provider 上下文继续；用户显式选择“全新上下文”时，Runtime 才从内容包当前树编译一段新对话。根据用户当前要求决定直接回复、提出问题、读取当前树或修改当前树。
-- 当前请求随附八个文件读写工具和一个书名建议工具。不调用工具的完整响应会作为普通助手消息显示，并结束本次用户调用。含有工具调用的响应是内部工具步骤；收到全部工具结果后继续处理，最终用一个不调用工具的完整响应答复用户。
+- 当前请求随附文件读写、图片登记和书名建议工具。不调用工具的完整响应会作为普通助手消息显示，并结束本次用户调用。含有工具调用的响应是内部工具步骤；收到全部工具结果后继续处理，最终用一个不调用工具的完整响应答复用户。
+- 图片登记独立于文件写入。${mediaProposalGuidance("zh-CN")}
 - 工具写入直接修改内容包当前树。每个完整 Provider 工具响应中的调用按顺序执行，成功改动在该响应结算时原子发布，发布后立即成为内容包权威，无需另一步确认。
 - 每个写工具调用独立结算，并按本响应中的调用顺序读取之前已接受的结果。失败只在对应工具结果中返回精确原因，不回滚同一响应内其他成功调用，也不阻止后续调用。读、创建、修改、移动、删除都传 documents 数组（单份也用长度为 1 的数组）；create 和 delete 整组原子结算，其他工具按项顺序结算。patch 按文档组 target 和组内 edits 包含的编辑顺序执行，整次最多 32 条编辑。部分成功时只重发失败项。Runtime 在写调用结算后自动运行内容树检查和真实 Prompt Preview，并把检查结果附在最后一个成功写调用的结果中。
 - 修改既有文件前必须完整读取它。setting_search 的 cursor，以及 setting_read 的读取授权，只属于产生它们的当前树 revision；任何其他对话或手动编辑改变当前树后，必须重新读取再写。setting_read 总是完整返回精确文件，不截断、不分页。工具只暴露逻辑路径，不暴露宿主路径。
@@ -303,7 +306,8 @@ ${settingTitleMechanics(locale)}
     : `# Runtime setting-improvement conversation contract
 
 - Every user message is appended to the selected setting-improvement conversation. Continue its Provider context by default; only an explicit Fresh context choice compiles a new conversation from the content package's current tree. Decide whether to reply, ask, read the current tree, or change it from the user's current request.
-- The current request includes eight file read/write tools and one title suggestion tool. A complete response with no tool calls is shown as an ordinary assistant message and settles this user invocation. A response containing tool calls is an internal tool step; continue after all results and eventually answer with a complete tool-free response.
+- The current request includes document tools, an image registration tool, and a title suggestion tool. A complete response with no tool calls is shown as an ordinary assistant message and settles this user invocation. A response containing tool calls is an internal tool step; continue after all results and eventually answer with a complete tool-free response.
+- Image registration is independent of document writes. ${mediaProposalGuidance("en")}
 - Tool writes directly modify the content package's current tree. Calls in one complete Provider tool response execute in order; its successful changes publish atomically when that response settles, immediately become authoritative, and require no second confirmation.
 - Every write tool call settles independently and sees earlier accepted calls in response order. A failure returns its precise cause only in that call's result, does not roll back successful siblings, and does not stop later calls. Read, create, write, patch, move and delete use documents arrays (even for one entry). Create and delete settle atomically as a batch; other tools settle entries in order. Group patch edits by target, with at most 32 edits in total. Resend only failed items after partial success. Runtime automatically runs content-tree checks and a real Prompt Preview after writes and appends that review to the last successful write result.
 - Read an existing file completely before changing it. Cursors from setting_search, and read authorization from setting_read, belong only to the current-tree revision that produced them. setting_read always returns the complete exact file without truncation or pagination. Re-read after another conversation or a manual edit changes the current tree. Tools expose logical paths, never host paths.
@@ -581,6 +585,7 @@ export function authoringToolDefinitions(
       description: descriptions.delete,
       inputSchema: documents(text),
     },
+    mediaProposalToolDefinition(locale),
     ...(surface.layout === "content_package"
       ? [
           {
@@ -846,7 +851,7 @@ export class SettingAuthoringTransaction {
     };
   }
 
-  execute(calls: readonly ModelHostToolCall[]): SettingAuthoringToolResult[] {
+  execute(calls: readonly ModelHostToolCall[], proposals: ReadonlyMap<string, MediaProposalResult> = new Map()): SettingAuthoringToolResult[] {
     const normalized = calls.map((call) =>
       normalizeCall(
         call,
@@ -867,6 +872,11 @@ export class SettingAuthoringTransaction {
           isError: true,
           changes: [],
         });
+        continue;
+      }
+      if (call.name === mediaProposalToolName) {
+        const result = proposals.get(call.id);
+        results.push({toolCallId:call.id, markdown:result?.markdown ?? localized(this.#locale,"Image registration was not available in this response.","本次请求不能登记图片。"), isError: result?.ok !== true, changes:[]});
         continue;
       }
       if (call.name === suggestTitleToolName) {

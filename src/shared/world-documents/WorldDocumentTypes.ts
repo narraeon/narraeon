@@ -28,6 +28,7 @@ export interface WorldDocumentDescriptor {
   readonly logicalPath: string;
   /** Independently managed, read-only image metadata, not a document file. */
   readonly mediaAsset?: true;
+  readonly mediaState?: "planned" | "ready";
 }
 
 export type WorldDocumentLocator =

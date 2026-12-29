@@ -2511,6 +2511,7 @@ test("authoring reads media as a reference leaf without granting write authority
         ref: "night-photo",
         title: "Night photo",
         description: "Silvery moonlight",
+        state: "ready" as const,
         retired: false,
       },
     ],

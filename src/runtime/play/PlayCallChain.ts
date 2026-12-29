@@ -1,3 +1,5 @@
+import { mediaProposalToolName, settleMediaProposals, type MediaProposalResult } from "../image/MediaProposalTools.ts";
+import { proposeMediaAsset } from "../image/MediaLibrary.ts";
 import { changedMediaIndexNotice } from "../prompt/MediaIndex.ts";
 import { readGameplay } from "../../protocol/gameplay.ts";
 import {
@@ -209,6 +211,7 @@ const callChainToolNames = new Set([
   "world_create",
   "world_retire",
   "world_checkpoint",
+  mediaProposalToolName,
 ]);
 const projectedEventTail = 40;
 
@@ -3581,6 +3584,16 @@ export class PlayCallChain {
     })
       ? randomBytes(32).toString("hex")
       : undefined;
+    const proposals = await settleMediaProposals(
+      calls.filter((call) => !workingTools.has(`${advance.exchange}:${call.id}`)),
+      providedToolNames,
+      locale,
+      ["play", session.chainId, advance.advanceId],
+      (input, operation) => this.#worlds.mediaOperation(session.worldId, (store, files) =>
+        proposeMediaAsset(store, {kind:"world",id:session.worldId}, files, input, operation)),
+    );
+    if (proposals.size > 0)
+      session.documents.refreshMediaAssets(await this.#worlds.readMediaAssets(session.worldId));
     let searchContext: HistorySearchContext | undefined;
     for (const call of calls) {
       const item = prepareTool(
@@ -3591,6 +3604,7 @@ export class PlayCallChain {
         locale,
         resolutionSeed,
         () => (searchContext ??= playHistorySearchContext(session, request)),
+        proposals,
       );
       prepared.push(item);
       trailingEvents.push({
@@ -5032,6 +5046,7 @@ function prepareTool(
   locale: AppLocale,
   resolutionSeed: string | undefined,
   historySearchContext: () => HistorySearchContext,
+  proposals: ReadonlyMap<string, MediaProposalResult>,
 ): PreparedToolResult {
   const key = `${exchange}:${call.id}`;
   const signature = JSON.stringify(call.arguments);
@@ -5072,7 +5087,9 @@ function prepareTool(
             key,
             locale,
           )
-        : executedName === "world_checkpoint"
+        : executedName === mediaProposalToolName
+          ? (proposals.get(call.id) ?? { ok:false, failureKind: "protocol", markdown: "Image proposal was not available in this response." })
+          : executedName === "world_checkpoint"
           ? typeof call.arguments === "object" &&
             call.arguments !== null &&
             !Array.isArray(call.arguments) &&
@@ -5150,6 +5167,7 @@ function prepareTool(
       ...(result.completeHistoryRefs === undefined
         ? {}
         : { completeHistoryRefs: result.completeHistoryRefs }),
+      ...(result.mediaIndexUpdate === undefined ? {} : { mediaIndexUpdate: result.mediaIndexUpdate }),
     },
   };
 }

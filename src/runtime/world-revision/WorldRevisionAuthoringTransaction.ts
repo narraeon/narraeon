@@ -1,3 +1,4 @@
+import { mediaProposalGuidance, type MediaProposalResult } from "../image/MediaProposalTools.ts";
 import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import { isPackageFollowupControlPath } from "../content/PackageFollowups.ts";
 import {
@@ -135,9 +136,10 @@ export class WorldRevisionAuthoringTransaction {
   execute(
     calls: readonly ModelHostToolCall[],
     context?: { id: string; dispatchedItems: readonly ModelHostAppendItem[] },
+    proposals: ReadonlyMap<string, MediaProposalResult> = new Map(),
   ): WorldRevisionAuthoringToolResult[] {
     const settled = this.#inner.execute(
-      calls.filter(({ name }) => !isHistoryToolName(name)),
+      calls.filter(({ name }) => !isHistoryToolName(name)), proposals,
     );
     let next = 0;
     let searchContext: HistorySearchContext | undefined;
@@ -197,7 +199,8 @@ export function worldRevisionRuntimeContract(
 - state/* 与 control/* 共同组成唯一的修订工作树；手动编辑和 AI 工具写入落到同一棵树，也进入同一份可回滚改动历史。opening.md 已经作为创世叙事提交，不能读取或修改。
 - 工具调用修改的是尚未应用的工作树。只有玩家点击“应用修订”才会把当前整棵树提交为新的世界状态和控制并解除锁；“放弃修订”会丢弃工作树并解除锁。你不得宣称自己已经应用或放弃修订。
 - history_list、history_search、history_read 只读导航这个世界已提交的历史原文（开场白如存在也包括在内）。历史是已经发生的证据，用于核对故事中的事实与因果，不能通过修订改写、删除或追加；历史调用不产生改动、不进入回滚历史，也不改变读取授权。修改 state/* 与 control/* 时以当前工作树为准，明确的当前修订优先于旧叙事。
-- 每个完整工具响应按调用顺序结算。读、创建、写入、局部修改、移动和删除都传 documents 数组（单份也用长度为 1 的数组）；create/delete 整组原子结算，其他工具逐项结算。新建文档可在同批互相引用、自引用或引用排在后面的文档；同批删除时内部引用不阻挡。patch 按 target 分组，每组 edits 按序执行，合计最多 32 条编辑。部分成功只重发失败项。成功调用留下逐文件 before-image，可以由玩家单独回滚；失败调用不会撤销同一响应内其他成功调用。
+- 图片登记独立于修订工作树。 ${mediaProposalGuidance("zh-CN")}
+- 除本批先登记的图片外，每个完整工具响应按调用顺序结算。读、创建、写入、局部修改、移动和删除都传 documents 数组（单份也用长度为 1 的数组）；create/delete 整组原子结算，其他工具逐项结算。新建文档可在同批互相引用、自引用或引用排在后面的文档；同批删除时内部引用不阻挡。patch 按 target 分组，每组 edits 按序执行，合计最多 32 条编辑。部分成功只重发失败项。成功调用留下逐文件 before-image，可以由玩家单独回滚；失败调用不会撤销同一响应内其他成功调用。
 - 修改既有文件前必须完整读取。search cursor 和 read 授权只属于产生它们的工作树 revision；工作树发生任何手动、AI 或回滚写入后，继续修改前必须重新读取。bootstrap 中 Runtime 预载的完整文档视为已在该 revision 完整读取，可直接修改；目录不算读取。
 - state/* 只接受 .yaml 或 .md 世界文档；control/* 接受 frame.yaml、player-views.yaml、blocks/*.md，以及 followups.yaml 与后置请求或玩家视图呈现引用的 prompts/*.md、renderers/*.html、scripts/*.js、regex/*.yaml、assets/* 文本资源。${tabletop ? "control/gameplay.json 记录世界的玩法模式与判定方案，修订中只能保持不变。" : ""}可以创建新状态文档；可以删除或移动既有状态文档：删除前必须完整读取，且 currentSituation、frame slot、player-view selector 与批外存活文档 $ref 都不能再指向删除目标，否则 Runtime 会列出全部阻挡位置；移动保留文档身份与内容，且不覆盖已有路径。
 - 对话跨越“应用”或“放弃”继续时，Runtime 会明确宣布一个新修订 epoch。此前读取授权全部失效；先重新读取新世界，再继续修改。`
