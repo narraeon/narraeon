@@ -120,6 +120,8 @@ export class MediaLibrary {
   readonly #content: ContentWorkspace;
   readonly #worlds: FileNativeWorldStore;
   readonly #images: ImageGeneration;
+  readonly #settling = new Set<string>();
+  readonly #settled: ((owner: MediaOwner) => void) | undefined;
   readonly #draftFiles:
     | ((worldId: string) => Promise<readonly ContentTreeFile[] | undefined>)
     | undefined;
@@ -130,11 +132,13 @@ export class MediaLibrary {
     draftFiles?: (
       worldId: string,
     ) => Promise<readonly ContentTreeFile[] | undefined>,
+    settled?: (owner: MediaOwner) => void,
   ) {
     this.#content = content;
     this.#worlds = worlds;
     this.#images = images;
     this.#draftFiles = draftFiles;
+    this.#settled = settled;
   }
   #operation<T>(
     owner: MediaOwner,
@@ -161,7 +165,9 @@ export class MediaLibrary {
         store.read(),
       );
       return {
-        assets: await Promise.all(assets.map((a) => this.#view(a, owner))),
+        assets: await Promise.all(
+          assets.map((a) => this.#recoverReady(a, owner)),
+        ),
         visualStyle,
       };
     } catch (error) {
@@ -306,6 +312,57 @@ export class MediaLibrary {
       asset.state === "planned" ? await this.#generation(asset) : undefined,
     );
   }
+  /** A cold start can find the original completed result before its asset was
+   * filled. Finish locally; no provider request is made by a gallery read. */
+  async #recoverReady(
+    asset: MediaAsset,
+    owner: MediaOwner,
+  ): Promise<MediaAssetView> {
+    const view = await this.#view(asset, owner);
+    if (view.state !== "planned" || view.generation?.status !== "succeeded")
+      return view;
+    try {
+      return await this.finishGeneration(
+        owner,
+        view.id,
+        view.generation.operationId,
+      );
+    } catch (error) {
+      return {
+        ...view,
+        generation: {
+          ...view.generation,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Could not save the completed image",
+        },
+      };
+    }
+  }
+
+  /** The explicit start/resume owns the already-admitted result. Finalize its
+   * first binary even after its originating dialog closes, outside owner lock. */
+  #settleOnCompletion(owner: MediaOwner, view: MediaAssetView): void {
+    if (
+      view.state !== "planned" ||
+      !view.generation ||
+      !["running", "succeeded"].includes(view.generation.status)
+    )
+      return;
+    const { operationId } = view.generation;
+    const key = JSON.stringify([owner.kind, owner.id, view.id, operationId]);
+    if (this.#settling.has(key)) return;
+    this.#settling.add(key);
+    void this.#images
+      .waitForCompletion(operationId)
+      .then(async () => {
+        if ((await this.#operationRecord(operationId))?.status === "succeeded")
+          await this.finishGeneration(owner, view.id, operationId);
+      })
+      .catch(() => undefined) // The durable association is recoverable on the next gallery read.
+      .finally(() => this.#settling.delete(key));
+  }
   async #find(store: MediaStore, id: string) {
     const asset = (await store.read()).assets.find((a) => a.id === id);
     if (!asset) throw new Error("Image asset does not exist");
@@ -337,7 +394,7 @@ export class MediaLibrary {
     replaceOperationId?: string,
   ) {
     try {
-      return await this.#operation(owner, async (store) => {
+      const view = await this.#operation(owner, async (store) => {
         // Do not persist unrelated request fields.
         const next = {
           operationId: binding.operationId,
@@ -381,13 +438,15 @@ export class MediaLibrary {
           throw new Error("Image is already filled");
         return this.#dispatch(store, owner, planned, next);
       });
+      this.#settleOnCompletion(owner, view);
+      return view;
     } catch (error) {
       return invalid(error);
     }
   }
   async resumeGeneration(owner: MediaOwner, id: string, operationId: string) {
     try {
-      return await this.#operation(owner, async (store) => {
+      const view = await this.#operation(owner, async (store) => {
         const asset = await this.#find(store, id);
         if (
           asset.state === "ready" &&
@@ -409,13 +468,16 @@ export class MediaLibrary {
           });
         return this.#view(asset, owner);
       });
+      this.#settleOnCompletion(owner, view);
+      return view;
     } catch (error) {
       return invalid(error);
     }
   }
   async finishGeneration(owner: MediaOwner, id: string, operationId: string) {
     try {
-      return await this.#operation(owner, async (store) => {
+      let filled = false;
+      const view = await this.#operation(owner, async (store) => {
         const asset = await this.#find(store, id);
         if (
           asset.state === "ready" &&
@@ -430,11 +492,16 @@ export class MediaLibrary {
         if ((await this.#generation(asset))?.status !== "succeeded")
           throw new Error("The generated image is not ready");
         const image = await this.#source({ kind: "generated", operationId });
-        return this.#view(
-          await store.fill(id, Buffer.from(image.bytes), operationId),
-          owner,
+        const ready = await store.fill(
+          id,
+          Buffer.from(image.bytes),
+          operationId,
         );
+        filled = true;
+        return this.#view(ready, owner);
       });
+      if (filled) this.#settled?.(owner);
+      return view;
     } catch (error) {
       return invalid(error);
     }

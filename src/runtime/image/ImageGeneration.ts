@@ -151,6 +151,12 @@ export class ImageGeneration {
     await Promise.allSettled(this.#active.values());
   }
 
+  /** Observe an already-admitted operation without issuing another provider request. */
+  async waitForCompletion(operationId: string): Promise<void> {
+    await this.#admissions;
+    await this.#active.get(operationId);
+  }
+
   async openAsset(operationId: string) {
     const result = await this.#read(operationId);
     const name = result?.mediaType ? assets.get(result.mediaType) : undefined;

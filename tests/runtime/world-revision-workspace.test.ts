@@ -5419,7 +5419,20 @@ test.each([false, true])(
       steps: [
         {
           outcome: "response",
-          toolCalls: proposalFirst ? [proposal, create] : [create, proposal],
+          toolCalls: [
+            ...(proposalFirst ? [proposal, create] : [create, proposal]),
+            { id: "root-list", name: "world_revision_list", arguments: {} },
+            {
+              id: "media-list",
+              name: "world_revision_list",
+              arguments: { directory: "media" },
+            },
+            {
+              id: "media-search",
+              name: "world_revision_search",
+              arguments: { query: "rain", within: "media" },
+            },
+          ],
         },
         { outcome: "response", text: "Done." },
       ],
@@ -5449,10 +5462,16 @@ test.each([false, true])(
     const receipts = host.requests[1]!.appended.filter(
       (item) => item.kind === "tool",
     );
-    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual(
-      proposalFirst ? ["propose", "create"] : ["create", "propose"],
-    );
+    expect(receipts.map(({ toolCallId }) => toolCallId)).toEqual([
+      ...(proposalFirst ? ["propose", "create"] : ["create", "propose"]),
+      "root-list",
+      "media-list",
+      "media-search",
+    ]);
     expect(receipts.every(({ isError }) => isError !== true)).toBe(true);
+    expect(receipts[2]?.markdown).toMatch(/\[dir\] media$/mu);
+    expect(receipts[3]?.markdown).toContain("@inn-night");
+    expect(receipts[4]?.markdown).toContain("@inn-night");
     const media = await worlds.readMediaAssets(worldId);
     expect(media).toMatchObject([{ ref: "inn-night", state: "planned" }]);
     expect(
