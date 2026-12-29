@@ -236,7 +236,7 @@ export function useWorldBackgrounds(
       : locked
         ? locked.id
         : waitingForLock
-          ? current!.choice!
+          ? current.choice!
           : "__automatic__";
 
   function choose(choice: string | null) {

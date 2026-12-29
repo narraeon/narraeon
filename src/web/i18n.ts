@@ -3806,8 +3806,17 @@ Object.assign(englishMessages, {
   兜底背景: "Fallback background",
   "生图时也会带入视觉画风说明。":
     "Image generation also includes the visual style description.",
-  "文字模型会参考选中的文档、当前画风和已填写的意图。":
-    "The text model uses the chosen document, visual style and written intent.",
+  "文字模型会参考选中的资料、当前画风和已填写的意图。":
+    "The text model uses the selected material, visual style and written intent.",
+  画幅: "Aspect ratio",
+  待生成: "Awaiting image",
+  全部图片: "All images",
+  创建图片占位: "Create image placeholder",
+  创建占位并选用: "Create and select placeholder",
+  "生成图片：{title}": "Generate image: {title}",
+  已锁定背景: "Locked background",
+  完成入库: "Finish adding image",
+  补充图片: "Fill image",
   "未配置文字模型，仍可手填提示词。":
     "No text model configured; you can still write the prompt yourself.",
   生成图片: "Generate image",

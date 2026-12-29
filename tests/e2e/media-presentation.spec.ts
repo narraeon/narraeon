@@ -355,8 +355,59 @@ test("optional browser WebP conversion retains dimensions, and GIF uploads prese
   });
   const animation = second.assets.find((image) => image.title === "Animation")!;
   expect(animation.mediaType).toBe("image/gif");
+  if (animation.state !== "ready")
+    throw new Error("Expected uploaded animation");
   expect(await (await page.request.get(animation.assetUrl)).body()).toEqual(
     gif,
+  );
+
+  // A mislabeled animated GIF must never run the PNG-to-WebP encoder.
+  await localUpload("Mislabeled.png", "image/png", gif);
+  await gallery.getByRole("checkbox", { name: /高画质 WebP/ }).check();
+  await gallery
+    .getByRole("button", { name: "加入图片库", exact: true })
+    .click();
+  await expect(
+    gallery.getByRole("img", { name: "Mislabeled", exact: true }),
+  ).toBeVisible();
+  const afterSpoof = await rpc<{ assets: MediaAssetView[] }>(page, {
+    type: "media.list",
+    owner,
+  });
+  const spoof = afterSpoof.assets.find((image) => image.title === "Mislabeled");
+  if (spoof?.state !== "ready")
+    throw new Error("Expected uploaded original GIF");
+  expect(spoof.mediaType).toBe("image/gif");
+  expect(await (await page.request.get(spoof.assetUrl)).body()).toEqual(gif);
+
+  await page.evaluate(() =>
+    Object.defineProperty(window, "createImageBitmap", {
+      value: undefined,
+      configurable: true,
+    }),
+  );
+  await localUpload(
+    "WithoutConverter.png",
+    "image/png",
+    Buffer.from(pngData, "base64"),
+  );
+  await gallery.getByRole("checkbox", { name: /高画质 WebP/ }).check();
+  await gallery
+    .getByRole("button", { name: "加入图片库", exact: true })
+    .click();
+  await expect(
+    gallery.getByRole("img", { name: "WithoutConverter", exact: true }),
+  ).toBeVisible();
+  const final = await rpc<{ assets: MediaAssetView[] }>(page, {
+    type: "media.list",
+    owner,
+  });
+  const fallback = final.assets.find(
+    (image) => image.title === "WithoutConverter",
+  );
+  if (fallback?.state !== "ready") throw new Error("Expected original PNG");
+  expect(await (await page.request.get(fallback.assetUrl)).body()).toEqual(
+    Buffer.from(pngData, "base64"),
   );
 });
 
@@ -419,4 +470,155 @@ images:
     playerViews: { images: { diagnostics: string[] } };
   }>(page, { type: "world.read", worldId: world.worldId });
   expect(view.playerViews.images.diagnostics).toContain(message);
+});
+
+test("one planned image is selectable before bytes and fills every public projection in place", async ({
+  page,
+}) => {
+  await rpc(page, { type: "preferences.save", locale: "zh-CN" });
+  const { localId } = await rpc<{ localId: string }>(page, {
+    type: "content.create",
+  });
+  const owner = { kind: "package", id: localId } as const;
+  const planned = await rpc<MediaAssetView>(page, {
+    type: "media.propose",
+    owner,
+    ref: "pending-scene",
+    title: "未来风景",
+    prompt: "绘制湖畔",
+    description: "PRIVATE DESCRIPTION",
+  });
+  expect(planned.state).toBe("planned");
+  expect(planned.assetUrl).toBeUndefined();
+  const { files, treeRevision } = await rpc<{
+    files: ContentTreeFile[];
+    treeRevision: string;
+  }>(page, { type: "content.read", packageId: localId });
+  const path = "world/current-situation.yaml";
+  await page.goto("/#/content/" + localId);
+  await page
+    .getByRole("navigation", { name: "设定完善工具" })
+    .getByRole("button", { name: "编辑", exact: true })
+    .click();
+  const panel = page.getByRole("complementary", { name: "内容包文件编辑" });
+  await panel
+    .getByRole("button", { name: "打开 " + path, exact: true })
+    .click();
+  await panel.getByText("绑定图片", { exact: true }).click();
+  await panel.getByLabel("图片字段（已有或新建）").fill("场景图");
+  await panel
+    .getByRole("button", { name: "选择或添加图片", exact: true })
+    .click();
+  const picker = page.getByRole("dialog", { name: "选择图片" });
+  await expect(picker.getByText("待生成", { exact: true })).toBeVisible();
+  await picker.getByRole("button", { name: "选用", exact: true }).click();
+  await expect(panel.getByLabel("编辑 " + path, { exact: true })).toHaveValue(
+    new RegExp(planned.id),
+  );
+  await panel.getByRole("button", { name: "整批保存", exact: true }).click();
+  await expect
+    .poll(
+      async () =>
+        (
+          await rpc<{ files: ContentTreeFile[] }>(page, {
+            type: "content.read",
+            packageId: localId,
+          })
+        ).files.find((f) => f.path === path)?.contents,
+    )
+    .toContain(planned.id);
+  const saved = await rpc<{ files: ContentTreeFile[]; treeRevision: string }>(
+    page,
+    { type: "content.read", packageId: localId },
+  );
+  expect(saved.treeRevision).not.toBe(treeRevision);
+  expect(files.find((f) => f.path === path)?.contents).not.toContain(
+    planned.id,
+  );
+  const config = `format: narraeon.player-views/v1
+views: []
+images:
+  background:
+    scene: { path: [场景图] }
+  portraits: { path: [场景图] }
+`;
+  await rpc(page, {
+    type: "content.replace",
+    packageId: localId,
+    baseTreeRevision: saved.treeRevision,
+    files: saved.files.map((f) =>
+      f.path === "control/player-views.yaml" ? { ...f, contents: config } : f,
+    ),
+  });
+  const { world } = await rpc<{ world: { worldId: string } }>(page, {
+    type: "world.create",
+    packageId: localId,
+    operationId: crypto.randomUUID(),
+  });
+  const worldId = world.worldId;
+  const readImages = () =>
+    rpc<{
+      head: string;
+      playerViews: {
+        images: {
+          background?: { id: string; state?: string; assetUrl?: string };
+          portraits: { id: string; state?: string; assetUrl?: string }[];
+        };
+      };
+    }>(page, { type: "world.read", worldId });
+  const before = await readImages();
+  expect(before.playerViews.images.background).toMatchObject({
+    id: planned.id,
+    state: "planned",
+  });
+  expect(before.playerViews.images.portraits).toEqual([
+    { id: planned.id, title: "", state: "planned" },
+  ]);
+  expect(JSON.stringify(before.playerViews.images)).not.toContain(
+    "PRIVATE DESCRIPTION",
+  );
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.goto("/#/world/" + worldId);
+  await expect(
+    page.getByRole("button", { name: "生成背景图", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "在场人物图片" })
+      .getByRole("button", { name: "生成图片", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "生成背景图", exact: true }).click();
+  const gallery = page.getByRole("dialog", { name: "图片库" });
+  await expect(
+    gallery.getByRole("textbox", { name: "图片描述", exact: true }),
+  ).toHaveValue("绘制湖畔");
+  await gallery
+    .getByRole("button", { name: "从本机上传图片", exact: true })
+    .click();
+  await gallery.getByLabel("从本机上传图片").setInputFiles({
+    name: "lake.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(png, "base64"),
+  });
+  await gallery.getByRole("button", { name: "补充图片", exact: true }).click();
+  await expect(
+    gallery.getByRole("img", { name: "未来风景", exact: true }),
+  ).toBeVisible();
+  await gallery.getByRole("button", { name: "关闭", exact: true }).click();
+  const after = await readImages();
+  expect(after.head).toBe(before.head);
+  expect(after.playerViews.images.background?.assetUrl).toBeTruthy();
+  expect(after.playerViews.images.background?.id).toBe(planned.id);
+  expect(after.playerViews.images.portraits[0]?.assetUrl).toBe(
+    after.playerViews.images.background?.assetUrl,
+  );
+  await expect(
+    page.locator('img[aria-hidden="true"][src*="/media/world/"]'),
+  ).toHaveAttribute("src", after.playerViews.images.background!.assetUrl!);
+  await expect(
+    page.getByRole("region", { name: "在场人物图片" }).locator("img"),
+  ).toHaveAttribute("src", after.playerViews.images.background!.assetUrl!);
+  await expect(
+    page.getByRole("button", { name: "生成背景图", exact: true }),
+  ).toHaveCount(0);
 });

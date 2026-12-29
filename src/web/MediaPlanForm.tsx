@@ -80,7 +80,7 @@ export function MediaPlanForm({
       <p className="field-note">
         {uiText(
           modelConfigured
-            ? "文字模型会参考选中的文档、当前画风和已填写的意图。"
+            ? "文字模型会参考选中的资料、当前画风和已填写的意图。"
             : "未配置文字模型，仍可手填提示词。",
         )}
       </p>
