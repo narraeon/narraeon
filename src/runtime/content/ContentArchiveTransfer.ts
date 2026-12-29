@@ -159,24 +159,38 @@ export class ContentArchiveTransfer {
         join(root, "archive.zip"),
         maxContentStreamArchiveBytes,
       );
-      for (const f of files)
-        zip.addBuffer(
-          Buffer.from(f.contents, f.encoding === "base64" ? "base64" : "utf8"),
-          f.path,
+      let bytes: number;
+      try {
+        for (const f of files)
+          zip.addBuffer(
+            Buffer.from(
+              f.contents,
+              f.encoding === "base64" ? "base64" : "utf8",
+            ),
+            f.path,
+          );
+        if (index.assets.length || index.visualStyle)
+          zip.addBuffer(
+            Buffer.from(JSON.stringify(index) + "\n"),
+            mediaIndexPath,
+          );
+        for (const blob of blobs)
+          zip.addFile(blob.absolutePath, blob.path, { compress: false });
+        zip.end();
+        ({ bytes } = await output);
+      } catch (error) {
+        stream.destroy(
+          error instanceof Error
+            ? error
+            : new Error("Content ZIP export failed"),
         );
-      if (index.assets.length || index.visualStyle)
-        zip.addBuffer(
-          Buffer.from(JSON.stringify(index) + "\n"),
-          mediaIndexPath,
-        );
-      for (const blob of blobs)
-        zip.addFile(blob.absolutePath, blob.path, { compress: false });
-      zip.end();
-      const { bytes } = await output;
+        await output.catch(() => undefined);
+        throw error;
+      }
       const metadata = { archiveId, fileName, bytes };
       this.#exports.set(archiveId, { root, metadata });
       setTimeout(() => {
-        void this.#cleanup(archiveId);
+        void this.#cleanup(archiveId).catch(() => undefined);
       }, expiredMs).unref();
       return metadata;
     } catch (error) {
