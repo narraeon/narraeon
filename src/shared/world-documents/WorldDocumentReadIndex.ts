@@ -1,3 +1,4 @@
+import { mediaReferenceEntry, type MediaReference } from "./MediaReference.ts";
 import {
   inspectDocumentFile,
   type InternalDocumentEntry,
@@ -63,20 +64,23 @@ export class WorldDocumentReadIndex {
     layout: WorldDocumentLayout,
     files: readonly WorldDocumentFile[],
     inspect = inspectDocumentFile,
+    mediaAssets: readonly MediaReference[] = [],
   ) {
     this.id = id;
     this.layout = layout;
     const logicalRoot = layout === "content_package" ? "world" : "state";
     this.logicalRoot = logicalRoot;
     this.files = freeze(files.map((file) => freezeFile(file)));
-    this.entries = this.files.flatMap((file, index) => {
-      if (!file.path.startsWith(`${logicalRoot}/`)) return [];
-      const inspection = inspect(files[index]!, logicalRoot);
-      // Snapshot-wide checks add diagnostics to this entry alone.
-      return [
-        { ...inspection, file, diagnostics: [...inspection.diagnostics] },
-      ];
-    });
+    this.entries = this.files
+      .flatMap((file, index) => {
+        if (!file.path.startsWith(`${logicalRoot}/`)) return [];
+        const inspection = inspect(files[index]!, logicalRoot);
+        // Snapshot-wide checks add diagnostics to this entry alone.
+        return [
+          { ...inspection, file, diagnostics: [...inspection.diagnostics] },
+        ];
+      })
+      .concat(mediaAssets.map(mediaReferenceEntry));
     this.#entriesByPath = groupBy(this.entries, ({ file }) => file.path);
     this.#entriesById = groupBy(
       this.entries,

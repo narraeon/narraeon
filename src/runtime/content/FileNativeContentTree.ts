@@ -15,6 +15,7 @@ import {
   parseRestrictedYamlDocument,
 } from "../../shared/restricted-yaml.ts";
 
+import type { MediaReference } from "../../shared/world-documents/MediaReference.ts";
 import type { ContentTreeFile } from "./ContentTreeFile.ts";
 import {
   WorldDocumentStore,
@@ -86,6 +87,7 @@ export function inspectContentPackageCurrentTree(
   files: readonly ContentTreeFile[],
   options: {
     requireOpening?: boolean;
+    mediaAssets?: readonly MediaReference[] | undefined;
     worldDocumentSnapshot?: WorldDocumentStore;
   } = {},
 ): FileNativeContentInspection {
@@ -94,6 +96,7 @@ export function inspectContentPackageCurrentTree(
     WorldDocumentStore.open({
       layout: "content_package",
       files,
+      mediaAssets: options.mediaAssets,
     });
   if (worldDocumentSnapshot.layout === "world_state")
     throw new Error(

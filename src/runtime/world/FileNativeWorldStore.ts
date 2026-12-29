@@ -1,3 +1,11 @@
+import type { MediaAsset } from "../../protocol/media.ts";
+import {
+  MediaStore,
+  isManagedMediaFile,
+  mediaIndexPath,
+  parseMediaIndex,
+  legacyWorldMedia,
+} from "../image/MediaStore.ts";
 import {
   builtinOrchestrationId,
   defaultOrchestrationKey,
@@ -263,6 +271,7 @@ export interface FileNativePlayBinding {
   additionalMaterials: MaterialSelection[];
   history: Record<string, string>;
   historyVersion: string;
+  mediaAssets?: readonly MediaAsset[];
   historyBackgrounds?: Record<string, HistoryBackground>;
   historyMetadata?: Record<string, PlayHistoryMetadata>;
   narrativeCheckpoint?: NarrativeCheckpoint | undefined;
@@ -371,6 +380,7 @@ export class FileNativeWorldStore {
   readonly playAdvances: FileNativePlayAdvanceStore;
   readonly #openingStorage = new Map<string, Promise<void>>();
   readonly #currentStorage = new Set<string>();
+  readonly #mediaInitialized = new Set<string>();
 
   constructor(
     dataRoot: string,
@@ -901,7 +911,18 @@ export class FileNativeWorldStore {
         "content_package_title_invalid",
         "The source content package has no valid standalone title",
       );
-    const inspection = inspectContentPackageCurrentTree(input.packageFiles);
+    const mediaIndex = input.packageFiles.find(
+      (f) => f.path === mediaIndexPath,
+    );
+    const mediaAssets = mediaIndex
+      ? parseMediaIndex(JSON.parse(mediaIndex.contents)).assets
+      : [];
+    const textFiles = input.packageFiles.filter(
+      (f) => !isManagedMediaFile(f.path),
+    );
+    const inspection = inspectContentPackageCurrentTree(textFiles, {
+      mediaAssets,
+    });
     if (inspection.status !== "usable") {
       throw new FileNativeWorldCreationError(
         "content_package_needs_repair",
@@ -922,6 +943,7 @@ export class FileNativeWorldStore {
     );
     const stateSnapshot = WorldDocumentStore.open({
       layout: "world_state",
+      mediaAssets,
       files: packageFiles
         .filter(({ path }) => isContentPackageWorldDocumentPath(path))
         .map(({ path, contents, encoding }) => ({
@@ -934,10 +956,10 @@ export class FileNativeWorldStore {
     const state = selectSurface(stateSnapshot.files, "state/");
     const control = selectSurface(packageFiles, "control/");
 
-    const legacySourceFingerprint = fingerprint(sourceFiles);
+    const legacySourceFingerprint = fingerprint(input.packageFiles);
     const sourceFingerprint = contentPackageCreationFingerprint(
       input.sourcePackageTitle,
-      sourceFiles,
+      input.packageFiles,
     );
     const previous = await this.#readPublication(input.operationId);
     if (previous !== null) {
@@ -953,14 +975,24 @@ export class FileNativeWorldStore {
       return {
         outcome: "created",
         world: await this.#currentSummary(previous),
-        ...this.#creationPreview(input.prompt, packageFiles, previous.worldId),
+        ...this.#creationPreview(
+          input.prompt,
+          packageFiles,
+          previous.worldId,
+          mediaAssets,
+        ),
       };
     }
 
     // Preview happens before any staging write, so a slot/overlap/budget failure
     // cannot leave a partially published world.
     const worldId = `world-${operationDigest(input.operationId).slice(0, 24)}`;
-    const preview = this.#creationPreview(input.prompt, packageFiles, worldId);
+    const preview = this.#creationPreview(
+      input.prompt,
+      packageFiles,
+      worldId,
+      mediaAssets,
+    );
     const finalRoot = join(this.#worldsRoot, worldId);
     const stagingRoot = join(
       this.#worldsRoot,
@@ -980,6 +1012,12 @@ export class FileNativeWorldStore {
       const initialMaterials: MaterialSelection[] = [
         { kind: "history_message", message: openingMessage.messageId },
       ];
+      const media = new MediaStore(stagingRoot);
+      await media.importFiles(input.packageFiles);
+      await media.migrateLegacy(input.packageFiles, (assets) =>
+        assertWorldMediaIdentities(state, assets),
+      );
+      assertWorldMediaIdentities(state, (await media.read()).assets);
       await writeSurface(stagingRoot, "state", state);
       await writeSurface(stagingRoot, "control", control);
       await PackageScriptPermissions.write(
@@ -1128,6 +1166,53 @@ export class FileNativeWorldStore {
     } catch (error: unknown) {
       throw endpointReadError(error, head);
     }
+  }
+
+  async mediaDirectory(worldId: string): Promise<string> {
+    assertIdentity(worldId, "World ID");
+    await this.ensureCurrentStorage(worldId);
+    const root = join(this.#worldsRoot, worldId);
+    await readPublicationAt(root);
+    if (!this.#mediaInitialized.has(worldId)) {
+      await this.operations.withWorldLocalMetadataMutation(
+        worldId,
+        async () => {
+          if (this.#mediaInitialized.has(worldId)) return;
+          const store = new MediaStore(root);
+          const files = await legacyWorldMedia(root);
+          if (files.length) {
+            const current = await new WorldLedgerAuthority(root).recover();
+            await store.migrateLegacy(files, (assets) =>
+              assertWorldMediaIdentities(current.state, assets),
+            );
+          }
+          this.#mediaInitialized.add(worldId);
+        },
+      );
+    }
+    return root;
+  }
+
+  async readMediaAssets(worldId: string): Promise<MediaAsset[]> {
+    return (await new MediaStore(await this.mediaDirectory(worldId)).read())
+      .assets;
+  }
+
+  async mediaOperation<T>(
+    worldId: string,
+    operation: (
+      store: MediaStore,
+      files: readonly ContentTreeFile[],
+    ) => Promise<T>,
+  ): Promise<T> {
+    const root = await this.mediaDirectory(worldId);
+    return this.operations.withWorldLocalMetadataMutation(worldId, async () => {
+      await readPublicationAt(root);
+      const files = (await new WorldLedgerAuthority(root).recover()).state.map(
+        (f) => ({ ...f, path: `state/${f.path}` }),
+      );
+      return operation(new MediaStore(root), files);
+    });
   }
 
   async backgroundDirectory(worldId: string): Promise<string | undefined> {
@@ -1477,6 +1562,7 @@ export class FileNativeWorldStore {
       endpoint.state,
       draft,
       fingerprint,
+      await this.readMediaAssets(worldId),
     );
     return { ...preview, previewFingerprint: sha256(JSON.stringify(preview)) };
   }
@@ -1487,9 +1573,10 @@ export class FileNativeWorldStore {
     state: readonly ContentTreeFile[],
     draft: readonly ContentTreeFile[],
     fingerprint: string,
+    mediaAssets: readonly MediaAsset[] = [],
   ): PromptPreview {
     const rendered = new PlayerViewRenderer().render({
-      snapshot: openWorldDocumentSnapshot(state),
+      snapshot: openWorldDocumentSnapshot(state, mediaAssets),
       control:
         draft.find(({ path }) => path === "player-views.yaml")?.contents ?? "",
     });
@@ -1506,6 +1593,7 @@ export class FileNativeWorldStore {
           controlFingerprint: fingerprint,
           documentSnapshot: WorldDocumentStore.open({
             layout: "world_state",
+            mediaAssets,
             files: [
               ...state.map(({ path, contents }) => ({
                 path: `state/${path}`,
@@ -1559,6 +1647,7 @@ export class FileNativeWorldStore {
             endpoint.state,
             draft,
             fingerprint,
+            await this.readMediaAssets(worldId),
           );
           if (
             expectedPreviewFingerprint !== undefined &&
@@ -1702,6 +1791,7 @@ export class FileNativeWorldStore {
         const control = await authority.recoverControl(recovered.head);
         return {
           worldId,
+          mediaAssets: await this.readMediaAssets(worldId),
           parentHead: recovered.head,
           files: [...recovered.state, ...control].reduce<
             Record<string, string>
@@ -1750,6 +1840,7 @@ export class FileNativeWorldStore {
     ]);
     return {
       worldId,
+      mediaAssets: await this.readMediaAssets(worldId),
       parentHead: endpoint.head,
       files: [...endpoint.state, ...control].reduce<Record<string, string>>(
         (files, { path, contents }, index) => {
@@ -2417,7 +2508,10 @@ export class FileNativeWorldStore {
                   path: `control/${file.path}`,
                 })),
               ],
-              { requireOpening: false },
+              {
+                requireOpening: false,
+                mediaAssets: await this.readMediaAssets(input.worldId),
+              },
             );
             if (inspection.status !== "usable")
               throw new FileNativeWorldCreationError(
@@ -2631,6 +2725,7 @@ export class FileNativeWorldStore {
     prompt: CreationPreviewInput | undefined,
     packageFiles: readonly ContentTreeFile[],
     worldId: string,
+    mediaAssets: readonly MediaAsset[] = [],
   ): { preview?: PromptPreview } {
     if (prompt === undefined) return {};
     packageFiles = packageFiles.filter((file) => !isBackgroundPath(file.path));
@@ -2645,6 +2740,7 @@ export class FileNativeWorldStore {
           ),
           documentSnapshot: WorldDocumentStore.open({
             layout: "content_package",
+            mediaAssets,
             files: packageFiles,
           }),
           history: { [openingMessage.messageId]: openingMessage.exactText },
@@ -3240,6 +3336,7 @@ const forkClosureEntries = [
   join("runtime", "genesis.json"),
   join("runtime", "play-genesis-timeline.json"),
   "artifacts",
+  "media",
 ];
 
 async function copyForkClosure(
@@ -3268,9 +3365,11 @@ async function copyForkClosure(
 
 function openWorldDocumentSnapshot(
   files: readonly ContentTreeFile[],
+  mediaAssets: readonly MediaAsset[] = [],
 ): WorldDocumentStore {
   return WorldDocumentStore.open({
     layout: "world_state",
+    mediaAssets,
     files: files.map((file) => ({
       path: `state/${file.path}`,
       contents: file.contents,
@@ -3643,4 +3742,20 @@ async function readOptionalJsonFile(path: string): Promise<unknown> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
+}
+
+function assertWorldMediaIdentities(
+  files: readonly ContentTreeFile[],
+  media: readonly MediaAsset[],
+): void {
+  if (!media.length) return;
+  const snapshot = openWorldDocumentSnapshot(files, media);
+  const conflict = snapshot.diagnostics.find(
+    (d) =>
+      d.code === "document_identity_duplicate" ||
+      d.code === "document_short_ref_duplicate",
+  );
+  if (conflict) throw new Error(conflict.message);
+  if (media.some((a) => a.ref.startsWith("dir-")))
+    throw new Error("The @dir- prefix is reserved for directory handles");
 }

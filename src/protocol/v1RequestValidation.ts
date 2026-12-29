@@ -87,6 +87,30 @@ const requiredFields = {
   "preferences.read": {},
   "protagonist-templates.read": {},
   "model.read": {},
+  "media.list": { owner: preferenceTarget },
+  "media.add": {
+    owner: preferenceTarget,
+    title: text,
+    source: {
+      oneOf: [
+        {
+          type: "object",
+          properties: { kind: { const: "upload" }, base64: text },
+          required: ["kind", "base64"],
+          additionalProperties: false,
+        },
+        {
+          type: "object",
+          properties: { kind: { const: "generated" }, operationId: text },
+          required: ["kind", "operationId"],
+          additionalProperties: false,
+        },
+      ],
+    },
+  },
+  "media.update": { owner: preferenceTarget, id: text },
+  "media.visual-style.set": { owner: preferenceTarget, visualStyle: string },
+  "media.suggest": { owner: preferenceTarget },
   "image.connections.read": {},
   "image.connections.save": { connection: object },
   "image.connections.select": { connectionId: text },
@@ -1007,6 +1031,52 @@ const afterTurnNote: Partial<Record<Command, readonly Check[]>> = {
 };
 
 const afterRequired: Partial<Record<Command, readonly Check[]>> = {
+  "media.add": [
+    check(
+      exactFields({
+        owner: preferenceTarget,
+        title: text,
+        source: object,
+        ref: text,
+        description: string,
+      }),
+      "Invalid media creation fields",
+    ),
+  ],
+  "media.update": [
+    check(
+      exactFields({
+        owner: preferenceTarget,
+        id: text,
+        title: text,
+        description: string,
+        retired: boolean,
+        focalPoint: {
+          anyOf: [
+            { type: "null" },
+            {
+              type: "object",
+              properties: { x: number, y: number },
+              required: ["x", "y"],
+              additionalProperties: false,
+            },
+          ],
+        },
+      }),
+      "Invalid media update fields",
+    ),
+  ],
+  "media.suggest": [
+    check(
+      exactFields({
+        owner: preferenceTarget,
+        documentRef: text,
+        intent: string,
+      }),
+      "Invalid media prompt fields",
+    ),
+  ],
+
   ...configChecks,
   ...contentChecks,
   ...playChecks,
