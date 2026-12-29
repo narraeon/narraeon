@@ -3,7 +3,7 @@ import type { MediaAssetView } from "../../src/protocol/media.ts";
 import type { ContentTreeFile, V1Request } from "../../src/protocol/v1.ts";
 import { v1Protocol } from "../../src/protocol/v1.ts";
 import { test } from "../support/isolatedRuntimeTest.ts";
-test.use({ runtimeScope: "media-presentation" });
+test.use({ runtimeScope: "media-presentation", actionTimeout: 8_000 });
 
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4f6oDAAUdAlIoRUOeAAAAAElFTkSuQmCC";
@@ -152,8 +152,17 @@ context:
             (image) => getComputedStyle(image).objectPosition,
           ),
         ).toBe("20% 70%");
-      if (width > 640)
-        await page.getByRole("button", { name: "此刻", exact: true }).click();
+      const railButton = page.getByRole("button", {
+        name: "此刻",
+        exact: true,
+      });
+      // Resizing an already-open world preserves the desktop rail as a mobile
+      // overlay. Close it before interacting with the header strip.
+      if (
+        ((await railButton.getAttribute("aria-pressed")) === "true") !==
+        width > 640
+      )
+        await railButton.click();
       const region = page.getByRole("region", { name: "在场人物图片" });
       if (count === 0) {
         await expect(region).toHaveCount(0);

@@ -296,6 +296,16 @@ function resolveWholeDocument(
       code: "unresolved_selector",
       message: "The selector codec does not match the target document",
     };
+  const selectedImage =
+    read.document.mediaAsset === true
+      ? image?.(read.document.shortRef)
+      : undefined;
+  if (selectedImage)
+    return {
+      ok: true,
+      value: { $ref: "@" + read.document.shortRef, image: selectedImage },
+      shortRef: read.document.shortRef,
+    };
   if (read.codec === "markdown")
     return {
       ok: true,

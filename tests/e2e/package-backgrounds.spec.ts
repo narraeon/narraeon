@@ -426,7 +426,7 @@ test("the image and the paper behind the words can be faded independently in eac
   await expect(paper).toHaveValue(defaultPaper);
   await enter(first);
   await page.getByRole("button", { name: "恢复默认", exact: true }).click();
-  await expect(images.locator("option:checked")).toHaveText("A");
+  await expect(images.locator("option:checked")).toHaveText("自动跟随");
   await page.reload();
   await settings.click();
   await expect(image).toHaveValue(defaultImage);
