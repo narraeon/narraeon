@@ -1,3 +1,4 @@
+import { useMediaLibrary } from "./MediaWorkspace.tsx";
 import { FileEditorMode, FileSourceEditor } from "./FileSourceEditor.tsx";
 import { browserUUID } from "./browser-uuid.ts";
 import { getWebLocale, uiText } from "./i18n.ts";
@@ -166,9 +167,10 @@ export function WorldFrameEditor({
   const parsed = useMemo(() => readWorldFrame(contents), [contents]);
   const [sourceRequested, setSourceRequested] = useState(false);
   const showSource = sourceRequested || parsed.value === null;
+  const library = useMediaLibrary();
   const worldDraft = useMemo(
-    () => buildWorldDocumentDraft(files, layout),
-    [files, layout],
+    () => buildWorldDocumentDraft(files, layout, library?.assets),
+    [files, layout, library?.assets],
   );
   const documents = useMemo(
     () => frameDocumentOptions(worldDraft),
