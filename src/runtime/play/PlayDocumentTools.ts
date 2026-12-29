@@ -1670,8 +1670,8 @@ function searchState(
   const renderedHits = result.matches
     .map(({ document, referenceProjection, range }) =>
       zh
-        ? `- @${document.shortRef} · ${document.title}${document.mediaAsset ? "（图片素材，只读）" : ""} · 第 ${range.start.line} 行，第 ${range.start.column} 列\n  命中原文：${JSON.stringify(referenceProjection.text)}\n  原文片段（机械引用显示为 @短引用）：\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`
-        : `- @${document.shortRef} · ${document.title}${document.mediaAsset ? " (read-only image)" : ""} · line ${range.start.line}, column ${range.start.column}\n  Exact match: ${JSON.stringify(referenceProjection.text)}\n  Exact-match excerpt (mechanical references appear as @short-refs):\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`,
+        ? `- @${document.shortRef} · ${document.title}${document.mediaAsset ? (document.retired ? "（已退役图片，只读）" : "（图片素材，只读）") : ""} · 第 ${range.start.line} 行，第 ${range.start.column} 列\n  命中原文：${JSON.stringify(referenceProjection.text)}\n  原文片段（机械引用显示为 @短引用）：\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`
+        : `- @${document.shortRef} · ${document.title}${document.mediaAsset ? (document.retired ? " (retired read-only image)" : " (read-only image)") : ""} · line ${range.start.line}, column ${range.start.column}\n  Exact match: ${JSON.stringify(referenceProjection.text)}\n  Exact-match excerpt (mechanical references appear as @short-refs):\n${quoteMarkdown(referenceProjection.excerpt, "  ")}`,
     )
     .join("\n");
   if (zh) {

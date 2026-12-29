@@ -1096,3 +1096,112 @@ $document:
 function nestedYaml(depth: number): string {
   return `${Array.from({ length: depth }, (_, index) => `${"  ".repeat(index)}层${index}:`).join("\n")}\n${"  ".repeat(depth)}值: 到达\n`;
 }
+
+test("media metadata is part of unified references and search but never an editable document", () => {
+  const media = {
+    id: "image-a",
+    ref: "photo-a",
+    title: "Night street",
+    description: "A wet street under moonlight",
+    retired: false,
+  };
+  const files = [
+    {
+      path: "state/hero.yaml",
+      contents: yamlDocument({ body: "肖像: { $ref: image-a }\n" }),
+    },
+  ];
+  const snapshot = WorldDocumentStore.open({
+    layout: "world_state",
+    files,
+    mediaAssets: [media],
+  });
+  expect(snapshot.status).toBe("usable");
+  expect(snapshot.files).toEqual(files);
+  expect(
+    snapshot.query({
+      kind: "select_node",
+      document: { shortRef: "hero" },
+      locator: { yaml: ["肖像"] },
+    }),
+  ).toMatchObject({
+    ok: true,
+    references: [
+      {
+        target: {
+          shortRef: "photo-a",
+          documentId: "image-a",
+          mediaAsset: true,
+        },
+      },
+    ],
+  });
+  expect(
+    snapshot.query({
+      kind: "read_document",
+      document: { shortRef: "photo-a" },
+    }),
+  ).toMatchObject({
+    ok: true,
+    body: "Night street\n\nA wet street under moonlight",
+    document: { mediaAsset: true },
+  });
+  expect(
+    snapshot.query({ kind: "literal_search", query: "moonlight" }),
+  ).toMatchObject({
+    ok: true,
+    matches: [{ document: { shortRef: "photo-a", mediaAsset: true } }],
+  });
+  const revised = snapshot.revise({
+    commands: [
+      {
+        kind: "patch",
+        document: { shortRef: "hero" },
+        edits: [
+          {
+            op: "replace",
+            locator: { yaml: ["肖像"] },
+            value: { $ref: "@photo-a" },
+          },
+        ],
+      },
+    ],
+  });
+  expect(revised.ok).toBe(true);
+  const rejected = snapshot.revise({
+    commands: [
+      { kind: "retire", document: { shortRef: "photo-a" }, retired: true },
+    ],
+  });
+  expect(rejected.ok).toBe(false);
+  const duplicate = snapshot.withFiles([
+    ...files,
+    {
+      path: "state/duplicate.yaml",
+      contents: yamlDocument({ id: "different-id", ref: "photo-a" }),
+    },
+  ]);
+  expect(duplicate.status).toBe("needs_repair");
+  expect(
+    duplicate.diagnostics.some(
+      (d) => d.code === "document_short_ref_duplicate",
+    ),
+  ).toBe(true);
+  const duplicateId = snapshot.withFiles([
+    ...files,
+    {
+      path: "state/duplicate.yaml",
+      contents: yamlDocument({ id: media.id, ref: "different-ref" }),
+    },
+  ]);
+  expect(
+    duplicateId.diagnostics.some(
+      (d) => d.code === "document_identity_duplicate",
+    ),
+  ).toBe(true);
+  const retired = snapshot.withMediaAssets([{ ...media, retired: true }]);
+  expect(retired.status).toBe("usable");
+  expect(
+    retired.query({ kind: "read_document", document: { shortRef: "photo-a" } }),
+  ).toMatchObject({ ok: true, document: { retired: true } });
+});

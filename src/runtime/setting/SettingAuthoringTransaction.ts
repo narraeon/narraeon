@@ -2775,8 +2775,8 @@ function searchDocuments(
   const end = offset + page.length;
   const complete = end >= groups.length;
   const lines = page.map(
-    ({ shortRef, line, columns, excerpt }) =>
-      `- @${shortRef} · ${line}:${columns.join(",")}\n  ${JSON.stringify(excerpt)}`,
+    ({ shortRef, line, columns, excerpt, image, retired }) =>
+      `- @${shortRef}${image ? localized(locale, retired ? " (retired read-only image)" : " (read-only image)", retired ? "（已退役图片，只读）" : "（图片素材，只读）") : ""} · ${line}:${columns.join(",")}\n  ${JSON.stringify(excerpt)}`,
   );
   return success(
     `# ${localized(locale, "Literal setting search", "设定字面搜索")}\n\n${lines.join("\n") || localized(locale, "Zero literal matches do not prove the fact is absent.", "0 个字面命中不证明设定中不存在该事实。")}\n\n${pageFooter(
@@ -2793,7 +2793,7 @@ function searchDocuments(
 }
 
 interface LiteralSearchMatch {
-  document: { shortRef: string };
+  document: { shortRef: string; mediaAsset?: true; retired?: boolean };
   range: { start: { line: number; column: number } };
   referenceProjection: { excerpt: string };
 }
@@ -2826,15 +2826,19 @@ function groupMatchesByLine(matches: readonly LiteralSearchMatch[]): {
   line: number;
   columns: number[];
   excerpt: string;
+  image?: true;
+  retired?: boolean;
 }[] {
   const groups: {
     shortRef: string;
     line: number;
     columns: number[];
     excerpt: string;
+    image?: true;
+    retired?: boolean;
   }[] = [];
   for (const {
-    document: { shortRef },
+    document: { shortRef, mediaAsset, retired },
     range: { start },
     referenceProjection: { excerpt },
   } of matches) {
@@ -2847,6 +2851,7 @@ function groupMatchesByLine(matches: readonly LiteralSearchMatch[]): {
         line: start.line,
         columns: [start.column],
         excerpt,
+        ...(mediaAsset ? { image: true, retired: retired ?? false } : {}),
       });
   }
   return groups;
