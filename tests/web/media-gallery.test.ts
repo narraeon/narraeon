@@ -37,60 +37,57 @@ function fixture(override?: (input: V1Request) => unknown) {
       await Promise.resolve();
       const result = override?.(input);
       if (result !== undefined) return result;
-        if(input.type===)
-          return { assets, visualStyle: "暮色水彩" };
-        if(input.type===)
-          return { prompt: "暮色中的渡口" };
-        if(input.type===)
-          return {
-            selectedConnectionId: "selected",
-            connections: [{ connectionId: "selected", name: "测试图像连接" }],
-          };
-        if(input.type===)
-          return operations.get(input.operationId) ?? null;
-        if(input.type===){
-          const result: ImageOperationView = {
-            operationId: input.operationId,
-            connectionId: input.connectionId,
-            prompt: input.prompt,
-            status: "succeeded",
-            assetUrl: "/images/" + input.operationId,
-          };
-          operations.set(result.operationId, result);
-          return result;
-        }
-        if(input.type===){
-          const id = "image-" + assets.length;
-          const asset: MediaAssetView = {
-            id,
-            ref: id,
-            title: input.title,
-            description: input.description ?? "",
-            blobId: "a".repeat(64),
-            width: 1,
-            height: 1,
-            byteLength: 69,
-            mediaType: "image/png",
-            retired: false,
-            assetUrl:
-              "/api/runtime/v1/media/package/" + input.owner.id + "/" + id,
-          };
-          assets = [...assets, asset];
-          return asset;
-        }
-        if(input.type===){
-          const asset = assets.find((asset) => asset.id === input.id)!;
-          const next = {
-            ...asset,
-            retired: input.retired ?? asset.retired,
-            title: input.title ?? asset.title,
-          };
-          assets = assets.map((asset) =>
-            asset.id === input.id ? next : asset,
-          );
-          return next;
-        }
-        throw new Error("Unexpected request " + input.type);
+      if (input.type === "media.list")
+        return { assets, visualStyle: "暮色水彩" };
+      if (input.type === "media.suggest") return { prompt: "暮色中的渡口" };
+      if (input.type === "image.connections.read")
+        return {
+          selectedConnectionId: "selected",
+          connections: [{ connectionId: "selected", name: "测试图像连接" }],
+        };
+      if (input.type === "image.operation.read")
+        return operations.get(input.operationId) ?? null;
+      if (input.type === "image.generate") {
+        const result: ImageOperationView = {
+          operationId: input.operationId,
+          connectionId: input.connectionId,
+          prompt: input.prompt,
+          status: "succeeded",
+          assetUrl: "/images/" + input.operationId,
+        };
+        operations.set(result.operationId, result);
+        return result;
+      }
+      if (input.type === "media.add") {
+        const id = "image-" + assets.length;
+        const asset: MediaAssetView = {
+          id,
+          ref: id,
+          title: input.title,
+          description: input.description ?? "",
+          blobId: "a".repeat(64),
+          width: 1,
+          height: 1,
+          byteLength: 69,
+          mediaType: "image/png",
+          retired: false,
+          assetUrl:
+            "/api/runtime/v1/media/package/" + input.owner.id + "/" + id,
+        };
+        assets = [...assets, asset];
+        return asset;
+      }
+      if (input.type === "media.update") {
+        const asset = assets.find((asset) => asset.id === input.id)!;
+        const next = {
+          ...asset,
+          retired: input.retired ?? asset.retired,
+          title: input.title ?? asset.title,
+        };
+        assets = assets.map((asset) => (asset.id === input.id ? next : asset));
+        return next;
+      }
+      throw new Error("Unexpected request " + input.type);
     });
   return { client, request, operations };
 }
@@ -115,8 +112,8 @@ async function open() {
   const dialog = within(await screen.findByRole("dialog", { name: "图片库" }));
   await waitFor(() =>
     expect(
-      dialog.getByRole<HTMLButtonElement>("button",{
-          name:"生成图片"
+      dialog.getByRole<HTMLButtonElement>("button", {
+        name: "生成图片",
       }).disabled,
     ).toBe(false),
   );
