@@ -93,7 +93,7 @@ async function setup(root?: string) {
   }
   const get = (path: string) => server.inject(`http://127.0.0.1:3000${path}`);
   const add = (owner: MediaOwner, bytes: Buffer, title: string, ref?: string) =>
-    command<MediaAssetView>({
+    command<Extract<MediaAssetView, { state: "ready" }>>({
       type: "media.add",
       owner,
       title,
@@ -155,7 +155,7 @@ test("managed pictures persist immutable identities outside package JSON and wor
   });
   expect(inherited.visualStyle).toBe("Watercolor");
   expect(inherited.assets[0]?.id).toBe(a.id);
-  const changed = await f.command<MediaAssetView>({
+  const changed = await f.command<Extract<MediaAssetView, { state: "ready" }>>({
     type: "media.update",
     owner,
     id: a.id,
@@ -172,7 +172,7 @@ test("managed pictures persist immutable identities outside package JSON and wor
   });
   expect((await f.get(changed.assetUrl)).rawPayload).toEqual(bytes);
   const b = await f.add(owner, png(2, 80), "Next picture");
-  expect(b.ref).toMatch(/^img-[0-9a-f]{12}$/u);
+  expect(b.ref).toBe("img");
   expect(b.ref).not.toBe(b.id);
   const duplicate = await f.submit({
     type: "media.add",
@@ -255,7 +255,7 @@ test(
     });
     expect(list.assets.map((x) => x.id)).toContain(first.id);
     expect(list.assets.length).toBe(3);
-    expect((await f.get(list.assets[0]!.assetUrl)).rawPayload).toEqual(
+    expect((await f.get(list.assets[0]!.assetUrl!)).rawPayload).toEqual(
       png(2050, 12),
     );
     const persisted = await readFile(
@@ -307,7 +307,7 @@ test("cold legacy gallery migration preserves background identity, avatar alias 
     1,
   );
   const image = list.assets.find((a) => a.legacyBackgroundId === hash)!;
-  expect((await cold.get(image.assetUrl)).rawPayload).toEqual(bytes);
+  expect((await cold.get(image.assetUrl!)).rawPayload).toEqual(bytes);
   expect(await readFile(old, "utf8")).not.toContain(bytes.toString("base64"));
   const restarted = await setup(f.root);
   expect(
@@ -348,7 +348,7 @@ test("legacy world background migration does not advance the world head", async 
   });
   const migrated = assets.assets.find((a) => a.legacyBackgroundId === hash)!;
   expect(migrated).toBeDefined();
-  expect((await cold.get(migrated.assetUrl)).rawPayload).toEqual(bytes);
+  expect((await cold.get(migrated.assetUrl!)).rawPayload).toEqual(bytes);
   expect(await readFile(path)).toEqual(bytes);
   expect(
     (

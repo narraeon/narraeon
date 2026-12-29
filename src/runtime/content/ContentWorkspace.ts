@@ -406,7 +406,9 @@ export class ContentWorkspace {
           );
         const index = await store.read();
         const mediaBytes = new Map(
-          index.assets.map((a) => [a.blobId, a.byteLength]),
+          index.assets.flatMap((a) =>
+            a.state === "ready" ? [[a.blobId, a.byteLength] as const] : [],
+          ),
         );
         const textBytes = files.reduce(
           (sum, f) =>

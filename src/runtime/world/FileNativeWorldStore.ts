@@ -2013,6 +2013,7 @@ export class FileNativeWorldStore {
           headPosition(sourceHead),
         );
         await copyForkClosure(sourceRoot, staging, ledger.shouldCopy);
+        await new MediaStore(staging).detachGenerationBindings();
         await ledger.finish(staging);
         await forkArtifactClosure(staging, {
           sourceWorldId: input.sourceWorldId,
