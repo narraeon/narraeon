@@ -1,6 +1,8 @@
 import { createServer } from "node:http";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import { test } from "../support/isolatedRuntimeTest.ts";
+import { createZip } from "../support/createZip.ts";
+import type { MediaLibraryView } from "../../src/protocol/media.ts";
 import type {
   ContentTreeFile,
   V1PlayTimelinePage,
@@ -102,26 +104,38 @@ test("dialogue skin is a reversible view of the frozen story, including streamed
         maxOutputTokens: 8192,
       },
     });
-    const { localId: packageId } = await rpc<{ localId: string }>(page, {
+    const { localId: templateId } = await rpc<{ localId: string }>(page, {
       type: "content.create",
     });
-    const { files, treeRevision } = await rpc<{
-      files: ContentTreeFile[];
-      treeRevision: string;
-    }>(page, { type: "content.read", packageId });
-    await rpc(page, {
-      type: "content.replace",
-      packageId,
-      baseTreeRevision: treeRevision,
-      files: [
-        ...files,
-        {
-          path: "control/assets/avatars/Dr. Lin.png",
-          contents: avatar,
-          encoding: "base64",
-        },
-      ],
+    const { files } = await rpc<{ files: ContentTreeFile[] }>(page, {
+      type: "content.read",
+      packageId: templateId,
     });
+    // Exercise the supported legacy ZIP import, not text-tree mutation of a
+    // binary asset. Import migrates the old named avatar to the media library.
+    const imported = await page.request.post(
+      "/api/runtime/v1/content-archives?title=Dialogue%20avatar%20fixture",
+      {
+        headers: { "content-type": "application/zip" },
+        data: createZip([
+          ...files.map(({ path, contents, encoding }) => ({
+            path,
+            contents:
+              encoding === "base64"
+                ? Buffer.from(contents, "base64")
+                : contents,
+          })),
+          {
+            path: "control/assets/avatars/Dr. Lin.png",
+            contents: Buffer.from(avatar, "base64"),
+          },
+        ]),
+      },
+    );
+    expect(imported.ok(), await imported.text()).toBe(true);
+    const { localId: packageId } = (await imported.json()) as {
+      localId: string;
+    };
     const {
       world: { worldId },
     } = await rpc<{ world: { worldId: string } }>(page, {
@@ -130,6 +144,15 @@ test("dialogue skin is a reversible view of the frozen story, including streamed
       operationId: crypto.randomUUID(),
     });
     const target = { kind: "world" as const, id: worldId };
+    const media = await rpc<MediaLibraryView>(page, {
+      type: "media.list",
+      owner: target,
+    });
+    const avatars = media.assets.filter(
+      ({ legacyAvatarName }) => legacyAvatarName === actorName,
+    );
+    expect(avatars).toHaveLength(1);
+    const avatarUrl = avatars[0]!.assetUrl;
     const choosePreset = (id: string) =>
       rpc(page, {
         type: "object-preferences.set",
@@ -238,7 +261,7 @@ test("dialogue skin is a reversible view of the frozen story, including streamed
     await expect(
       latest.locator('[data-dialogue-skin="bubbles"]'),
     ).toBeVisible();
-    const avatarImage = latest.locator('img[src^="data:image/png;base64,"]');
+    const avatarImage = latest.locator(`img[src="${avatarUrl}"]`);
     await expect(avatarImage).toHaveCount(1);
     await expect
       .poll(() =>
