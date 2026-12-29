@@ -5,6 +5,7 @@ import {
   type StoryVisualSection,
 } from "../shared/story-visual-blocks.ts";
 import { uiText } from "./i18n.ts";
+import { useMediaLibrary } from "./MediaWorkspace.tsx";
 import { StoryRichText, type StoryImageResolver } from "./StoryRichText.tsx";
 import styles from "./StoryVisualBlocks.module.css";
 
@@ -29,6 +30,17 @@ export function StoryVisualBlock({
   section: Exclude<StoryVisualSection, { kind: "text" }>;
   visuals?: StoryVisualEnvironment | undefined;
 }) {
+  // Reading ordinary story text never fetches the asset library. Visual blocks
+  // request the shared metadata only when they may need a local reference or
+  // generation style; an image-free richtext paragraph is independent of it.
+  useMediaLibrary(
+    visuals !== undefined &&
+      (section.kind === "image"
+        ? section.ref !== ""
+        : section.kind === "image-proposal"
+          ? section.complete && visuals.renderProposal !== undefined
+          : section.complete && section.body.includes("@")),
+  );
   if (section.kind === "image") {
     const asset = visuals?.resolveImage(section.ref);
     return asset === undefined ? (

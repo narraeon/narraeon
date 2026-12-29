@@ -64,13 +64,11 @@ export function StoryImageProvider({
 }) {
   // Shared metadata view; even retired references remain resolvable in history.
   const notifyMediaChanged = useMediaWorkspace()?.notifyChanged;
-  const library = useMediaLibrary(
-    client !== undefined && worldId !== undefined,
-  );
   const openImage = useMediaLightbox();
   const [records, setRecords] = useState<StoryImageView[]>([]);
   const [ready, setReady] = useState(false);
   const [manual, setManual] = useState<string>();
+  const library = useMediaLibrary(manual !== undefined || records.length > 0);
   const load = useCallback(
     () =>
       client && worldId
