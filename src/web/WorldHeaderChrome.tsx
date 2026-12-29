@@ -117,7 +117,11 @@ export function WorldHeaderChrome({
         : new ResizeObserver(updateOverlayTop);
     observer?.observe(header, { box: "border-box" });
     // The workspace app bar can move the header without changing its own height.
+    // The visual header wrapper uses display: contents on desktop. Observe
+    // the actual boxed reader as well as the wrapper (which gains a box on mobile).
     if (header.parentElement) observer?.observe(header.parentElement);
+    const reader = header.closest(".world-reader-shell");
+    if (reader && reader !== header.parentElement) observer?.observe(reader);
     window.addEventListener("resize", updateOverlayTop);
     return () => {
       observer?.disconnect();

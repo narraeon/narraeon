@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import type { PlayerImages } from "../protocol/playerImages.ts";
 import type { ContentTreeFile } from "../protocol/v1.ts";
 import type { StoryAvatars } from "./StoryDialogue.tsx";
 import { requestRuntime, type WorldPageClient } from "./WorldPlayStore.ts";
@@ -12,6 +13,9 @@ const imageTypes = {
   gif: "image/gif",
 } as const;
 const empty: StoryAvatars = new Map();
+export const PlayerImageContext = createContext<PlayerImages | undefined>(
+  undefined,
+);
 
 /** Inspect only existing local control files, never construct a path from a speaker. */
 export function storyAvatarsFromControl(
@@ -36,12 +40,31 @@ export function useStoryAvatars(
   worldId: string | undefined,
   enabled: boolean,
 ): StoryAvatars {
+  const imageProjection = useContext(PlayerImageContext);
+  const projected = useMemo(
+    () =>
+      imageProjection
+        ? new Map(
+            imageProjection.avatars.map(({ name, assetUrl }) => [
+              name,
+              assetUrl,
+            ]),
+          )
+        : undefined,
+    [imageProjection],
+  );
   const [projection, setProjection] = useState<{
     worldId: string;
     avatars: StoryAvatars;
   }>();
   useEffect(() => {
-    if (!enabled || !client || !worldId || projection?.worldId === worldId)
+    if (
+      projected ||
+      !enabled ||
+      !client ||
+      !worldId ||
+      projection?.worldId === worldId
+    )
       return;
     let stopped = false;
     void requestRuntime<ContentTreeFile[]>(client, {
@@ -59,7 +82,8 @@ export function useStoryAvatars(
     return () => {
       stopped = true;
     };
-  }, [client, worldId, enabled, projection?.worldId]);
+  }, [client, worldId, enabled, projection?.worldId, projected]);
+  if (projected) return projected;
   return projection?.worldId === worldId
     ? (projection?.avatars ?? empty)
     : empty;

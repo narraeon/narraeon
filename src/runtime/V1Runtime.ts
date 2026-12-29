@@ -821,7 +821,11 @@ export class V1Runtime {
           target.kind === "package"
             ? await this.#content.readPackageScriptGrants(target.id)
             : await this.#worlds.readPackageScriptGrants(target.id);
-        return previewLocalPlayerViews(target, files, grants);
+        const assets =
+          target.kind === "package"
+            ? await this.#content.readMediaAssets(target.id)
+            : await this.#worlds.readMediaAssets(target.id);
+        return previewLocalPlayerViews(target, files, grants, assets);
       }
       case "object-preferences.read":
         return this.#objectConfiguration.view(request.target);

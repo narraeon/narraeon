@@ -1,3 +1,4 @@
+import { DocumentImages } from "./DocumentImageBinding.tsx";
 import type { PreviewLocalPlayerViews } from "./PlayerViewEditor.tsx";
 import { ReadingRange } from "./ReadingRange.tsx";
 import { WorldBackgroundPicker } from "./WorldStoryBackground.tsx";
@@ -254,6 +255,7 @@ function WorldDocumentCard({
           {uiText("修订")}
         </button>
       </header>
+      <DocumentImages file={{ ...file, path: "state/" + file.path }} />
       {reading.kind === "markdown" ? (
         <StoryMarkdown
           className="world-document-markdown"

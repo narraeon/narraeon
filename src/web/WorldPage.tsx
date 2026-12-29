@@ -1,3 +1,10 @@
+import {
+  MediaGalleryButton,
+  useMediaObservation,
+  useMediaWorkspace,
+} from "./MediaWorkspace.tsx";
+import { PlayerPortraits } from "./PlayerPortraits.tsx";
+import { PlayerImageContext } from "./StoryAvatars.ts";
 import type { LocalPlayerViewPreview } from "./PlayerViewEditor.tsx";
 import { ChatGptUsageLink } from "./ChatGptConnectionFields.tsx";
 import {
@@ -25,7 +32,10 @@ import {
 import { PlayComposer } from "./PlayComposer.tsx";
 import { StorySkinControl, useStorySkin } from "./StoryDialogue.tsx";
 import { readStoryPresentation } from "./story-presentation.ts";
-import { WorldPlaySurface } from "./WorldStoryBackground.tsx";
+import {
+  WorldPlaySurface,
+  WorldBackgroundPlaceholder,
+} from "./WorldStoryBackground.tsx";
 import { useWorldBackgrounds } from "./useWorldBackgrounds.ts";
 import {
   WorldHeaderChrome,
@@ -294,7 +304,7 @@ export function WorldPage({
   const aiReadingButtonRef = useRef<HTMLButtonElement>(null);
   const rightRailCloseRef = useRef<HTMLButtonElement>(null);
   const [readingOpen, setReadingOpen] = useState(false);
-  const backgrounds = useWorldBackgrounds(client, worldId);
+  const mediaWorkspace = useMediaWorkspace();
   const readingButtonRef = useRef<HTMLButtonElement>(null);
   const readingPanelId = useId();
   function closeReadingPreferences(): void {
@@ -594,6 +604,29 @@ export function WorldPage({
     onWorldRead,
     onCancellationObserved,
   });
+
+  const playerImages = world?.playerViews.images;
+  const backgrounds = useWorldBackgrounds(
+    client,
+    worldId,
+    playerImages?.background,
+    mediaWorkspace?.revision,
+    readingOpen,
+  );
+  useMediaObservation(
+    workspace?.stamp
+      ? `${workspace.stamp.instance}:${workspace.stamp.coreRevision}`
+      : undefined,
+    readingOpen ||
+      backgrounds.images.length > 0 ||
+      (backgrounds.choice !== "__automatic__" && backgrounds.choice !== ""),
+  );
+  const lastMediaRevision = useRef(mediaWorkspace?.localRevision);
+  useEffect(() => {
+    if (lastMediaRevision.current === mediaWorkspace?.localRevision) return;
+    lastMediaRevision.current = mediaWorkspace?.localRevision;
+    void refreshWorld().catch(() => undefined);
+  }, [mediaWorkspace?.localRevision, refreshWorld]);
 
   useLayoutEffect(() => {
     storyItems.current = playTimeline?.items ?? [];
@@ -2418,7 +2451,7 @@ export function WorldPage({
         ? uiText("需要处理")
         : undefined;
 
-  return (
+  const content = (
     <main
       className={`world-reader-page ${readingPreferences.showTechnicalInfo ? "is-detailed-mode" : "is-story-mode"}`}
       style={
@@ -2473,42 +2506,48 @@ export function WorldPage({
           leftRailOpen={leftRailOpen}
           rightRailOpen={rightRailOpen}
         >
-          <WorldHeaderChrome
-            worldTitle={worldTitle}
-            leftRailOpen={leftRailOpen}
-            nowButtonRef={nowButtonRef}
-            rightRail={rightRailOpen ? rightRailTab : null}
-            rightRailId={rightRailId}
-            moreButtonRef={moreButtonRef}
-            documentsButtonRef={documentsButtonRef}
-            aiReadingButtonRef={aiReadingButtonRef}
-            readingOpen={readingOpen}
-            readingButtonRef={readingButtonRef}
-            readingPanelId={readingPanelId}
-            onBack={showWorkspaceBack ? onBack : undefined}
-            onToggleNow={() => {
-              if (leftRailOpen) closeLeftRail();
-              else setLeftRailOpen(true);
-            }}
-            onToggleRail={(tab) => {
-              if (rightRailOpen && rightRailTab === tab) {
-                closeRightRail();
-                return;
-              }
-              if (rightRailOpen)
-                rightRailCloseRef.current?.focus({ preventScroll: true });
-              setRightRailTab(tab);
-              setRightRailOpen(true);
-              setReadingOpen(false);
-            }}
-            onToggleReading={() => {
-              if (readingOpen) closeReadingPreferences();
-              else setReadingOpen(true);
-              setRightRailOpen(false);
-            }}
-            onManage={(opener) => openPlayDialog("manage", opener)}
-          />
+          <div className="world-visual-header">
+            <WorldHeaderChrome
+              worldTitle={worldTitle}
+              leftRailOpen={leftRailOpen}
+              nowButtonRef={nowButtonRef}
+              rightRail={rightRailOpen ? rightRailTab : null}
+              rightRailId={rightRailId}
+              moreButtonRef={moreButtonRef}
+              documentsButtonRef={documentsButtonRef}
+              aiReadingButtonRef={aiReadingButtonRef}
+              readingOpen={readingOpen}
+              readingButtonRef={readingButtonRef}
+              readingPanelId={readingPanelId}
+              onBack={showWorkspaceBack ? onBack : undefined}
+              onToggleNow={() => {
+                if (leftRailOpen) closeLeftRail();
+                else setLeftRailOpen(true);
+              }}
+              onToggleRail={(tab) => {
+                if (rightRailOpen && rightRailTab === tab) {
+                  closeRightRail();
+                  return;
+                }
+                if (rightRailOpen)
+                  rightRailCloseRef.current?.focus({ preventScroll: true });
+                setRightRailTab(tab);
+                setRightRailOpen(true);
+                setReadingOpen(false);
+              }}
+              onToggleReading={() => {
+                if (readingOpen) closeReadingPreferences();
+                else setReadingOpen(true);
+                setRightRailOpen(false);
+              }}
+              onManage={(opener) => openPlayDialog("manage", opener)}
+            />
 
+            <PlayerPortraits
+              portraits={playerImages?.portraits ?? []}
+              placement="narrow"
+            />
+          </div>
           <section
             ref={attachPlayReader}
             className="world-reader-scroll"
@@ -2519,6 +2558,7 @@ export function WorldPage({
               aria-busy={pending !== null || activeStatus === "running"}
               aria-label={uiText("故事时间线")}
             >
+              <WorldBackgroundPlaceholder backgrounds={backgrounds} />
               <ArtifactExtensionMount
                 mount="story"
                 storyTimeline={playTimeline?.items}
@@ -3093,6 +3133,10 @@ export function WorldPage({
             <PlayerViewFoldProvider value={playerViewFold.fold}>
               <div className="world-overlay-rail-body">
                 <ArtifactExtensionMount mount="sidebar" />
+                <PlayerPortraits
+                  portraits={playerImages?.portraits ?? []}
+                  placement="rail"
+                />
                 {playerViewFallback.views.length === 0 ? (
                   playerViewFallback.coveredViewIds.size > 0 ? null : (
                     <div className="player-view-empty">
@@ -3332,7 +3376,22 @@ export function WorldPage({
                   }
                 />
               }
-              objectSettings={objectSettings}
+              objectSettings={
+                <>
+                  {objectSettings}
+                  <MediaGalleryButton />
+                  {!!playerImages?.diagnostics.length && (
+                    <details>
+                      <summary>{uiText("图片绑定诊断")}</summary>
+                      <ul>
+                        {playerImages.diagnostics.map((message, i) => (
+                          <li key={i}>{message}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              }
               previewPlayerViews={previewPlayerViews}
               permissionRevision={playerViewPermissionRevision}
               packageScriptPermission={
@@ -3417,6 +3476,11 @@ export function WorldPage({
         </WorldPlaySurface>
       </ArtifactExtensionHost>
     </main>
+  );
+  return (
+    <PlayerImageContext.Provider value={playerImages}>
+      {content}
+    </PlayerImageContext.Provider>
   );
 }
 

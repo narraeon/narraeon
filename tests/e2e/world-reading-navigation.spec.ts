@@ -174,7 +174,27 @@ test("on a short desktop opening a wheel or the top arrow recalls the nav withou
   await page.setViewportSize({ width: 1180, height: 850 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   const reader = await enter(page, false, false);
+  const header = page.locator(".world-reader-header");
+  async function overlayTracksHeader() {
+    await expect
+      .poll(() =>
+        header.evaluate((element) => {
+          const reported = parseFloat(
+            getComputedStyle(element).getPropertyValue(
+              "--world-reader-header-bottom",
+            ),
+          );
+          return Math.abs(
+            reported -
+              element.getBoundingClientRect().bottom /
+                (element.currentCSSZoom || 1),
+          );
+        }),
+      )
+      .toBeLessThan(1);
+  }
   await expectBar(page, false);
+  await overlayTracksHeader();
   expect(
     await page
       .locator(".workspace-shell")
@@ -183,11 +203,14 @@ test("on a short desktop opening a wheel or the top arrow recalls the nav withou
   await reader.hover();
   await page.mouse.wheel(0, -100);
   await expectBar(page, true);
+  await overlayTracksHeader();
   expect(await reader.evaluate((el) => el.scrollTop)).toBe(0);
   await page.mouse.wheel(0, 100);
   await expectBar(page, false);
+  await overlayTracksHeader();
   await page.getByRole("button", { name: "展开工作区导航" }).click();
   await expectBar(page, true);
+  await overlayTracksHeader();
 });
 
 test.describe("mobile reading gestures", () => {

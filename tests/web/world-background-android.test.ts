@@ -145,4 +145,51 @@ test("a relaunched WebView restores its world choice even with fresh site storag
   });
   expect(old.result.current.images).toHaveLength(0);
   expect(requests).toHaveLength(before);
+  old.unmount();
+
+  const modernClient = {
+    request: vi.fn(() =>
+      Promise.resolve({
+        assets: [
+          { ...images[0], legacyBackgroundId: "old-background" },
+          images[1],
+        ],
+      }),
+    ),
+  };
+  const openModern = (readingOpen: boolean) =>
+    renderHook(
+      ({ open, auto }) =>
+        useWorldBackgrounds(
+          modernClient,
+          "media-world",
+          auto ? images[0] : undefined,
+          0,
+          open,
+        ),
+      { initialProps: { open: readingOpen, auto: true } },
+    );
+  let modernPage = openModern(false);
+  await waitFor(() =>
+    expect(modernPage.result.current.selected?.id).toBe("first"),
+  );
+  expect(modernClient.request).not.toHaveBeenCalled();
+  modernPage.rerender({ open: true, auto: true });
+  await waitFor(() => expect(modernPage.result.current.images).toHaveLength(2));
+  modernPage.rerender({ open: false, auto: false });
+  expect(modernPage.result.current.selected).toBeUndefined();
+  // A stale cached legacy asset is not an automatic background once the
+  // authoritative automatic projection has removed it.
+  modernPage.rerender({ open: false, auto: true });
+  act(() => modernPage.result.current.choose("second"));
+  expect(modernPage.result.current.selected?.id).toBe("second");
+  modernPage.unmount();
+  launch();
+  modernPage = openModern(false);
+  // Never briefly substitute the automatic scene for a stored locked image.
+  expect(modernPage.result.current.selected).toBeUndefined();
+  await waitFor(() =>
+    expect(modernPage.result.current.selected?.id).toBe("second"),
+  );
+  expect(modernClient.request).toHaveBeenCalledTimes(2);
 });

@@ -170,6 +170,8 @@ const englishMessages: Record<string, string> = {
   "可直接写图片描述，也可以先为内容包配置文字模型。":
     "Write a description yourself, or configure a text model for this package.",
   "还没读到上次的生图记录。": "The previous image request has no record yet.",
+  "上次生图尚未发出。现在生成可能计费。":
+    "The previous image request was not sent. Generating now may incur a charge.",
   查询原任务: "Check the original request",
   背景名称: "Background name",
   "名称最多 96 个 UTF-8 字节，约 32 个汉字。":
@@ -3755,6 +3757,72 @@ const orchestrationWorkbenchVariants: Readonly<
   },
   "orchestration.display.regexRule": { "zh-CN": "规则", en: "Rule" },
 };
+
+Object.assign(englishMessages, {
+  查看图片: "View image",
+  "这张图片未能载入。": "This image could not be loaded.",
+  "查看图片：{title}": "View image: {title}",
+  "图片操作失败，请重试。": "Image operation failed. Please try again.",
+  "图片已加入图库。": "Image added to the gallery.",
+  "图片已更新。": "Image updated.",
+  选择图片: "Select image",
+  图片库: "Image gallery",
+  视觉画风: "Visual style",
+  "视觉画风已保存。": "Visual style saved.",
+  视觉画风说明: "Visual style description",
+  "用于图片拟词和生图，不改变世界事实。":
+    "Used for image prompts and generation, without changing world facts.",
+  "还未选择生图连接。": "No image connection selected.",
+  打开生图设置: "Open image settings",
+  搜索图片: "Search images",
+  含退役图片: "Include retired images",
+  "没有符合条件的图片。": "No matching images.",
+  已退役: "Retired",
+  选用: "Use image",
+  "正在读取图片库…": "Reading image gallery…",
+  图片名称: "Image name",
+  "画面说明（可选）": "Image description (optional)",
+  加入图片库: "Add to gallery",
+  "构图焦点：水平": "Focal point: horizontal",
+  "构图焦点：垂直": "Focal point: vertical",
+  "可选：高画质 WebP（保留分辨率和动图原格式）":
+    "Optional: high-quality WebP (preserve resolution and animation format)",
+  在场人物图片: "Present characters",
+  "请选择有效的 YAML 图片字段。": "Choose a valid YAML image field.",
+  绑定图片: "Bind image",
+  "图片字段（已有或新建）": "Image field (existing or new)",
+  "例如：场景图、肖像": "For example: scene image, portrait",
+  "将所选字段设置为图片引用，仍需按原流程保存文档。":
+    "Set the selected field to an image reference; save the document as usual.",
+  选择或添加图片: "Select or add image",
+  文档图片: "Document images",
+  自动跟随: "Follow scene",
+  查看背景原图: "View background",
+  图片自动绑定: "Automatic image bindings",
+  "在源码中声明 images，仅展示明确选择的字段，路径从框架实际绑定的当前情境开始。":
+    "Declare images in source. Only explicitly selected fields are displayed, starting from the current situation bound in the frame.",
+  图片绑定诊断: "Image binding diagnostics",
+  兜底背景: "Fallback background",
+  "生图时也会带入视觉画风说明。":
+    "Image generation also includes the visual style description.",
+  "文字模型会参考选中的资料、当前画风和已填写的意图。":
+    "The text model uses the selected material, visual style and written intent.",
+  画幅: "Aspect ratio",
+  待生成: "Awaiting image",
+  全部图片: "All images",
+  创建图片占位: "Create image placeholder",
+  创建占位并选用: "Create and select placeholder",
+  生成并选用: "Generate and select",
+  "生成图片：{title}": "Generate image: {title}",
+  已锁定背景: "Locked background",
+  完成入库: "Finish adding image",
+  补充图片: "Fill image",
+  "未配置文字模型，仍可手填提示词。":
+    "No text model configured; you can still write the prompt yourself.",
+  生成图片: "Generate image",
+  图片: "Image",
+  修改源码: "Edit source",
+});
 
 export function setWebLocale(locale: AppLocale): void {
   if (!isAppLocale(locale)) throw new Error("Unsupported web locale");

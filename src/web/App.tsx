@@ -17,7 +17,10 @@ import {
   WorldBackupImportButton,
 } from "./WorldArchiveControls.tsx";
 import { PackageScriptPermissionControl } from "./PackageScriptPermissionControl.tsx";
-import { PackageBackgrounds } from "./PackageBackgrounds.tsx";
+import {
+  MediaWorkspaceProvider,
+  MediaGalleryButton,
+} from "./MediaWorkspace.tsx";
 import {
   useCallback,
   useEffect,
@@ -1675,19 +1678,7 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
         key={selected}
         draftOwnerId={selected}
         packageName={selectedPackageName}
-        playBackgrounds={
-          <PackageBackgrounds
-            client={client}
-            packageId={selected}
-            modelConfigured={objectModelConfigured}
-            opening={
-              authoring.serverFiles.find(
-                (file) =>
-                  file.path === "opening.md" && file.encoding !== "base64",
-              )?.contents ?? ""
-            }
-          />
-        }
+        playBackgrounds={<MediaGalleryButton />}
         titleRef={focusCreatedPageTitle}
         modelConfigured={objectModelConfigured}
         objectSettings={objectSettings}
@@ -1848,8 +1839,33 @@ export function App({ client }: { client: RuntimeClient }): React.JSX.Element {
             onDismiss={() => setLocaleRejection(null)}
           />
         )}
-        {worldContent}
-        {authoringContent}
+        {worldContent && (
+          <MediaWorkspaceProvider
+            key={worldId}
+            owner={{ kind: "world", id: worldId }}
+            client={client}
+            modelConfigured={objectModelConfigured}
+            onConfigureImages={() => navigate("images")}
+          >
+            {worldContent}
+          </MediaWorkspaceProvider>
+        )}
+        {authoringContent && (
+          <MediaWorkspaceProvider
+            key={selected}
+            owner={{ kind: "package", id: selected }}
+            observationStamp={
+              authoring.configuration?.stamp
+                ? `${authoring.configuration.stamp.instance}:${authoring.configuration.stamp.coreRevision}`
+                : undefined
+            }
+            client={client}
+            modelConfigured={objectModelConfigured}
+            onConfigureImages={() => navigate("images")}
+          >
+            {authoringContent}
+          </MediaWorkspaceProvider>
+        )}
         {screen === "content" && modelNotice && (
           <div className="workspace-feedback">
             <DismissibleNotice
