@@ -72,12 +72,12 @@ export class WorldDocumentStore {
    * read resolution or the validity of previously persisted document refs. */
   revise(
     request: WorldDocumentRevisionRequest,
-    failedMediaRefs?: ReadonlySet<string>,
+    proposalRefs?: ReadonlyMap<string, string | null>,
   ): WorldDocumentRevisionResult {
     return new WorldDocumentRevision(
       this.#index,
       (index) => new WorldDocumentStore(index),
-      failedMediaRefs,
+      proposalRefs,
     ).revise(request);
   }
 

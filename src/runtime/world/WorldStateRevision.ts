@@ -116,7 +116,7 @@ export function worldDocumentReferenceFailureMessage(
   if (targetShortRef === undefined) return undefined;
   if (code === "document_reference_invalid")
     return locale === "zh-CN"
-      ? `本批图片登记 @${targetShortRef} 失败，该引用未指向新登记图片；请更换引用，或在后续明确使用已有图片。`
+      ? `本批图片登记 @${targetShortRef} 失败或重复声明，该引用未唯一指向新登记图片；请在后续使用回执中的明确实际引用。`
       : message;
   if (code === "document_not_found")
     return locale === "zh-CN"

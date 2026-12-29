@@ -5931,6 +5931,11 @@ test.each([false, true])(
         ],
       },
     };
+    const collision = {
+      id: "duplicate",
+      name: "media_propose",
+      arguments: { ...proposal.arguments, title: "Different image" },
+    };
     const fixture = await createFixture([
       {
         outcome: "response",
@@ -5952,6 +5957,7 @@ test.each([false, true])(
       {
         outcome: "response",
         toolCalls: [
+          ...(proposalFirst ? [collision] : []),
           {
             id: "wrong-create",
             name: "setting_create",
@@ -5980,11 +5986,6 @@ test.each([false, true])(
             },
           },
           {
-            id: "duplicate",
-            name: "media_propose",
-            arguments: { ...proposal.arguments, title: "Different image" },
-          },
-          {
             id: "existing-read",
             name: "setting_read",
             arguments: { documents: ["@inn", "@inn-night"] },
@@ -6008,6 +6009,7 @@ test.each([false, true])(
               ],
             },
           },
+          ...(!proposalFirst ? [collision] : []),
         ],
       },
       { outcome: "response", text: "Done." },
@@ -6041,15 +6043,12 @@ test.each([false, true])(
     expect(
       nextReceipts.find(({ toolCallId }) => toolCallId === "wrong-create")
         ?.isError,
-    ).toBe(true);
-    expect(
-      nextReceipts.find(({ toolCallId }) => toolCallId === "wrong-create")
-        ?.markdown,
-    ).toContain("@inn-night");
-    expect(
-      nextReceipts.find(({ toolCallId }) => toolCallId === "duplicate")
-        ?.isError,
-    ).toBe(true);
+    ).not.toBe(true);
+    const duplicate = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "duplicate",
+    );
+    expect(duplicate?.isError).not.toBe(true);
+    expect(duplicate?.markdown).toContain("@inn-night-2");
     expect(
       nextReceipts.find(({ toolCallId }) => toolCallId === "independent-create")
         ?.isError,
@@ -6062,13 +6061,10 @@ test.each([false, true])(
       ({ toolCallId }) => toolCallId === "partly-valid-patch",
     );
     expect(mixed?.isError).not.toBe(true);
-    expect(mixed?.markdown).toContain("@inn-night");
+    expect(mixed?.markdown).toContain("@inn");
     const checkedFiles = (
       await fixture.content.readCurrentTreeContentPackage(fixture.packageId)
     ).files;
-    expect(
-      checkedFiles.find(({ path }) => path === "world/wrong.yaml"),
-    ).toBeUndefined();
     expect(
       checkedFiles.find(({ path }) => path === "world/unrelated.yaml")
         ?.contents,
@@ -6076,17 +6072,28 @@ test.each([false, true])(
     const inn = checkedFiles.find(
       ({ path }) => path === "world/inn.yaml",
     )?.contents;
-    expect(inn).not.toContain("Wrong");
+    expect(inn).toContain("Wrong");
     expect(inn).toContain("Independent: true");
     const snapshot = await fixture.content.readCurrentTreeContentPackage(
       fixture.packageId,
     );
-    expect(snapshot.mediaAssets).toMatchObject([
-      { ref: "inn-night", state: "planned" },
-    ]);
+    expect(snapshot.mediaAssets).toHaveLength(2);
+    const original = snapshot.mediaAssets!.find(
+      ({ ref }) => ref === "inn-night",
+    )!;
+    const allocated = snapshot.mediaAssets!.find(
+      ({ ref }) => ref === "inn-night-2",
+    )!;
+    expect(allocated.title).toBe("Different image");
+    expect(allocated.id).not.toBe(original.id);
+    expect(
+      checkedFiles.find(({ path }) => path === "world/wrong.yaml")?.contents,
+    ).toContain(allocated.id);
+    expect(inn).toContain(allocated.id);
+    expect(inn).toContain(original.id);
     expect(
       snapshot.files.find(({ path }) => path === "world/inn.yaml")?.contents,
-    ).toContain(snapshot.mediaAssets![0]!.id);
+    ).toContain(original.id);
   },
 );
 

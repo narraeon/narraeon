@@ -1,5 +1,5 @@
 import {
-  failedMediaProposalRefs,
+  mediaProposalRefs,
   mediaProposalToolDefinition,
   mediaProposalGuidance,
   mediaProposalToolName,
@@ -874,7 +874,7 @@ export class SettingAuthoringTransaction {
     );
     const results: SettingAuthoringToolResult[] = [];
     const responseBase = this.files();
-    const failedMediaRefs = failedMediaProposalRefs(proposals);
+    const proposalRefs = mediaProposalRefs(proposals);
     let lastSuccessfulWrite = -1;
 
     for (const call of normalized) {
@@ -944,7 +944,7 @@ export class SettingAuthoringTransaction {
         results.push(toToolResult(call.id, this.#executeRead(call), []));
         continue;
       }
-      const result = this.#executeDocumentBatch(call, failedMediaRefs);
+      const result = this.#executeDocumentBatch(call, proposalRefs);
       results.push(
         toToolResult(
           call.id,
@@ -1024,7 +1024,7 @@ export class SettingAuthoringTransaction {
 
   #executeDocumentBatch(
     call: NormalizedCall,
-    failedMediaRefs: ReadonlySet<string>,
+    proposalRefs: ReadonlyMap<string, string | null>,
   ): QueryResult {
     const supplied = call.arguments.documents;
     if (
@@ -1098,7 +1098,7 @@ export class SettingAuthoringTransaction {
             throw new SettingAuthoringError(this.#itemError(index, error));
           }
         });
-        const revised = snapshot.revise({ commands }, failedMediaRefs);
+        const revised = snapshot.revise({ commands }, proposalRefs);
         if (!revised.ok)
           return failure(
             revised.diagnostics
@@ -1129,11 +1129,8 @@ export class SettingAuthoringTransaction {
           throw new SettingAuthoringError("Expected a document object.");
         this.#assertAvailable(entry);
         if (call.operation === "patch")
-          return this.#executePatchGroup(entry, failedMediaRefs);
-        return this.#executeWrite(
-          { ...call, arguments: entry },
-          failedMediaRefs,
-        );
+          return this.#executePatchGroup(entry, proposalRefs);
+        return this.#executeWrite({ ...call, arguments: entry }, proposalRefs);
       } catch (error) {
         return this.#failure(error);
       }
@@ -1200,7 +1197,7 @@ ${result.markdown}`;
 
   #executePatchGroup(
     args: Record<string, unknown>,
-    failedMediaRefs: ReadonlySet<string>,
+    proposalRefs: ReadonlyMap<string, string | null>,
   ): QueryResult {
     if (!hasOnly(args, ["target", "edits"]) || !Array.isArray(args.edits))
       return failure(
@@ -1247,7 +1244,7 @@ ${result.markdown}`;
       {
         commands: [{ kind: "patch", document, edits }],
       },
-      failedMediaRefs,
+      proposalRefs,
     );
     const editDiagnostics = new Set<string>();
     for (const outcome of revised.editOutcomes) {
@@ -1306,7 +1303,7 @@ ${result.markdown}`;
 
   #executeWrite(
     call: NormalizedCall,
-    failedMediaRefs: ReadonlySet<string>,
+    proposalRefs: ReadonlyMap<string, string | null>,
   ): QueryResult {
     const snapshot = this.#snapshot;
     const reads = cloneReads(this.#reads);
@@ -1321,7 +1318,7 @@ ${result.markdown}`;
               this.#locale,
             ),
           },
-          failedMediaRefs,
+          proposalRefs,
         );
         if (!revised.ok)
           throw new SettingAuthoringError(

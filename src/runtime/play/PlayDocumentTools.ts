@@ -220,7 +220,7 @@ interface PlayDocumentToolOptions {
   historySearchContext?: HistorySearchContext;
   locale?: AppLocale;
   legacyHistoryTools?: boolean;
-  failedMediaRefs?: ReadonlySet<string>;
+  proposalRefs?: ReadonlyMap<string, string | null>;
 }
 
 /**
@@ -537,7 +537,7 @@ export class FileNativePlayDocuments {
         args,
         this.#declaredDirectories,
         locale,
-        options.failedMediaRefs,
+        options.proposalRefs,
       );
     if (call.name === "world_patch" || call.name === "world_retire") {
       const requests = batchDocuments(args);
@@ -578,7 +578,7 @@ export class FileNativePlayDocuments {
                 this.#reads,
                 item,
                 locale,
-                options.failedMediaRefs,
+                options.proposalRefs,
               )
             : applyPlayCandidateRetirement(
                 this.#candidate,
@@ -767,7 +767,7 @@ function applyPlayCandidatePatch(
   reads: WriteAuthorizations,
   args: unknown,
   locale: AppLocale,
-  failedMediaRefs?: ReadonlySet<string>,
+  proposalRefs?: ReadonlyMap<string, string | null>,
 ): PlayDocumentToolResult {
   if (
     !record(args) ||
@@ -868,7 +868,7 @@ function applyPlayCandidatePatch(
           },
         ],
       },
-      failedMediaRefs,
+      proposalRefs,
     );
     const allOutcomes = [
       ...rejected,
@@ -1373,7 +1373,7 @@ function applyPlayCandidateCreate(
   args: unknown,
   declaredDirectories: readonly string[],
   locale: AppLocale,
-  failedMediaRefs?: ReadonlySet<string>,
+  proposalRefs?: ReadonlyMap<string, string | null>,
 ): PlayDocumentToolResult {
   const requests = batchDocuments(args);
   if (requests === null)
@@ -1458,7 +1458,7 @@ function applyPlayCandidateCreate(
       body: item.body,
     });
   }
-  const revised = candidate.snapshot.revise({ commands }, failedMediaRefs);
+  const revised = candidate.snapshot.revise({ commands }, proposalRefs);
   if (!revised.ok || revised.snapshotStatus !== "usable")
     return toolFailure(
       [

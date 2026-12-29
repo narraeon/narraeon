@@ -21503,6 +21503,11 @@ test.each([false, true])(
         ],
       },
     };
+    const collision = {
+      id: "duplicate",
+      name: "media_propose",
+      arguments: { ...proposal.arguments, title: "Different image" },
+    };
     const host = new ScriptedModelHost({
       binding: modelBinding(),
       steps: [
@@ -21516,6 +21521,7 @@ test.each([false, true])(
         {
           outcome: "response",
           toolCalls: [
+            ...(proposalFirst ? [collision] : []),
             { id: "root", name: "state_list", arguments: { parent: "@dir-/" } },
             {
               id: "media",
@@ -21530,11 +21536,6 @@ test.each([false, true])(
                 query: "rainy night",
                 within: "@dir-media",
               },
-            },
-            {
-              id: "duplicate",
-              name: "media_propose",
-              arguments: { ...proposal.arguments, title: "Different image" },
             },
             {
               id: "wrong-create",
@@ -21582,6 +21583,7 @@ test.each([false, true])(
                 ],
               },
             },
+            ...(!proposalFirst ? [collision] : []),
           ],
         },
         { outcome: "response", text: "The inn waits." },
@@ -21659,16 +21661,20 @@ test.each([false, true])(
     expect(
       nextReceipts.find(({ toolCallId }) => toolCallId === "search")?.markdown,
     ).toContain("@rainy-inn");
-    expect(
-      nextReceipts.find(({ toolCallId }) => toolCallId === "duplicate")
-        ?.isError,
-    ).toBe(true);
-    expect(await worlds.readMediaAssets(worldId)).toHaveLength(1);
-    const wrong = nextReceipts.find(
+    const duplicate = nextReceipts.find(
+      ({ toolCallId }) => toolCallId === "duplicate",
+    );
+    expect(duplicate?.isError).not.toBe(true);
+    expect(duplicate?.markdown).toContain("@rainy-inn-2");
+    const allocated = (await worlds.readMediaAssets(worldId)).find(
+      ({ ref }) => ref === "rainy-inn-2",
+    )!;
+    expect(allocated.title).toBe("Different image");
+    expect(allocated.id).not.toBe(images[0]!.id);
+    const created = nextReceipts.find(
       ({ toolCallId }) => toolCallId === "wrong-create",
     );
-    expect(wrong?.isError).toBe(true);
-    expect(wrong?.markdown).toContain("@rainy-inn");
+    expect(created?.isError).not.toBe(true);
     expect(
       nextReceipts.find(({ toolCallId }) => toolCallId === "independent-create")
         ?.isError,
@@ -21681,11 +21687,14 @@ test.each([false, true])(
       ({ toolCallId }) => toolCallId === "partly-valid-patch",
     );
     expect(mixed?.isError).not.toBe(true);
-    expect(mixed?.markdown).toContain("@rainy-inn");
+    expect(mixed?.markdown).toContain("rainy-inn-2");
     const files = (await worlds.bindPlayCallChain(worldId)).files;
-    expect(files["state/wrong-inn.yaml"]).toBeUndefined();
+    expect(files["state/wrong-inn.yaml"]).toContain(allocated.id);
+    expect(files["state/wrong-inn.yaml"]).not.toContain(images[0]!.id);
+    expect(files["state/inn.yaml"]).toContain(images[0]!.id);
     expect(files["state/unrelated.yaml"]).toContain("Independent: true");
-    expect(files["state/current-situation.yaml"]).not.toContain("错误图");
+    expect(files["state/current-situation.yaml"]).toContain("错误图");
+    expect(files["state/current-situation.yaml"]).toContain(allocated.id);
     expect(files["state/current-situation.yaml"]).toContain("独立: true");
     const beforeFill = await worlds.currentHead(worldId);
     await worlds.mediaOperation(worldId, (store) =>

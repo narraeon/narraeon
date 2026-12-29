@@ -1254,9 +1254,17 @@ test("failed same-response media proposals reject only explicit new references, 
         state: "planned",
         retired: false,
       },
+      {
+        id: "image-b",
+        ref: "photo-a-2",
+        title: "New image",
+        description: "New description",
+        state: "planned",
+        retired: false,
+      },
     ],
   });
-  const failed = new Set(["photo-a"]);
+  const failed = new Map([["photo-a", null]]);
   const create = {
     kind: "create" as const,
     temporaryName: "new-lore",
@@ -1272,11 +1280,32 @@ test("failed same-response media proposals reject only explicit new references, 
   expect(rejected.ok).toBe(false);
   expect(rejected.diagnostics[0]).toMatchObject({ targetShortRef: "photo-a" });
   expect(snapshot.revise({ commands: [create] }).ok).toBe(true);
+  const renamed = snapshot.revise(
+    { commands: [create] },
+    new Map([["photo-a", "photo-a-2"]]),
+  );
+  expect(renamed.ok).toBe(true);
+  if (!renamed.ok) throw new Error("Expected suffixed alias resolution");
+  expect(
+    renamed.files.find(({ path }) => path === "state/new-lore.md")?.contents,
+  ).toContain('![Title](@photo-a-2 "New image")');
+  expect(
+    renamed.files.find(({ path }) => path === "state/lore.md")?.contents,
+  ).toContain("![Previously registered](@photo-a)");
   const harmless =
     "# New lore\n\nOrdinary @photo-a and [link](@photo-a).\n\n`![example](@photo-a)`\n\n\\![escaped](@photo-a)\n\n~~~md\n![fenced](@photo-a)\n~~~";
   expect(
     snapshot.revise({ commands: [{ ...create, body: harmless }] }, failed).ok,
   ).toBe(true);
+  const untouched = snapshot.revise(
+    { commands: [{ ...create, body: harmless }] },
+    new Map([["photo-a", "photo-a-2"]]),
+  );
+  expect(untouched.ok).toBe(true);
+  if (!untouched.ok) throw new Error("Expected harmless mention");
+  expect(
+    untouched.files.find(({ path }) => path === "state/new-lore.md")?.contents,
+  ).toContain(harmless);
   const edited = snapshot.revise(
     {
       commands: [
