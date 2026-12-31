@@ -284,6 +284,10 @@ test("ChatGPT plan cache diagnostics distinguish a continuous transcript, fresh 
   expect(bodies[2]?.tools).toEqual(firstBody?.tools);
   expect(bodies[2]?.instructions).toBe(fixed);
   expect(bodies[2]?.input).not.toContainEqual(call);
+  expect(bodies[2]?.input).toContainEqual({
+    role: "user",
+    content: "Fresh player action.",
+  });
   expect(bodies[2]?.input).not.toContainEqual({
     role: "user",
     content: "First player action.",
@@ -358,6 +362,7 @@ test("ChatGPT plan cache diagnostics distinguish a continuous transcript, fresh 
     expect(bodies[index]).toMatchObject({ store: false, stream: true });
     expect(bodies[index]).not.toHaveProperty("previous_response_id");
     expect(bodies[index]).not.toHaveProperty("max_output_tokens");
+    expect(bodies[index]).not.toHaveProperty("prompt_cache_key");
   }
   expect(fetch_).toHaveBeenCalledTimes(4);
 });
