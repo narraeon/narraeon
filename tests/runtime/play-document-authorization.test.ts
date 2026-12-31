@@ -1307,6 +1307,25 @@ test.each(["en", "zh-CN"] as const)(
         locale === "en" ? "JSON syntax error" : "JSON 语法错误",
       );
     }
+    // A provider syntax message may quote literal argument values. The
+    // public diagnostic is a category and position, not a second copy of them.
+    const privateValue = "fixture-private-value-no-receipt-echo";
+    const malformed = '{"value":"' + privateValue;
+    const syntaxReceipt = call({ $invalidToolArgumentsJson: malformed });
+    expect(syntaxReceipt.markdown).toContain(
+      locale === "en" ? "unterminated string" : "字符串未闭合",
+    );
+    expect(syntaxReceipt.markdown).toContain(
+      locale === "en" ? "character offset" : "字符位置",
+    );
+    expect(syntaxReceipt.markdown).not.toContain(privateValue);
+    const nested = call({
+      documents: [{ target: "@qin", edits: '[{"value":"' + privateValue }],
+    });
+    expect(nested.ok).toBe(false);
+    expect(nested.markdown).toContain("documents[0].edits");
+    expect(nested.markdown).not.toContain(privateValue);
+
     expect(call({}).markdown).toContain(
       locale === "en"
         ? "missing required field documents"

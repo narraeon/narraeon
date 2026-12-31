@@ -21,9 +21,9 @@ export function argumentTypeName(value: unknown, locale: AppLocale): string {
   );
 }
 
-/** Show the actual syntax error, without reflecting the entire malformed
- * payload back to the model. JSON.parse's message may include source text;
- * bound it to a short excerpt near the indicated position. */
+/** JSON.parse's message may quote arbitrary argument values. Return only a
+ * known syntax category and the parser's position, never the original text or
+ * the untrusted error message. */
 function jsonSyntaxError(
   source: string,
   label: string,
@@ -34,24 +34,45 @@ function jsonSyntaxError(
     return null;
   } catch (error) {
     const message = error instanceof SyntaxError ? error.message : "";
-    const position = /\bposition (\d+)/u.exec(message)?.[1];
+    const position = /\bat position (\d+)(?: \(line \d+ column \d+\))?$/u.exec(
+      message,
+    )?.[1];
+    const unexpectedEnd = message === "Unexpected end of JSON input";
     const offset =
       position === undefined
-        ? /unexpected end/iu.test(message)
+        ? unexpectedEnd
           ? source.length
           : undefined
         : Number(position);
-    const from = offset === undefined ? 0 : Math.max(0, offset - 24);
-    const snippet = JSON.stringify(source.slice(from, from + 64));
+    const zh = locale === "zh-CN";
     const where =
       offset === undefined
         ? ""
-        : locale === "zh-CN"
+        : zh
           ? `（字符位置 ${offset}）`
           : ` (character offset ${offset})`;
-    return locale === "zh-CN"
-      ? `${label} 的 JSON 语法错误${where}，无法解析。附近片段：${snippet}。请修正 JSON 语法后重发。`
-      : `${label}: JSON syntax error${where}; could not parse. Nearby text: ${snippet}. Correct the JSON syntax and resend.`;
+    const reason = unexpectedEnd
+      ? zh
+        ? "输入提前结束"
+        : "unexpected end of input"
+      : message.startsWith("Unterminated string")
+        ? zh
+          ? "字符串未闭合"
+          : "unterminated string"
+        : message.startsWith("Expected")
+          ? zh
+            ? "缺少或错误使用 JSON 分隔符、键名或值"
+            : "missing or invalid JSON delimiter, property name or value"
+          : message.startsWith("Unexpected token")
+            ? zh
+              ? "出现无效的 JSON 标记"
+              : "unexpected JSON token"
+            : zh
+              ? "JSON 格式无效"
+              : "invalid JSON format";
+    return zh
+      ? `${label} 的 JSON 语法错误${where}：${reason}。请修正 JSON 语法后重发。`
+      : `${label}: JSON syntax error${where}: ${reason}. Correct the JSON syntax and resend.`;
   }
 }
 
