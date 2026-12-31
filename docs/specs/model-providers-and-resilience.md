@@ -121,7 +121,7 @@ Effort、Thinking 模式和返回 thinking 内容是三项独立配置意图：
 
 ### 4.3 `allowed_tools` 阶段白名单
 
-- 每次新游玩运行冻结一份完整有序工具定义，包含本轮世界工具、跑团玩法工具（如适用）以及 `artifact_emit`、`artifact_clear`；主链与各独立后置请求发送同一份工具定义，由 Runtime 分别授权主链工具与产物工具。
+- 每次新游玩运行冻结一份完整有序工具定义，包含本轮世界工具、跑团玩法工具（如适用）以及 `artifact_emit`、`artifact_clear`；主链与各独立后置请求沿用同一份冻结工具全集，由 Runtime 分别授权主链工具与产物工具。ChatGPT 套餐连接按当前阶段白名单过滤定义并封装为命名空间，其余连接发送冻结全集。
 - Google Interactions 与具备该能力的 OpenAI Responses 连接通过原生 `allowed_tools` 白名单表达当前阶段允许调用的工具范围；不支持 `allowed_tools` 的 Responses 连接须在高级选项中关闭该能力。
 - Google Interactions 在 `generation_config.tool_choice.allowed_tools` 中发送阶段白名单。游玩主链及其工具循环、原样重发、续接和只重写正文使用 `validated`，允许模型返回正文。后置请求只要有一个冻结的必填产物就使用 `any`，全部可选时使用 `validated`；Runtime 仍逐项验收必填产物。
 - Google 普通创作请求允许使用全部定义时省略 `tool_choice`；明确禁止调用全部工具时在 `generation_config.tool_choice` 发送字符串 `none`。连接试发、背景图提示词拟写与 Gemini 直接生图省略工具与选择项。旧编码中 `allowed_tools.mode: auto` 仅用于只读诊断。
@@ -144,7 +144,8 @@ Effort、Thinking 模式和返回 thinking 内容是三项独立配置意图：
 - 提示词编译把稳定机械块、编排方案作者块和世界控制块放在稳定前缀，稳定前缀指纹不包含内部 ID、时间戳和 operation 数据。
 - **显式缓存断点**：Anthropic Messages 及 CLIProxyAPI 的 Chat Completions 方言在稳定部分编码显式 `cache_control` 标记；Responses 经 CLIProxyAPI 转 Claude 时可在连接高级选项中单独开启 `cache_control`（默认关闭，Codex 路由保持关闭）。带临时尾部提示时，显式断点路径还可在其前方标记最近的 transcript 内容；显式断点总数超过 **4 个**时报错。
 - **Anthropic Messages 的提示词缓存时长**按连接保存。原生和自定义端点均可在高级选项选择 **5 分钟（默认）**或 **1 小时**。旧连接和旧快照缺少该字段时按 5 分钟编码。每次正常发送读取对象的有效连接。同一次工具循环和自动退避固定使用该次派发选定的时长；失败后手动重试读取当前有效连接的时长。稳定前缀、初始世界材料工具结果及临时提示前的对话尾部沿用既有断点位置及数量。Narraeon 写入的内容块级 `cache_control` 默认省略 `ttl`，选 1 小时则统一写入 `ttl: "1h"`。提示词预览和实际派发共用该编码。切换协议后清除该选项。缓存命中会续期，1 小时写入费用更高。[Anthropic 提示词缓存说明](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#1-hour-cache-duration)
-- **`prompt_cache_key`**：标准 Responses 按稳定前缀分组；CLIProxyAPI 按冻结模型会话生成稳定散列（同一调用链各轮不变，不同调用链隔离，后置操作同样按操作隔离）。两条路径均不将原始内部身份写入 wire。
+- **`prompt_cache_key`**：标准 Responses 按稳定前缀生成散列分组；CLIProxyAPI 按冻结模型会话生成稳定散列（同一调用链各轮不变，不同调用链隔离，后置操作同样按操作隔离）。两条路径均不将原始内部身份写入 wire。按 [OpenAI 通用 API 的缓存位置说明](https://developers.openai.com/api/docs/guides/prompt-caching#cache-location)，GPT-5.6 以前的模型可利用该键辅助路由，GPT-5.6 及以后（包括 GPT-6.3 Astra）自动处理路由，键用于可选的独立缓存计量；该机制不能支持仅凭键缺失推断套餐低命中率的归因。
+- **ChatGPT 套餐**：使用同一公开 Responses 端点，但受[套餐通道限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)，现行编码不发送 `prompt_cache_key`，不能从普通 API 的字段说明推定套餐支持或收益。主链与后置请求按该阶段白名单分别编码命名空间内的工具集合；在同一连续主链、全新上下文边界、主链至后置请求分别比较实际编码与 Provider 实报用量，不以不同阶段的工具差异推断所有缓存均失效。
 - 改变 Thinking 或 Effort 会改变 Provider prompt／cache key 语义并使旧缓存边界失效；缓存 miss 只影响成本与延迟，不得改变请求语义或恢复能力。
 
 ### 5.3 七项 Usage 与 Provenance

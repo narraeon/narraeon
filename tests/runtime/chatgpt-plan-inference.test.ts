@@ -159,6 +159,214 @@ test("ChatGPT plan retains native custom tool calls and wraps the matching Runti
   expect(bodies[1]).not.toHaveProperty("max_output_tokens");
 });
 
+test("ChatGPT plan cache diagnostics distinguish a continuous transcript, fresh input and restricted followup tools", async () => {
+  const call = {
+    type: "function_call",
+    namespace: "narraeon",
+    name: "context_read",
+    call_id: "cache-fixture-call",
+    arguments: '{"documents":["@current-situation"]}',
+  };
+  const firstOutput = [
+    {
+      type: "reasoning",
+      id: "cache-fixture-reasoning",
+      encrypted_content: "opaque-fixture-state",
+    },
+    call,
+  ];
+  const narration = {
+    type: "message",
+    role: "assistant",
+    content: [{ type: "output_text", text: "The story continues." }],
+  };
+  const usageDetails = [
+    { cached_tokens: 0, cache_write_tokens: 0 },
+    { cached_tokens: 1_280, cache_write_tokens: 0 },
+    {},
+    { cached_tokens: 0 },
+  ];
+  const bodies: {
+    input: unknown[];
+    tools: unknown[];
+    instructions?: string;
+  }[] = [];
+  const fetch_ = vi.fn<typeof fetch>(async (url, init) => {
+    expect(url).toEqual(new URL("https://api.openai.com/v1/responses"));
+    expect(new Headers(init?.headers).get("authorization")).toBe(
+      `Bearer ${fixtureToken}`,
+    );
+    const body = (await new Response(
+      init?.body,
+    ).json()) as (typeof bodies)[number];
+    bodies.push(body);
+    const response = completed(bodies.length === 1 ? firstOutput : [narration]);
+    return stream({
+      ...response,
+      response: {
+        ...response.response,
+        usage: {
+          input_tokens: 2_048,
+          input_tokens_details: usageDetails[bodies.length - 1],
+          output_tokens: 12,
+          total_tokens: 2_060,
+        },
+      },
+    });
+  });
+  const host = new FileNativeModelHost(planConnection(), fetch_);
+  const fixed = "Keep the narrative consistent.";
+  const guide = {
+    kind: "runtime_notice",
+    notice: "turn_guide",
+    text: fixed,
+    responsesInstructions: { fixed, player: "" },
+  } as const;
+  const first = host.freezeRequest({
+    ...requestFor(host),
+    appended: [{ kind: "player", text: "First player action." }, guide],
+  });
+  const firstResponse = await host.exchange(first);
+  if (firstResponse.providerState === undefined)
+    throw new Error("missing native continuation");
+  expect(firstResponse.usage).toMatchObject({
+    inputTokens: 2_048,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    provenance: { cacheReadTokens: "provider", cacheWriteTokens: "provider" },
+  });
+  const continuous: ModelHostExchange = {
+    ...first,
+    appended: [
+      ...first.appended.slice(0, -1),
+      {
+        kind: "assistant",
+        text: "",
+        providerState: firstResponse.providerState,
+        toolCalls: firstResponse.toolCalls ?? [],
+      },
+      { kind: "tool", toolCallId: call.call_id, markdown: "Read result." },
+      guide,
+    ],
+  };
+  const nextResponse = await host.exchange(continuous);
+  if (nextResponse.providerState === undefined)
+    throw new Error("missing native continuation");
+  expect(nextResponse.usage).toMatchObject({
+    inputTokens: 2_048,
+    cacheReadTokens: 1_280,
+    cacheWriteTokens: 0,
+    provenance: { cacheReadTokens: "provider", cacheWriteTokens: "provider" },
+  });
+  const [firstBody, nextBody] = bodies;
+  expect(nextBody?.input.slice(0, firstBody?.input.length)).toEqual(
+    firstBody?.input,
+  );
+  expect(nextBody?.input).toContainEqual(call);
+  expect(nextBody?.tools).toEqual(firstBody?.tools);
+  expect(nextBody?.instructions).toBe(fixed);
+  expect(firstBody?.instructions).toBe(fixed);
+
+  const fresh: ModelHostExchange = {
+    ...first,
+    appended: [{ kind: "player", text: "Fresh player action." }, guide],
+  };
+  const freshResponse = await host.exchange(fresh);
+  expect(freshResponse.usage).toMatchObject({
+    inputTokens: 2_048,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
+    provenance: {
+      cacheReadTokens: "unavailable",
+      cacheWriteTokens: "unavailable",
+    },
+  });
+  expect(bodies[2]?.tools).toEqual(firstBody?.tools);
+  expect(bodies[2]?.instructions).toBe(fixed);
+  expect(bodies[2]?.input).not.toContainEqual(call);
+  expect(bodies[2]?.input).toContainEqual({
+    role: "user",
+    content: "Fresh player action.",
+  });
+  expect(bodies[2]?.input).not.toContainEqual({
+    role: "user",
+    content: "First player action.",
+  });
+
+  // A followup keeps the frozen logical universe, but this provider's wire
+  // namespace contains only the artifact tools it is allowed to invoke.
+  const allowedTools = ["artifact_emit", "artifact_clear"];
+  const followupTools = first.toolUniverse?.filter(({ name }) =>
+    allowedTools.includes(name),
+  );
+  if (followupTools === undefined)
+    throw new Error("missing frozen tool universe");
+  expect(followupTools.map(({ name }) => name)).toEqual(allowedTools);
+  const followup: ModelHostExchange = {
+    ...continuous,
+    tools: followupTools,
+    allowedTools,
+    appended: [
+      ...continuous.appended.slice(0, -1),
+      {
+        kind: "assistant",
+        text: nextResponse.text ?? "",
+        providerState: nextResponse.providerState,
+        toolCalls: nextResponse.toolCalls ?? [],
+      },
+      {
+        kind: "prompt_delta",
+        requestScoped: true,
+        logicalMessages: [
+          {
+            role: "author_instruction",
+            markdown: "Emit an artifact.",
+            blocks: [
+              { source: "followup:fixture", markdown: "Emit an artifact." },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const followupResponse = await host.exchange(followup);
+  expect(followupResponse.usage).toMatchObject({
+    cacheReadTokens: 0,
+    cacheWriteTokens: null,
+    provenance: {
+      cacheReadTokens: "provider",
+      cacheWriteTokens: "unavailable",
+    },
+  });
+  expect(bodies[3]?.input.slice(0, nextBody?.input.length)).toEqual(
+    nextBody?.input,
+  );
+  expect(bodies[3]?.tools).not.toEqual(firstBody?.tools);
+  expect(bodies[3]?.tools).toEqual([
+    expect.objectContaining({
+      type: "namespace",
+      name: "narraeon",
+      tools: [
+        expect.objectContaining({ name: "artifact_emit" }),
+        expect.objectContaining({ name: "artifact_clear" }),
+      ],
+    }),
+  ]);
+  for (const [index, request] of [
+    first,
+    continuous,
+    fresh,
+    followup,
+  ].entries()) {
+    expect(bodies[index]).toEqual(host.previewRequest(request).body);
+    expect(bodies[index]).toMatchObject({ store: false, stream: true });
+    expect(bodies[index]).not.toHaveProperty("previous_response_id");
+    expect(bodies[index]).not.toHaveProperty("max_output_tokens");
+    expect(bodies[index]).not.toHaveProperty("prompt_cache_key");
+  }
+  expect(fetch_).toHaveBeenCalledTimes(4);
+});
+
 test.each([
   {
     name: "delta with no completion",
