@@ -674,7 +674,11 @@ test.each(["zh-CN", "en"] as const)(
     const saveTiming = catalog.find(
       (item) => item.id === "play.save-timing",
     )!.authorSummary!;
-    expect(saveTiming).toContain("`背景`");
+    expect(saveTiming).toContain(
+      locale === "zh-CN"
+        ? "当前情境已记录的局面定位变化（不限字段名或视图绑定）"
+        : "existing current-situation locators (regardless of field names or view bindings)",
+    );
     const tabletop = catalog.find(
       (item) => item.id === "play.tabletop",
     )!.authorSummary!;
@@ -690,8 +694,8 @@ test.each(["zh-CN", "en"] as const)(
     )!.authorSummary!;
     expect(checkpoint).toContain(
       locale === "zh-CN"
-        ? "前一事件已结束、进入事件间隙"
-        : "previous event has ended and entered an event gap",
+        ? "前一事件自然收束、进入事件间隙"
+        : "previous event has naturally ended and entered an event gap",
     );
   },
 );

@@ -664,9 +664,15 @@ describe("Batch 1 prompt cleanup invariants (#245)", () => {
       const saveTiming = catalog.find(
         (entry) => entry.id === "play.save-timing",
       )!;
-      // The same top-level keys are recognized even when the orchestration uses another locale.
-      expect(saveTiming.body).toContain("`背景`");
-      expect(saveTiming.body).toContain("`background`");
+      // Existing current-situation nodes are independent of field names and UI.
+      expect(saveTiming.body).toContain(
+        locale === "zh-CN"
+          ? "不论字段名或是否绑定玩家视图"
+          : "regardless of field names or player-view bindings",
+      );
+      expect(saveTiming.turnGuide).toContain(
+        locale === "zh-CN" ? "当前情境已记录" : "situation/view values",
+      );
     });
   }
 });
