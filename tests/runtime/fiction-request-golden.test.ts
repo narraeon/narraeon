@@ -167,6 +167,8 @@ import { worldRevisionToolDefinitions } from "../../src/runtime/world-revision/W
  * preset-free bootstraps and authoring; no frozen request is rewritten.
  * #596 clarifies that default/strict agency permits world progression but not
  * extra player choices. The new co-play templates have their own golden file.
+ * #619 anchors short-term plans and clarifies on-demand character discovery in
+ * shared authoring guidance. Only the four setting/revision digests change.
  */
 function digest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -458,11 +460,11 @@ const expectedDigests: Record<string, string> = {
   "preview/zh-CN/ordered-default/openai_responses/bootstrap":
     "2b773f7333ffffaf20ed45878b7ab4377f439c4591a0f816d4be83aa3d722546",
   "revision/en":
-    "c50d6b2a6acc333962e3aaf9ee020394c49810b020359b56441ea2cbccac89d1",
+    "5edc856523e5d451c02e2a339ae8dea13cea226b8400684357261f9064f5a30b",
   "revision/zh-CN":
-    "19baa713046669f683fdff1217fad645085ff1757e35f8a679fc96502dcf31f4",
+    "68e58a5de0c4f0d67da5262c933fa445518dddb71c181dd0f5e08da19312def5",
   "setting/en":
-    "1f25cd6ad0b0dc582ab4674f6819610f33a55528d037e45a66d12ac25c443327",
+    "3efa6a8e5aec87737e3bf1007bb6be28395318fb16c60dacd9226afa8e1cb186",
   "setting/zh-CN":
-    "e03c45ac972abcaf18e51ea43a12a4f44c9f665d452a014c424b23344eae73fd",
+    "f8a59f11bca130f847a35837e80ecaab5d063f1e4f2109d5d5813ba9c6c08c95",
 };

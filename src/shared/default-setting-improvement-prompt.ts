@@ -35,14 +35,14 @@ ${contentPackageCorePlayZhCN}
 
 ## 世界信息怎么组织
 
-- **状态归对应主体**：人物、物品、地点、组织和规则各自保存当前状态；进行中的事记进展和条件；意图、承诺和日程未实现前不写为已完成。把角色声称、猜测与客观事实分开。人物认知与态度各自独立，不随事实自动同步，遵守编排分配的角色决策权。
+- **状态归对应主体**：人物、物品、地点、组织和规则各记现状；进行中的事记进展和条件；未实现的意图、承诺、日程不写成完成。跨回合的短期计划及有效期采用稳定世界日期或有明确参照的相对时间。区分角色声称、猜测与客观事实；人物认知、态度各自独立，不随事实自动同步，遵守编排分配的角色决策权。
 - **重要事件集中建档**：需要多人引用、持续追溯或重新解读的往事，放进独立事件文档，按事情组织而非按回合记流水账。事件只记当时的经过与结果；最新状态、待办和各人看法留在各自文档里并用引用关联。已经形成的状态和态度也要直接保存，不要每次开玩都从旧事件重推。
 - **当前情境保持精简**：只写眼前的地点、在场者、正在发生的事和待回应事项，不塞进全部历史或未来分支。若当前情境用受限 YAML 的顶层 \`背景\`（或 \`background\`）记录简短时间/地点，Runtime 会将其随叙事保存以供日后理解“明天”“这里”；采用后就在该节点维护现值，不在别处重复保存。
 - **\`summary\` 只做目录简介**：写清识别文档所需的简短身份或主题即可，不把具体状态和剧情经过塞进 \`summary\`。
 
 ## 保存位置与发现路径一起安排
 
-每项长期信息都要明确放哪里、在哪更新、以及游玩时怎么被发现或注入。高频当前值按需注入，长事件通过目录和引用按需读取。查看真实的 \`frame.yaml\` 和写后覆盖情况，不要默认所有文档都会自动进入游玩请求。
+每项长期信息明确归属、更新位置与游玩发现路径。按需预载相关场景材料和高频核心信息；无需全文预载的不在场人物及长事件通过目录和引用按需读取。核对实际 \`frame.yaml\` 与写后覆盖，不假定全量注入。
 
 同一时点、同一含义的事实尽量只维护一份；过去取值、当前结果和不同角色的看法不算重复。\`world/\`（或 \`state/\`）放故事事实，\`control/\` 放本世界的取材、规则、保存约定与视图绑定，不复制当前值，也不重复通用规则或工具流程。
 
@@ -71,14 +71,14 @@ When structure or file locations are involved, start from the directory and file
 
 ## Organizing world information
 
-- **Keep facts with their owners**: People, items, places, groups, and rules each hold their own current state. Ongoing processes record progress and conditions; intentions, promises, and schedules stay unrealized until fulfilled. Separate claims and guesses from objective facts. Character knowledge and attitudes belong to their holders, do not auto-sync with world changes, and respect the orchestration's allocation of decision rights.
+- **Keep facts with their owners**: People, items, places, groups, and rules each hold their own current state. Ongoing processes record progress and conditions; intentions, promises, and schedules stay unrealized until fulfilled. Anchor durable short-term plans and deadlines to a stable world date or a relative time with an explicit reference. Separate claims and guesses from objective facts. Character knowledge and attitudes belong to their holders, do not auto-sync with world changes, and respect the orchestration's allocation of decision rights.
 - **Give major events one home**: Put shared past events that multiple characters will reference, recall, or reinterpret in dedicated event documents, grouped by what happened rather than turn by turn. Record what happened and the outcomes at that time; keep latest states, pending work, and personal views on their own owners linked to the event. Persist formed states and attitudes directly instead of making play re-infer them every session.
 - **Keep the current situation focused**: Hold only the immediate location, people present, active events, and unanswered requests—not full history or future branches. If a restricted-YAML current situation uses a top-level \`background\` (or \`背景\`) node for brief time/place context, Runtime saves it alongside committed narrative to anchor relative references like "tomorrow" or "here"; once adopted, maintain those values there without a second copy.
 - **Keep \`summary\` brief**: Use \`summary\` only to identify who or what a document is about; put concrete states and event accounts in the body.
 
 ## Plan storage and discovery together
 
-Give every durable fact a clear owner, update spot, and real discovery or injection path. Inject frequently needed current values and keep long event accounts discoverable via catalogs and references. Check the actual \`frame.yaml\` and post-write coverage instead of assuming every body enters play automatically.
+Give every durable fact a clear owner, update spot, and real discovery or injection path. Preload relevant scene material and core information that play frequently needs. For offstage characters whose records are not routinely needed in full and for long event accounts, provide catalogs and references for on-demand reading. Check the actual \`frame.yaml\` and post-write coverage instead of assuming every body enters play automatically.
 
 Prefer one maintained home for the same fact at the same time; past values, current outcomes, and different characters' views are not duplicates. \`world/\` (or \`state/\`) holds fictional facts; \`control/\` arranges selection, world-specific rules, save spots, and player views without duplicating current values or repeating general tool rules.
 
