@@ -264,9 +264,10 @@ test(
     });
     expect(list.assets.map((x) => x.id)).toContain(first.id);
     expect(list.assets.length).toBe(3);
-    expect((await f.get(list.assets[0]!.assetUrl!)).rawPayload).toEqual(
-      png(2050, 12),
-    );
+    // Compare every byte without Vitest's per-element deep equality over 12+ MiB.
+    expect(
+      (await f.get(list.assets[0]!.assetUrl!)).rawPayload.equals(png(2050, 12)),
+    ).toBe(true);
     const persisted = await readFile(
       join(f.root, "content/packages", newOwner.id, "current-tree.json"),
       "utf8",
