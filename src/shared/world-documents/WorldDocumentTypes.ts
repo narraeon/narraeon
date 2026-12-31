@@ -78,6 +78,9 @@ export interface WorldDocumentDiagnostic {
   readonly range?: WorldDocumentSourceRange;
   /** The requested missing or conflicting short ref, without the @ prefix. */
   readonly targetShortRef?: string;
+  /** Actual YAML node type when append cannot use the target as a sequence. */
+  readonly appendTargetType?:
+    "string" | "number" | "boolean" | "null" | "map" | "missing" | "other";
   /** Human-facing only; callers must branch on code and structured fields. */
   readonly message: string;
 }

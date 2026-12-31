@@ -162,6 +162,31 @@ test.each(
         maxItems: 32,
       });
     }
+    const batchDescription =
+      patch.inputSchema.properties!.documents!.description!;
+    expect(batchDescription).toContain(
+      zh ? "完整参数示例" : "Example complete arguments",
+    );
+    const example: unknown = JSON.parse(
+      batchDescription.slice(
+        batchDescription.indexOf('{"documents"'),
+        batchDescription.lastIndexOf("}") + 1,
+      ),
+    );
+    expect(example).toEqual({
+      documents: [
+        {
+          target: "@scene",
+          edits: [
+            {
+              op: "set",
+              path: [zh ? "地点" : "location"],
+              value: zh ? "食堂" : "Cafeteria",
+            },
+          ],
+        },
+      ],
+    });
     const branches =
       patch.inputSchema.properties!.documents!.items!.properties!.edits!.items!
         .oneOf!;

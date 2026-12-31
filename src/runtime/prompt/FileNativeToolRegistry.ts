@@ -201,13 +201,18 @@ function createToolDefinitions(
     includeFieldDescriptions
       ? { ...schema, description: locale === "zh-CN" ? zh : en }
       : schema;
-  const documentBatch = (items: object) =>
+  const documentBatch = (
+    items: object,
+    description?: { en: string; "zh-CN": string },
+  ) =>
     object(
       {
         documents: describe(
           { type: "array", minItems: 1, maxItems: 32, items },
-          "One to 32 documents or document groups in input order. Even a single item uses this array.",
-          "按输入顺序传 1 至 32 个文档或文档组。单项也使用这个数组。",
+          description?.en ??
+            "One to 32 documents or document groups in input order. Even a single item uses this array.",
+          description?.["zh-CN"] ??
+            "按输入顺序传 1 至 32 个文档或文档组。单项也使用这个数组。",
         ),
       },
       ["documents"],
@@ -613,6 +618,11 @@ function createToolDefinitions(
           },
           ["target", "edits"],
         ),
+        {
+          en: 'One to 32 document groups; each group has target and edits, not top-level target or edits. Example complete arguments: {"documents":[{"target":"@scene","edits":[{"op":"set","path":["location"],"value":"Cafeteria"}]}]}.',
+          "zh-CN":
+            '1 至 32 个文档组，每组包含 target 和 edits，不放在顶层。完整参数示例：{"documents":[{"target":"@scene","edits":[{"op":"set","path":["地点"],"value":"食堂"}]}]}。',
+        },
       ),
     },
     world_create: {

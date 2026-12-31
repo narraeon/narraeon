@@ -21727,3 +21727,114 @@ test.each([false, true])(
     });
   },
 );
+
+test("malformed JSON and missing targets receive actionable receipts without replaying accepted writes", async () => {
+  const label = "tool-argument-diagnostics";
+  const { worlds, worldId } = await createWorld(label, [
+    ...worldFiles(),
+    {
+      path: "world/characters/qin.yaml",
+      contents:
+        "$document:\n  id: person.qin\n  ref: qin\n  title: Qin\n  summary: Courier\n  aliases: []\ntasks: []\nlocation: Home\n",
+    },
+  ]);
+  const setLocation = { op: "set", path: ["location"], value: "Library" };
+  const host = new ScriptedModelHost({
+    binding: modelBinding(),
+    steps: [
+      {
+        outcome: "response",
+        toolCalls: [
+          {
+            id: "read",
+            name: "context_read",
+            arguments: { documents: ["@qin"] },
+          },
+        ],
+      },
+      {
+        outcome: "response",
+        toolCalls: [
+          {
+            id: "syntax",
+            name: "world_patch",
+            arguments: { $invalidToolArgumentsJson: '{"documents":[' },
+          },
+          {
+            id: "checkpoint",
+            name: "world_checkpoint",
+            arguments: { $invalidToolArgumentsJson: "{" },
+          },
+          {
+            id: "list",
+            name: "state_list",
+            arguments: { $invalidToolArgumentsJson: "{" },
+          },
+          {
+            id: "media",
+            name: "media_propose",
+            arguments: { $invalidToolArgumentsJson: "{" },
+          },
+          {
+            id: "partial",
+            name: "world_patch",
+            arguments: {
+              documents: [
+                { edits: [setLocation] },
+                {
+                  target: "@qin",
+                  edits: [{ op: "append", path: ["tasks"], value: "Buy milk" }],
+                },
+                { target: "@qin", edits: "[{" },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        outcome: "response",
+        toolCalls: [
+          {
+            id: "corrected",
+            name: "world_patch",
+            arguments: {
+              documents: [{ target: "@qin", edits: [setLocation] }],
+            },
+          },
+        ],
+      },
+      { outcome: "response", text: "Qin goes to the library." },
+    ],
+  });
+  const view = await new PlayCallChain(worlds).start({
+    worldId,
+    chainId: label,
+    exchangeId: "first",
+    playerText: "Continue.",
+    hostBinding: hostBinding(),
+    playPreset: playPreset(),
+    modelBinding: modelBinding(),
+    modelHost: host,
+  });
+  expect(view.status).toBe("ready");
+  const receipts = sent(host.requests[2]!).filter(
+    (item) => item.kind === "tool",
+  );
+  for (const id of ["syntax", "checkpoint", "list", "media"]) {
+    const receipt = receipts.find((item) => item.toolCallId === id)!;
+    expect(receipt.isError).toBe(true);
+    expect(receipt.markdown).toContain("JSON syntax error");
+  }
+  const partial = receipts.find((item) => item.toolCallId === "partial")!;
+  expect(partial.isError).not.toBe(true);
+  expect(partial.markdown).toContain("Document #1 · (missing target) · failed");
+  expect(partial.markdown).toContain("Document #2 · @qin · accepted");
+  expect(partial.markdown).toContain("Document #3 · @qin · failed");
+  expect(partial.markdown).not.toContain("(invalid ref)");
+  expect(partial.markdown).not.toContain("context_read(");
+  const file = (await worlds.bindPlayCallChain(worldId)).files[
+    "state/characters/qin.yaml"
+  ]!;
+  expect(file).toContain("location: Library");
+  expect(file.match(/Buy milk/gu)).toHaveLength(1);
+});

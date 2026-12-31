@@ -1,4 +1,12 @@
 import {
+  argumentTypeName,
+  checkDocumentBatch,
+  checkPatchGroup,
+  invalidToolArgumentsProblem,
+  patchEditCountProblem,
+  patchGroupTitle,
+} from "../model/ToolArgumentDiagnostics.ts";
+import {
   mediaProposalRefs,
   mediaProposalToolDefinition,
   mediaProposalGuidance,
@@ -53,6 +61,7 @@ import {
   WorldDocumentStore,
   type WorldDocumentCatalogResult,
   type WorldDocumentDescriptor,
+  type WorldDocumentDiagnostic,
   type WorldDocumentLocator,
   type WorldDocumentMetadataRevisionEdit,
   type WorldDocumentQueryFailure,
@@ -404,10 +413,19 @@ export function authoringToolDefinitions(
   });
   const text = { type: "string", minLength: 1 };
   const path = { type: "string", minLength: 1 };
-  const documents = (items: object) =>
-    schema({ documents: { type: "array", minItems: 1, maxItems: 32, items } }, [
-      "documents",
-    ]);
+  const documents = (items: object, description?: string) =>
+    schema(
+      {
+        documents: {
+          type: "array",
+          minItems: 1,
+          maxItems: 32,
+          items,
+          ...(description === undefined ? {} : { description }),
+        },
+      },
+      ["documents"],
+    );
   const cursor = { type: "string", minLength: 1 };
   const limit = { type: "integer", minimum: 1, maximum: 100 };
   return [
@@ -582,6 +600,11 @@ export function authoringToolDefinitions(
             },
           },
           ["target", "edits"],
+        ),
+        localized(
+          locale,
+          'One group per target. Example complete arguments: {"documents":[{"target":"@scene","edits":[{"op":"replace","locator":["location"],"value":"Cafeteria"}]}]}.',
+          '每组包含 target 和 edits。完整参数示例：{"documents":[{"target":"@scene","edits":[{"op":"replace","locator":["地点"],"value":"食堂"}]}]}。',
         ),
       ),
     },
@@ -882,7 +905,7 @@ export class SettingAuthoringTransaction {
       if (call.rejection !== undefined) {
         results.push({
           toolCallId: call.id,
-          markdown: `# Runtime tool rejected\n\n${call.rejection}`,
+          markdown: `${localized(this.#locale, "# Runtime tool rejected", "# Runtime 工具拒绝")}\n\n${call.rejection}`,
           isError: true,
           changes: [],
         });
@@ -927,11 +950,10 @@ export class SettingAuthoringTransaction {
         continue;
       }
       const before = this.files();
-      const unavailable = unavailableArgument(
-        this.#surface,
-        call.arguments,
-        this.#locale,
-      );
+      const unavailable =
+        call.operation === "list" || call.operation === "search"
+          ? unavailableArgument(this.#surface, call.arguments, this.#locale)
+          : null;
       if (unavailable !== null) {
         results.push({
           toolCallId: call.id,
@@ -1027,44 +1049,12 @@ export class SettingAuthoringTransaction {
     call: NormalizedCall,
     proposalRefs: ReadonlyMap<string, string | null>,
   ): QueryResult {
-    const supplied = call.arguments.documents;
-    if (
-      !hasOnly(call.arguments, ["documents"]) ||
-      !Array.isArray(supplied) ||
-      supplied.length < 1 ||
-      supplied.length > 32
-    )
-      return failure(
-        localized(
-          this.#locale,
-          `${call.name} requires documents, an array of 1 to 32 entries.`,
-          `${call.name} 必须提供包含 1 至 32 项的 documents 数组。`,
-        ),
-        this.#locale,
-      );
-    const entries: readonly unknown[] = supplied;
+    const checked = checkDocumentBatch(call.arguments, call.name, this.#locale);
+    if ("problem" in checked) return failure(checked.problem, this.#locale);
+    const entries = checked.value;
     if (call.operation === "patch") {
-      let editCount = 0;
-      for (const entry of entries) {
-        if (
-          !isRecord(entry) ||
-          !Array.isArray(entry.edits) ||
-          entry.edits.length < 1
-        ) {
-          editCount = 33;
-          break;
-        }
-        editCount += entry.edits.length;
-      }
-      if (editCount > 32)
-        return failure(
-          localized(
-            this.#locale,
-            "Each document requires edits; send 1 to 32 edits in total.",
-            "每份文档至少包含一条 edits，整次调用合计 1 至 32 条编辑。",
-          ),
-          this.#locale,
-        );
+      const problem = patchEditCountProblem(entries, call.name, this.#locale);
+      if (problem !== null) return failure(problem, this.#locale);
     }
 
     const snapshot = this.#snapshot;
@@ -1119,44 +1109,59 @@ export class SettingAuthoringTransaction {
       }
     }
 
-    const results = entries.map((entry) => {
+    const results = entries.map((entry, index) => {
       try {
         if (call.operation === "read") {
           const args = { path: requiredString(entry, "document") };
           this.#assertAvailable(args);
           return this.#executeRead({ ...call, arguments: args });
         }
+        if (call.operation === "patch")
+          return this.#executePatchGroup(entry, index, proposalRefs);
         if (!isRecord(entry))
           throw new SettingAuthoringError("Expected a document object.");
         this.#assertAvailable(entry);
-        if (call.operation === "patch")
-          return this.#executePatchGroup(entry, proposalRefs);
         return this.#executeWrite({ ...call, arguments: entry }, proposalRefs);
       } catch (error) {
         return this.#failure(error);
       }
     });
-    return {
-      ok: results.some(({ ok }) => ok),
-      markdown: results
-        .map((result, index) => {
-          const entry: unknown = entries[index];
-          const target =
-            typeof entry === "string"
-              ? entry
-              : isRecord(entry)
-                ? (entry.target ?? entry.path ?? entry.from)
-                : undefined;
-          const displayTarget =
-            typeof target === "string" &&
-            this.#surface.unavailablePath(target, this.#locale) === null
-              ? ` · ${target}`
+    const ok = results.some(({ ok }) => ok);
+    const markdown = results
+      .map((result, index) => {
+        const entry: unknown = entries[index];
+        const target =
+          typeof entry === "string"
+            ? entry
+            : isRecord(entry)
+              ? call.operation === "patch"
+                ? entry.target
+                : (entry.target ?? entry.path ?? entry.from)
+              : undefined;
+        const displayTarget =
+          typeof target === "string" &&
+          this.#surface.unavailablePath(target, this.#locale) === null
+            ? ` · ${target}`
+            : call.operation === "patch" && typeof target !== "string"
+              ? ` · ${patchGroupTitle(entry, this.#locale)}`
               : "";
-          return `## ${localized(this.#locale, "Document", "文档")} ${index + 1}${displayTarget} — ${localized(this.#locale, result.ok ? "accepted" : "failed", result.ok ? "已接受" : "失败")}
+        return `## ${localized(this.#locale, "Document", "文档")} ${index + 1}${displayTarget} — ${localized(this.#locale, result.ok ? "accepted" : "failed", result.ok ? "已接受" : "失败")}
 
 ${result.markdown}`;
-        })
-        .join("\n\n"),
+      })
+      .join("\n\n");
+    return {
+      ok,
+      markdown:
+        call.operation === "patch" && ok && results.some((item) => !item.ok)
+          ? markdown +
+            "\n\n" +
+            localized(
+              this.#locale,
+              "Some document groups were accepted. Resend only failed groups or edits, not accepted writes.",
+              "部分文档组已接受。只补发失败的文档组或编辑，不要重复已接受的写入。",
+            )
+          : markdown,
     };
   }
 
@@ -1197,14 +1202,14 @@ ${result.markdown}`;
   }
 
   #executePatchGroup(
-    args: Record<string, unknown>,
+    input: unknown,
+    index: number,
     proposalRefs: ReadonlyMap<string, string | null>,
   ): QueryResult {
-    if (!hasOnly(args, ["target", "edits"]) || !Array.isArray(args.edits))
-      return failure(
-        "Patch group requires only target and edits.",
-        this.#locale,
-      );
+    const checked = checkPatchGroup(input, index, this.#locale, false);
+    if ("problem" in checked) return failure(checked.problem, this.#locale);
+    const args = checked.value;
+    this.#assertAvailable(args);
     const snapshot = this.#snapshot;
     const reads = cloneReads(this.#reads);
     const document = revisionTarget(
@@ -1217,7 +1222,13 @@ ${result.markdown}`;
     for (const [index, raw] of args.edits.entries()) {
       try {
         if (!isRecord(raw))
-          throw new SettingAuthoringError("Expected an edit object.");
+          throw new SettingAuthoringError(
+            localized(
+              this.#locale,
+              `Expected an edit object, got ${argumentTypeName(raw, this.#locale)}.`,
+              `编辑必须是 JSON 对象，收到 ${argumentTypeName(raw, this.#locale)}。`,
+            ),
+          );
         edits.push(authoringPatchEdit(raw, this.#surface, this.#locale));
         indices.push(index);
       } catch (error) {
@@ -1787,6 +1798,22 @@ function normalizeCall(
       ),
     };
   const name = resolved.name;
+  const invalidJson = invalidToolArgumentsProblem(call.arguments, locale);
+  if (invalidJson !== null || !isRecord(call.arguments))
+    return {
+      id: call.id,
+      name,
+      operation: authoringOperation(surface, name),
+      arguments: cloned,
+      coerced: [],
+      rejection:
+        invalidJson ??
+        localized(
+          locale,
+          `Tool arguments must be a JSON object; received ${argumentTypeName(call.arguments, locale)}.`,
+          `工具参数必须是 JSON 对象，收到 ${argumentTypeName(call.arguments, locale)}。`,
+        ),
+    };
   const schema = definitions.find(
     (definition) => definition.name === name,
   )?.inputSchema;
@@ -1971,6 +1998,22 @@ function createWorldDocumentCommand(
   };
 }
 
+function assertPatchEditKeys(
+  args: Record<string, unknown>,
+  allowed: readonly string[],
+  locale: AppLocale,
+): void {
+  const extra = Object.keys(args).filter((key) => !allowed.includes(key));
+  if (extra.length > 0)
+    throw new SettingAuthoringError(
+      localized(
+        locale,
+        `Unexpected edit fields: ${extra.join(", ")}. Allowed: ${allowed.join(", ")}.`,
+        `编辑含未声明字段：${extra.join("、")}。允许的字段：${allowed.join("、")}。`,
+      ),
+    );
+}
+
 function authoringPatchEdit(
   args: Record<string, unknown>,
   surface: SettingAuthoringSurface,
@@ -1984,31 +2027,30 @@ function authoringPatchEdit(
         "locator 直接传数组，不用 yaml 包装。",
       ),
     );
-  const op = requiredPatchOp(args, surface);
+  const op = requiredPatchOp(args, surface, locale);
   if (isMarkdownSectionPatchOp(op))
-    return markdownSectionPatchEdit(op, args, surface, locale);
+    return markdownSectionPatchEdit(op, args, locale);
   if (op === "set_metadata") {
-    if (!hasOnly(args, ["op", "title", "summary", "aliases"]))
-      throw new SettingAuthoringError(
-        "set_metadata accepts only title, summary, and aliases.",
-      );
+    assertPatchEditKeys(args, ["op", "title", "summary", "aliases"], locale);
     return { op, ...metadataFields(args, surface, locale) };
   }
-  const locator = requiredYamlLocatorPath(args.locator, "locator");
+  assertPatchEditKeys(
+    args,
+    op === "remove" ? ["op", "locator"] : ["op", "locator", "value"],
+    locale,
+  );
+  const locator = requiredYamlLocatorPath(args.locator, "locator", locale);
   if (op === "remove") {
-    if (!hasOnly(args, ["op", "locator"]))
-      throw new SettingAuthoringError(
-        `${authoringToolName(surface, "patch")} remove accepts only op and locator`,
-      );
     assertNoLiteralUnicodeEscapes(locator, locale);
     return { op: "remove", locator: { yaml: locator } };
   }
-  if (
-    !hasOnly(args, ["op", "locator", "value"]) ||
-    !Object.hasOwn(args, "value")
-  )
+  if (!Object.hasOwn(args, "value"))
     throw new SettingAuthoringError(
-      `${authoringToolName(surface, "patch")} ${op} requires op, locator, and value`,
+      localized(
+        locale,
+        "Missing required field value.",
+        "缺少必填字段 value。",
+      ),
     );
   const value = structuredClone(args.value) as WorldDocumentRevisionYamlValue;
   assertNoLiteralUnicodeEscapes({ locator, value }, locale);
@@ -2018,7 +2060,6 @@ function authoringPatchEdit(
 function markdownSectionPatchEdit(
   op: MarkdownSectionPatchOp,
   args: Record<string, unknown>,
-  surface: SettingAuthoringSurface,
   locale: AppLocale,
 ): WorldDocumentRevisionEdit {
   const locator = { markdown: args.locator };
@@ -2033,10 +2074,7 @@ function markdownSectionPatchEdit(
   const allowed = ["op", "locator"];
   if (op === "rename_section") allowed.push("title");
   else if (op !== "remove_section") allowed.push("markdown");
-  if (!hasOnly(args, allowed))
-    throw new SettingAuthoringError(
-      `${authoringToolName(surface, "patch")} ${op} accepts only ${allowed.join(", ")}`,
-    );
+  assertPatchEditKeys(args, allowed, locale);
   const edit =
     op === "remove_section"
       ? { op, locator }
@@ -2690,32 +2728,49 @@ function renderRevisionFailure(
     locator?: WorldDocumentLocator;
     message: string;
     targetShortRef?: string;
+    appendTargetType?: WorldDocumentDiagnostic["appendTargetType"];
   }[],
   surface: SettingAuthoringSurface,
   locale: AppLocale,
 ): string {
   return diagnostics
-    .map(({ code, logicalPath, locator, message, targetShortRef }) =>
-      [
+    .map(
+      ({
         code,
-        ...(logicalPath === undefined ? [] : [logicalPath]),
-        ...(locator !== undefined ? [formatWorldDocumentLocator(locator)] : []),
-        code === "locator_ambiguous" &&
-        locator !== undefined &&
-        "markdown" in locator
-          ? localized(
-              locale,
-              "Markdown heading paths must be unique. Check the parent headings and remove or rename any duplicate",
-              "Markdown 标题路径必须唯一。请核对父节路径，并删除或重命名重复标题",
-            )
-          : publicSettingDiagnosticMessage(
-              code,
-              message,
-              surface,
-              locale,
-              targetShortRef,
-            ),
-      ].join(" · "),
+        logicalPath,
+        locator,
+        message,
+        targetShortRef,
+        appendTargetType,
+      }) =>
+        [
+          code,
+          ...(logicalPath === undefined ? [] : [logicalPath]),
+          ...(locator !== undefined
+            ? [formatWorldDocumentLocator(locator)]
+            : []),
+          code === "locator_ambiguous" &&
+          locator !== undefined &&
+          "markdown" in locator
+            ? localized(
+                locale,
+                "Markdown heading paths must be unique. Check the parent headings and remove or rename any duplicate",
+                "Markdown 标题路径必须唯一。请核对父节路径，并删除或重命名重复标题",
+              )
+            : code === "locator_invalid" && appendTargetType !== undefined
+              ? localized(
+                  locale,
+                  `${message}. Actual target type: ${appendTargetType}. Use replace instead of append if you intend to replace that value.`,
+                  `append 需要已有序列，当前目标类型：${{ string: "字符串", number: "数字", boolean: "布尔值", map: "映射", missing: "缺失", null: "null", other: "其他" }[appendTargetType]}。若确实要改写该值，请使用 replace，而非 append。`,
+                )
+              : publicSettingDiagnosticMessage(
+                  code,
+                  message,
+                  surface,
+                  locale,
+                  targetShortRef,
+                ),
+        ].join(" · "),
     )
     .join("\n");
 }
@@ -3309,11 +3364,20 @@ function isPatchOp(value: unknown): value is PatchOp {
 function requiredPatchOp(
   args: Record<string, unknown>,
   surface: SettingAuthoringSurface,
+  locale: AppLocale,
 ): PatchOp {
+  if (!Object.hasOwn(args, "op"))
+    throw new SettingAuthoringError(
+      localized(locale, "Missing required field op.", "缺少必填字段 op。"),
+    );
   const op = args.op;
   if (isPatchOp(op)) return op;
   throw new SettingAuthoringError(
-    `${authoringToolName(surface, "patch")} received op ${JSON.stringify(op)}; valid ops: ${patchOps.join(", ")}`,
+    localized(
+      locale,
+      `${authoringToolName(surface, "patch")} received op ${JSON.stringify(op)}; valid ops: ${patchOps.join(", ")}`,
+      `${authoringToolName(surface, "patch")} 收到无效 op ${JSON.stringify(op)}；可用操作：${patchOps.join("、")}`,
+    ),
   );
 }
 
@@ -3398,10 +3462,15 @@ function assertNoLiteralUnicodeEscapes(
 function requiredYamlLocatorPath(
   value: unknown,
   name: string,
+  locale: AppLocale,
 ): (string | number)[] {
   if (typeof value === "string")
     throw new SettingAuthoringError(
-      `${name} must be a JSON array of map keys or zero-based array indexes, not a string`,
+      localized(
+        locale,
+        `${name} must be a JSON array of map keys or zero-based array indexes, not a string`,
+        `${name} 必须是由映射键或从零开始的数组下标组成的 JSON 数组，而不是字符串`,
+      ),
     );
   if (
     !Array.isArray(value) ||
@@ -3413,7 +3482,11 @@ function requiredYamlLocatorPath(
     )
   )
     throw new SettingAuthoringError(
-      `${name} must be a non-empty array of map keys or zero-based array indexes`,
+      localized(
+        locale,
+        `${name} must be a non-empty array of map keys or zero-based array indexes; received ${argumentTypeName(value, locale)}`,
+        `${name} 必须是由映射键或从零开始的数组下标组成的非空数组，收到 ${argumentTypeName(value, locale)}`,
+      ),
     );
   return value.filter(
     (item: unknown): item is string | number =>

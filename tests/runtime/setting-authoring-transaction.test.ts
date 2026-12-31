@@ -2578,3 +2578,143 @@ test("authoring reads media as a reference leaf without granting write authority
   ).not.toContain("image-night");
   expect(transaction.review().status).toBe("usable");
 });
+
+test.each(["en", "zh-CN"] as const)(
+  "authoring patch diagnostics and partial groups match play (%s)",
+  (locale) => {
+    const packageFiles = minimalFileNativeContentScaffold("en");
+    const base = packageFiles
+      .filter((f) => f.path !== "opening.md")
+      .map((f) => ({ ...f, path: f.path.replace(/^world\//u, "state/") }));
+    for (const [prefix, tx] of [
+      [
+        "setting",
+        new SettingAuthoringTransaction({
+          baseFiles: packageFiles,
+          locale,
+          preview: () => preview,
+        }),
+      ],
+      [
+        "world_revision",
+        new WorldRevisionAuthoringTransaction({
+          baseFiles: base,
+          immutableBaseFiles: base,
+          locale,
+          preview: () => preview,
+          history: { scope: "world", entries: [] },
+        }),
+      ],
+    ] as const) {
+      const invoke = (arguments_: unknown, suffix = "patch") =>
+        tx.execute([
+          { id: "call", name: `${prefix}_${suffix}`, arguments: arguments_ },
+        ])[0]!;
+      expect(
+        invoke({ documents: ["@current-situation"] }, "read").isError,
+      ).toBe(false);
+      const initial = tx.files();
+      for (const suffix of ["patch", "list", "read"]) {
+        const result = invoke(
+          { $invalidToolArgumentsJson: '{"documents":[' },
+          suffix,
+        );
+        expect(result.isError).toBe(true);
+        expect(result.markdown).toContain(
+          locale === "en" ? "JSON syntax error" : "JSON 语法错误",
+        );
+        expect(result.changes).toEqual([]);
+      }
+      if (prefix === "world_revision") {
+        const result = tx.execute([
+          {
+            id: "history",
+            name: "history_list",
+            arguments: { $invalidToolArgumentsJson: '{"' },
+          },
+        ])[0]!;
+        expect(result.isError).toBe(true);
+        expect(result.markdown).toContain(
+          locale === "en" ? "JSON syntax error" : "JSON 语法错误",
+        );
+      }
+      expect(invoke({}).markdown).toContain(
+        locale === "en"
+          ? "missing required field documents"
+          : "缺少必填字段 documents",
+      );
+      expect(
+        invoke({ documents: [], target: "@current-situation" }).markdown,
+      ).toContain("documents[i]");
+      const valid = {
+        target: "@current-situation",
+        edits: [{ op: "replace", locator: ["location"], value: "Library" }],
+      };
+      expect(
+        invoke({ documents: [valid, { edits: Array(32).fill(null) }] }).isError,
+      ).toBe(true);
+      expect(tx.files()).toEqual(initial);
+      const result = invoke({
+        documents: [
+          { target: "@current-situation", edits: [] },
+          valid,
+          { target: "@current-situation", edits: "[{" },
+          { target: "@current-situation" },
+          { edits: valid.edits },
+          { ...valid, op_note: "extra" },
+          {
+            target: "@current-situation",
+            edits: JSON.stringify([
+              { op: "replace", locator: ["time"], value: "09:00" },
+            ]),
+          },
+        ],
+      });
+      expect(result.isError).toBe(false);
+      expect(result.changes).toHaveLength(1);
+      expect(result.markdown).toContain(
+        locale === "en" ? "(missing target)" : "（缺少 target）",
+      );
+      expect(result.markdown).toContain("documents[2].edits");
+      expect(result.markdown).toContain("documents[6].edits");
+      expect(result.markdown).toContain(
+        locale === "en" ? "JSON syntax error" : "JSON 语法错误",
+      );
+      expect(result.markdown).toContain("op_note");
+      expect(result.markdown).toContain("documents[4]");
+      const file = tx
+        .files()
+        .find((f) => f.path.endsWith("/current-situation.yaml"))!;
+      expect(file.contents).toContain("location: Library");
+      expect(file.contents).toMatch(/time: ['"]?09:00/u);
+      const before = tx.files();
+      const scalar = invoke({
+        documents: [
+          {
+            target: "@current-situation",
+            edits: [{ op: "append", locator: ["location"], value: "bad" }],
+          },
+        ],
+      });
+      expect(scalar.isError).toBe(true);
+      expect(scalar.markdown).toContain(
+        locale === "en" ? "Actual target type: string" : "当前目标类型：字符串",
+      );
+      expect(scalar.markdown).toContain(
+        locale === "en"
+          ? "Use replace instead of append"
+          : "请使用 replace，而非 append",
+      );
+      expect(tx.files()).toEqual(before);
+      expect(
+        invoke({
+          documents: [
+            { target: "@current-situation" },
+            { target: "@current-situation", edits: [] },
+          ],
+        }).isError,
+      ).toBe(true);
+      expect(tx.files()).toEqual(before);
+    }
+  },
+);

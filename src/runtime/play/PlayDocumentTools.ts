@@ -32,6 +32,13 @@ import {
   coerceToolArguments,
   renderCoercionNote,
 } from "../model/ToolArgumentCoercion.ts";
+import {
+  checkDocumentBatch,
+  checkPatchGroup,
+  invalidToolArgumentsProblem,
+  patchEditCountProblem,
+  patchGroupTitle,
+} from "../model/ToolArgumentDiagnostics.ts";
 import { runtimeToolInputSchema } from "../prompt/FileNativeToolRegistry.ts";
 import {
   explainPlayPatchExecutionFailure,
@@ -104,26 +111,6 @@ export interface PlayDocumentToolResult extends DocumentToolResult {
   /** Current document tool results. Singleton fields are retained for reading old traces. */
   documentResults?: PlayDocumentToolItemResult[];
   notes?: string[];
-}
-
-function batchDocuments(args: unknown): unknown[] | null {
-  return record(args) &&
-    hasOnlyToolKeys(args, ["documents"]) &&
-    Array.isArray(args.documents) &&
-    args.documents.length >= 1 &&
-    args.documents.length <= 32
-    ? args.documents
-    : null;
-}
-
-function documentBatchArgumentError(name: string, locale: AppLocale) {
-  return toolFailure(
-    locale === "zh-CN"
-      ? `${name} 只接受 1 至 32 项的 documents 数组。`
-      : `${name} requires only a documents array of 1 to 32 items.`,
-    "protocol",
-    locale,
-  );
 }
 
 export function renderPlayDocumentResults(
@@ -409,6 +396,9 @@ export class FileNativePlayDocuments {
     history: readonly HistoryEntry[],
     options: PlayDocumentToolOptions = {},
   ): PlayDocumentToolResult {
+    const locale = options.locale ?? "en";
+    const problem = invalidToolArgumentsProblem(call.arguments, locale);
+    if (problem !== null) return toolFailure(problem, "protocol", locale);
     const schema = runtimeToolInputSchema(call.name);
     if (schema === null) return this.#dispatch(call, history, options);
     const repaired = coerceToolArguments(schema, call.arguments);
@@ -511,11 +501,11 @@ export class FileNativePlayDocuments {
         locale,
       );
     if (call.name === "context_read") {
-      const requests = batchDocuments(args);
-      if (requests === null)
-        return documentBatchArgumentError(call.name, locale);
+      const checked = checkDocumentBatch(args, call.name, locale);
+      if ("problem" in checked)
+        return toolFailure(checked.problem, "protocol", locale);
       return combineDocumentResults(
-        requests.map((ref) => {
+        checked.value.map((ref) => {
           const result = executeContextRead(
             this.#candidate.snapshot,
             ref,
@@ -540,43 +530,26 @@ export class FileNativePlayDocuments {
         options.proposalRefs,
       );
     if (call.name === "world_patch" || call.name === "world_retire") {
-      const requests = batchDocuments(args);
-      if (requests === null)
-        return documentBatchArgumentError(call.name, locale);
+      const checked = checkDocumentBatch(args, call.name, locale);
+      if ("problem" in checked)
+        return toolFailure(checked.problem, "protocol", locale);
+      const requests = checked.value;
       if (call.name === "world_patch") {
-        let editCount = 0;
-        for (const [index, group] of requests.entries()) {
-          if (
-            !record(group) ||
-            !Array.isArray(group.edits) ||
-            group.edits.length === 0
-          )
-            return toolFailure(
-              locale === "zh-CN"
-                ? `文档 #${index + 1}：world_patch.edits 必须是包含 1 到 32 条编辑的 JSON 数组，不能传字符串。`
-                : `Document #${index + 1}: world_patch.edits must be a JSON array of 1 to 32 edits, not a string.`,
-              "protocol",
-              locale,
-            );
-          editCount += group.edits.length;
-        }
-        if (editCount > 32)
-          return toolFailure(
-            locale === "zh-CN"
-              ? "world_patch 的所有文档组合计必须包含 1 至 32 条编辑。"
-              : "world_patch requires 1 to 32 edits across all document groups.",
-            "protocol",
-            locale,
-          );
+        const problem = patchEditCountProblem(requests, call.name, locale);
+        if (problem !== null) return toolFailure(problem, "protocol", locale);
       }
-      return combineDocumentResults(
-        requests.map((item) => ({
-          target: documentItemTarget(item),
+      const result = combineDocumentResults(
+        requests.map((item, index) => ({
+          target:
+            call.name === "world_patch"
+              ? patchGroupTitle(item, locale)
+              : documentItemTarget(item),
           ...(call.name === "world_patch"
             ? applyPlayCandidatePatch(
                 this.#candidate,
                 this.#reads,
                 item,
+                index,
                 locale,
                 options.proposalRefs,
               )
@@ -589,6 +562,18 @@ export class FileNativePlayDocuments {
         })),
         locale,
       );
+      if (
+        call.name === "world_patch" &&
+        result.ok &&
+        result.documentResults?.some((item) => !item.ok)
+      )
+        appendPlayToolNote(
+          result,
+          locale === "zh-CN"
+            ? "部分文档组已接受。只补发失败的文档组或编辑，不要重复已接受的写入。"
+            : "Some document groups were accepted. Resend only failed groups or edits, not accepted writes.",
+        );
+      return result;
     }
     return toolFailure(
       `The current document context does not accept ${call.name}`,
@@ -765,27 +750,15 @@ function documentDescriptorByRef(
 function applyPlayCandidatePatch(
   candidate: PlayCandidate,
   reads: WriteAuthorizations,
-  args: unknown,
+  input: unknown,
+  groupIndex: number,
   locale: AppLocale,
   proposalRefs?: ReadonlyMap<string, string | null>,
 ): PlayDocumentToolResult {
-  if (
-    !record(args) ||
-    !hasOnlyToolKeys(args, ["target", "edits"]) ||
-    typeof args.target !== "string" ||
-    !args.target.startsWith("@") ||
-    args.target.length <= 1 ||
-    !Array.isArray(args.edits) ||
-    args.edits.length < 1 ||
-    args.edits.length > 32
-  )
-    return toolFailure(
-      locale === "zh-CN"
-        ? "world_patch 只接受 @短引用形式的 target 和 1 到 32 条 edits。"
-        : "world_patch requires only an @short-ref target and 1 to 32 edits.",
-      "protocol",
-      locale,
-    );
+  const checked = checkPatchGroup(input, groupIndex, locale, true);
+  if ("problem" in checked)
+    return toolFailure(checked.problem, "protocol", locale);
+  const args = checked.value;
   const ref = args.target.slice(1);
   const target = documentDescriptorByRef(candidate.snapshot, ref);
   if (target === null) return missingWriteTarget(ref, locale);
@@ -1375,9 +1348,10 @@ function applyPlayCandidateCreate(
   locale: AppLocale,
   proposalRefs?: ReadonlyMap<string, string | null>,
 ): PlayDocumentToolResult {
-  const requests = batchDocuments(args);
-  if (requests === null)
-    return documentBatchArgumentError("world_create", locale);
+  const checked = checkDocumentBatch(args, "world_create", locale);
+  if ("problem" in checked)
+    return toolFailure(checked.problem, "protocol", locale);
+  const requests = checked.value;
   const zh = locale === "zh-CN";
   const occupiedPaths = new Set(Object.keys(candidate.files));
   const commands: WorldDocumentRevisionCommand[] = [];

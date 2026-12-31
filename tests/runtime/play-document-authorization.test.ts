@@ -502,17 +502,26 @@ test("a receipt without recorded effects cannot retain an exact-read scope", () 
   expect(patch(documents, "relationship", "Not authorized").ok).toBe(false);
 });
 
-test("world_patch names the JSON-array requirement when edits cannot be parsed", () => {
-  const documents = new FileNativePlayDocuments(files());
-  documents.bindBootstrap(compile(documents));
-  for (const edits of ["not json", '{"op":"replace"}']) {
-    const result = documents.execute(patchCall(edits), []);
-    expect(result.ok).toBe(false);
-    expect(result.markdown).toContain(
-      "world_patch.edits must be a JSON array of 1 to 32 edits, not a string.",
-    );
-  }
-});
+test.each(["en", "zh-CN"] as const)(
+  "world_patch diagnoses malformed stringified edits and wrong decoded types (%s)",
+  (locale) => {
+    const docs = new FileNativePlayDocuments(files());
+    for (const [edits, message] of [
+      ["not json", locale === "en" ? "JSON syntax error" : "JSON 语法错误"],
+      [
+        '{"op":"replace"}',
+        locale === "en" ? "decoding to object" : "解析后为对象",
+      ],
+    ]) {
+      const result = docs.execute(patchCall(edits), [], { locale });
+      expect(result.ok).toBe(false);
+      expect(result.markdown).toContain(message);
+      expect(result.markdown).toContain("documents[0].edits");
+      expect(result.markdown).not.toContain("context_read(");
+      expect(docs.stateChanges()).toEqual([]);
+    }
+  },
+);
 
 test("world_create names the JSON-array requirement for a non-parseable aliases string", () => {
   const documents = new FileNativePlayDocuments(files());
@@ -1209,31 +1218,157 @@ test("document batch limits and obsolete singleton inputs reject before modifyin
   expect(docs.stateChanges()).toEqual(before);
 });
 
-test("malformed document-group edit arrays reject the entire patch before execution", () => {
-  const docs = new FileNativePlayDocuments(files());
-  expect(documentCall(docs, "context_read", ["@qin"]).ok).toBe(true);
-  const before = docs.stateChanges();
-  const valid = {
-    target: "@qin",
-    edits: [{ op: "set", path: ["location"], value: "wrong" }],
-  };
-  for (const invalid of [
-    { target: "@qin", edits: [] },
-    { target: "@qin", edits: "not an edits array" },
-    { target: "@qin" },
-  ]) {
-    // Even an authorized valid group before the malformed group cannot write.
-    const result = documentCall(docs, "world_patch", [valid, invalid]);
-    expect(result.ok).toBe(false);
+test.each(["en", "zh-CN"] as const)(
+  "malformed document groups fail locally without replaying accepted groups (%s)",
+  (locale) => {
+    const docs = new FileNativePlayDocuments(files());
+    expect(documentCall(docs, "context_read", ["@qin"]).ok).toBe(true);
+    const append = {
+      target: "@qin",
+      edits: [{ op: "append", path: ["tasks"], value: "one" }],
+    };
+    const invalid = [
+      { target: "@qin", edits: [] },
+      { target: "@qin", edits: "not an edits array" },
+      { target: "@qin" },
+      { edits: [{ op: "set", path: ["location"], value: "wrong" }] },
+      { target: "@qin", edits: append.edits, op_note: "extra" },
+    ];
+    const call = (groups: unknown[]) =>
+      docs.execute(
+        { id: "patch", name: "world_patch", arguments: { documents: groups } },
+        [],
+        { locale },
+      );
+    const result = call([
+      append,
+      ...invalid,
+      {
+        target: "@qin",
+        edits: JSON.stringify([
+          { op: "append", path: ["tasks"], value: "two" },
+        ]),
+      },
+    ]);
+    expect(result.ok).toBe(true);
+    expect(result.documentResults?.map((item) => item.ok)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
     expect(result.markdown).toContain(
-      "Document #2: world_patch.edits must be a JSON array",
+      locale === "en" ? "(missing target)" : "（缺少 target）",
     );
-    expect(result.documentResults).toBeUndefined();
+    expect(result.markdown).toContain("documents[4]");
+    expect(result.markdown).toContain("op_note");
+    expect(result.markdown).toContain("documents[6].edits");
+    expect(result.markdown).not.toContain("(invalid ref)");
+    expect(result.markdown).not.toContain("context_read(");
+    expect(storedQin(docs).tasks).toEqual(["one", "two"]);
+    const before = docs.stateChanges();
+    expect(call(invalid).ok).toBe(false);
     expect(docs.stateChanges()).toEqual(before);
-  }
-  expect(documentCall(docs, "world_patch", [valid]).ok).toBe(true);
-  expect(docs.stateChanges()).not.toEqual(before);
-});
+    // Include malformed targets and malformed edit items in the global cap.
+    expect(call([append, { edits: Array(32).fill(null) }]).ok).toBe(false);
+    expect(docs.stateChanges()).toEqual(before);
+    expect(
+      call([
+        {
+          target: "@qin",
+          edits: [{ op: "set", path: ["location"], value: "Dock" }],
+        },
+      ]).ok,
+    ).toBe(true);
+    expect(storedQin(docs)).toMatchObject({
+      tasks: ["one", "two"],
+      location: "Dock",
+    });
+  },
+);
+
+test.each(["en", "zh-CN"] as const)(
+  "tool argument diagnostics separate syntax, top-level fields, missing fields, unknown refs, and append type (%s)",
+  (locale) => {
+    const docs = new FileNativePlayDocuments(files());
+    expect(documentCall(docs, "context_read", ["@qin"]).ok).toBe(true);
+    const call = (arguments_: unknown, name = "world_patch") =>
+      docs.execute({ id: "bad", name, arguments: arguments_ }, [], { locale });
+    for (const name of ["world_patch", "state_list", "history_list"]) {
+      const result = call(
+        { $invalidToolArgumentsJson: '{"documents":[' },
+        name,
+      );
+      expect(result.ok).toBe(false);
+      expect(result.markdown).toContain(
+        locale === "en" ? "JSON syntax error" : "JSON 语法错误",
+      );
+    }
+    // A provider syntax message may quote literal argument values. The
+    // public diagnostic is a category and position, not a second copy of them.
+    const privateValue = "fixture-private-value-no-receipt-echo";
+    const malformed = '{"value":"' + privateValue;
+    const syntaxReceipt = call({ $invalidToolArgumentsJson: malformed });
+    expect(syntaxReceipt.markdown).toContain(
+      locale === "en" ? "unterminated string" : "字符串未闭合",
+    );
+    expect(syntaxReceipt.markdown).toContain(
+      locale === "en" ? "character offset" : "字符位置",
+    );
+    expect(syntaxReceipt.markdown).not.toContain(privateValue);
+    const nested = call({
+      documents: [{ target: "@qin", edits: '[{"value":"' + privateValue }],
+    });
+    expect(nested.ok).toBe(false);
+    expect(nested.markdown).toContain("documents[0].edits");
+    expect(nested.markdown).not.toContain(privateValue);
+
+    expect(call({}).markdown).toContain(
+      locale === "en"
+        ? "missing required field documents"
+        : "缺少必填字段 documents",
+    );
+    expect(call({ documents: [], target: "@qin" }).markdown).toContain(
+      "documents[i]",
+    );
+    expect(call({ documents: [], op_note: "unexpected" }).markdown).toContain(
+      "op_note",
+    );
+    const edit = { op: "set", path: ["location"], value: "Dock" };
+    expect(
+      call({ documents: [{ target: "@qin#/location", edits: [edit] }] })
+        .markdown,
+    ).toContain(
+      locale === "en" ? "invalid short-ref syntax" : "短引用格式无效",
+    );
+    expect(
+      call({ documents: [{ target: "@missing", edits: [edit] }] }).markdown,
+    ).toContain(
+      locale === "en"
+        ? "Target @missing does not exist."
+        : "目标 @missing 不存在。",
+    );
+    const scalar = call({
+      documents: [
+        {
+          target: "@qin",
+          edits: [{ op: "append", path: ["relationship"], value: "x" }],
+        },
+      ],
+    });
+    expect(scalar.ok).toBe(false);
+    expect(scalar.markdown).toContain(
+      locale === "en" ? "Actual target type: string" : "当前目标类型：字符串",
+    );
+    expect(scalar.markdown).toContain(
+      locale === "en" ? "Use set instead of append" : "请使用 set，而非 append",
+    );
+    expect(docs.stateChanges()).toEqual([]);
+  },
+);
 
 test.each(["zh-CN", "en"] as const)(
   "%s batch reference failures keep the actual ref and locator",

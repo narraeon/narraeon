@@ -291,7 +291,8 @@
                       "target",
                       "edits"
                     ]
-                  }
+                  },
+                  "description": "One group per target. Example complete arguments: {\"documents\":[{\"target\":\"@scene\",\"edits\":[{\"op\":\"replace\",\"locator\":[\"location\"],\"value\":\"Cafeteria\"}]}]}."
                 }
               },
               "required": [
@@ -709,7 +710,8 @@
                       "target",
                       "edits"
                     ]
-                  }
+                  },
+                  "description": "One group per target. Example complete arguments: {\"documents\":[{\"target\":\"@scene\",\"edits\":[{\"op\":\"replace\",\"locator\":[\"location\"],\"value\":\"Cafeteria\"}]}]}."
                 }
               },
               "required": [
@@ -1299,7 +1301,8 @@
                       "target",
                       "edits"
                     ]
-                  }
+                  },
+                  "description": "每组包含 target 和 edits。完整参数示例：{\"documents\":[{\"target\":\"@scene\",\"edits\":[{\"op\":\"replace\",\"locator\":[\"地点\"],\"value\":\"食堂\"}]}]}。"
                 }
               },
               "required": [
@@ -1717,7 +1720,8 @@
                       "target",
                       "edits"
                     ]
-                  }
+                  },
+                  "description": "每组包含 target 和 edits。完整参数示例：{\"documents\":[{\"target\":\"@scene\",\"edits\":[{\"op\":\"replace\",\"locator\":[\"地点\"],\"value\":\"食堂\"}]}]}。"
                 }
               },
               "required": [
