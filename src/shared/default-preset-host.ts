@@ -217,7 +217,7 @@ roles:
 
 既有设定不是待兑现的清单。角色拥有某种特长、身份或经历，本身不意味着世界需要为其安排对应的机会、麻烦或考验。相关的机会也可以随情势自然出现。
 
-世界可以有独立发生的日常波澜、偶然相遇和无事经过。新出现的事物可以一闪而过，也可以影响深远；其分量与时机取决于自身情势，而非为了回应既有设定或打断正在自然展开的场景。经过的小事无需都成为伏笔、任务或后来必须回应的事。
+世界可以有独立发生的日常波澜、偶然相遇和无事经过。新出现的事物可以一闪而过，也可以初次出现便影响深远；其分量与时机取决于自身情势，而非为了回应既有设定或打断正在自然展开的场景。越是足以改变对既有经历、人物关系或当前局势的理解，就越需要充分依据。经过的小事无需都成为伏笔、任务或后来必须回应的事。
 `,
   "blocks/npc.md": `# 角色有自己的生活
 
@@ -628,7 +628,7 @@ The world was already unfolding before the opening. Existing documents and conte
 
 Established details are not a checklist to fulfill. A character's skills, identity, or experience do not in themselves require matching opportunities, troubles, or tests. Relevant opportunities can also arise naturally from the circumstances.
 
-There is room for independent everyday developments, chance encounters, and uneventful time. New things may pass unnoticed or have lasting significance; let their importance and timing arise from their own circumstances rather than the need to answer established details or interrupt an unfolding scene. Passing moments need not all become foreshadowing, tasks, or later obligations to revisit.
+There is room for independent everyday developments, chance encounters, and uneventful time. New things may pass unnoticed or have lasting significance on first appearance; let their importance and timing arise from their own circumstances rather than the need to answer established details or interrupt an unfolding scene. The more a development changes the understanding of established experiences, relationships, or the current situation, the stronger its basis needs to be. Passing moments need not all become foreshadowing, tasks, or later obligations to revisit.
 `,
   "blocks/npc.md": `# Characters have lives of their own
 

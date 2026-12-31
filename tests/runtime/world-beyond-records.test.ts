@@ -128,6 +128,16 @@ test.each(["en", "zh-CN"] as const)(
     expect(sources[at - 1]).toBe("runtime:ordered/play.facts");
     expect(sources[at + 1]).toBe("runtime:ordered/play.npc");
     expect(blocks[at]!.markdown).toContain(policy.body.trim());
+    expect(blocks[at]!.markdown).toContain(
+      locale === "zh-CN"
+        ? "越是足以改变对既有经历、人物关系或当前局势的理解，就越需要充分依据"
+        : "The more a development changes the understanding of established experiences, relationships, or the current situation, the stronger its basis needs to be",
+    );
+    expect(blocks[at]!.markdown).toContain(
+      locale === "zh-CN"
+        ? "初次出现便影响深远"
+        : "lasting significance on first appearance",
+    );
     expect(
       blocks.filter(({ source }) => source !== "runtime:ordered/" + id),
     ).toEqual(disabled.logicalMessages.flatMap(({ blocks }) => blocks));
