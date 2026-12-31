@@ -1,3 +1,4 @@
+import { invalidToolArgumentsProblem } from "../model/ToolArgumentDiagnostics.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import type { MediaAsset, MediaProposalInput } from "../../protocol/media.ts";
 import { isRecord } from "../../shared/world-documents/WorldDocumentSource.ts";
@@ -109,6 +110,11 @@ export async function settleMediaProposals(
     const resolved = resolveToolName(call.name, provided);
     if (resolved.kind === "rejected" || resolved.name !== mediaProposalToolName)
       continue;
+    const invalidJson = invalidToolArgumentsProblem(call.arguments, locale);
+    if (invalidJson !== null) {
+      results.set(call.id, { ok: false, markdown: invalidJson });
+      continue;
+    }
     const args = proposalArguments(call.arguments);
     if (!args) {
       results.set(call.id, {

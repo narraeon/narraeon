@@ -1,3 +1,4 @@
+import { invalidToolArgumentsProblem } from "../model/ToolArgumentDiagnostics.ts";
 import {
   mediaProposalToolName,
   settleMediaProposals,
@@ -5101,54 +5102,59 @@ function prepareTool(
     };
   } else {
     try {
-      result = isResolutionTool(executedName)
-        ? resolutionToolResult(
-            executedName,
-            call.arguments,
-            resolutionSeed,
-            key,
-            locale,
-          )
-        : executedName === mediaProposalToolName
-          ? (proposals.get(call.id) ?? {
-              ok: false,
-              failureKind: "protocol",
-              markdown: "Image proposal was not available in this response.",
-            })
-          : executedName === "world_checkpoint"
-            ? typeof call.arguments === "object" &&
-              call.arguments !== null &&
-              !Array.isArray(call.arguments) &&
-              Object.keys(call.arguments).length === 0
-              ? {
-                  ok: true,
-                  markdown:
-                    locale === "zh-CN"
-                      ? "检查点已登记；随后非空且无工具调用的最终正文成功提交后生效，边界包含该正文。它仅标记历史重放边界，不结束世界内事件；登记后仍可继续调用工具。玩家随后可自行选择全新上下文。"
-                      : "Checkpoint registered. It takes effect after the subsequent nonempty tool-free final prose successfully commits, including that prose in its boundary. It marks a history-replay boundary without ending an in-world event; further tool calls may follow registration. The player may then choose a fresh context.",
-                }
-              : {
+      const problem = invalidToolArgumentsProblem(call.arguments, locale);
+      result =
+        problem !== null
+          ? { ok: false, failureKind: "protocol", markdown: problem }
+          : isResolutionTool(executedName)
+            ? resolutionToolResult(
+                executedName,
+                call.arguments,
+                resolutionSeed,
+                key,
+                locale,
+              )
+            : executedName === mediaProposalToolName
+              ? (proposals.get(call.id) ?? {
                   ok: false,
                   failureKind: "protocol",
                   markdown:
-                    "world_checkpoint requires an empty argument object.",
-                }
-            : session.documents.execute(
-                { ...call, name: executedName },
-                session.history,
-                {
-                  historyScope: session.worldId,
-                  historyVersion: session.historyVersion,
-                  ...(executedName === "history_search"
-                    ? { historySearchContext: historySearchContext() }
-                    : {}),
-                  locale,
-                  proposalRefs: mediaProposalRefs(proposals),
-                  legacyHistoryTools: hasLegacyHistoryTools(
-                    currentPlayPrompt(session).tools,
-                  ),
-                },
-              );
+                    "Image proposal was not available in this response.",
+                })
+              : executedName === "world_checkpoint"
+                ? typeof call.arguments === "object" &&
+                  call.arguments !== null &&
+                  !Array.isArray(call.arguments) &&
+                  Object.keys(call.arguments).length === 0
+                  ? {
+                      ok: true,
+                      markdown:
+                        locale === "zh-CN"
+                          ? "检查点已登记；随后非空且无工具调用的最终正文成功提交后生效，边界包含该正文。它仅标记历史重放边界，不结束世界内事件；登记后仍可继续调用工具。玩家随后可自行选择全新上下文。"
+                          : "Checkpoint registered. It takes effect after the subsequent nonempty tool-free final prose successfully commits, including that prose in its boundary. It marks a history-replay boundary without ending an in-world event; further tool calls may follow registration. The player may then choose a fresh context.",
+                    }
+                  : {
+                      ok: false,
+                      failureKind: "protocol",
+                      markdown:
+                        "world_checkpoint requires an empty argument object.",
+                    }
+                : session.documents.execute(
+                    { ...call, name: executedName },
+                    session.history,
+                    {
+                      historyScope: session.worldId,
+                      historyVersion: session.historyVersion,
+                      ...(executedName === "history_search"
+                        ? { historySearchContext: historySearchContext() }
+                        : {}),
+                      locale,
+                      proposalRefs: mediaProposalRefs(proposals),
+                      legacyHistoryTools: hasLegacyHistoryTools(
+                        currentPlayPrompt(session).tools,
+                      ),
+                    },
+                  );
     } catch (error: unknown) {
       result = {
         ok: false,

@@ -1,3 +1,4 @@
+import { invalidToolArgumentsProblem } from "../model/ToolArgumentDiagnostics.ts";
 import type { ModelRetryEvidence } from "../../protocol/modelRetry.ts";
 import type { WorldExtensionRequests } from "../extension/WorldExtensionRequests.ts";
 import type { FrozenArtifactPresentation } from "./FileNativePlayPresetStore.ts";
@@ -406,6 +407,11 @@ async function executeArtifactCall(
       markdown: `# Runtime tool rejected\n\nThe follow-up request did not provide ${call.name}.`,
     };
   const args = call.arguments;
+  const invalidJson = invalidToolArgumentsProblem(
+    args,
+    input.bootstrap.locale ?? "en",
+  );
+  if (invalidJson !== null) return { ok: false, markdown: invalidJson };
   if (
     typeof args !== "object" ||
     args === null ||

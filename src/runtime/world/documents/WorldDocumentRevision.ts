@@ -1519,6 +1519,21 @@ function applyYamlRevisionEdit(
         diagnostic({
           code: "locator_invalid",
           locator: { yaml: locator },
+          appendTargetType: isMap(sequence)
+            ? "map"
+            : isScalar(sequence)
+              ? sequence.value === null
+                ? "null"
+                : typeof sequence.value === "string"
+                  ? "string"
+                  : typeof sequence.value === "number"
+                    ? "number"
+                    : typeof sequence.value === "boolean"
+                      ? "boolean"
+                      : "other"
+              : sequence === undefined
+                ? "missing"
+                : "other",
           message: initializeMissingAppend
             ? "YAML append needs an existing sequence or a missing key in an existing map; it cannot replace null or other values"
             : "YAML append target must be a sequence",

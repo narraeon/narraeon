@@ -1,3 +1,4 @@
+import { argumentTypeName } from "../model/ToolArgumentDiagnostics.ts";
 import type { AppLocale } from "../../protocol/appPreferences.ts";
 import {
   isRecord,
@@ -170,7 +171,14 @@ export function explainPlayPatchExecutionFailure(
       : op === "set" && diagnostic.code === "locator_invalid"
         ? "YAML set requires an existing parent to be a map or sequence and the path segment to match its type."
         : diagnostic.message;
-  return { ...diagnostic, message: withExample(reason, op, locale) };
+  const appendType = diagnostic.appendTargetType;
+  const hint =
+    op === "append" && appendType !== undefined && appendType !== "missing"
+      ? locale === "zh-CN"
+        ? ` 当前目标类型：${{ string: "字符串", number: "数字", boolean: "布尔值", map: "映射", missing: "缺失", null: "null", other: "其他" }[appendType]}。若确实要改写该值，请使用 set，而非 append。`
+        : ` Actual target type: ${appendType}. Use set instead of append if you intend to replace that value.`
+      : "";
+  return { ...diagnostic, message: withExample(reason + hint, op, locale) };
 }
 
 export function normalizePlayPatchEdits(
@@ -265,10 +273,13 @@ function normalizePlayPatchEdit(
     );
   const allowed =
     op === "set_metadata" ? (metadataKeys as readonly string[]) : required;
-  if (Object.keys(edit).some((key) => key !== "op" && !allowed.includes(key)))
+  const unexpected = Object.keys(edit).filter(
+    (key) => key !== "op" && !allowed.includes(key),
+  );
+  if (unexpected.length > 0)
     return fail(
-      "An undeclared field was supplied for this op.",
-      "提供了此操作未声明的字段。",
+      `An undeclared field was supplied for this op: ${unexpected.join(", ")}.`,
+      `提供了此操作未声明的字段：${unexpected.join("、")}。`,
       op,
     );
 
@@ -312,8 +323,8 @@ function normalizePlayPatchEdit(
     const locator = yamlPath(op, edit.path);
     if (locator === null)
       return fail(
-        "path must be a JSON array of exact string keys and non-negative integer indexes; only set accepts an empty path.",
-        "path 须为精确字符串键和非负整数下标组成的 JSON 数组；仅 set 接受空路径。",
+        `path must be a JSON array of exact string keys and non-negative integer indexes; only set accepts an empty path. Received ${argumentTypeName(edit.path, "en")}.`,
+        `path 须为精确字符串键和非负整数下标组成的 JSON 数组；仅 set 接受空路径。收到 ${argumentTypeName(edit.path, "zh-CN")}。`,
         op,
       );
     if (op === "remove") return { op, locator };

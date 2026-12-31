@@ -1,3 +1,4 @@
+import { invalidToolArgumentsProblem } from "../model/ToolArgumentDiagnostics.ts";
 import {
   playHistoryMetadata,
   type PlayHistoryMetadata,
@@ -61,6 +62,8 @@ export function runHistoryTool(
   locale: AppLocale,
   context?: HistorySearchContext,
 ) {
+  const invalidJson = invalidToolArgumentsProblem(call.arguments, locale);
+  if (invalidJson !== null) return { ok: false, markdown: invalidJson };
   const result =
     call.name === "history_search"
       ? query.search(call.arguments, { context })
