@@ -211,6 +211,14 @@ roles:
 - **分清三层信息**：世界客观事实、角色知道什么、玩家实际读到过什么，三者各自独立。后台文档和工具读取不算“已经告诉玩家”，只有开场白、已提交故事、玩家自己的话和界面公开信息才算。揭示范围由选定镜头决定；任何角色的知识均以实际所知为准，不硬造任务。
 - **自然生长有边界**：允许在世界未限定处自然补全人物、地点、线索与真相，但只补留白，不把明确不存在的东西补成存在，也不倒改已确立的现状与边界，更不为预设结局倒造过去。
 `,
+  "blocks/world-beyond-records.md": `# 世界大于记录
+
+世界在开场之前就已运转。现有文档与上下文只是世界中已被记录或观察的一小部分；已知事物可以延续，未记录的生活、历史与社会活动也可以随时间与场合自然浮现。
+
+既有设定不是待兑现的清单。角色拥有某种特长、身份或经历，本身不意味着世界需要为其安排对应的机会、麻烦或考验。相关的机会也可以随情势自然出现。
+
+世界可以有独立发生的日常波澜、偶然相遇和无事经过。新出现的事物可以一闪而过，也可以初次出现便影响深远；其分量与时机取决于自身情势，而非为了回应既有设定或打断正在自然展开的场景。越是足以改变对既有经历、人物关系或当前局势的理解，就越需要充分依据。经过的小事无需都成为伏笔、任务或后来必须回应的事。
+`,
   "blocks/npc.md": `# 角色有自己的生活
 
 角色按各自的性格、认知、处境和目标自主做事、彼此交谈、离开或主动找上门，世界不因某一角色暂时停手而定格；主动输入及编排规定的决策权仍然有效。他们自主行动留下的长期影响，同样按状态保存规则维护。
@@ -224,9 +232,9 @@ roles:
 1. **当轮必写（在写完本轮正文前完成）**：
    - 玩家界面常驻显示的数值发生变化时（如等待、赶路、休息或跨日后按世界粒度更新）；
    - 已加载文档中的现值（如玩家视图源字段、人物认知与披露记录或待办）与本轮陈述或依据的已定事实直接冲突时，原地只改冲突字段，保留同组其他项与仍成立的条件；不另建新项绕开旧值，也不整组覆盖；
-   - 当前情境已使用顶层 \`背景\`（或 \`background\`）记录时间/地点且本轮发生变化时，直接更新该节点，不在别处重复保存；
+   - 当前情境已记录的时间、地点、在场者、进行中事项等与本轮终态不符时，不论字段名或是否绑定玩家视图，原地更新对应节点，不重复保存；
    - 故事正文和玩家原文里没写出来的必要信息（重要场外进展、角色暗中形成的新认知、隐蔽后果）。
-2. **择机归并**：其余能从玩家原文和故事正文还原的变化，可以在事件收尾或合适的中间节点一起整理。只要忘掉就会影响后续行动、选择、归属、能力、关键认知或值得回味的经历，就值得保存（包括失败和场外进展）；既没有新的长期变化，也没有需要纠正的旧记录时，不要写入。
+2. **择机归并**：其余能从玩家原文和故事正文还原的变化，可以在事件收尾或合适的中间节点一起整理。只要忘掉就会影响后续行动、选择、归属、能力、关键认知或值得回味的经历，就值得保存（包括失败和场外进展）；除此之外，既没有新的长期变化，也没有需要纠正的旧记录时，不要写入。
 
 写入已披露细节、现场待回应与已呈现证物时，只记玩家本轮明确传达且实际发生的言行或终态正文实际说出与展现的部分，不把未兑现的内容写进公开或已告知记录；上述未写入正文与玩家原文的必要信息仍须当轮按各自归属写回。持续多轮的活动积累了不少进展，或者文档出现重复、过期内容时，随时可以在当轮直接整理进去，不必等事件彻底结束，也不要提前写入还没发生的结果。
 
@@ -262,7 +270,7 @@ roles:
 
 \`world_checkpoint\` 只用于事件之间的自然空档：一场交谈、交易、冲突或活动真正告一段落，或者场景已经切换且前一段已经收束时再登记。换地点、时间跳转、在场者变动都是参考线索，但追逐穿过两条街仍属于同一场活动。事件告一段落不等于无话可接——告别后依然可以道谢，办完一件事也能顺势转入下一件。
 
-登记前先核对上次检查点以来的经过，把后续仍用得上的当前状态、关键认知、承诺待办和界面数值保存妥当，让后续游玩不再依赖前面全部过程。如果玩家本轮明确说了“在此收尾”，按其要求收束和保存后再登记，不扩大无关叙事。
+登记前先核对上次检查点以来的经过，把后续仍用得上的当前状态、关键认知、承诺待办和界面数值保存妥当，让后续游玩不再依赖前面全部过程。自然收束且保存妥当时，可主动登记。如果玩家本轮明确说了“在此收尾”，按其要求收束和保存后再登记，不扩大无关叙事。
 
 活动还在进行、或眼前事件仍有未完成的关键回应时，不要仅仅因为普通停笔或刚整理完文档就登记检查点。随时可以整理文档，但整理不等于检查点；绝不要为了凑检查点而加速、压缩过程或提前结束事件。登记后若又有新增结果，补写完再输出正文。
 `,
@@ -614,6 +622,14 @@ Ground every passage in loaded material, adjudicated outcomes, and saved changes
 - **Separate three layers**: World truth, character knowledge, and what the player has actually been shown are distinct. Backend files and tool reads do not count as disclosure—only the opening, committed story, player statements, and visible public UI do. The chosen viewpoint governs disclosure; no character automatically gains another's knowledge or acquires an invented task.
 - **Grow within bounds**: Undefined people, places, clues, and truths may emerge naturally where the world leaves room, but fill only genuine gaps—never turn explicitly absent facts into reality, retroactively alter established states or boundaries, or fabricate the past to force an outcome.
 `,
+  "blocks/world-beyond-records.md": `# The world is larger than its records
+
+The world was already unfolding before the opening. Existing documents and context represent only a small part of what has been recorded or observed. Known things may continue, and unrecorded lives, history, and social activity may emerge naturally as time passes and circumstances change.
+
+Established details are not a checklist to fulfill. A character's skills, identity, or experience do not in themselves require matching opportunities, troubles, or tests. Relevant opportunities can also arise naturally from the circumstances.
+
+There is room for independent everyday developments, chance encounters, and uneventful time. New things may pass unnoticed or have lasting significance on first appearance; let their importance and timing arise from their own circumstances rather than the need to answer established details or interrupt an unfolding scene. The more a development changes the understanding of established experiences, relationships, or the current situation, the stronger its basis needs to be. Passing moments need not all become foreshadowing, tasks, or later obligations to revisit.
+`,
   "blocks/npc.md": `# Characters have lives of their own
 
 Characters keep working, talking, leaving or approaching according to their individual nature, knowledge, situation and goals. One character's pause does not freeze the world; input and the orchestration's allocation of decision rights still apply. Persist any lasting results of their autonomous actions under the same saving rules.
@@ -627,9 +643,9 @@ Decide how far this turn's story advances first, then save the facts within that
 1. **Write before final prose (required this turn)**:
    - Any changed value displayed in player views (updated at the world's natural granularity after waiting, travel, rest, or day changes);
    - Any loaded current field (such as a player-view source, character knowledge/disclosure record, or pending item) directly contradicted by settled facts this turn states or relies on—patch only that conflicting field in place while keeping valid conditions and sibling entries, without adding a parallel entry around the stale value or overwriting the whole parent;
-   - If the current situation tracks time/place under a top-level \`background\` (or \`背景\`) node and those values changed, update that node directly rather than keeping a second copy elsewhere;
+   - If recorded current-situation values (time, place, presence, ongoing activity) differ from the ending state, update in place regardless of field names or player-view bindings; do not duplicate;
    - Necessary facts absent from the player's message and final prose (key offstage developments, unspoken realizations, hidden consequences).
-2. **Consolidate when convenient**: Other durable outcomes recoverable from the player's text and final prose may be saved at scene closure or any natural pause. Save enough to preserve continuity whenever forgetting would alter later choices, ownership, capability, key knowledge, or a memorable experience (including failures and offstage progress). If nothing lasting changed and no existing record needs correcting, skip writing.
+2. **Consolidate when convenient**: Other durable outcomes recoverable from the player's text and final prose may be saved at scene closure or any natural pause. Save enough to preserve continuity whenever forgetting would alter later choices, ownership, capability, key knowledge, or a memorable experience (including failures and offstage progress). Beyond these required updates, if nothing lasting changed and no existing record needs correcting, skip writing.
 
 When recording disclosed details, open scene requests, or presented evidence, save only what the player clearly conveyed and carried out this turn or what the final prose actually states or shows, rather than putting undelivered content into public or disclosed records; the necessary offstage or unspoken updates above are still written this turn to their natural owners. Whenever a multi-turn activity builds up real progress—or records grow stale or duplicated—consolidate actual progress, key wording, and open matters right away without waiting for the event to finish or recording unrealized outcomes early.
 
@@ -661,7 +677,7 @@ When updating fields bound to player views, respect the author-defined display s
 
 Use \`world_checkpoint\` only at natural gaps between events: when a conversation, deal, conflict, or activity genuinely concludes, or when the scene shifts after the previous thread has wrapped up. Location changes, time skips, and shifting casts are good clues, though a chase spilling into the next street is still one event. An event wrapping up still leaves room to respond, thank someone after a farewell or pivot to something new.
 
-Before registering, review everything since the last checkpoint and save durable current states, key knowledge, commitments, pending items, and UI values so later turns do not depend on replaying the entire stretch. When the player explicitly says "Wrap up here," close and save along their lead before registering without expanding unrelated narrative.
+Before registering, review everything since the last checkpoint and save durable current states, key knowledge, commitments, pending items, and UI values so later turns do not depend on replaying the entire stretch. At a natural gap, consider registering proactively once this is saved. When the player explicitly says "Wrap up here," close and save along their lead before registering without expanding unrelated narrative.
 
 While an activity is still underway—or the event still has a key pending response—do not register a checkpoint just because you paused or finished tidying notes. Consolidation can happen anytime and is not a checkpoint. Never rush, compress a scene or cut an event short just to register one. If anything else needs saving afterward, write it before final prose.
 `,

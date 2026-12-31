@@ -53,6 +53,7 @@ export function defaultPresetMembers(director = false, tabletop = false) {
     member("play.ending"),
     member("play.output"),
     member("play.facts"),
+    member("play.world-beyond-records", false),
     member("play.npc"),
     member("play.save-timing"),
     member("play.ownership"),

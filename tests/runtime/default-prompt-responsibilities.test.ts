@@ -638,8 +638,8 @@ describe("Default policy block independence with adjacent blocks disabled", () =
           ? "不要把非公开事实或未公开角色认知写入标为公开的节点"
           : "do not put non-public facts or hidden character knowledge into nodes designated public",
       );
-      expect(saveTiming).toContain("`背景`");
-      expect(saveTiming).toContain("`background`");
+      expect(saveTiming).not.toContain("`背景`");
+      expect(saveTiming).not.toContain("`background`");
 
       const policies =
         locale === "zh-CN"
@@ -651,7 +651,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "玩家界面常驻显示的数值发生变化时",
                   "与本轮陈述或依据的已定事实直接冲突时，原地只改冲突字段",
                   "不另建新项绕开旧值，也不整组覆盖",
-                  "当前情境已使用顶层 `背景`（或 `background`）记录时间/地点且本轮发生变化时，直接更新该节点",
+                  "当前情境已记录的时间、地点、在场者、进行中事项等与本轮终态不符时，不论字段名或是否绑定玩家视图，原地更新对应节点",
                   "故事正文和玩家原文里没写出来的必要信息",
                   "可以在事件收尾或合适的中间节点一起整理",
                   "只记玩家本轮明确传达且实际发生的言行或终态正文实际说出与展现的部分",
@@ -665,6 +665,7 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                 checkpoint,
                 [
                   "`world_checkpoint` 只用于事件之间的自然空档",
+                  "自然收束且保存妥当时，可主动登记",
                   "追逐穿过两条街仍属于同一场活动",
                   "不要仅仅因为普通停笔或刚整理完文档就登记检查点",
                   "随时可以整理文档，但整理不等于检查点",
@@ -743,20 +744,21 @@ describe("Default policy block independence with adjacent blocks disabled", () =
                   "Any changed value displayed in player views",
                   "directly contradicted by settled facts this turn states or relies on—patch only that conflicting field in place",
                   "without adding a parallel entry around the stale value or overwriting the whole parent",
-                  "tracks time/place under a top-level `background` (or `背景`) node and those values changed, update that node directly",
+                  "If recorded current-situation values (time, place, presence, ongoing activity) differ from the ending state, update in place regardless of field names or player-view bindings",
                   "Necessary facts absent from the player's message and final prose",
                   "may be saved at scene closure or any natural pause",
                   "save only what the player clearly conveyed and carried out this turn or what the final prose actually states or shows",
                   "the necessary offstage or unspoken updates above are still written this turn to their natural owners",
                   "without waiting for the event to finish or recording unrealized outcomes early",
                   "Temporary absence is not retirement",
-                  "If nothing lasting changed and no existing record needs correcting, skip writing",
+                  "Beyond these required updates, if nothing lasting changed and no existing record needs correcting, skip writing",
                 ],
               ],
               [
                 checkpoint,
                 [
                   "Use `world_checkpoint` only at natural gaps between events",
+                  "At a natural gap, consider registering proactively once this is saved.",
                   "a chase spilling into the next street is still one event",
                   "do not register a checkpoint just because you paused or finished tidying notes",
                   "Consolidation can happen anytime and is not a checkpoint",

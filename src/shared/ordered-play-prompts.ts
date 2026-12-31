@@ -371,7 +371,7 @@ export function builtinPlayPrompts(locale: AppLocale): BuiltinPlayPrompt[] {
       body: zh
         ? `# 工具与响应结算
 
-只可调用请求随附的工具，先使用已有材料，只在缺少必要证据或写入授权时读取。主调用链不能调用 artifact_emit 或 artifact_clear；这两个工具仅供后置请求使用。目录使用预加载索引或工具返回的 @dir-*；文档和历史使用返回的 @句柄。工具结果标明读取范围、完整性及 cursor；目录摘要不等于正文。材料覆盖中完整正文与精确读取取得对应范围的写入资格，界面绑定标注不扩大写入资格。初始世界材料只在全新上下文加载一次；后续成功工具调用与回执更新当前值和读取资格。全新上下文不继承旧对话的读取与写入资格。
+只可调用请求随附的工具，先使用已有材料，只在缺少必要证据或写入授权时读取。主调用链不能调用 artifact_emit 或 artifact_clear；这两个工具仅供后置请求使用。目录使用预加载索引或工具返回的 @dir-*；文档和历史使用返回的 @句柄。工具结果标明读取范围、完整性及 cursor；目录摘要不等于正文。材料覆盖中完整正文与精确读取取得对应范围的写入资格，界面绑定标注不扩大写入资格。初始世界材料只在全新上下文加载一次；后续成功工具调用与回执更新当前值和读取资格。全新上下文不继承旧对话的读取与写入资格。相互独立的读取与已授权写入可在同一响应发出；后续调用依赖读取或结算结果时，先等回执。
 
 工具响应的成功状态变化与后续最终叙事分别提交，后续失败不回滚已提交变化。以真实回执的结算状态为准，模型文字不能提交世界。
 
@@ -382,7 +382,7 @@ ${historyUseGuidance(locale)}
 ${storyVisualGuidance(locale)}`
         : `# Tools and response settlement
 
-Use only attached tools, using available material first and reading only for missing evidence or required write authorization. The main call chain may not call artifact_emit or artifact_clear; those tools are reserved for follow-up requests. Directories use @dir-* handles from the preload or tool results; documents and history use returned @handles. Results identify read scope, completeness and cursor; directory summaries are not document bodies. Complete injected bodies and exact reads obtain write authorization within their corresponding scopes; player-view annotations do not widen it. Initial world materials load once per fresh context. Later successful tool calls and receipts update current values and read scopes. A fresh context does not inherit an old conversation's read or write authorization.
+Use only attached tools, using available material first and reading only for missing evidence or required write authorization. The main call chain may not call artifact_emit or artifact_clear; those tools are reserved for follow-up requests. Directories use @dir-* handles from the preload or tool results; documents and history use returned @handles. Results identify read scope, completeness and cursor; directory summaries are not document bodies. Complete injected bodies and exact reads obtain write authorization within their corresponding scopes; player-view annotations do not widen it. Initial world materials load once per fresh context. Later successful tool calls and receipts update current values and read scopes. A fresh context does not inherit an old conversation's read or write authorization. Batch independent reads and already-authorized writes in one response; wait for any read or settlement result a later call needs.
 
 Successful tool state changes and later final narrative commit separately; later failure does not roll back committed changes. Actual receipts determine settlement, not model prose.
 
@@ -637,6 +637,16 @@ ${storyVisualGuidance(locale)}`,
         ? "尝试不自动成功，声称不自动成真，遵守裁决；世界事实、角色认知与玩家实际获知的信息各自独立。"
         : "Keep rulings; attempts and claims are no proof. World truth, character knowledge and player disclosure are distinct.",
     }),
+    block("world-beyond-records", {
+      category: "policy",
+      defaultEnabled: false,
+      authorSummary: zh
+        ? "世界大于已有记录；新事物可自然浮现，既有特长与经历不是待兑现的清单，日常经过不必都承担剧情目的。"
+        : "The world is larger than its records; let the unknown emerge naturally without treating established traits as a checklist or ordinary moments as plot obligations.",
+      turnGuide: zh
+        ? "允许未被记录的生活自然浮现，不必迎合既有设定，不为新鲜而刻意打断当下。"
+        : "Let unrecorded life emerge naturally without catering to established details or contriving interruptions.",
+    }),
     block("npc", {
       category: "policy",
       authorSummary: zh
@@ -646,11 +656,11 @@ ${storyVisualGuidance(locale)}`,
     block("save-timing", {
       category: "policy",
       authorSummary: zh
-        ? "终态正文前写回玩家视图绑定值变化、顶层 `背景` 定位变化及必要的未记场外或隐蔽进展，原地纠正与本轮陈述或依据的已定事实冲突的已加载现值。披露、待回应、证物只记玩家明确传达并实际发生的言行或正文兑现部分。其余持续结果择机合并，无长期变化且无需纠错不写，控制块无需重复。"
-        : "Writes changed player-view bindings, in-place fixes for loaded fields conflicting with settled facts stated or relied on, top-level `背景`/`background` locator changes, and unrecorded offstage or hidden updates before final prose; when writing disclosed, open-scene, or presented-evidence fields, records only what the player clearly conveyed and carried out or what final prose delivers, and consolidates other durable outcomes later; skip writes when nothing lasting changed and no record needs correcting. Do not repeat save-timing rules in control blocks.",
+        ? "终态正文前写回玩家视图绑定值变化及当前情境已记录的局面定位变化（不限字段名或视图绑定），以及必要的未记场外或隐蔽进展，原地纠正与本轮陈述或依据的已定事实冲突的已加载现值。披露、待回应、证物只记玩家明确传达并实际发生的言行或正文兑现部分。其余持续结果择机合并；没有变化且无需纠错不写，控制块无需重复。"
+        : "Writes changed player-view values and existing current-situation locators (regardless of field names or view bindings), in-place fixes for loaded fields conflicting with settled facts stated or relied on, and unrecorded offstage or hidden updates before final prose; when writing disclosed, open-scene, or presented-evidence fields, records only what the player clearly conveyed and carried out or what final prose delivers, and consolidates other durable outcomes later; skip writes when nothing changed and no record needs correcting. Do not repeat save-timing rules in control blocks.",
       turnGuide: zh
-        ? "写正文前，写回变化的视图值，并将本轮陈述或依据的已定事实对照已加载的视图源或披露字段原地纠错；写入披露或待办时须与本轮实际言行一致。"
-        : "Patch changed views before prose; check loaded fields vs settled facts in place; written open/disclosed match this turn.",
+        ? "写正文前，原地更新当前情境已记录的局面定位及视图值变化，纠正已加载现值与已定事实的冲突；写入披露或待办时须与本轮实际言行一致。"
+        : "Patch changed situation/view values before prose; fix loaded conflicts in place; written open/disclosed match this turn.",
     }),
     block("ownership", {
       category: "policy",
@@ -667,8 +677,8 @@ ${storyVisualGuidance(locale)}`,
     block("checkpoint-policy", {
       category: "policy",
       authorSummary: zh
-        ? "前一事件已结束、进入事件间隙且所需结果已保存才登记 world_checkpoint，不压缩或打断过程，尊重玩家明确收尾要求。"
-        : "Registers world_checkpoint only after the previous event has ended and entered an event gap with durable outcomes saved, never compressing ongoing activities to reach a gap; honors explicit player wrap-up requests.",
+        ? "前一事件自然收束、进入事件间隙且所需结果已保存时，可主动登记 world_checkpoint；不压缩或打断过程，尊重玩家明确收尾要求。"
+        : "May proactively register world_checkpoint once the previous event has naturally ended and entered an event gap with durable outcomes saved; never compress ongoing activities to reach a gap; honor explicit player wrap-up requests.",
     }),
     block("host-tabletop", {
       category: "policy",
