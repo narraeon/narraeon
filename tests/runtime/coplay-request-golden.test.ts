@@ -37,11 +37,11 @@ const expected: Record<string, string> = {
   "en/interactive-fiction-coplay":
     "05d7d658445d469993fa6d462339d0bf6e89f8a2acce509c29c3f6903d655343",
   "zh-CN/interactive-fiction-coplay":
-    "d62c35dfbe01283e82f1743146f54c48ad8d2ea704b9140df08c39acf817254c",
+    "fd6f31f6f2d0f4c2365024157836c15a6fe8d85589a94b079155daedc94ab13b",
   "en/tabletop-coplay":
     "b0de2de3a2a4345c7e7a8776285cd849d308b6b8d75c94ffe14f656624b53e44",
   "zh-CN/tabletop-coplay":
-    "725d9d881d7e1f484ae04a7622bf692c5bfd843788b6b0822d5fe64ac7053eb2",
+    "941aefcb54015da12b8864dc67edfba7978575fd87592f084212dc1438725861",
 };
 
 test.each(cases)(

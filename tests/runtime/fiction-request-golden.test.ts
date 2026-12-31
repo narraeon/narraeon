@@ -462,9 +462,9 @@ const expectedDigests: Record<string, string> = {
   "revision/en":
     "5edc856523e5d451c02e2a339ae8dea13cea226b8400684357261f9064f5a30b",
   "revision/zh-CN":
-    "16688ade3980dd71f4ea2e49811d37c33cbf64edf94c0ca6e2cff3b2185ac559",
+    "68e58a5de0c4f0d67da5262c933fa445518dddb71c181dd0f5e08da19312def5",
   "setting/en":
     "3efa6a8e5aec87737e3bf1007bb6be28395318fb16c60dacd9226afa8e1cb186",
   "setting/zh-CN":
-    "dc1c5215e98c8c6dd705d8722f177a668307068dd9288e5d59e762c37fa972ab",
+    "f8a59f11bca130f847a35837e80ecaab5d063f1e4f2109d5d5813ba9c6c08c95",
 };
